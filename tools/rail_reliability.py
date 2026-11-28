@@ -282,6 +282,15 @@ def fetch_day_s3(d):
         raise ValueError('אין נסיעות רכבת בקובץ ה-GTFS של היום בארכיון — ננסה שוב בריצה הבאה')
     locs = siri_s3.vehicle_locations(OP, start, end)
     log(f'  שידורים: {len(locs)} ({elapsed_min():.1f} דק׳)')
+    if LIGHT:
+        # קו שלא שידר כלל באותו יום (כפיר מאז 19.11, קו 2 של תבל) — לא "רכבות בלי שידור" אלא קו שאין
+        # לו זמן אמת בכלל; בלעדיו הוא היה נספר כמחצית מהנסיעות. כשיתחיל לשדר — ייכנס לבד
+        live = {l.get('siri_route__line_ref') for l in locs}
+        n0 = len({s.get('gtfs_route__line_ref') for s in stops})
+        stops = [s for s in stops if s.get('gtfs_route__line_ref') in live]
+        log(f'  קווים עם שידורים: {len({s.get("gtfs_route__line_ref") for s in stops})} מתוך {n0}')
+        if not stops:
+            raise ValueError('אף קו של הרכבת הקלה לא שידר ביום הזה')
     return start, stops, locs
 
 
