@@ -270,6 +270,9 @@
     var t = String(s), k = t.trim().replace(/\s+/g, ' ');
     if (!k || !/[א-ת→←]/.test(k)) return null;
     if (Object.prototype.hasOwnProperty.call(UI, k)) return t.replace(t.trim(), UI[k]);
+    // שמות החגים והצומות (בלוח השנה של בחירת התאריכים) — מאותה רשימה של הלוח באנגלית
+    var HOL = g.LCBoardEN && g.LCBoardEN.HOL;
+    if (HOL && Object.prototype.hasOwnProperty.call(HOL, k)) return t.replace(t.trim(), HOL[k]);
     // תבנית שהפונקציה שלה לא מצאה תרגום (מחזירה את הטקסט כמו שהוא) — ממשיכים לתבנית הבאה
     for (var i = 0, r; i < UIP.length; i++) if (UIP[i][0].test(k) && (r = k.replace(UIP[i][0], UIP[i][1])) !== k) return t.replace(t.trim(), r);
     // כמה חלקים עם " · " ביניהם (למשל בכרטיס "איזה שינוי?": סוג השינוי · הלוך וחזור · מהארכיון) — כל חלק בנפרד, רק כשלכולם יש תרגום

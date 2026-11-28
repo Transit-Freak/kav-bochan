@@ -535,6 +535,7 @@ details.group summary span{font-weight:600;color:var(--sub)}
 .bdleg .bddot{flex:none;width:8px;height:8px;border-radius:50%;background:#d97706}
 .bdg .bds{background:none;border:1px solid var(--line);border-radius:6px;font:700 11px var(--f-body);color:var(--sub);padding:2px 0;cursor:pointer;min-height:22px}
 .bdg .bds[aria-pressed="true"]{background:var(--after);border-color:var(--after);color:#fff}
+html[lang="en"] .bdg .bds:not(.bwk){font-size:9.5px;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bsug{display:flex;flex-direction:column;gap:6px}
 .bsug:empty{display:none}
 .bsug button{text-align:start;background:var(--card);border:1.5px dashed var(--after);border-radius:var(--r2);padding:7px 10px;font:700 13px var(--f-body);color:var(--fg);cursor:pointer;line-height:1.3}

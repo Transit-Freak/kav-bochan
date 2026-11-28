@@ -1055,9 +1055,9 @@
   }
   var BD_COLHL = {};
   function bdColHl(M, c) {
-    if (M.en || c.hol || !c.days || !c.days.length) return '';
+    if (c.hol || !c.days || !c.days.length) return '';
     var n = BD_COLHL[c.days[0]];
-    return n && c.days.every(function (w) { return BD_COLHL[w] === n; }) ? '<small class="bd-hl">' + E(n) + '</small>' : '';
+    return n && c.days.every(function (w) { return BD_COLHL[w] === n; }) ? (!M.en || window.LCBoardEN && window.LCBoardEN.HOL[n] ? '<small class="bd-hl">' + E(M.en ? window.LCBoardEN.HOL[n] : n) + '</small>' : '') : '';
   }
   function bdTable(M, rows, cg) {
     var nw = M.cols.filter(function (c) { return c.wk; }).length, two = nw > 1, rs = two ? ' rowspan="2"' : '';
