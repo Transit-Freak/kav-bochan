@@ -5,6 +5,8 @@
 
 const BUCKETS = ['בזמן (עד 5 דק׳)', 'איחור 5–10 דק׳', 'איחור 10–20 דק׳', 'איחור מעל 20 דק׳'];
 const T = Object.assign({data: 'data/', hero: 'board', tiles: 'dark', c: {}}, window.RAIL_THEME || {});
+// הרכבת הקלה (rail/light/, שלמה 28.11): אותו דף, נתונים אחרים — T.light ו-T.opName ממעטפת הדף
+const OPN = T.opName || 'רכבת ישראל';
 const C = Object.assign({ok: '#3DD68C', warn: '#F6B93B', late: '#FB8A4B', bad: '#F26D6D', grid: '#24324A', axis: '#6B7D96', bg: '#0C131D', line: '#6CA8FF', accent: '#F6B93B', none: '#5B6C85', seg: '#F6B93B', dash: '#8FA1B6'}, T.c);
 const BCOL = [C.ok, C.warn, C.late, C.bad];
 const GRID = C.grid, AXIS = C.axis, BG = C.bg;
@@ -254,7 +256,7 @@ function linesTable(lines) {
   sortRows(rows, sortL);
   const single = period === 'day';
   return `<div class="tblbox"><table id="tl"><thead><tr>${th('קו', 'nm', sortL)}${th('נסיעות', 'rides', sortL)}${th('נמדדו', 'n', sortL)}${th('בזמן', 'on', sortL)}${th('איחור ממוצע', 'avg', sortL)}${single ? th('חציון', 'med', sortL) : ''}${th('מעל 20 דק׳', 'b3', sortL)}</tr></thead><tbody>` +
-    rows.map(r => `<tr class="v" tabindex="0" data-nm="${esc(r.nm)}" title="לחיצה: באיזו תחנה הקו מתעכב"><td class="nm"><a class="vl" href="${railHref('lines', {ln: r.nm})}">${esc(r.nm) || '—'}</a> <small class="go">פירוט לפי תחנה ←</small></td><td>${num(r.rides)}</td><td>${num(r.n)}</td><td>${r.on == null ? '—' : Math.round(r.on * 100) + '%'}<span class="bar"><i style="width:${Math.round((r.on || 0) * 100)}%"></i></span></td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td>${single ? `<td>${r.med == null ? '—' : fmt1(r.med) + ' דק׳'}</td>` : ''}<td>${r.b3 == null ? '—' : Math.round(r.b3 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>';
+    rows.map(r => `<tr class="v" tabindex="0" data-nm="${esc(r.nm)}" ${T.light ? '' : ' title="לחיצה: באיזו תחנה הקו מתעכב"'}><td class="nm">${T.light ? esc(r.nm) || '—' : `<a class="vl" href="${railHref('lines', {ln: r.nm})}">${esc(r.nm) || '—'}</a>`}${T.light ? '' : ' <small class="go">פירוט לפי תחנה ←</small>'}</td><td>${num(r.rides)}</td><td>${num(r.n)}</td><td>${r.on == null ? '—' : Math.round(r.on * 100) + '%'}<span class="bar"><i style="width:${Math.round((r.on || 0) * 100)}%"></i></span></td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td>${single ? `<td>${r.med == null ? '—' : fmt1(r.med) + ' דק׳'}</td>` : ''}<td>${r.b3 == null ? '—' : Math.round(r.b3 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>';
 }
 function stationsTable(stations) {
   const rows = Object.entries(stations).map(([c, s]) => ({c, nm: (ST[c] || [])[0] || c, rides: s.rides, n: s.n, on: s.on, avg: s.avg, b3: s.n ? s.b[3] / s.n : null}));
@@ -265,7 +267,8 @@ function stationsTable(stations) {
 
 // קטגוריות (שלמה 17.09: "העמוד עמוס, במיוחד בטלפון"): הסיכום הגדול תמיד למעלה, מתחתיו רק הקטגוריה שנבחרה.
 // "לוח הנסיעות" קיים רק ביום בודד. במחשב הקטגוריות בתפריט צד, בטלפון בשורה שנגללת (CSS).
-const TABS = [['overview', 'מבט כללי'], ['rides', 'לוח הנסיעות'], ['lines', 'לפי קו'], ['stations', 'לפי תחנה'], ['gain', 'איפה נצבר איחור']];
+// "איפה נצבר איחור" נבנה ממעקב נפרד של רכבת ישראל (rail-trace) — אין כזה לרכבת הקלה
+const TABS = [['overview', 'מבט כללי'], ['rides', 'לוח הנסיעות'], ['lines', 'לפי קו'], ['stations', 'לפי תחנה'], ['gain', 'איפה נצבר איחור']].filter(([k]) => !(T.light && k === 'gain'));
 let tab = 'overview';
 function tabBadge(k, A, days) {
   switch (k) {
@@ -337,7 +340,7 @@ function render() {
     lineChart($('#c-avg'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? d.avg : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>איחור ממוצע ${fmt1(d.avg)} דק׳ · חציון ${fmt1(d.med)}<br>90% מהרכבות עד ${fmt1(d.p90)} דק׳`})), {min: 0, color: C.line, fmtY: v => v.toFixed(1)});
   }
   barChart($('#c-hours'), Array.from({length: 24}, (_, h) => { const s = A.hours[String(h)]; const y = s && s.n ? Math.round(s.ok / s.n * 100) : null; return {x: String(h), y, color: y == null ? GRID : y >= 90 ? C.ok : y >= 75 ? C.warn : C.bad, tip: s ? `<b>יציאה בשעה ${h}:00–${h}:59</b><br>בזמן ${y == null ? '—' : y + '%'} מתוך ${num(s.n)} שנמדדו (${num(s.rides)} בלו״ז)<br>איחור ממוצע ${fmt1(s.avg)} דק׳` : `<b>${h}:00</b><br>אין נסיעות`}; }), {max: 100, unit: '%', color: C.ok});
-  app.querySelectorAll('#tl tr.v').forEach(tr => { const go = () => openLine(tr.dataset.nm); tr.onclick = go; tr.onkeydown = e => { if (e.key === 'Enter') go(); }; });
+  if (!T.light) app.querySelectorAll('#tl tr.v').forEach(tr => { const go = () => openLine(tr.dataset.nm); tr.onclick = go; tr.onkeydown = e => { if (e.key === 'Enter') go(); }; });
   app.querySelectorAll('#tl th').forEach(h => h.onclick = () => { const k = h.dataset.k; sortL = {k, dir: sortL.k === k ? -sortL.dir : (k === 'nm' ? 1 : -1)}; render(); });
   app.querySelectorAll('#ts th').forEach(h => h.onclick = () => { const k = h.dataset.k; sortS = {k, dir: sortS.k === k ? -sortS.dir : (k === 'nm' ? 1 : -1)}; render(); });
   if (period === 'day') {
@@ -441,7 +444,7 @@ async function renderGain() {
     const orows = Object.entries(origin).filter(([, v]) => v[0] >= minN).map(([c, v]) => ({c, n: v[0], avg: v[1] / v[0], p3: v[2] / v[0]})).sort((x, y) => y.avg - x.avg);
     h += `<div class="panel"><p class="ptitle">יציאה באיחור מתחנת המוצא <small>איחור כבר לפני שהרכבת זזה</small></p>` + (orows.length ? `<div class="tblbox"><table><thead><tr><th>תחנת מוצא</th><th>רכבות שנמדדו</th><th>איחור ממוצע ביציאה</th><th title="אחוז הרכבות שיצאו באיחור של 3 דק׳ או יותר">3 דק׳ ומעלה</th></tr></thead><tbody>` +
       orows.map(r => `<tr><td class="nm">${esc(stn(r.c))}</td><td>${num(r.n)}</td><td class="${dcls(r.avg)}">${delayTxt(r.avg)} דק׳</td><td>${Math.round(r.p3 * 100)}%</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">אין מדידות</div>') +
-      `<p class="note">"3 דק׳ ומעלה": אחוז הרכבות שיצאו באיחור כזה. תחנות תת-קרקעיות (יצחק נבון, מודיעין מרכז) כמעט לא נמדדות — אין בהן GPS.</p></div>`;
+      `<p class="note">"3 דק׳ ומעלה": אחוז הרכבות שיצאו באיחור כזה. ${T.light ? '' : 'תחנות תת-קרקעיות (יצחק נבון, מודיעין מרכז) כמעט לא נמדדות — אין בהן GPS.'}</p></div>`;
   }
   h += `<div class="panel"><p class="ptitle">המתנות במפגש רכבות <small>${num(meet.length)} המתנות · מסילה יחידה</small></p>${meetTable(meet.sort((x, y) => (y.dd || 0) - (x.dd || 0)).slice(0, 80), multi)}${MEET_NOTE}</div>`;
   h += `<div class="panel"><p class="ptitle">עצירות בדרך, בין תחנות <small>${num(hold.length)} עצירות · מסומנות במפה בכתום</small></p>` + (hold.length ? `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>שעה</th><th>רכבת</th><th>קו</th><th>בין</th><th>עמדה</th><th>עברה ליד באותו זמן</th></tr></thead><tbody>` +
@@ -450,7 +453,7 @@ async function renderGain() {
   h += `<div class="panel"><p class="ptitle">בוטלו באמצע המסלול <small>${num(cut.length)} רכבות · מסומנות במפה בעיגול אדום</small></p>` + (cut.length ? `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>רכבת</th><th>קו</th><th>נעצרה ב</th><th>שעה</th><th>מה קרה</th><th>תחנות שלא הגיעה אליהן</th><th>המשיכה מהתחנה</th></tr></thead><tbody>` +
     cut.sort((x, y) => (x.d + hhmm(Math.round(x.m))).localeCompare(y.d + hhmm(Math.round(y.m)))).map(c => `<tr>${multi ? `<td>${shortDate(c.d)}</td>` : ''}<td>${esc(c.tn)}</td><td class="nm">${esc(c.nm)}</td><td>${esc(stn(c.at))}</td><td>${hhmm(Math.round(c.m))}</td><td>${c.k === 'stuck' ? 'המשיכה לשדר ולא התקדמה' : 'הפסיקה לשדר'}</td><td>${num(c.left)}</td><td class="nm">${nxTxt(c)}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">לא נמצאו</div>') +
     `<p class="note">רכבת שלא הגיעה לתחנה הבאה גם 20 דקות אחרי הזמן. תקלת משדר עלולה להיראות כמו ביטול.</p></div>`;
-  h += `<div class="panel"><p class="pdesc" style="margin:0">ההגעה לפי GPS, ובלעדיו לפי התחנה ששידרה רכבת ישראל.</p>${GAIN_HOW(plan ? `בתקופה שנבחרה: ${num(gps)} הגעות לפי GPS ו-${num(meas - gps)} לפי שידור התחנה.` : '')}</div>`;
+  h += `<div class="panel"><p class="pdesc" style="margin:0">ההגעה לפי GPS, ובלעדיו לפי התחנה ששידרה ${OPN}.</p>${GAIN_HOW(plan ? `בתקופה שנבחרה: ${num(gps)} הגעות לפי GPS ו-${num(meas - gps)} לפי שידור התחנה.` : '')}</div>`;
   box.innerHTML = h;
   $('#gline').onchange = e => { gLine = e.target.value; renderGain(); };
   GMAP = drawGainMap(seg, minN, 'gmap', GMAP, cut, meet, hold);
@@ -546,9 +549,9 @@ const MEET_NOTE = `<p class="note">במסילה יחידה רכבת מחכה ב�
 // איך מחושב הטאב "איפה נצבר איחור" (וחלון הקו) — מהמעקב דקה-אחר-דקה (tools/rail_trace.py), לא מהמדד הלילי
 const GAIN_HOW = extra => `<details class="how"><summary>איך זה מחושב</summary>
     <p>הלשונית הזו, וגם הפירוט לפי תחנה בחלון של קו, מחושבים ממעקב נפרד, דקה אחר דקה. לכן המספרים כאן יכולים להיות שונים מעט מהמבט הכללי.</p>
-    <p><b>הגעה לתחנה:</b> בכל דקה רכבת ישראל משדרת לכל רכבת את מיקום ה-GPS ואת "התחנה הנוכחית" לפי מערכת המעקב שלה, גם כשאין GPS (בנתב"ג, במנהרות, כשהמשדר תקוע). ההגעה היא הדקה הראשונה שבה הרכבת עומדת בתחנה לפי ה-GPS; בלי GPS — הדקה שבה "התחנה הנוכחית" התחלפה אליה. כך נמדדות כ-85% מההגעות, לעומת כ-40% לפי GPS בלבד. בבדיקה מול המדידה לפי GPS ההפרש החציוני הוא 0 דקות, ו-90% מההגעות בטווח של דקה וחצי. ${extra}</p>
+    <p><b>הגעה לתחנה:</b> בכל דקה ${OPN} משדרת לכל רכבת את מיקום ה-GPS ואת "התחנה הנוכחית" לפי מערכת המעקב שלה, גם כשאין GPS (בנתב"ג, במנהרות, כשהמשדר תקוע). ההגעה היא הדקה הראשונה שבה הרכבת עומדת בתחנה לפי ה-GPS; בלי GPS — הדקה שבה "התחנה הנוכחית" התחלפה אליה. כך נמדדות כ-85% מההגעות, לעומת כ-40% לפי GPS בלבד. בבדיקה מול המדידה לפי GPS ההפרש החציוני הוא 0 דקות, ו-90% מההגעות בטווח של דקה וחצי. ${extra}</p>
     <p><b>איחור שנוסף בקטע:</b> האיחור בהגעה לתחנה שבסוף הקטע, פחות האיחור בתחנה שבתחילתו. העמידה בתחנה שבתחילת הקטע נכללת בו.</p>
-    <p><b>יציאה מתחנת המוצא:</b> נמדדת רק כשה-GPS מראה את הרכבת זזה ליד התחנה. בתחנות תת-קרקעיות (ירושלים יצחק נבון, מודיעין מרכז) ה-GPS לא מתעדכן עד היציאה מהמנהרה.</p>
+    <p><b>יציאה מתחנת המוצא:</b> נמדדת רק כשה-GPS מראה את הרכבת זזה ליד התחנה.${T.light ? '' : ' בתחנות תת-קרקעיות (ירושלים יצחק נבון, מודיעין מרכז) ה-GPS לא מתעדכן עד היציאה מהמנהרה.'}</p>
     <p><b>מפגש רכבות:</b> במסילה יחידה (עמק יזרעאל, באר שבע–דימונה, אשקלון–באר שבע דרך שדרות ונתיבות, המסילה המזרחית). מופיעה רכבת שעמדה בתחנה ויצאה עד 2.5 דקות אחרי שהגיעה אליה רכבת מהקטע שאליו היא ממשיכה.</p>
     <p><b>עצירה בדרך:</b> רכבת שעמדה לפי ה-GPS יותר מדקה וחצי במקום שרחוק יותר מ-600 מ׳ מכל תחנה — לרוב רמזור אדום או המתנה שהמסילה שלפניה תתפנה. "עברה ליד" היא רכבת אחרת ששידרה מיקום עד 1.5 ק"מ משם בזמן העמידה.</p>
     <p><b>בוטלה באמצע המסלול:</b> לא הגיעה לתחנה הבאה 20 דקות אחרי שהייתה אמורה (ההגעה בפועל לתחנה האחרונה + זמן הנסיעה המתוכנן). או שהמשיכה לשדר ונשארה במקום, או שהפסיקה לשדר בזמן שרכבות אחרות המשיכו — ובמקרה השני רק כשנותרו לה לפחות 3 תחנות, כי כמעט כל הרכבות מפסיקות לשדר תחנה-שתיים לפני היעד. דוגמה: ב-5.10 בבוקר נמצאו 6 רכבות כאלה בין תל אביב ללוד, בזמן שתנועת הרכבות שם הופסקה.</p>
@@ -606,10 +609,10 @@ let MAP = null;
 function openRide(r) {
   const fd = rideFinal(r), b = bucketOf(fd);
   const ovl = document.createElement('div'); ovl.className = 'ovl';
-  const dbLink = `https://open-bus-map-search.hasadna.org.il/train?date=${dayData.d}&route=${encodeURIComponent(r.rn || r.nm)}`;
+  const dbLink = T.light ? '' : `https://open-bus-map-search.hasadna.org.il/train?date=${dayData.d}&route=${encodeURIComponent(r.rn || r.nm)}`;
   const reach = rideReach(r);
   ovl.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="mhead"><h2>${esc(r.nm)}</h2>${r.tn ? `<span class="st sn">רכבת ${esc(r.tn)}</span>` : ''}${r.fx ? (fd == null ? '<span class="st sn">לא נמדד</span>' : `<span class="st s${b}">${delayTxt(fd)} דק׳ ${reach ? esc(reach) : 'ביעד'}</span>`) : '<span class="st sn">ללא שידור</span>'}<button class="x" aria-label="סגירה">✕</button></div>
-    <div class="msub">${heDate(dayData.d)} · יציאה ${hhmm(r.s[0] ? r.s[0][1] : null)} · ${num(r.fx)} שידורי מיקום · <a href="${dbLink}" target="_blank" rel="noopener">המסלול והשידורים בדאטאבוס ↗</a></div>
+    <div class="msub">${heDate(dayData.d)} · יציאה ${hhmm(r.s[0] ? r.s[0][1] : null)} · ${num(r.fx)} שידורי מיקום${dbLink ? ` · <a href="${dbLink}" target="_blank" rel="noopener">המסלול והשידורים בדאטאבוס ↗</a>` : ''}</div>
     <div id="map"></div>
     <div class="route"><div class="rs h"><span></span><span>תחנה</span><span>מתוכנן</span><span>בפועל</span><span>איחור</span></div>` +
     r.s.map((x, i) => { const first = i === 0; const dl = first ? null : x[2]; const act = dl == null ? null : x[1] + dl; const bb = bucketOf(dl);
@@ -649,14 +652,14 @@ const METHOD = `<p class="ptitle">על המדד</p>
     <p><b>בזמן ביעד:</b> כל רכבת פעם אחת, לפי התחנה האחרונה שנמדדה. השידור נפסק פעמים רבות לפני היעד, ולכן מצוין עד איפה נמדד.</p>
     <p><b>הגעות בזמן לתחנות:</b> כל הגעה לכל תחנה, כמו במדד האוטובוסים.</p>
     <p><b>לא נמדד:</b> היציאה מתחנת המוצא, כי המיקום נתקע בתחנה גם אחרי שהרכבת יצאה. רכבת בלי שום שידור לא נספרת כאיחור ולא כביטול, ומוצגת בנפרד.</p>
-    <p><b>איפה נצבר איחור:</b> הלשונית הזו וחלון הקו מחושבים ממעקב נפרד, דקה אחר דקה, שבו ההגעה נקבעת גם לפי "התחנה הנוכחית" ששידרה רכבת ישראל, ונמדדת גם היציאה מהמוצא. ההסבר המלא בתחתית הטאב.</p>
+    <p><b>איפה נצבר איחור:</b> הלשונית הזו וחלון הקו מחושבים ממעקב נפרד, דקה אחר דקה, שבו ההגעה נקבעת גם לפי "התחנה הנוכחית" ששידרה ${OPN}, ונמדדת גם היציאה מהמוצא. ההסבר המלא בתחתית הטאב.</p>
     </details>`;
 const methodEl = $('#method'); if (methodEl) methodEl.innerHTML = METHOD;
 // היום עד עכשיו: נבנה כל 10 דקות ב-.github/workflows/rail-today.yml (tools/rail_reliability.py --partial) ונדחף לענף
 // rail-today — summary.json (רשומה כמו ב-index.json) ו-day.json (כמו days/D.json)
 const TODAY_URL = 'https://raw.githubusercontent.com/Transit-Freak/kav-bochan/rail-today/';
 const ilDate = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Jerusalem'}).format(new Date());
-Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch(() => ({})), load(T.data + 'segments.json').catch(() => ({})), load(TODAY_URL + 'summary.json').catch(() => null)]).then(([idx, st, seg, td]) => {
+Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch(() => ({})), load(T.data + 'segments.json').catch(() => ({})), (T.light ? Promise.resolve(null) : load(TODAY_URL + 'summary.json').catch(() => null))]).then(([idx, st, seg, td]) => {
   IDX = idx; ST = st || {}; SEG = (seg && seg.segments) || {}; HIST = (idx.days || []).filter(d => d.rides).sort((a, b) => a.d < b.d ? -1 : 1);
   DAYS = HIST.slice();
   if (td && td.rides && td.d === ilDate() && Date.now() - Date.parse(td.updated) < 3 * 3600e3 && HIST.length && !HIST.some(d => d.d === td.d)) {
