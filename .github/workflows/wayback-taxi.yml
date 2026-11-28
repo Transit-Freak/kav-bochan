@@ -1,9 +1,9 @@
-# זמני (ענף ניסויים): איתור מפרטי הקווים של מכרזי מוניות השירות במינהל הרכש, וכתבות על קווי הרפורמה ברחובות.
+# זמני (ענף ניסויים): מדד הדיוק של הרכבת הקלה בגוש דן ליום אחד (26.11.2026) — אותו חישוב כמו האוטובוסים, רק route_type 0.
 name: wayback-taxi
 on:
   push:
     branches: [claude/stoic-allen-3g21ru]
-    paths: ['.github/workflows/wayback-taxi.yml', 'tools/wayback_probe.py']
+    paths: ['.github/workflows/wayback-taxi.yml']
   workflow_dispatch:
 concurrency:
   group: wayback-taxi
@@ -11,17 +11,30 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           sparse-checkout: tools
-      - name: כלים
-        run: sudo apt-get install -y -qq poppler-utils >/dev/null
-      - name: חיפוש
-        run: python3 tools/wayback_probe.py
+      - name: חישוב
+        run: |
+          set -euo pipefail
+          pip install -q brotli
+          sed -i "s/^BUS_TYPES = {'3'}/BUS_TYPES = {'0'}/" tools/bus_reliability.py
+          grep -n "^BUS_TYPES" tools/bus_reliability.py
+          d=2026-11-26; B="https://openbus-stride-public.s3.eu-west-1.amazonaws.com"
+          curl -fsS -o gtfs.zip "$B/gtfs_archive/2026/11/26/israel-public-transportation.zip"
+          mkdir -p siri
+          python3 tools/bus_reliability.py --day "$d" --siri-list > list.txt
+          cut -d' ' -f2 list.txt | xargs -n1 dirname | sort -u | xargs mkdir -p
+          cat list.txt | xargs -P 16 -n 2 sh -c 'curl -fsS --retry 3 -o "$1" "https://openbus-stride-public.s3.eu-west-1.amazonaws.com/$0" || true'
+          echo "קבצי SIRI: $(find siri -name '*.br' | wc -l)"
+          mkdir -p /tmp/out
+          python3 tools/bus_reliability.py --day "$d" --gtfs gtfs.zip --siri siri --out /tmp/out --workers 4 --site . --no-rishui --dump-rides /tmp/out/rides.json || echo "exit $?"
+          ls -laR /tmp/out | head -30
       - uses: actions/upload-artifact@v4
         with:
-          name: taxi-tenders
-          path: out/
-          retention-days: 5
+          name: lr-reliability
+          path: /tmp/out/
+          retention-days: 3
