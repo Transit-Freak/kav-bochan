@@ -1,4 +1,4 @@
-# זמני (ענף ניסויים): הרצת מדד הרכבת הקלה מהענף claude/lightrail על כמה ימים, כפלט להורדה (בלי כתיבה למאגר).
+# זמני (ענף ניסויים, ריצה 2): הרצת מדד הרכבת הקלה מהענף claude/lightrail על כמה ימים, כפלט להורדה (בלי כתיבה למאגר).
 name: wayback-taxi
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
         env:
           RAIL_OPS: '21,22'
           OUTDIR: /tmp/out
-          FROM: '2026-11-18'
+          FROM: '2026-11-20'
           TO: '2026-11-27'
         run: python3 tools/rail_reliability.py
       - uses: actions/upload-artifact@v4
