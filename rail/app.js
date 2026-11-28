@@ -5,7 +5,7 @@
 
 const BUCKETS = ['בזמן (עד 5 דק׳)', 'איחור 5–10 דק׳', 'איחור 10–20 דק׳', 'איחור מעל 20 דק׳'];
 const T = Object.assign({data: 'data/', hero: 'board', tiles: 'dark', c: {}}, window.RAIL_THEME || {});
-// הרכבת הקלה (rail/light/, שלמה 28.11): אותו דף, נתונים אחרים — T.light ו-T.opName ממעטפת הדף
+// הרכבת הקלה (unreleased/light-rail/, שלמה 28.11): אותו דף, נתונים אחרים — T.light ו-T.opName ממעטפת הדף
 const OPN = T.opName || 'רכבת ישראל';
 const C = Object.assign({ok: '#3DD68C', warn: '#F6B93B', late: '#FB8A4B', bad: '#F26D6D', grid: '#24324A', axis: '#6B7D96', bg: '#0C131D', line: '#6CA8FF', accent: '#F6B93B', none: '#5B6C85', seg: '#F6B93B', dash: '#8FA1B6'}, T.c);
 const BCOL = [C.ok, C.warn, C.late, C.bad];

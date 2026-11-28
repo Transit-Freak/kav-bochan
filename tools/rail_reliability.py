@@ -48,7 +48,7 @@ INDEX = f'{OUTDIR}/index.json'
 STATIONS = f'{OUTDIR}/stations.json'
 STATE = f'{OUTDIR}/state.json'
 # המפעילים: '2' — רכבת ישראל (ברירת המחדל). הרכבות הקלות (שלמה 28.11): RAIL_OPS=21,22 — כפיר
-# (ירושלים, נכנס ל-SIRI הציבורי רק בערב 18.11; ייכנס לבד כשישדר) ותבל (גוש דן), עם OUTDIR=rail/light/data
+# (ירושלים, נכנס ל-SIRI הציבורי רק בערב 18.11; ייכנס לבד כשישדר) ותבל (גוש דן), עם OUTDIR=unreleased/light-rail/data
 OP = os.environ.get('RAIL_OPS', '2')
 OPS = set(OP.split(','))
 LIGHT = OPS != {'2'}

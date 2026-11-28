@@ -2,7 +2,7 @@ name: lightrail-reliability
 
 # מדד אמינות הרכבת הקלה (שלמה 28.11) — אותו חישוב כמו מדד הרכבת (tools/rail_reliability.py), למפעילים
 # 21 (כפיר, ירושלים) ו-22 (תבל, גוש דן). כפיר שידר ב-SIRI הציבורי רק בערב 18.11; כשיחזור לשדר — ייכנס לבד.
-# הפלט: rail/light/data (הדף rail/light/).
+# לא עלה לאתר (שלמה 28.11): הפלט ב-unreleased/light-rail/data, הדף unreleased/light-rail/.
 
 on:
   schedule:
@@ -43,7 +43,7 @@ concurrency:
 
 env:
   RAIL_OPS: '21,22'
-  OUTDIR: rail/light/data
+  OUTDIR: unreleased/light-rail/data
 
 jobs:
   run:
@@ -54,7 +54,7 @@ jobs:
         with:
           sparse-checkout: |
             /tools/
-            /rail/light/
+            /unreleased/light-rail/
           sparse-checkout-cone-mode: false
 
       - run: pip install -q brotli
@@ -74,9 +74,9 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A rail/light/data
+          git add -A unreleased/light-rail/data
           git diff --cached --quiet && { echo "אין שינוי"; exit 0; }
-          git commit -m "data: rail/light — מדד אמינות הרכבת הקלה"
+          git commit -m "data: unreleased/light-rail — מדד אמינות הרכבת הקלה"
           ok=
           for i in 1 2 3 4 5 6; do
             git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && { ok=1; break; }
@@ -90,7 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          REMAINING=$(python3 -c "import json,os; p='rail/light/data/state.json'; print(json.load(open(p)).get('remaining', 0) if os.path.exists(p) else 0)")
+          REMAINING=$(python3 -c "import json,os; p='unreleased/light-rail/data/state.json'; print(json.load(open(p)).get('remaining', 0) if os.path.exists(p) else 0)")
           echo "נותרו: $REMAINING ימים"
           if [ "$REMAINING" != "0" ]; then
             gh workflow run lightrail-reliability.yml --ref main -f from='${{ github.event.inputs.from }}' -f to='${{ github.event.inputs.to }}' \
