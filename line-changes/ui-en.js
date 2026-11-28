@@ -65,7 +65,7 @@
     'סימון נסיעות כפולות (×2)': 'Double trips mark (×2)', 'סימון נסיעות כפולות': 'Double trips mark', 'קווים עם אות (1 ו־1א)': 'Lines with a letter (1 and 1א)', 'קווים עם אות': 'Lines with a letter',
     'לוחות לשבוע של השינוי': 'Boards for the change week', 'שניהם': 'Both', 'רק הלו״ז החדש': 'New timetable only', 'הלו״ז הנוכחי': 'Current timetable',
     'שורה אחת': 'One row', 'כמו היום': 'As today', 'בנפרד': 'Separate', '1 ו־1א בשורות נפרדות': '1 and 1א in separate rows',
-    'בחירת תאריכים': 'Choose dates', 'סדר העמודות': 'Column order', 'סדר מקורי': 'Original order', 'הצעות': 'Suggestions', 'הצעה:': 'Suggestion:', 'יש בחירה': 'Dates chosen', 'תאריכים': 'Dates', 'לבטל את הבחירה': 'Clear the choice', 'נפרד': 'Separate',
+    'בחירת תאריכים': 'Choose dates', 'סדר העמודות': 'Column order', 'סדר מקורי': 'Original order', 'הצעות': 'Suggestions', 'הצעה:': 'Suggestion:', 'יש בחירה': 'Dates chosen', 'תאריכים': 'Dates', 'לבטל את הבחירה': 'Clear the choice', 'נפרד': 'Separate', 'כל השבוע': 'Whole week',
     
     'סדר הקווים': 'Line order', 'לפי סוג קו': 'By line type', 'לפי הסדר שהוספתם': 'In the order you added', 'לפי יעד': 'By destination', 'לפי מפעיל': 'By operator', 'לפי מספר קו': 'By line number', 'ידני': 'Manual',
     
@@ -132,7 +132,8 @@
     'במצב עריכה לוחצים על שורה, תא או כותרת — כדי למחוק, לשנות טקסט או לצבוע.': 'In edit mode, click a row, cell or title to delete it, change the text or colour it.',
     'במצב עריכה לוחצים על קו או על פס, ומזיזים עם ↑ ו-↓.': 'In edit mode, click a line or a band and move it with ↑ and ↓.',
     'הטקסט נוצר מהנתונים. ב"עריכת הטקסט" אפשר לשנות כל טקסט ולהוסיף תמונות — הן לא עולות לשום מקום.': 'The text is made from the data. In "Edit text" you can change any text and add images — they are not uploaded anywhere.',
-    'הלוח נבנה מהתאריכים המודגשים. לחיצה על תאריך מוציאה אותו. "נפרד" נותן לתאריך עמודה משלו. נקודה ליד תאריך — השעות בו שונות מאותו יום בשבוע האחר.': 'The board is built from the dates in bold. Click a date to leave it out. "Separate" gives the date its own column. A dot by a date — its times differ from the same weekday in the other week.',
+    'הלוח נבנה מהתאריכים המודגשים. "כל השבוע" בוחר שבוע שלם, ולחיצה על תאריך מוציאה אותו או מחזירה אותו. "נפרד" נותן לתאריך עמודה משלו.': 'The board is built from the dates in bold. "Whole week" picks a full week, and clicking a date leaves it out or brings it back. "Separate" gives the date its own column.',
+    'בתאריך הזה יש לו״ז שונה מהרגיל באותו יום בשבוע': 'This date has a different timetable from the usual for that weekday',
     'תחנה, קוד וכיוון': 'Stop, code and direction',
     '"לכיוון…"': '"Towards…"',
     'יום חול עם לו״ז שונה מקבל עמודה משלו': 'A weekday with a different timetable gets its own column',
@@ -177,7 +178,7 @@
     [/^(\d+) קווים עוצרים כאן$/, '$1 lines stop here'], [/^(\d+) קווים משתנים$/, '$1 lines change'], [/^\+ כל (\d+) הקווים ללוח אחד$/, '+ All $1 lines in one board'],
     [/^(\d+) תחנות מבוטלות$/, '$1 stops cancelled'], [/^(\d+) תחנות חדשות$/, '$1 new stops'], [/^(\d+) תחנות עוברות מקום$/, '$1 stops are relocated'],
     [/^(\d+) שמות בלי תרגום לאנגלית — יופיעו בעברית\.$/, '$1 names have no English translation and will appear in Hebrew.'],
-    [/^יש הצעות לימים מיוחדים \((\d+)\)$/, 'Suggestions for special days ($1)'], [/^להוציא את קו (\S+) מהמצגת$/, 'Remove line $1 from the slides'], [/^להעביר את (?:קו )?(.+) למעלה$/, function (m, x) { return 'Move ' + (UI[x] || x) + ' up'; }], [/^להעביר את (?:קו )?(.+) למטה$/, function (m, x) { return 'Move ' + (UI[x] || x) + ' down'; }], [/^קו (\S+)$/, 'Line $1'],
+    [/^יש הצעות לימים מיוחדים \((\d+)\)$/, 'Suggestions for special days ($1)'], [/^כל התאריכים שברישוי, עד (\S+?)( · יש בחירה)?$/, function (m, d, c) { return 'All dates in the schedule, until ' + d + (c ? ' · dates chosen' : ''); }], [/^כל השבוע שמתחיל ב-(\S+)$/, 'The whole week starting $1'], [/^להוציא את קו (\S+) מהמצגת$/, 'Remove line $1 from the slides'], [/^להעביר את (?:קו )?(.+) למעלה$/, function (m, x) { return 'Move ' + (UI[x] || x) + ' up'; }], [/^להעביר את (?:קו )?(.+) למטה$/, function (m, x) { return 'Move ' + (UI[x] || x) + ' down'; }], [/^קו (\S+)$/, 'Line $1'],
     [/^להקדים את העמודה (.+)$/, function (m, x) { return 'Move the ' + (UI[x] || x) + ' column earlier'; }], [/^לאחר את העמודה (.+)$/, function (m, x) { return 'Move the ' + (UI[x] || x) + ' column later'; }],
     [/^השם באנגלית: (.+)$/, 'English name: $1'], [/^עמודה נפרדת ל-(.+)$/, 'Separate column for $1'],
     [/^השלט ארוך — (\d+) עמודים\.$/, 'The sign is long — $1 pages.'], [/^לגרסה המקוצרת \((\d+) עמודים\)$/, 'Short version ($1 pages)'], [/^להציג את כל (\d+) העמודים$/, 'Show all $1 pages'], [/^השלט יוצא ארוך מדי, (\d+) עמודים\. הכנו גרסה מקוצרת של (\d+) עמודים\.$/, 'The sign is too long, $1 pages. We made a short version of $2 pages.'],
@@ -269,6 +270,9 @@
     var t = String(s), k = t.trim().replace(/\s+/g, ' ');
     if (!k || !/[א-ת→←]/.test(k)) return null;
     if (Object.prototype.hasOwnProperty.call(UI, k)) return t.replace(t.trim(), UI[k]);
+    // שמות החגים והצומות (בלוח השנה של בחירת התאריכים) — מאותה רשימה של הלוח באנגלית
+    var HOL = g.LCBoardEN && g.LCBoardEN.HOL;
+    if (HOL && Object.prototype.hasOwnProperty.call(HOL, k)) return t.replace(t.trim(), HOL[k]);
     // תבנית שהפונקציה שלה לא מצאה תרגום (מחזירה את הטקסט כמו שהוא) — ממשיכים לתבנית הבאה
     for (var i = 0, r; i < UIP.length; i++) if (UIP[i][0].test(k) && (r = k.replace(UIP[i][0], UIP[i][1])) !== k) return t.replace(t.trim(), r);
     // כמה חלקים עם " · " ביניהם (למשל בכרטיס "איזה שינוי?": סוג השינוי · הלוך וחזור · מהארכיון) — כל חלק בנפרד, רק כשלכולם יש תרגום

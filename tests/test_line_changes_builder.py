@@ -690,3 +690,16 @@ def test_lines_index_en_names(tmp_path, monkeypatch):
     nofeed = type('F', (), dict(agency={'3': 'אגד'}, routes={'r1': dict(line='1', ty='3', long='א-צפת<->ב-טבריה', ag='3')},
                                 pat_list={'p1': ['1']}, stops={'1': dict(city='צפת', street='', ll=(32.0, 34.8), code='1')}))()
     assert 'en' not in L.lines_index(nofeed, {'10001-1-#': {('p1', ''): dict(rid='r1', td=5)}})   # בלי תרגומים — בלי en
+
+
+def test_tts_all_dates_exceptions_and_holidays(tmp_path, monkeypatch):
+    """כל התאריכים שברישוי (שלמה 28.11): D — תאריך שבו הלו"ז שונה (8.12, בשבוע חנוכה — יציאה נוספת); end — היום שלפני סוף הקובץ;
+    hl — החגים בכל הטווח, כולל חנוכה (obs)"""
+    base, extra = [420, 480], [420, 480, 600]
+    ds = wk_days(D(2026, 11, 22), D(2026, 12, 31)) - {D(2026, 12, 8)}
+    sh, r = run_tts(tmp_path, monkeypatch, {'o': (ds, base), 'h': ({D(2026, 12, 8)}, extra)}, D(2026, 12, 31))
+    assert sh['end'] == '2026-12-30'
+    assert r['L'][r['D']['2026-12-08']] == extra
+    assert all(r['L'][i] != base for i in r['D'].values())   # רק תאריכים שבהם הלו"ז שונה
+    han = [h for h in sh['hl'] if h[2] == 'חנוכה']
+    assert len(han) == 8 and han[0][0] == '2026-12-05' and han[0][1] == 'obs'

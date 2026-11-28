@@ -103,6 +103,45 @@ def _year_holidays(y):
     return out
 
 
+def _observances(y):
+    """ימים שמסמנים בלוח השנה של הדף (שם בלבד — לא משנים את בחירת היום הרגיל): חנוכה, הצומות, יום השואה,
+    יום הזיכרון, ל"ג בעומר ויום ירושלים. סוג 'obs' (שלמה 28.11: "וודא שהאתר מכיר את כל התאריכים של החגים")"""
+    D = lambda m, d: to_date(y, m, d)  # noqa: E731
+    day = datetime.timedelta(days=1)
+    out = []
+    h0 = D(KISLEV, 25)
+    out += [(h0 + day * i, 'obs', 'חנוכה') for i in range(8)]
+
+    def fast(dt, name, back=False):
+        # צום שחל בשבת נדחה ליום ראשון; תענית אסתר — מוקדמת ליום חמישי
+        if dt.weekday() == 5:
+            dt = dt - 2 * day if back else dt + day
+        out.append((dt, 'obs', name))
+    fast(D(TISHREI, 3), 'צום גדליה')
+    fast(D(TEVET, 10), 'צום י׳ בטבת')
+    fast(D(last_month(y), 13), 'תענית אסתר', back=True)
+    fast(D(TAMMUZ, 17), 'צום י״ז בתמוז')
+    fast(D(AV, 9), 'תשעה באב')
+    # יום השואה: כ"ז בניסן; שישי → חמישי, ראשון → שני
+    sh = D(NISAN, 27)
+    if sh.weekday() == 4:
+        sh -= day
+    elif sh.weekday() == 6:
+        sh += day
+    out.append((sh, 'obs', 'יום השואה'))
+    out.append((D(IYAR, 18), 'obs', 'ל״ג בעומר'))
+    out.append((D(IYAR, 28), 'obs', 'יום ירושלים'))
+    return out
+
+
+def observances(d0, d1):
+    """הימים המסומנים (חנוכה, צומות, יום השואה, ל"ג בעומר, יום ירושלים) בין d0 ל-d1 → [(date, 'obs', שם)]"""
+    out = []
+    for y in range(heb_year(d0), heb_year(d1) + 2):
+        out += [h for h in _observances(y) if d0 <= h[0] <= d1]
+    return sorted(out)
+
+
 def heb_year(day):
     """השנה העברית שבה נמצא התאריך"""
     y = day.year + 3760
@@ -139,5 +178,6 @@ if __name__ == '__main__':
     assert to_date(5786, NISAN, 15) == datetime.date(2026, 4, 2), to_date(5786, NISAN, 15)
     assert to_date(5785, TISHREI, 1) == datetime.date(2024, 10, 3)
     assert to_date(5784, ADAR2, 14) == datetime.date(2024, 3, 24)   # פורים בשנה מעוברת
-    for h in holidays(datetime.date(2026, 9, 1), datetime.date(2027, 6, 30)):
+    assert observances(datetime.date(2026, 12, 1), datetime.date(2026, 12, 31))[0][0] == datetime.date(2026, 12, 5)   # חנוכה תשפ"ז
+    for h in sorted(holidays(datetime.date(2026, 9, 1), datetime.date(2027, 6, 30)) + observances(datetime.date(2026, 9, 1), datetime.date(2027, 6, 30))):
         print(h[0], h[1], label(h[1], h[2]))

@@ -636,7 +636,9 @@
             // לבחירת תאריכים בלוח (deck-board.js — bdDatePage): הלו"ז של כל יום בשבוע מ-r.w (wd) ומהשבוע שאחריו (wd1 — null כשזהה),
             // ו-l — מספר הקו בכיוון הזה, כשהוא שונה משאר הקו (1 / 1א באותו מק"ט)
             wd: r.w.map(function (i) { return [r.L[i] || [], A[i] || 0, N[i] || 0]; }),
-            wd1: r.w1 ? r.w1.map(function (i) { return i == null ? null : [r.L[i] || [], A[i] || 0, N[i] || 0]; }) : null, l: r.l || '' };
+            wd1: r.w1 ? r.w1.map(function (i) { return i == null ? null : [r.L[i] || [], A[i] || 0, N[i] || 0]; }) : null, l: r.l || '',
+            // כל התאריכים שברישוי (שלמה 28.11): D — {תאריך: [יציאות, חלופות, תגבורים]} לתאריכים שבהם הלו"ז שונה מ-wd/wd1
+            D: r.D ? Object.keys(r.D).reduce(function (o, iso) { var i = r.D[iso]; o[iso] = [r.L[i] || [], A[i] || 0, N[i] || 0]; return o; }, {}) : null };
         });
       };
       var all7 = function () { return true; };
@@ -654,7 +656,7 @@
       // מוצא ויעד: מהכיוונים בלו"ז (הנסיעות שמוצגות), לא מהשם של הקו ברשימה — שם שנלקח לפעמים מחלופה אחרת של הקו
       var dod = dirs.filter(function (d) { return d.od && d.od[0] && d.od[1] && d.days.some(function (x) { return x && x.length; }); }).map(function (d) { return d.od; })[0];
       return { id: 'tt-' + mk, kind: 'current', line: e.l, op: e.o, ag: e.a, makat: mk, od: dod ? dod.slice() : l ? [l.from, l.to] : (dirs[0] || {}).od || ['', ''],
-        eff: fe || sh.valid, valid: fe || sh.valid, fromEff: fe, tv: sh.valid, tvh: sh.hol || [], until: nx ? LC.addDays(nx, -1) : '', gen: sh.gen, feed: sh.feed, hol: (sh.hol || []).filter(function (h) { return !fe || h[0] >= fe; }), dirs: dirs, pre: pre, tot: { kind: 'current' } };
+        eff: fe || sh.valid, valid: fe || sh.valid, fromEff: fe, tv: sh.valid, tvh: sh.hol || [], tvEnd: sh.end || '', hl: sh.hl || [], until: nx ? LC.addDays(nx, -1) : '', gen: sh.gen, feed: sh.feed, hol: (sh.hol || []).filter(function (h) { return !fe || h[0] >= fe; }), dirs: dirs, pre: pre, tot: { kind: 'current' } };
     });
   }
   $('results').addEventListener('click', function (ev) {

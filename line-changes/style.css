@@ -520,6 +520,8 @@ details.group summary span{font-weight:600;color:var(--sub)}
 
 /* בחירת תאריכים בלוח: לוח שנה קטן (א׳–ש׳), כפתור לתאריך ו"נפרד" מתחתיו; הצעות — שורה של כפתורים */
 .bdg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:6px}
+.bdg.wk{grid-template-columns:auto repeat(7,minmax(0,1fr))}
+.bdg .bwk{min-height:100%;line-height:1.15;padding:2px 6px;width:3.4em;white-space:normal}
 .bdg .bdh{font:800 12px var(--f-body);color:var(--sub);text-align:center}
 .bdg .bdc{display:flex;flex-direction:column;gap:2px;min-width:0}
 .bdg .bdd{position:relative;background:var(--card);border:1.5px solid var(--line);border-radius:8px;padding:5px 0;font:700 13px var(--f-body);color:var(--fg);cursor:pointer;min-height:36px;line-height:1.1}
@@ -528,8 +530,12 @@ details.group summary span{font-weight:600;color:var(--sub)}
 .bdg .bdd[aria-pressed="false"]{opacity:.55;text-decoration:line-through}
 .bdg .bdd.na{opacity:.35;cursor:default}
 .bdg .bdd.dif::after{content:"";position:absolute;top:3px;inset-inline-start:4px;width:6px;height:6px;border-radius:50%;background:#d97706}
+.bdleg{display:flex;align-items:center;gap:6px;margin:6px 0 0;font:600 13px var(--f-body);color:var(--sub)}
+.bdleg[hidden]{display:none}
+.bdleg .bddot{flex:none;width:8px;height:8px;border-radius:50%;background:#d97706}
 .bdg .bds{background:none;border:1px solid var(--line);border-radius:6px;font:700 11px var(--f-body);color:var(--sub);padding:2px 0;cursor:pointer;min-height:22px}
 .bdg .bds[aria-pressed="true"]{background:var(--after);border-color:var(--after);color:#fff}
+html[lang="en"] .bdg .bds:not(.bwk){font-size:9.5px;letter-spacing:-.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bsug{display:flex;flex-direction:column;gap:6px}
 .bsug:empty{display:none}
 .bsug button{text-align:start;background:var(--card);border:1.5px dashed var(--after);border-radius:var(--r2);padding:7px 10px;font:700 13px var(--f-body);color:var(--fg);cursor:pointer;line-height:1.3}
