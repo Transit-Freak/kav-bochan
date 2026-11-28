@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'line-changes/**'
+      - 'tools/hebcal.py'
       - '!line-changes/data/**'
       - 'tools/line_changes.py'
       - 'tools/road_match.py'
@@ -46,7 +47,7 @@ jobs:
       - name: בדיקות יחידה — הבונה (פייתון)
         run: |
           python3 -m pip install -q pytest
-          python3 -m pytest -q tests/test_line_changes_units.py tests/test_line_changes_builder.py tools/test_line_changes_renamed.py tools/test_road_match.py
+          python3 -m pytest -q tests/test_line_changes_units.py tests/test_line_changes_builder.py tools/test_line_changes_renamed.py tools/test_road_match.py tests/test_hebcal_dates.py
 
       - uses: actions/setup-node@v4
         with:

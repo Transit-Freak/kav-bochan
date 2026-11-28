@@ -188,28 +188,44 @@
       A.$('bcwseg').querySelectorAll('[data-bcw]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-bcw') === (A.edits.bcw ? 'man' : 'auto') ? 'true' : 'false'); });
     }
   }
-  /* בחירת תאריכים (edits.bdays — {off: {תאריך: 1}, sep: {תאריך: 1}}): לוח שנה קטן של השבועיים שבנתונים, והצעות (חג, חנוכה, לו"ז חריג).
-     בהודעה על שינוי אין לו"ז לכל תאריך — רק ההצעות לחגים (hx) */
-  var DOW_L = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'], bsug = [];
+  /* בחירת תאריכים (edits.bdays — {off: {תאריך: 1}, sep: {תאריך: 1}}): לוח שנה של כל התאריכים שברישוי (שלמה 28.11), שורה לכל שבוע
+     עם "כל השבוע" — מוציא את כל שאר התאריכים, כך שהלוח נבנה מהשבוע הזה (למשל חנוכה). שם החג (גם חנוכה וצומות) בתוך התאריך.
+     ההצעות (חג, חנוכה, לו"ז חריג) ירדו — החגים כבר כתובים בלוח השנה. בהודעה על שינוי אין לו"ז לכל תאריך — רק ההצעות לחגים (hx) */
+  var DOW_L = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'], bsug = [], bdWeeks = [], bdAll = [];
   function daysUi(pages) {
     var ed = A.edOpts(formOf()), ds = LCDeck.boardDates(pages, ed);
-    bsug = LCDeck.boardSuggest(pages, ed);
+    bsug = ds.length ? [] : LCDeck.boardSuggest(pages, ed);
     var sel = A.edits.bdays || {}, any = Object.keys(sel.off || {}).length || Object.keys(sel.sep || {}).length;
     A.$('bdaysw').hidden = !ds.length && !bsug.length && !any;
-    // סגור עד שלוחצים; על הכותרת — כמה הצעות יש
-    A.$('bdhint').textContent = bsug.length ? 'יש הצעות לימים מיוחדים (' + bsug.length + ')' : any ? 'יש בחירה' : '';
+    var last = ds.length ? ds[ds.length - 1].iso.split('-') : null;
+    A.$('bdhint').textContent = bsug.length ? 'יש הצעות לימים מיוחדים (' + bsug.length + ')' : last ? 'כל התאריכים שברישוי, עד ' + +last[2] + '.' + +last[1] + (any ? ' · יש בחירה' : '') : any ? 'יש בחירה' : '';
     A.$('bsug').innerHTML = bsug.map(function (g, i) { return '<button type="button" data-bsg="' + i + '"><b>הצעה:</b>' + A.E(g.txt) + '</button>'; }).join('');
     A.$('bdgw').hidden = !ds.length;
     A.$('bdreset').hidden = !any;
     if (!ds.length) return;
-    var html = DOW_L.map(function (l) { return '<span class="bdh">' + l + '</span>'; }).join('');
-    for (var i = 0; i < ds[0].w; i++) html += '<span></span>';
-    html += ds.map(function (x) {
+    // השבועות (ראשון–שבת): התאריכים שיש להם לו"ז; "כל השבוע" לחוץ — כל התאריכים בשבוע בלוח וכל השאר בחוץ
+    bdAll = ds.filter(function (x) { return !x.na; }).map(function (x) { return x.iso; });
+    bdWeeks = [];
+    ds.forEach(function (x, i) { if (!i || x.w === 0) bdWeeks.push([]); bdWeeks[bdWeeks.length - 1].push(x); });
+    var wkOn = function (wk) {
+      var inW = {}; wk.forEach(function (x) { if (!x.na) inW[x.iso] = 1; });
+      return Object.keys(inW).length && wk.every(function (x) { return x.na || !x.off; }) && bdAll.every(function (iso) { return inW[iso] || (sel.off || {})[iso]; });
+    };
+    A.$('bdg').classList.add('wk');
+    var html = '<span class="bdh"></span>' + DOW_L.map(function (l) { return '<span class="bdh">' + l + '</span>'; }).join('');
+    var cell = function (x) {
       var p = x.iso.split('-'), dmT = +p[2] + '.' + +p[1];
       return '<span class="bdc"><button type="button" class="bdd' + (x.used ? ' used' : '') + (x.na ? ' na' : '') + (x.diff ? ' dif' : '') + '" data-bdd="' + x.iso + '" aria-pressed="' + (x.off ? 'false' : 'true') + '"' + (x.na ? ' disabled' : '') +
         ' aria-label="' + A.E(LC.wd(x.iso) + ' ' + dmT + (x.hol ? ', ' + x.hol : '') + (x.off ? ', לא בלוח' : x.used ? ', הלוח לפי התאריך הזה' : '') + (x.diff ? ', השעות שונות' : '')) + '">' + dmT + (x.hol ? '<small>' + A.E(x.hol) + '</small>' : '') + '</button>' +
         '<button type="button" class="bds" data-bds="' + x.iso + '" aria-pressed="' + (x.sep ? 'true' : 'false') + '"' + (x.na || x.off ? ' disabled' : '') + ' title="עמודה נפרדת לתאריך הזה" aria-label="עמודה נפרדת ל-' + dmT + '">נפרד</button></span>';
-    }).join('');
+    };
+    bdWeeks.forEach(function (wk, wi) {
+      var a = wk[0].iso.split('-'), on = wkOn(wk);
+      html += '<span class="bdc"><button type="button" class="bds bwk" data-bdw="' + wi + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (wk.every(function (x) { return x.na; }) ? ' disabled' : '') +
+        ' aria-label="' + A.E('כל השבוע שמתחיל ב-' + +a[2] + '.' + +a[1]) + '">' + 'כל השבוע' + '</button></span>';
+      for (var i = 0; i < wk[0].w; i++) html += '<span></span>';
+      html += wk.map(cell).join('');
+    });
     A.$('bdg').innerHTML = html;
   }
   /* סדר העמודות (edits.bcols — מזהי העמודות, LCDeck.boardColId): רשימה עם ↑↓, למעלה — הראשונה בלוח. עמודות "יום חול" מפוצלות —
@@ -376,9 +392,20 @@
       return;
     }
     // בחירת תאריכים: תאריך (בלוח / לא), "נפרד", הצעה, וביטול
-    var dd = ev.target.closest('[data-bdd],[data-bds],[data-bsg],#bdreset');
+    var dd = ev.target.closest('[data-bdd],[data-bds],[data-bsg],[data-bdw],#bdreset');
     if (dd) {
       if (dd.id === 'bdreset') A.edits.bdays = undefined;
+      else if (dd.hasAttribute('data-bdw')) {
+        // "כל השבוע": כל שאר התאריכים בחוץ (נפרד נשאר רק בשבוע הזה); לחיצה נוספת — בלי בחירה
+        var wk = bdWeeks[+dd.getAttribute('data-bdw')] || [], inW = {};
+        wk.forEach(function (x) { if (!x.na) inW[x.iso] = 1; });
+        if (dd.getAttribute('aria-pressed') === 'true') A.edits.bdays = undefined;
+        else {
+          var off = {}, sep = {}, os = (A.edits.bdays || {}).sep || {};
+          bdAll.forEach(function (iso) { if (!inW[iso]) off[iso] = 1; else if (os[iso]) sep[iso] = 1; });
+          A.edits.bdays = { off: off, sep: Object.keys(sep).length ? sep : undefined };
+        }
+      }
       else if (dd.hasAttribute('data-bdd')) { var iso = dd.getAttribute('data-bdd'), off = (A.edits.bdays || {}).off || {}; setDay('off', iso, !off[iso]); if (!off[iso]) setDay('sep', iso, false); }
       else if (dd.hasAttribute('data-bds')) { var iso2 = dd.getAttribute('data-bds'); setDay('sep', iso2, !((A.edits.bdays || {}).sep || {})[iso2]); }
       else { var g = bsug[+dd.getAttribute('data-bsg')]; if (!g) return; g.off.forEach(function (x) { setDay('off', x, true); setDay('sep', x, false); }); g.sep.forEach(function (x) { setDay('sep', x, true); setDay('off', x, false); }); }

@@ -1134,3 +1134,6 @@ body.editing .s-bd .bdt.bdel:focus{position:static;width:auto;height:auto;min-wi
 .s-one.en .side{right:auto;left:0;padding:30px 30px 34px 36px}
 .s-one.en .ohead{margin:-30px -30px 0 -36px;padding:24px 30px 20px 36px}
 .s-one.en .owhat ul{padding:0 0 0 20px}
+
+/* שם החג מתחת לשם העמודה בלוח (שלמה 28.11) */
+.s-bd .bd-t th .bd-hl{display:block;font-size:.78em;font-weight:600;opacity:.85;margin-top:1px}
