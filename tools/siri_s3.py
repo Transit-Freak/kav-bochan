@@ -107,6 +107,8 @@ def _keys_between(a, b):
 
 
 def _parse_locs(op):
+    ops = set(str(op).split(','))   # מפעיל אחד ('2') או כמה ('21,22' — הרכבות הקלות)
+
     def f(b):
         import brotli
         try:
@@ -117,7 +119,7 @@ def _parse_locs(op):
         for sd in j.get('Siri', {}).get('ServiceDelivery', {}).get('StopMonitoringDelivery') or []:
             for v in sd.get('MonitoredStopVisit') or []:
                 mj = v.get('MonitoredVehicleJourney') or {}
-                if (mj.get('OperatorRef') or '') != op:
+                if (mj.get('OperatorRef') or '') not in ops:
                     continue
                 loc = mj.get('VehicleLocation') or {}
                 fr = mj.get('FramedVehicleJourneyRef') or {}

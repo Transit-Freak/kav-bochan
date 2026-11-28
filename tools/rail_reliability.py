@@ -47,7 +47,12 @@ DAYS = f'{OUTDIR}/days'
 INDEX = f'{OUTDIR}/index.json'
 STATIONS = f'{OUTDIR}/stations.json'
 STATE = f'{OUTDIR}/state.json'
-OP = '2'            # רכבת ישראל
+# המפעילים: '2' — רכבת ישראל (ברירת המחדל). הרכבות הקלות (שלמה 28.11): RAIL_OPS=21,22 — כפיר
+# (ירושלים, נכנס ל-SIRI הציבורי רק בערב 18.11; ייכנס לבד כשישדר) ותבל (גוש דן), עם OUTDIR=unreleased/light-rail/data
+OP = os.environ.get('RAIL_OPS', '2')
+OPS = set(OP.split(','))
+LIGHT = OPS != {'2'}
+LR_CITY = {'21': 'ירושלים', '22': 'גוש דן'}
 PAGE = 10000
 # בלמים כלפי דאטאבוס (שלמה 04.09): בקשה אחת בכל פעם, המתנה קצרה בין בקשות,
 # ועצירה מיידית על שגיאת עומס (503/429) במקום ניסיונות חוזרים
@@ -197,7 +202,7 @@ def archive_schedule(d, start):
     url = gz.archive_url(d)
     m = gz.central_dir(url)
     h, rows = gz.member_rows(url, m, 'routes.txt')
-    routes = {r[h['route_id']]: r for r in rows if r[h['agency_id']].strip() == OP}
+    routes = {r[h['route_id']]: r for r in rows if r[h['agency_id']].strip() in OPS}
     rh = h
     h, rows = gz.member_rows(url, m, 'calendar.txt')
     ymd, wd = d.strftime('%Y%m%d'), ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'][d.weekday()]
@@ -219,6 +224,24 @@ def archive_schedule(d, start):
             stops[r[sh['stop_id']]] = (r[sh.get('stop_code', sh['stop_id'])], r[sh['stop_name']],
                                        float(r[sh['stop_lat']]), float(r[sh['stop_lon']]), cm.group(1) if cm else '')
 
+    # ברכבת הקלה לכל תחנה שני רציפים (מק"ט לכל כיוון) באותו שם — תחנה אחת בדף, לפי שם ועיר.
+    # המיקום בכל נסיעה נשאר של הרציף שלה; רק המק"ט מאוחד
+    canon = {}
+    if LIGHT:
+        for sid, sp in sorted(stops.items(), key=lambda kv: str(kv[1][0])):
+            k = (sp[1], sp[4])
+            canon.setdefault(k, sp[0])
+            stops[sid] = (canon[k],) + sp[1:]
+
+    def line_name(rid):
+        long = routes[rid][rh['route_long_name']]
+        if not LIGHT:
+            return long
+        # "גוש דן · קו 1 · תחנה מרכזית פתח תקווה<->הקוממיות" — אותו מספר קו קיים בשתי הערים
+        long = re.sub(r'-\d+#?$', '', long.strip())   # "…-בת ים-10" — קוד הכיוון והחלופה בסוף התיאור
+        city = LR_CITY.get(routes[rid][rh['agency_id']].strip(), '')
+        return f"{city} · קו {routes[rid][rh['route_short_name']].strip()} · {long}"
+
     def at(hms):
         hh, mm, ss = (int(x) for x in hms.strip().split(':'))
         return (start + datetime.timedelta(hours=hh, minutes=mm, seconds=ss)).isoformat()
@@ -238,7 +261,7 @@ def archive_schedule(d, start):
             out.append({'gtfs_ride_id': -(n + 1), 'stop_sequence': int(r[h['stop_sequence']]),
                         'arrival_time': at(r[h['arrival_time']]), 'departure_time': at(r[h['departure_time']]),
                         'gtfs_ride__start_time': first, 'gtfs_route__line_ref': int(rid),
-                        'gtfs_route__route_long_name': routes[rid][rh['route_long_name']],
+                        'gtfs_route__route_long_name': line_name(rid),
                         'gtfs_stop__code': int(sp[0]) if str(sp[0]).isdigit() else sp[0], 'gtfs_stop__name': sp[1],
                         'gtfs_stop__lat': sp[2], 'gtfs_stop__lon': sp[3], 'gtfs_stop__city': sp[4]})
     return out
@@ -259,6 +282,15 @@ def fetch_day_s3(d):
         raise ValueError('אין נסיעות רכבת בקובץ ה-GTFS של היום בארכיון — ננסה שוב בריצה הבאה')
     locs = siri_s3.vehicle_locations(OP, start, end)
     log(f'  שידורים: {len(locs)} ({elapsed_min():.1f} דק׳)')
+    if LIGHT:
+        # קו שלא שידר כלל באותו יום (כפיר מאז 19.11, קו 2 של תבל) — לא "רכבות בלי שידור" אלא קו שאין
+        # לו זמן אמת בכלל; בלעדיו הוא היה נספר כמחצית מהנסיעות. כשיתחיל לשדר — ייכנס לבד
+        live = {l.get('siri_route__line_ref') for l in locs}
+        n0 = len({s.get('gtfs_route__line_ref') for s in stops})
+        stops = [s for s in stops if s.get('gtfs_route__line_ref') in live]
+        log(f'  קווים עם שידורים: {len({s.get("gtfs_route__line_ref") for s in stops})} מתוך {n0}')
+        if not stops:
+            raise ValueError('אף קו של הרכבת הקלה לא שידר ביום הזה')
     return start, stops, locs
 
 
