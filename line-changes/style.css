@@ -530,6 +530,9 @@ details.group summary span{font-weight:600;color:var(--sub)}
 .bdg .bdd[aria-pressed="false"]{opacity:.55;text-decoration:line-through}
 .bdg .bdd.na{opacity:.35;cursor:default}
 .bdg .bdd.dif::after{content:"";position:absolute;top:3px;inset-inline-start:4px;width:6px;height:6px;border-radius:50%;background:#d97706}
+.bdleg{display:flex;align-items:center;gap:6px;margin:6px 0 0;font:600 13px var(--f-body);color:var(--sub)}
+.bdleg[hidden]{display:none}
+.bdleg .bddot{flex:none;width:8px;height:8px;border-radius:50%;background:#d97706}
 .bdg .bds{background:none;border:1px solid var(--line);border-radius:6px;font:700 11px var(--f-body);color:var(--sub);padding:2px 0;cursor:pointer;min-height:22px}
 .bdg .bds[aria-pressed="true"]{background:var(--after);border-color:var(--after);color:#fff}
 .bsug{display:flex;flex-direction:column;gap:6px}
