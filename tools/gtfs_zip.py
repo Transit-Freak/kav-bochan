@@ -127,6 +127,7 @@ def stream_member(url, members, name, cb):
 # גם נכתב ללוג (ובריצה ב-GitHub Actions — כאזהרה בסיכום הריצה), כדי שקובץ פגום של המשרד לא יעבור בשקט.
 STATS = {}
 MEND_MAX = 8   # כמה שורות לכל היותר מחברים לרשומה אחת
+CASES_MAX = 20   # כמה מקרים (שורות גולמיות) נשמרים לכל קובץ
 
 
 def member_rows(url, members, name):
@@ -210,7 +211,13 @@ def _mend(rd, n, name='?', hdr=()):
     העמודות: החלק הראשון של כל שורה ממשיך את השדה הפתוח, ושאר החלקים הם השדות הבאים. השדה שחובר נשאר עם הטקסט
     שלו פעם אחת, והרשומה צריכה להיות הגיונית (_plausible). שורה קצרה שאי אפשר להשלים כך (אחריה שורה תקינה, יותר מדי עמודות, או סוף הקובץ) — נפסלת ונספרת,
     והשורה שאחריה נקראת כרגיל. שורה תקינה לא משתנה אף פעם."""
-    st = {'mended': 0, 'dropped': 0, 'long': 0, 'ex': ''}
+    # cases — המקרים עצמם (עד CASES_MAX לכל קובץ): סוג, צורה (מספר השדות בכל שורה) והשורות הגולמיות; gtfs_health.py
+    # שומר אותם ביומן ומזהה צורה שלא ראינו
+    st = {'mended': 0, 'dropped': 0, 'long': 0, 'ex': '', 'cases': []}
+
+    def case(kind, raw):
+        if len(st['cases']) < CASES_MAX:
+            st['cases'].append({'kind': kind, 'sig': [len(x) for x in raw], 'raw': [','.join(x) for x in raw]})
 
     def join(parts):
         # רק חלק שחוזר בדיוק (השם נכתב שוב בשורה הבאה) — פעם אחת. חלק שכלול בחלק אחר נשאר: הוא עשוי להיות טקסט
@@ -224,6 +231,7 @@ def _mend(rd, n, name='?', hdr=()):
 
     def drop(rows):
         st['dropped'] += len(rows)
+        case('dropped', rows)
         if not st['ex']:
             st['ex'] = ','.join(rows[0])[:60]
 
@@ -245,6 +253,7 @@ def _mend(rd, n, name='?', hdr=()):
                 if len(f) == n:
                     if _plausible(f, hdr):
                         st['mended'] += 1
+                        case('mended', raw + [r])
                         yield f
                     else:
                         drop(raw + [r])
@@ -255,7 +264,9 @@ def _mend(rd, n, name='?', hdr=()):
             drop(raw)   # לא משלים — הרשומה הקודמת נפסלת, והשורה הזו נבדקת לבד
             acc = None
         if len(r) >= n:
-            st['long'] += len(r) > n
+            if len(r) > n:
+                st['long'] += 1
+                case('long', [r])
             yield r
         else:
             acc = (r, [r[-1]], [r])
