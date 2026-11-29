@@ -7,6 +7,7 @@
 """
 import csv
 import io
+import re
 import os
 import struct
 import sys
@@ -122,13 +123,156 @@ def stream_member(url, members, name, cb):
         cb(d.flush())
 
 
+# שורות שתוקנו או נפסלו בקריאה האחרונה של כל קובץ — {שם קובץ: {'mended', 'dropped', 'long'}}.
+# גם נכתב ללוג (ובריצה ב-GitHub Actions — כאזהרה בסיכום הריצה), כדי שקובץ פגום של המשרד לא יעבור בשקט.
+STATS = {}
+MEND_MAX = 8   # כמה שורות לכל היותר מחברים לרשומה אחת
+CASES_MAX = 20   # כמה מקרים (שורות גולמיות) נשמרים לכל קובץ
+
+
 def member_rows(url, members, name):
     """קובץ קטן (routes/trips/stops/calendar): כותרת → אינדקס, ושורות."""
     buf = io.BytesIO()
     stream_member(url, members, name, buf.write)
     rd = csv.reader(io.StringIO(buf.getvalue().decode('utf-8-sig')))
     hdr = next(rd)
-    return {h.strip(): i for i, h in enumerate(hdr)}, rd
+    return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr), name, hdr)
+
+
+def rows(src, name='?'):
+    """קורא משותף לקובץ GTFS מכל מקור: אובייקט קובץ טקסט (open / io.TextIOWrapper על איבר ב-zip), מחרוזת, או bytes.
+    מחזיר (כותרת → אינדקס, שורות) — כמו member_rows: אותו תיקון לשורות שבורות, אותה ספירה (STATS) ואזהרה.
+    name — שם הקובץ (stops.txt...), לדיווח."""
+    if isinstance(src, bytes):
+        src = src.decode('utf-8-sig')
+    if isinstance(src, str):
+        src = io.StringIO(src.lstrip('\ufeff'))
+    rd = csv.reader(src)
+    hdr = next(rd, None) or []
+    if hdr:
+        hdr[0] = hdr[0].lstrip('\ufeff')
+    return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr), name, hdr)
+
+
+def dict_rows(src, name='?'):
+    """כמו csv.DictReader, דרך הקורא המשותף: מילון לכל שורה (מפתחות — שמות העמודות בכותרת, בלי רווחים).
+    שורה ארוכה מהכותרת — העמודות העודפות לא נכנסות, כמו ב-DictReader (שם הן תחת None)."""
+    h, rd = rows(src, name)
+    keys = sorted(h, key=h.get)
+    for r in rd:
+        yield dict(zip(keys, r))
+
+
+def _report(name, st):
+    STATS[name] = st
+    if st['mended'] or st['dropped'] or st['long']:
+        msg = (f'GTFS {name}: {st["mended"]} רשומות שבורות תוקנו, {st["dropped"]} שורות נפסלו, '
+               f'{st["long"]} שורות עם יותר עמודות מהכותרת' + (f' (לדוגמה: {st["ex"]})' if st['ex'] else ''))
+        print(('::warning::' if os.environ.get('GITHUB_ACTIONS') else '  אזהרה: ') + msg, file=sys.stderr, flush=True)
+
+
+# עמודות שאפשר לבדוק בהן שרשומה שחוברה הגיונית (קואורדינטות — מספר; תאריך — 8 ספרות; קוד קטן — ספרות)
+_NUM = {'stop_lat', 'stop_lon', 'shape_pt_lat', 'shape_pt_lon', 'shape_dist_traveled'}
+_SMALL = {'location_type', 'route_type', 'direction_id', 'wheelchair_boarding', 'exception_type',
+          'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'}
+
+
+def _shape(x):
+    return re.sub(r'[0-9]+', '9', re.sub(r'[A-Za-z]+', 'a', x))
+
+
+def _new_rec(x, first):
+    """x (תחילת השורה הבאה) נראה כמו מזהה של רשומה חדשה: לא ריק, בלי רווחים, עם ספרה, ובאותה צורה כמו המזהה
+    של הרשומה הפתוחה (first)"""
+    x = x.strip()
+    return bool(x) and ' ' not in x and any(c.isdigit() for c in x) and _shape(x) == _shape(first.strip())
+
+
+def _plausible(f, hdr):
+    for h, v in zip(hdr, f):
+        h, v = h.strip(), v.strip()
+        if not v:
+            continue
+        try:
+            if h in _NUM:
+                float(v)
+            elif h in _SMALL and not v.isdigit():
+                return False
+            elif h.endswith('_date') and not (len(v) == 8 and v.isdigit()):
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def _mend(rd, n, name='?', hdr=()):
+    """רשומה שנשברה באמצע שדה — ירידת שורה בתוך שדה בלי מרכאות (בקובץ של משרד התחבורה מ-28.11.2026, תחנה 6158
+    "גבעת התחמושת (צפון)": השם חוזר בכמה שורות נפרדות). מחברים חלקים רק כשהם משלימים יחד בדיוק את מספר
+    העמודות: החלק הראשון של כל שורה ממשיך את השדה הפתוח, ושאר החלקים הם השדות הבאים. השדה שחובר נשאר עם הטקסט
+    שלו פעם אחת, והרשומה צריכה להיות הגיונית (_plausible). שורה קצרה שאי אפשר להשלים כך (אחריה שורה תקינה, יותר מדי עמודות, או סוף הקובץ) — נפסלת ונספרת,
+    והשורה שאחריה נקראת כרגיל. שורה תקינה לא משתנה אף פעם."""
+    # cases — המקרים עצמם (עד CASES_MAX לכל קובץ): סוג, צורה (מספר השדות בכל שורה) והשורות הגולמיות; gtfs_health.py
+    # שומר אותם ביומן ומזהה צורה שלא ראינו
+    st = {'mended': 0, 'dropped': 0, 'long': 0, 'ex': '', 'cases': []}
+
+    def case(kind, raw):
+        if len(st['cases']) < CASES_MAX:
+            st['cases'].append({'kind': kind, 'sig': [len(x) for x in raw], 'raw': [','.join(x) for x in raw]})
+
+    def join(parts):
+        # רק חלק שחוזר בדיוק (השם נכתב שוב בשורה הבאה) — פעם אחת. חלק שכלול בחלק אחר נשאר: הוא עשוי להיות טקסט
+        # אמיתי ("א" ו"באר שבע")
+        seen = []
+        for x in parts:
+            x = x.strip()
+            if x and x not in seen:
+                seen.append(x)
+        return ' '.join(seen)
+
+    def drop(rows):
+        st['dropped'] += len(rows)
+        case('dropped', rows)
+        if not st['ex']:
+            st['ex'] = ','.join(rows[0])[:60]
+
+    acc = None   # (השדות שנאספו, החלקים של השדה הפתוח, השורות הגולמיות)
+    for r in rd:
+        if not r:
+            continue
+        if acc is not None:
+            f, parts, raw = acc
+            # שורה מלאה היא רשומה בפני עצמה, לא המשך — אלא אם השדה הראשון שלה ריק (השבירה הייתה בשדה הראשון, ממש לפני
+            # הפסיק; כך ב-translations.txt של 28.11). שורה שמתחילה במזהה באותה צורה כמו המזהה של הרשומה
+            # (35135 / 585757608_291126) — רשומה חדשה (קטועה), לא המשך של שם
+            if ((len(r) < n or not r[0].strip()) and len(f) + len(r) - 1 <= n and len(raw) < MEND_MAX
+                    and not _new_rec(r[0], raw[0][0])):
+                parts = parts + [r[0]]
+                f = f[:-1] + [join(parts)] + r[1:]
+                if len(r) > 1:
+                    parts = [f[-1]]
+                if len(f) == n:
+                    if _plausible(f, hdr):
+                        st['mended'] += 1
+                        case('mended', raw + [r])
+                        yield f
+                    else:
+                        drop(raw + [r])
+                    acc = None
+                else:
+                    acc = (f, parts, raw + [r])
+                continue
+            drop(raw)   # לא משלים — הרשומה הקודמת נפסלת, והשורה הזו נבדקת לבד
+            acc = None
+        if len(r) >= n:
+            if len(r) > n:
+                st['long'] += 1
+                case('long', [r])
+            yield r
+        else:
+            acc = (r, [r[-1]], [r])
+    if acc is not None:
+        drop(acc[2])
+    _report(name, st)
 
 
 def member_lines(url, members, name, keep):

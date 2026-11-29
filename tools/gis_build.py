@@ -24,6 +24,9 @@ import sys
 import zipfile
 from collections import Counter, defaultdict
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'gis', 'data', 'own')
 TT = os.path.join(OUT, 'tt')
@@ -171,7 +174,7 @@ class Gtfs:
         else:
             f = open(os.path.join(self.dir, name), encoding='utf-8-sig', newline='')
         with f:
-            yield from csv.DictReader(f)
+            yield from gtfs_zip.dict_rows(f, name)   # הקורא המשותף — מתקן רשומה שבורה או פוסל אותה
 
 
 def city_of(desc):

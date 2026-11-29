@@ -7,9 +7,10 @@
 # העיקרון המרכזי (בקשת המשתמש): להבדיל בין תחנה שבאמת בתוך הפארק לתחנת
 # צומת/כניסה — השיוך גאומטרי (בתוך הפוליגון / עד 150מ' / עד 450מ'), ושמות
 # צומת/מחלף/כביש לעולם לא נספרים כ"בתוך".
-import csv, json, math, os, re, datetime, time, urllib.request, sys
+import json, math, os, re, datetime, time, urllib.request, sys
 from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip   # קורא GTFS משותף — מתקן שורות שבורות
 from zone_type import classify as _classify_zone   # תיוג סוג + סינון לא-מקום-עבודה
 
 RAW = os.environ.get('PARKS_RAW', 'parks-raw.json')
@@ -605,7 +606,7 @@ def city_of(desc):
 
 stop_hits = defaultdict(list)   # stop_id -> [(park_idx, tier, dist_m)]
 stop_info = {}                  # stop_id -> (name, code, la, lo, city)
-for r in csv.DictReader(open(STOPS, encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(STOPS, encoding='utf-8-sig'), 'stops.txt'):
     if r.get('location_type', '0') not in ('', '0'):
         continue
     try:
@@ -642,7 +643,7 @@ for _i, _dn in enumerate(('monday', 'tuesday', 'wednesday', 'thursday',
     _wd_target[_dn] = today + datetime.timedelta(days=(_i - today.weekday()) % 7)
 svc_days = {}
 if os.path.exists(CAL):
-    for r in csv.DictReader(open(CAL, encoding='utf-8-sig')):
+    for r in gtfs_zip.dict_rows(open(CAL, encoding='utf-8-sig'), 'calendar.txt'):
         try:
             d1 = datetime.datetime.strptime(r['start_date'], '%Y%m%d').date()
             d2 = datetime.datetime.strptime(r['end_date'], '%Y%m%d').date()
@@ -656,11 +657,11 @@ if os.path.exists(CAL):
 
 # ---- קווים ----
 trip_meta = {}   # trip_id -> (route_id, service_id)
-for r in csv.DictReader(open(TRIPS, encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(TRIPS, encoding='utf-8-sig'), 'trips.txt'):
     trip_meta[r['trip_id']] = (r['route_id'], r.get('service_id', ''))
 route_meta = {}
 heavy_rail = set()   # רכבת כבדה מוחרגת מהאתר; רכבת קלה נשארת
-for r in csv.DictReader(open(ROUTES, encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(ROUTES, encoding='utf-8-sig'), 'routes.txt'):
     if r.get('route_type') == '2':
         heavy_rail.add(r['route_id'])
         continue
@@ -675,7 +676,7 @@ for r in csv.DictReader(open(ROUTES, encoding='utf-8-sig')):
 deps = defaultdict(list)   # (stop_id, route_id, daygroup) -> [minutes]
 DAYGROUPS = (('wd', 'tuesday'), ('fr', 'friday'), ('sa', 'saturday'))
 seen_active = set()
-for r in csv.DictReader(open(STOPTIMES, encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(STOPTIMES, encoding='utf-8-sig'), 'stop_times.txt'):
     sid = r.get('stop_id')
     if sid not in stop_hits:
         continue
@@ -1459,7 +1460,7 @@ if out_i >= 100 and _with_lines < out_i * 0.4:
 # ש-decPoly שבאתר כבר יודע לפענח). קובץ זעיר לכל קו, נטען רק בלחיצה.
 if used_rids and os.path.exists(SHAPES):
     rid_shape_votes = defaultdict(lambda: defaultdict(int))
-    for r in csv.DictReader(open(TRIPS, encoding='utf-8-sig')):
+    for r in gtfs_zip.dict_rows(open(TRIPS, encoding='utf-8-sig'), 'trips.txt'):
         rid = r['route_id']
         if rid in used_rids and r.get('shape_id'):
             rid_shape_votes[rid][r['shape_id']] += 1
@@ -1468,7 +1469,7 @@ if used_rids and os.path.exists(SHAPES):
     pts_by_shape = defaultdict(list)
     MIN_D = 0.0005   # ~50 מ' — דילול תוך-כדי קריאה; החלק מספיק לתצוגת מסלול
     _last = {}
-    for r in csv.DictReader(open(SHAPES, encoding='utf-8-sig')):
+    for r in gtfs_zip.dict_rows(open(SHAPES, encoding='utf-8-sig'), 'shapes.txt'):
         sid = r.get('shape_id')
         if sid not in need:
             continue

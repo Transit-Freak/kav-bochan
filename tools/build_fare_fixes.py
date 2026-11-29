@@ -11,11 +11,13 @@
 #           המלא קטן ונכנס כולו
 # רץ בריצת update-weekly אחרי הורדת ה-GTFS. קלט (env):
 #   FARE_RULES, FARE_ATTRS, STOPS_TXT, ROUTES_TXT, GEN_DATE, OUT
-import csv
 import json
 import math
 import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
 
 FARE_RULES = os.environ.get('FARE_RULES', 'fare_rules.txt')
 FARE_ATTRS = os.environ.get('FARE_ATTRS', 'fare_attributes.txt')
@@ -64,8 +66,7 @@ def zone_for(km):
 
 
 def rows(path):
-    rd = csv.reader(open(path, encoding='utf-8-sig'))
-    head = {h.strip(): i for i, h in enumerate(next(rd))}
+    head, rd = gtfs_zip.rows(open(path, encoding='utf-8-sig'), os.path.basename(path))
     for r in rd:
         yield head, r
 

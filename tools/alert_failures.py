@@ -41,6 +41,9 @@ WATCHED = {
     'update-monthly': 'רענון חודשי של התחנות',
     'pages-deploy': 'פרסום האתר',
     'alerts': 'הקו המודיע — שינויי השירות הזמניים',
+    # לא היה ברשימה, ולכן הבנייה נפלה ב-28–29.11 בלי שאיש ידע (שלמה 29.11)
+    'line-changes': 'מצגת לשינוי בקו — הבנייה הלילית',
+    'gtfs-health': 'בדיקת קובץ ה-GTFS היומי',
 }
 
 # (pattern in the log, explanation). The first match wins, so specific causes come first.
@@ -311,6 +314,31 @@ def on_stale():
             resolve(title, '✅ הנתונים מעודכנים שוב.')
 
 
+def gtfs_health_rows(today, path='line-history/data/gtfs-health.json'):
+    """שורות לסיכום מהבדיקה היומית של קובץ ה-GTFS (tools/gtfs_health.py): צורה חדשה של שורות שבורות ביומיים
+    האחרונים (עם דוגמה), או בדיקה שלא רצה כמה ימים."""
+    try:
+        days = json.load(open(path, encoding='utf-8')).get('days', [])
+    except (OSError, ValueError):
+        days = []
+    rows = []
+    last = days[-1]['d'] if days else ''
+    if last < (today - datetime.timedelta(days=3)).isoformat():
+        rows.append('- **בדיקת קובץ ה-GTFS היומי** — ' + (f"הבדיקה האחרונה היא מ-{datetime.date.fromisoformat(last).strftime('%d.%m')}." if last else 'אין עדיין יומן בדיקות.'))
+    since = (today - datetime.timedelta(days=2)).isoformat()
+    for e in days:
+        if e['d'] < since or e.get('status') != 'new':
+            continue
+        d = datetime.date.fromisoformat(e['d']).strftime('%d.%m')
+        what = ' · '.join(f"{n}: {f['mended']} תוקנו, {f['dropped']} נפסלו, {f['long']} ארוכות מדי"
+                          for n, f in e.get('files', {}).items())
+        ex = next((c for c in e.get('cases', []) if f"{c['file']} · {c['kind']}" in ' | '.join(e.get('new', []))), None)
+        sample = (' דוגמה (' + ex['file'] + '): `' + ' ⏎ '.join(ex['raw'])[:200] + '`') if ex else ''
+        rows.append(f"- **קובץ ה-GTFS של משרד התחבורה מ-{d}** — יש בו שורות שבורות בצורה שלא ראינו. {what}.{sample} "
+                    "האתר ממשיך לעבוד (הרשומות תוקנו או נפסלו), אבל כדאי לבדוק שהתיקון נכון.")
+    return rows
+
+
 DIGEST = '📋 סיכום תקלות היום'
 
 
@@ -341,6 +369,7 @@ def on_digest():
                     f"{why} [לריצה]({last['html_url']})")
     stale = [(t.replace('⚠️ לא מתעדכן: ', ''), p) for t, p in stale_checks(datetime.date.today()) if p]
     rows += [f"- **{t}** — {p}" for t, p in stale]
+    rows += gtfs_health_rows(datetime.date.today())
     for issue in api('issues?state=open&per_page=100'):
         if 'pull_request' in issue:
             continue

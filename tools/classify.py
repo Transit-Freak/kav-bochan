@@ -4,7 +4,9 @@
 #   STOPS=stops.txt  POI=poi.json  ROADS=roads.json  ACTIVE=active_stops.txt
 #   PREV=<data.json קודם> — אם קיים, מעתיק ממנו זמני-הליכה (rt) כדי לא לאבד אותם בריצה שבועית
 #   OUT=next-station/data.json
-import csv, re, json, math, time, os, datetime, hashlib
+import re, json, math, time, os, sys, datetime, hashlib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip   # קורא GTFS משותף — מתקן שורות שבורות
 t0=time.time()
 STOPS=os.environ.get('STOPS','stops.txt'); POI=os.environ.get('POI','poi.json')
 ROADS=os.environ.get('ROADS','roads.json'); ACTIVE_PATH=os.environ.get('ACTIVE','active_stops.txt')
@@ -273,8 +275,7 @@ def road_near(la,lo,name,rad=150):
     if len(pts)<2: pts=[[round(npt[0],5),round(npt[1],5)]]
     return {'n':RD[ri]['n'],'d':round(d),'pt':[round(npt[0],5),round(npt[1],5)],'g':pts}
 print('indexes built %.1fs'%(time.time()-t0))
-rows=list(csv.reader(open(STOPS,encoding='utf-8-sig')))
-ix={h:i for i,h in enumerate(rows[0])}
+ix,rows=gtfs_zip.rows(open(STOPS,encoding='utf-8-sig'),'stops.txt'); rows=list(rows)   # בלי שורת הכותרת
 SN,SD,SC,LA,LO,SI=ix['stop_name'],ix['stop_desc'],ix['stop_code'],ix['stop_lat'],ix['stop_lon'],ix['stop_id']
 ACTIVE=None
 if os.path.exists(ACTIVE_PATH):
@@ -303,7 +304,7 @@ def seg_diff(a,b):
     sa,sb=strip_seg(a),strip_seg(b)
     return (sa!=a or sb!=b) and nl(sa)==nl(sb)
 _grp=defaultdict(list)
-for r in rows[1:]:
+for r in rows:
     if len(r)<=SD: continue
     nm=r[SN]; stt=street(r[SD]); cc=city(r[SD])
     if not stt or re.fullmatch(r'[\d ]+',stt) or not cc: continue
@@ -327,7 +328,7 @@ suspects=[]; closer_cands=[]
 EXIST=defaultdict(set)  # שמות-תחנות קיימים לכל עיר — לבדיקת התנגשות שמות מוצעים
 CURINFO={}  # code -> (name, street) נוכחיים — לזיהוי תיקונים אמיתיים מול הריצה הקודמת
 CURCITY={}  # code -> עיר — לתצוגת יומן שינויי-השם
-for r in rows[1:]:
+for r in rows:
     if len(r)<=SD: continue
     name,desc,code=r[SN],r[SD],r[SC]; st=street(desc); c=city(desc)
     CURINFO[code]=(name,st)

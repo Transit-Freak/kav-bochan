@@ -25,9 +25,13 @@ gtfs-slices ב-GitHub (מחוץ להיסטוריה של git), 8 ימים אחר�
 import argparse
 import csv
 import datetime
+import io
 import os
 import sys
 import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
 
 WD = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
@@ -68,6 +72,39 @@ def _fields(ln):
     return ln.split(b',')
 
 
+def _line(r):
+    """שורת CSV (bytes) משדות. שורה בלי פסיק, ירידת שורה או מרכאות בתחילת שדה — בדיוק כמו בקובץ המקורי (גם מרכאות
+    באמצע שם, למשל מסוף י"א, נשארות כמו שהן); אחרת — כתיבת CSV, עם מרכאות רק כשצריך."""
+    if not any(',' in x or '\n' in x or '\r' in x or x.startswith('"') for x in r):
+        return ','.join(r).encode()
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator='').writerow(r)
+    return buf.getvalue().encode()
+
+
+def _parsed(z, name):
+    """קובץ קטן עם טקסט חופשי — דרך הקורא המשותף (gtfs_zip), שמתקן רשומה שבורה (ירידת שורה בתוך שם) או פוסל אותה.
+    מחזיר (שורת הכותרת הגולמית, כותרת→אינדקס, [(שורה לכתיבה, שדות bytes)])."""
+    with z.open(name) as f:
+        raw_h = f.readline().rstrip(b'\r\n')
+    with z.open(name) as f:
+        h, rd = gtfs_zip.rows(io.TextIOWrapper(f, 'utf-8-sig', newline=''), name)
+        return raw_h, h, [(_line(r), [x.encode() for x in r]) for r in rd]
+
+
+def _pick(tbl, col, keep, out=None):
+    """השורות של טבלה מ-_parsed שהעמודה col שלהן ב-keep (קבוצת bytes)."""
+    _, h, rows = tbl
+    i = h[col]
+    res = []
+    for ln, f in rows:
+        if i < len(f) and f[i] in keep:
+            res.append(ln)
+            if out is not None:
+                out(f, h)
+    return res
+
+
 def _filter(z, name, col, keep, out=None, sink=None):
     """שורות האיבר שהעמודה col שלהן ב-keep (קבוצת bytes). מחזיר (שורת כותרת, שורות, כותרת→אינדקס).
     עם sink (קובץ פתוח לכתיבה) — השורות נכתבות אליו מיד ולא נשמרות בזיכרון (stop_times)."""
@@ -99,23 +136,15 @@ def active_services(z, days):
     names = set(z.namelist())
     act = {}
     if 'calendar.txt' in names:
-        it = _lines(z, 'calendar.txt')
-        h = _header(next(it))
-        for ln in it:
-            if not ln.strip():
-                continue
-            f = _fields(ln)
+        _, h, rows = _parsed(z, 'calendar.txt')
+        for _, f in rows:
             s = datetime.datetime.strptime(f[h['start_date']].decode(), '%Y%m%d').date()
             e = datetime.datetime.strptime(f[h['end_date']].decode(), '%Y%m%d').date()
             ds = {d for d in days if s <= d <= e and f[h[WD[d.weekday()]]] == b'1'}
             act[f[h['service_id']]] = ds
     if 'calendar_dates.txt' in names:
-        it = _lines(z, 'calendar_dates.txt')
-        h = _header(next(it))
-        for ln in it:
-            if not ln.strip():
-                continue
-            f = _fields(ln)
+        _, h, rows = _parsed(z, 'calendar_dates.txt')
+        for _, f in rows:
             d = datetime.datetime.strptime(f[h['date']].decode(), '%Y%m%d').date()
             if d not in days:
                 continue
@@ -151,15 +180,10 @@ def make_slice(src, dst, day):
         act = active_services(z, {day, nxt})
         svcs = {sv for sv, ds in act.items() if day in ds}
         night_svcs = {sv for sv, ds in act.items() if nxt in ds and day not in ds}
-        it = _lines(z, 'trips.txt')
-        trips_h = next(it)
-        th = _header(trips_h)
+        trips_h, th, all_trips = _parsed(z, 'trips.txt')
         trips = []          # (שורה, שדות) לפי הסדר בקובץ
         day_trips, night_trips = set(), set()
-        for ln in it:
-            if not ln.strip():
-                continue
-            f = _fields(ln)
+        for ln, f in all_trips:
             sv = f[th['service_id']]
             if sv in svcs:
                 day_trips.add(f[th['trip_id']])
@@ -220,13 +244,15 @@ def make_slice(src, dst, day):
             if 'parent_station' in hh and hh['parent_station'] < len(f) and f[hh['parent_station']]:
                 parents.add(f[hh['parent_station']])
 
-        stops_h, stops, _ = _filter(z, 'stops.txt', 'stop_id', stops_used, on_stop)
+        stops_t = _parsed(z, 'stops.txt')
+        stops = _pick(stops_t, 'stop_id', stops_used, on_stop)
         extra = parents - stops_used
         if extra:
-            stops += _filter(z, 'stops.txt', 'stop_id', extra)[1]
-        put('stops.txt', [stops_h] + stops)
-        routes_h, route_rows, _ = _filter(z, 'routes.txt', 'route_id', routes)
-        put('routes.txt', [routes_h] + route_rows)
+            stops += _pick(stops_t, 'stop_id', extra)
+        put('stops.txt', [stops_t[0]] + stops)
+        routes_t = _parsed(z, 'routes.txt')
+        route_rows = _pick(routes_t, 'route_id', routes)
+        put('routes.txt', [routes_t[0]] + route_rows)
         cal = [b'service_id,' + ','.join(WD).encode() + b',start_date,end_date']
         for sv in sorted(used_svcs):
             on = act.get(sv, set())

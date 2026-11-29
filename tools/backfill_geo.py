@@ -9,13 +9,10 @@
 #
 # checkpoint: geo-state.json (ימים שהושלמו). ריצה מקומית במחזורים, כמו
 # סריקת התדירות. אחרי הסיום: rebuild_lines_index.py (קטגוריות ks).
-import csv
 import datetime
-import io
 import json
 import os
 import re
-import struct
 import sys
 import time
 import urllib.request
@@ -43,73 +40,26 @@ def http(url, rng=None, tries=4):
     raise SystemExit(f'HTTP failed: {url}')
 
 
+# קריאת ה-zip (טבלת התוכן, איבר בזרם, קובץ קטן לשורות) — דרך הקורא המשותף tools/gtfs_zip.py, כדי שתיקון
+# אחד (למשל שורה שבורה בקובץ של משרד התחבורה, 28.11.2026) יגיע לכל הכלים. כשל רשת אחרי כל הניסיונות
+# בטבלת התוכן — SystemExit, כמו קודם (הכלים שקוראים מכאן תופסים אותו כ"אין קובץ ליום הזה").
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip as _gz  # noqa: E402
+
+
 def central_dir(url):
-    tail, h = http(url, 'bytes=-66000')
-    total = int((h.get('Content-Range') or '/0').rsplit('/', 1)[-1])
-    i = tail.rfind(b'PK\x05\x06')
-    if i < 0:
-        raise ValueError('EOCD not found')
-    cd_size, cd_off = struct.unpack('<II', tail[i + 12:i + 20])
-    if cd_off == 0xFFFFFFFF:
-        j = tail.rfind(b'PK\x06\x06')
-        cd_size, cd_off = struct.unpack('<QQ', tail[j + 40:j + 56])
-    base = total - len(tail)
-    cd = tail[cd_off - base:cd_off - base + cd_size] if base <= cd_off else http(url, f'bytes={cd_off}-{cd_off + cd_size - 1}')[0]
-    members = {}
-    p = 0
-    while p + 46 <= len(cd):
-        if cd[p:p + 4] != b'PK\x01\x02':
-            break
-        method, = struct.unpack('<H', cd[p + 10:p + 12])
-        csize, usize = struct.unpack('<II', cd[p + 20:p + 28])
-        nlen, xlen, clen = struct.unpack('<HHH', cd[p + 28:p + 34])
-        lho, = struct.unpack('<I', cd[p + 42:p + 46])
-        # הקובץ הוא zip64: הגדלים במרכזייה הם 0xFFFFFFFF והערך האמיתי יושב
-        # בשדה ההרחבה. בלי לקרוא אותו נתבקש טווח של 4 ג'יגה, כלומר הורדה
-        # מתחילת האיבר ועד סוף ה-zip — קריאת routes.txt בת 100 ק"ב משכה
-        # 187 מגה. כאן זה מוכפל בכל איבר שנקרא בכל יום.
-        if csize == 0xFFFFFFFF or lho == 0xFFFFFFFF:
-            x = cd[p + 46 + nlen:p + 46 + nlen + xlen]
-            q = 0
-            while q + 4 <= len(x):
-                hid, hsz = struct.unpack('<HH', x[q:q + 4])
-                if hid == 1:
-                    vals = list(struct.unpack(f'<{hsz // 8}Q', x[q + 4:q + 4 + hsz]))
-                    if usize == 0xFFFFFFFF:
-                        usize = vals.pop(0)
-                    if csize == 0xFFFFFFFF:
-                        csize = vals.pop(0)
-                    if lho == 0xFFFFFFFF:
-                        lho = vals.pop(0)
-                q += 4 + hsz
-        members[cd[p + 46:p + 46 + nlen].decode()] = (lho, csize, method)
-        p += 46 + nlen + xlen + clen
-    return members
+    try:
+        return _gz.central_dir(url)
+    except OSError as e:
+        raise SystemExit(str(e))
 
 
 def stream_member(url, members, name, cb):
-    lho, csize, method = members[name]
-    lh, _ = http(url, f'bytes={lho}-{lho + 29}')
-    n2, x2 = struct.unpack('<HH', lh[26:30])
-    off = lho + 30 + n2 + x2
-    req = urllib.request.Request(url, headers={'User-Agent': 'kav-bochan/line-history (geo completion; polite)',
-                                              'Range': f'bytes={off}-{off + csize - 1}'})
-    d = zlib.decompressobj(-15)
-    with urllib.request.urlopen(req, timeout=300) as r:
-        while True:
-            b = r.read(1 << 20)
-            if not b:
-                break
-            cb(d.decompress(b))
-    cb(d.flush())
+    return _gz.stream_member(url, members, name, cb)
 
 
 def member_rows(url, members, name):
-    buf = io.BytesIO()
-    stream_member(url, members, name, buf.write)
-    rd_ = csv.reader(io.StringIO(buf.getvalue().decode('utf-8-sig')))
-    hdr = next(rd_)
-    return {h.strip(): i for i, h in enumerate(hdr)}, rd_
+    return _gz.member_rows(url, members, name)
 
 
 def enc_polyline(coords):

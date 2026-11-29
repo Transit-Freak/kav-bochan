@@ -12,7 +12,9 @@
 BUS_STOPS (gis/data/mot/bus_stops.geojson), NBR (תיקיית השכונות),
 POI (poi.json מענף osm-poi — מסופים ותחנות מרכזיות במפה), OUT.
 """
-import csv, glob, gzip, json, math, os, re, collections, datetime
+import glob, gzip, json, math, os, re, sys, collections, datetime
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip
 
 E = os.environ.get
 STOPS = E('STOPS', 'stops.txt'); ROUTES = E('ROUTES', 'routes.txt'); TRIPS = E('TRIPS', 'trips.txt')
@@ -25,7 +27,7 @@ OUT = E('OUT', 'next-station/stop-checks.json')
 
 def rows(path):
     with open(path, encoding='utf-8-sig', newline='') as f:
-        yield from csv.DictReader(f)
+        yield from gtfs_zip.dict_rows(f, os.path.basename(path))
 
 # route_type כמו ב-linehistory.py: 0 רכבת קלה, 2 רכבת, 5 רכבל/כרמלית, 8 מונית שירות, 715 לפי דרישה, אחרת אוטובוס
 MODE = {'0': 'lr', '2': 'rail', '5': 'cable', '8': 'taxi', '715': 'demand'}

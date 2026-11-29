@@ -1,0 +1,59 @@
+name: gtfs-health
+
+# בדיקה יומית של קובץ ה-GTFS של משרד התחבורה (שלמה 29.11): ב-28.11 הגיע קובץ עם ירידות שורה בתוך שמות של תחנות,
+# והבנייה של "מצגת לשינוי בקו" נפלה שני לילות בלי שאיש ידע. tools/gtfs_health.py קורא את כל הקבצים הקטנים דרך
+# הקורא המשותף (gtfs_zip), ורושם ביומן line-history/data/gtfs-health.json כמה רשומות תוקנו, נפסלו או ארוכות מדי,
+# עם השורות עצמן. צורה של שבירה שלא ראינו — נכנסת לסיכום היומי במייל (alert_failures.py, בערך 21:00).
+
+on:
+  workflow_run:
+    workflows: [line-history]   # אחרי שהקובץ החדש של היום נקלט
+    types: [completed]
+  schedule:
+    - cron: '40 6 * * *'        # גיבוי, אם line-history לא רץ
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'YYYY-MM-DD — ריק = הקובץ האחרון בארכיון'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gtfs-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /tools/
+            /line-history/data/gtfs-health.json
+          sparse-checkout-cone-mode: false
+
+      - name: בדיקת הקובץ
+        env:
+          DAY: ${{ github.event.inputs.day }}
+        run: python3 tools/gtfs_health.py $DAY | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: שמירת היומן
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp line-history/data/gtfs-health.json /tmp/gh.json
+          for i in 1 2 3 4 5 6; do
+            git fetch -q origin main && git reset -q --hard origin/main
+            cp /tmp/gh.json line-history/data/gtfs-health.json
+            git add line-history/data/gtfs-health.json
+            git diff --cached --quiet && { echo "אין שינוי"; exit 0; }
+            git commit -q -m "data: בדיקה יומית של קובץ ה-GTFS"
+            if git push -q origin HEAD:main; then exit 0; fi
+            echo "push rejected — retry $i"; sleep 15
+          done
+          echo "הדחיפה נכשלה"; exit 1

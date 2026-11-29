@@ -5,6 +5,8 @@
 # פלט: הדפסת ממצאים ליומן; אם OUT מוגדר — נכתב גם JSON לאתר (skip-stops/data.json).
 import csv, os, re, sys, math
 from collections import defaultdict
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip
 
 STOPS=os.environ.get('STOPS','stops.txt')
 STOP_TIMES=os.environ.get('STOP_TIMES','stop_times.txt')
@@ -40,11 +42,10 @@ def city(d):
     m=re.search(r'עיר:\s*(.*?)\s*רציף:', d or ''); return m.group(1).strip() if m else ''
 
 # ---- תחנות ----
-rows=list(csv.reader(open(STOPS,encoding='utf-8-sig')))
-ix={h:i for i,h in enumerate(rows[0])}
+ix,_srows=gtfs_zip.rows(open(STOPS,encoding='utf-8-sig'),'stops.txt')
 SN,SD,SC,LA,LO,SI=ix['stop_name'],ix['stop_desc'],ix['stop_code'],ix['stop_lat'],ix['stop_lon'],ix['stop_id']
 stops={}
-for r in rows[1:]:
+for r in _srows:
     if len(r)<=SD: continue
     c=city(r[SD])
     if CITIES and c not in CITIES: continue
@@ -54,7 +55,7 @@ print('תחנות בתחום הבדיקה:',len(stops),'(כל הארץ)' if not 
 
 # ---- קווים ----
 rroutes={}
-for r in csv.DictReader(open(ROUTES,encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(ROUTES,encoding='utf-8-sig'),'routes.txt'):
     rroutes[r['route_id']]={'num':r.get('route_short_name',''),'desc':r.get('route_desc',''),
                             'long':r.get('route_long_name',''),'agency':r.get('agency_id',''),
                             'rtype':r.get('route_type','3')}   # 3=אוטובוס, 0/2=רכבת/רק"ל
@@ -84,7 +85,7 @@ def route_dist(rid):
 # שמות מפעילים מ-agency.txt (רשות)
 agencies={}
 if AGENCY and os.path.exists(AGENCY):
-    for r in csv.DictReader(open(AGENCY,encoding='utf-8-sig')):
+    for r in gtfs_zip.dict_rows(open(AGENCY,encoding='utf-8-sig'),'agency.txt'):
         agencies[r.get('agency_id','')]=r.get('agency_name','')
 
 # הקווים שנבדקים: כל סוגי הקווים (עירוני/בינעירוני/אזורי — האתר מציג עירוני כברירת מחדל
@@ -97,7 +98,7 @@ def line_ok(rid):
 
 # ---- נסיעות: נציג אחד לכל (קו, מסלול) — רק לקווים הנבדקים ----
 trip2route={}; rep={}   # rep[(route_id,shape_id)] = trip_id נציג
-for r in csv.DictReader(open(TRIPS,encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(TRIPS,encoding='utf-8-sig'),'trips.txt'):
     trip2route[r['trip_id']]=r['route_id']
     key=(r['route_id'],r.get('shape_id',''))
     if r.get('shape_id') and key not in rep and line_ok(r['route_id']): rep[key]=r['trip_id']

@@ -20,6 +20,7 @@ from collections import defaultdict
 import sys, os as _os
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from compact_lines import materialize, compact
+import gtfs_zip
 
 STOPS=os.environ.get('STOPS','stops.txt')
 STOP_TIMES=os.environ.get('STOP_TIMES','stop_times.txt')
@@ -92,7 +93,7 @@ def fsafe(rd):  # route_desc בטוח לשם קובץ ("10390-2-#" -> "10390-2-H
 # ---- agencies ----
 agencies={}
 if os.path.exists(AGENCY):
-    for r in csv.DictReader(open(AGENCY,encoding='utf-8-sig')):
+    for r in gtfs_zip.dict_rows(open(AGENCY,encoding='utf-8-sig'),'agency.txt'):
         agencies[r.get('agency_id','')]=r.get('agency_name','')
 
 # ---- סוג קו מהקובץ המצומצם ----
@@ -122,7 +123,7 @@ TT={'2':'rail','8':'taxi','0':'lightrail','5':'cable','715':'demand'}
 
 # ---- routes: route_id -> (desc, line, dest, agency) ----
 routes={}
-for r in csv.DictReader(open(ROUTES,encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(ROUTES,encoding='utf-8-sig'),'routes.txt'):
     rt=(r.get('route_type') or '3').strip()
     if rt in BUSX: rt='3'                   # כל טווח ה-70x הוא אוטובוס
     if rt!='3' and rt not in TT:
@@ -145,7 +146,7 @@ future={}   # service_id -> תאריך התחלה (ISO) לשירותים שטר�
 if os.path.exists(CALENDAR):
     ymd=TODAY.replace('-','')
     active=set()
-    for r in csv.DictReader(open(CALENDAR,encoding='utf-8-sig')):
+    for r in gtfs_zip.dict_rows(open(CALENDAR,encoding='utf-8-sig'),'calendar.txt'):
         sd=(r.get('start_date') or '00000000'); ed=(r.get('end_date') or '99999999')
         if sd<=ymd<=ed:
             active.add(r['service_id'])
@@ -171,7 +172,7 @@ _first={}       # (route_id, shape_id) -> מזהה הנסיעה הקטן ביו�
 _ntr={}         # rd -> מספר הנסיעות שבתוקף היום
 registered=set()   # וריאנטים שקיימים ברישום (יש להם נסיעות בקובץ, גם אם לא בתוקף היום)
 _fcnt={}; _ffirst={}; _fstart={}   # תבניות עתידיות: route_id -> {shape: נסיעות}, נציג, תאריך התחלה מוקדם ביותר
-for r in csv.DictReader(open(TRIPS,encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(TRIPS,encoding='utf-8-sig'),'trips.txt'):
     rid=r['route_id']
     if rid in routes: registered.add(routes[rid]['rd'])
     # שינוי מתוכנן (שלמה 03.09): נסיעה ששירותה מתחיל בעתיד — התבנית שלה נשמרת
@@ -214,11 +215,10 @@ print('נסיעות נציג:',len(rep),'| וריאנטים רשומים:',len(r
 
 # ---- stops ----
 stops={}
-rows=list(csv.reader(open(STOPS,encoding='utf-8-sig')))
-ix={h:i for i,h in enumerate(rows[0])}
+ix,_srows=gtfs_zip.rows(open(STOPS,encoding='utf-8-sig'),'stops.txt')
 SN,SD,SC,LA,LO,SI=ix['stop_name'],ix['stop_desc'],ix['stop_code'],ix['stop_lat'],ix['stop_lon'],ix['stop_id']
 LT=ix.get('location_type')
-for r in rows[1:]:
+for r in _srows:
     if len(r)<=SD: continue
     # לא מדלגים על location_type!=0 — משרד התחבורה מסמן כך חלק מהמסופים
     # למרות שנסיעות עוצרות בהם ישירות (למשל מסוף כרמי גת/הורדה), והסינון

@@ -42,6 +42,9 @@ import sys
 import zipfile
 from multiprocessing import Pool
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
+
 try:
     import brotli
 except ImportError:  # noqa
@@ -118,7 +121,7 @@ def load_gtfs(path, day):
 
     def rows(name):
         with z.open(name) as f:
-            yield from csv.DictReader(io.TextIOWrapper(f, encoding='utf-8-sig'))
+            yield from gtfs_zip.dict_rows(io.TextIOWrapper(f, encoding='utf-8-sig'), name)
 
     d = datetime.date.fromisoformat(day)
     wd = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][(d.weekday() + 1) % 7]
@@ -197,9 +200,7 @@ def load_stop_times(g, want_trips):
     z = g['zip']
     st = collections.defaultdict(list)
     with z.open('stop_times.txt') as f:
-        rd = csv.reader(io.TextIOWrapper(f, encoding='utf-8-sig'))
-        head = next(rd)
-        ix = {k: i for i, k in enumerate(head)}
+        ix, rd = gtfs_zip.rows(io.TextIOWrapper(f, encoding='utf-8-sig'), 'stop_times.txt')
         it, ia, idp, isid, iseq = ix['trip_id'], ix['arrival_time'], ix['departure_time'], ix['stop_id'], ix['stop_sequence']
         ish = ix.get('shape_dist_traveled')
         for row in rd:
