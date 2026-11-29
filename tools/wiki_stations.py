@@ -13,7 +13,6 @@
  thru=[מוצא, רחובות לפני, רחובות אחרי, יעד] כשהתחנה באמצע המסלול]]}}}
 term=1 אם הקו מתחיל/מסתיים בתחנה.
 """
-import csv
 import datetime
 import io
 import json
@@ -23,6 +22,9 @@ import re
 import sys
 import urllib.request
 import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402 — קורא GTFS משותף, מתקן שורות שבורות
 
 S3 = ('https://openbus-stride-public.s3.eu-west-1.amazonaws.com'
       '/gtfs_archive/{y}/{m}/{d}/israel-public-transportation.zip')
@@ -199,7 +201,7 @@ def download():
 
 
 def reader(zf, member):
-    return csv.DictReader(io.TextIOWrapper(zf.open(member), encoding='utf-8-sig'))
+    return gtfs_zip.dict_rows(io.TextIOWrapper(zf.open(member), encoding='utf-8-sig'), member)
 
 
 def endpoint_cities(long_name):

@@ -39,9 +39,7 @@
 FROM/TO (YYYY-MM-DD) · MAX_DAYS · MAX_MIN · MAX_GAP (ימים, ברירת מחדל 7) ·
 DRY=1 ניתוח בלי כתיבה · RESET=1 איפוס
 """
-import csv
 import datetime
-import io
 import json
 import os
 import re
@@ -53,6 +51,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compact_lines import compact, materialize  # noqa: E402
+import gtfs_zip  # noqa: E402
 
 S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com'
 OUTDIR = os.environ.get('OUTDIR', 'line-history/data')
@@ -167,9 +166,7 @@ def stream_member(url, members, name, cb):
 
 
 def csvdict(url, members, name):
-    rd_ = csv.reader(io.StringIO(member_bytes(url, members, name).decode('utf-8-sig')))
-    hdr = next(rd_)
-    return {h.strip(): i for i, h in enumerate(hdr)}, rd_
+    return gtfs_zip.rows(member_bytes(url, members, name), name)
 
 
 def list_dates(frm, to):

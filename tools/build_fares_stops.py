@@ -3,12 +3,15 @@
 # הפעילים ב-line-history (אוטובוס, קווי דרישה, רכבת ורק"ל) ובונה מפה אחת
 # stop_id -> [שם,עיר,lat,lon]. רץ פעם בשבוע (אותו קצב כמו רענון שמות
 # התחנות הארצי) כי מיקומי תחנות משתנים לעיתים רחוקות מאוד.
-import csv
 import datetime
 import glob
 import json
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
 
 OUT = os.environ.get('OUTDIR', 'fares/data')
 LH = 'line-history/data/lines'
@@ -40,8 +43,7 @@ def sched_rds():
         win_s = {d.strftime('%Y%m%d') for d in win}
         daycol = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
         svc = set()
-        rd_ = csv.reader(open(cal_p, encoding='utf-8-sig'))
-        c = {h.strip(): i for i, h in enumerate(next(rd_))}
+        c, rd_ = gtfs_zip.rows(open(cal_p, encoding='utf-8-sig'), 'calendar.txt')
         for r in rd_:
             try:
                 s, e = r[c['start_date']], r[c['end_date']]
@@ -53,8 +55,7 @@ def sched_rds():
                 continue
         cald_p = os.environ.get('CALD_TXT')
         if cald_p and os.path.exists(cald_p):
-            rd_ = csv.reader(open(cald_p, encoding='utf-8-sig'))
-            c = {h.strip(): i for i, h in enumerate(next(rd_))}
+            c, rd_ = gtfs_zip.rows(open(cald_p, encoding='utf-8-sig'), 'calendar_dates.txt')
             for r in rd_:
                 try:
                     if r[c['date']] in win_s and r[c['exception_type']].strip() == '1':
@@ -62,8 +63,7 @@ def sched_rds():
                 except IndexError:
                     continue
         active_rids = set()
-        rd_ = csv.reader(open(trips_p, encoding='utf-8-sig'))
-        c = {h.strip(): i for i, h in enumerate(next(rd_))}
+        c, rd_ = gtfs_zip.rows(open(trips_p, encoding='utf-8-sig'), 'trips.txt')
         for r in rd_:
             try:
                 if r[c['service_id']] in svc:
@@ -71,8 +71,7 @@ def sched_rds():
             except IndexError:
                 continue
         out = set()
-        rd_ = csv.reader(open(routes_p, encoding='utf-8-sig'))
-        c = {h.strip(): i for i, h in enumerate(next(rd_))}
+        c, rd_ = gtfs_zip.rows(open(routes_p, encoding='utf-8-sig'), 'routes.txt')
         for r in rd_:
             try:
                 if r[c['route_id']] not in active_rids:
@@ -148,10 +147,10 @@ def fresh_names_from_gtfs(path):
     # לתחנות "פעילות היום": כל תחנה אמיתית כותבת עיר ב-stop_desc שלה,
     # בלי קשר אם עברה בה נסיעה בתאריך הספציפי שבו רץ classify.py
     try:
-        rows = list(csv.reader(open(path, encoding='utf-8-sig')))
+        ix, rd = gtfs_zip.rows(open(path, encoding='utf-8-sig'), 'stops.txt')
+        rows = list(rd)
     except Exception:
         return {}
-    ix = {h: i for i, h in enumerate(rows[0])}
     # המפתח חייב להיות stop_code — זה המספר שעל השלט, וזה מה שה-pool של
     # line-history שומר. stop_id הוא מספר רץ פנימי אחר לגמרי, ומיפתוח
     # לפיו מחזיר שם ועיר של תחנה לא קשורה בכל התנגשות מספרים
@@ -160,7 +159,7 @@ def fresh_names_from_gtfs(path):
         return {}
     sc, sn, sd = ix['stop_code'], ix['stop_name'], ix['stop_desc']
     out = {}
-    for r in rows[1:]:
+    for r in rows:
         if len(r) <= max(sc, sn, sd):
             continue
         code = r[sc].strip()

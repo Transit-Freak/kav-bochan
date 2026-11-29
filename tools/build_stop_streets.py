@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # רחוב לכל תחנה לפי המפה (OpenStreetMap, roads.json מענף osm-roads): הרחוב/הכביש הקרוב לתחנה עד 40 מ'.
 # רק כשאין רחוב במפה בטווח — הכתובת מ-GTFS (stop_desc "רחוב: X"). עיר לכל תחנה מ-stop_desc. (שלמה 26.09)
-import csv, json, math, os, re, sys
+import json, math, os, re, sys
 from collections import defaultdict
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip
 src = sys.argv[1] if len(sys.argv) > 1 else 'stops.txt'
 roads_path = sys.argv[2] if len(sys.argv) > 2 else 'roads.json'
 outdir = os.environ.get('OUTDIR', 'line-history/data')
@@ -39,7 +41,7 @@ def nearest(lat, lon, name=''):
     if not cand: return None
     return min(cand, key=lambda n: cand[n])
 m, cities, nmap = {}, {}, 0
-for r in csv.DictReader(open(src, encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open(src, encoding='utf-8-sig', newline=''), 'stops.txt'):
     code = r.get('stop_code')
     if not code: continue
     c = re.search(r'עיר:\s*(.*?)\s*רציף:', r.get('stop_desc') or '')

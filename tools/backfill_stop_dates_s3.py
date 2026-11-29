@@ -12,7 +12,6 @@
 #       פלט ואותם כללים כמו backfill_stop_dates.py: אירוע stops / stops-add / stops-del לכל שינוי,
 #       והדיף יורד מרשומת העוגן.
 import collections
-import csv
 import datetime
 import gzip
 import hashlib
@@ -26,6 +25,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compact_lines import compact, materialize  # noqa: E402
+import gtfs_zip  # noqa: E402
 
 OUTDIR = os.environ.get('OUTDIR', 'line-history/data')
 S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive/{d:%Y/%m/%d}/israel-public-transportation.zip'
@@ -87,7 +87,9 @@ def fetch_gtfs(d):
 
 
 def rows(z, name):
-    return csv.DictReader(io.TextIOWrapper(z.open(name), 'utf-8-sig'))
+    # דרך הקורא המשותף (gtfs_zip) — מתקן רשומה שבורה או פוסל אותה
+    with z.open(name) as f:
+        yield from gtfs_zip.dict_rows(io.TextIOWrapper(f, 'utf-8-sig'), name)
 
 
 def norm_rd(desc):

@@ -8,7 +8,9 @@
 # כל טעות כוללת גם enHe — תעתיק של התרגום-האנגלי לאותיות עבריות ("איך זה
 # נשמע באנגלית"), כדי שמי שלא קורא אנגלית יבין מיד למה התרגום שגוי.
 # פלט: OUTFILE (translation-errors.json) עם קיבוץ לפי סוג + תחנות (קוד+עיר).
-import csv, json, os, re
+import json, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip
 
 STOPS = os.environ.get('STOPS', 'stops.txt')
 TRANS = os.environ.get('TRANS', 'translations.txt')
@@ -37,8 +39,8 @@ def city_of(desc):
     return desc[i + 4:].split('רציף:')[0].strip() if i >= 0 else ''
 
 name2stops = {}
-with open(STOPS, encoding='utf-8-sig') as f:
-    for r in csv.DictReader(f):
+with open(STOPS, encoding='utf-8-sig', newline='') as f:
+    for r in gtfs_zip.dict_rows(f, 'stops.txt'):
         n = (r.get('stop_name') or '').strip()
         if not n:
             continue

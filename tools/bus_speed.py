@@ -24,6 +24,9 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
+
 
 S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/stride-siri-requester/'
 CACHE = os.environ.get('SPEED_CACHE', '/tmp/speed-days')
@@ -221,7 +224,6 @@ def bearing(a, b):
 def shape_geoms(need):
     """הקו המצויר לכל מקום — הקטע של מסלול קו (shapes.txt ב-GTFS) שעובר בריבוע באותו כיוון.
     כך הצבע נמשך לאורך הכביש עצמו ולא כקו ישר קצר. need: קבוצת (ריבוע y, ריבוע x, כיוון)."""
-    import csv
     import io
     import zipfile
     zp = os.environ.get('GTFS_ZIP')
@@ -264,9 +266,8 @@ def shape_geoms(need):
 
     with zipfile.ZipFile(zp) as z:
         with z.open('shapes.txt') as f:
-            rd = csv.reader(io.TextIOWrapper(f, encoding='utf-8-sig'))
-            h = next(rd)
-            ii, ia, io_, isq = h.index('shape_id'), h.index('shape_pt_lat'), h.index('shape_pt_lon'), h.index('shape_pt_sequence')
+            h, rd = gtfs_zip.rows(io.TextIOWrapper(f, encoding='utf-8-sig'), 'shapes.txt')
+            ii, ia, io_, isq = h['shape_id'], h['shape_pt_lat'], h['shape_pt_lon'], h['shape_pt_sequence']
             cur, pts = None, []
             for row in rd:
                 if row[ii] != cur:
@@ -296,7 +297,6 @@ NEAR, APPROACH = 35, 300   # מטרים: בתחנה / הקטע שלפניה
 def route_stops(ds):
     """route_id → {stop_sequence: מק"ט}, מק"ט → (רוחב, אורך) — מה-GTFS של אותו יום בארכיון של דאטאבוס ב-S3
     (או GTFS_ZIP). נסיעה אחת לכל מסלול — לכל המסלולים אותו רצף. None אם אין GTFS."""
-    import csv
     import io
     import zipfile
     zp = os.environ.get('GTFS_ZIP')
@@ -316,24 +316,24 @@ def route_stops(ds):
             print(f'{ds}: אין GTFS — בלי עומס בתחנות')
             return None
     z = zipfile.ZipFile(zp)
-    rd = lambda n: csv.reader(io.TextIOWrapper(z.open(n), 'utf-8-sig'))  # noqa: E731
-    r = rd('stops.txt'); h = next(r)
-    i_id, i_c, i_la, i_lo = h.index('stop_id'), h.index('stop_code'), h.index('stop_lat'), h.index('stop_lon')
+    rd = lambda n: gtfs_zip.rows(io.TextIOWrapper(z.open(n), 'utf-8-sig'), n)  # noqa: E731
+    h, r = rd('stops.txt')
+    i_id, i_c, i_la, i_lo = h['stop_id'], h['stop_code'], h['stop_lat'], h['stop_lon']
     sid, S = {}, {}
     for x in r:
         sid[x[i_id]] = x[i_c]
         S[x[i_c]] = (float(x[i_la]), float(x[i_lo]))
-    r = rd('agency.txt'); h = next(r)
-    agn = {x[h.index('agency_id')]: x[h.index('agency_name')] for x in r}
-    r = rd('routes.txt'); h = next(r)
-    i_r, i_y, i_a, i_s = h.index('route_id'), h.index('route_type'), h.index('agency_id'), h.index('route_short_name')
+    h, r = rd('agency.txt')
+    agn = {x[h['agency_id']]: x[h['agency_name']] for x in r}
+    h, r = rd('routes.txt')
+    i_r, i_y, i_a, i_s = h['route_id'], h['route_type'], h['agency_id'], h['route_short_name']
     bus, RI = set(), {}
     for x in r:
         if x[i_y] in ('3', '8'):
             bus.add(x[i_r])
             RI[x[i_r]] = (agn.get(x[i_a], x[i_a]), x[i_s])   # אוטובוסים ומוניות שירות (סוג 8, שלמה 02.11) — בלי רכבת ורק"ל
-    r = rd('trips.txt'); h = next(r)
-    i_r, i_t = h.index('route_id'), h.index('trip_id')
+    h, r = rd('trips.txt')
+    i_r, i_t = h['route_id'], h['trip_id']
     want = {}
     for x in r:
         want.setdefault(x[i_r], x[i_t])
@@ -885,25 +885,24 @@ def line_routes(pairs, D=300):
     """המסלולים של כל קו מה-GTFS (GTFS_ZIP): לכל (שם מפעיל, מספר קו) — כל הקטעים של כל ה-shapes של כל המסלולים
     שלו (כל הכיוונים והחלופות), באינדקס של ריבועים של ~500 מ'. מחזיר פונקציה on(זוג, רוחב, אורך) — האם הנקודה
     עד D מטרים מהמסלול של הקו. None אם אין GTFS."""
-    import csv
     import io
     import zipfile
     zp = os.environ.get('GTFS_ZIP')
     if not zp or not os.path.exists(zp):
         return None
     z = zipfile.ZipFile(zp)
-    rd = lambda n: csv.reader(io.TextIOWrapper(z.open(n), 'utf-8-sig'))  # noqa: E731
-    r = rd('agency.txt'); h = next(r)
-    agn = {x[h.index('agency_id')]: x[h.index('agency_name')] for x in r}
-    r = rd('routes.txt'); h = next(r)
-    i_r, i_a, i_s = h.index('route_id'), h.index('agency_id'), h.index('route_short_name')
+    rd = lambda n: gtfs_zip.rows(io.TextIOWrapper(z.open(n), 'utf-8-sig'), n)  # noqa: E731
+    h, r = rd('agency.txt')
+    agn = {x[h['agency_id']]: x[h['agency_name']] for x in r}
+    h, r = rd('routes.txt')
+    i_r, i_a, i_s = h['route_id'], h['agency_id'], h['route_short_name']
     rp = {}
     for x in r:
         k = (agn.get(x[i_a], x[i_a]), x[i_s])
         if k in pairs:
             rp[x[i_r]] = k
-    r = rd('trips.txt'); h = next(r)
-    i_r, i_sh = h.index('route_id'), h.index('shape_id')
+    h, r = rd('trips.txt')
+    i_r, i_sh = h['route_id'], h['shape_id']
     sp = collections.defaultdict(set)   # shape_id → זוגות
     for x in r:
         k = rp.get(x[i_r])

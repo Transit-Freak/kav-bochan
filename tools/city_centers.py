@@ -4,11 +4,13 @@
 בבחירת עיר (שלמה 18.09). הפלט: line-history/data/cities.json
 {עיר: [lat_min, lon_min, lat_max, lon_max]} — אחוזון 2/98 כדי שתחנה
 משויכת בטעות לא תמתח את המסגרת לחצי מדינה. קלט: STOPS (stops.txt)."""
-import csv
 import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
 
 STOPS = os.environ.get('STOPS', 'stops.txt')
 OUT = os.environ.get('OUT', 'line-history/data/cities.json')
@@ -17,8 +19,8 @@ CITY_RE = re.compile(r'עיר:\s*(.+?)\s*(?:רציף:|קומה:|$)')
 
 def main():
     pts = {}
-    with open(STOPS, encoding='utf-8-sig') as f:
-        for r in csv.DictReader(f):
+    with open(STOPS, encoding='utf-8-sig', newline='') as f:
+        for r in gtfs_zip.dict_rows(f, 'stops.txt'):
             m = CITY_RE.search(r.get('stop_desc') or '')
             if not m:
                 continue

@@ -11,8 +11,10 @@
 # המיפויים נשמרים ב-stops-lines-snap.json כדי שהרצה חוזרת (עם עוגנים
 # נוספים) לא תוריד שוב את מה שכבר חולץ. ריצה חד-פעמית; האירועים החדשים
 # מקבלים קווים מהרצפים של הצינור היומי.
-import csv, io, json, os, re, struct, sys, time, datetime, zlib
+import json, os, re, struct, sys, time, datetime, zlib
 import urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip  # noqa: E402
 
 S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com'
 OUTDIR = os.environ.get('OUTDIR', 'line-history/data')
@@ -122,20 +124,17 @@ def snap_lines(ds):
     """מיפוי קוד-תחנה → רשימת מספרי קווים ליום נתון, מתוך ה-GTFS המלא."""
     url = f"{S3}/gtfs_archive/{ds[:4]}/{ds[5:7]}/{ds[8:10]}/israel-public-transportation.zip"
     routes = {}
-    rd = csv.reader(io.StringIO(member(url, b'routes.txt').decode('utf-8-sig')))
-    hdr = next(rd); c = {h: i for i, h in enumerate(hdr)}
+    c, rd = gtfs_zip.rows(member(url, b'routes.txt'), 'routes.txt')
     for row in rd:
         try: routes[row[c['route_id']]] = row[c['route_short_name']].strip()
         except IndexError: continue
     trip2r = {}
-    rd = csv.reader(io.StringIO(member(url, b'trips.txt').decode('utf-8-sig')))
-    hdr = next(rd); c = {h: i for i, h in enumerate(hdr)}
+    c, rd = gtfs_zip.rows(member(url, b'trips.txt'), 'trips.txt')
     for row in rd:
         try: trip2r[row[c['trip_id']]] = row[c['route_id']]
         except IndexError: continue
     sid2code = {}
-    rd = csv.reader(io.StringIO(member(url, b'stops.txt').decode('utf-8-sig')))
-    hdr = next(rd); c = {h: i for i, h in enumerate(hdr)}
+    c, rd = gtfs_zip.rows(member(url, b'stops.txt'), 'stops.txt')
     for row in rd:
         try:
             if row[c['stop_code']].strip(): sid2code[row[c['stop_id']]] = row[c['stop_code']].strip()

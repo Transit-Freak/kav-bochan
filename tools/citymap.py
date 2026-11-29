@@ -4,8 +4,10 @@
 # "עיר:" ב-stop_desc) — כך קו שחוצה גבול עיר (חולון-בת ים) מופיע בשתי הערים,
 # וגם ערים שאין להן קו "משלהן" אבל קווים עירוניים עוברים בהן מקבלות מפה.
 # פלט: OUTDIR/<עיר>.json לכל עיר עם מספיק קווים + OUTDIR/cities.json (רשימה).
-import csv, json, os
+import json, os, sys
 from collections import defaultdict
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gtfs_zip   # קורא GTFS משותף — מתקן שורות שבורות
 
 MAIN=os.environ.get('MAIN','data-main.json')
 OUTDIR=os.environ.get('OUTDIR','citydata')
@@ -28,7 +30,7 @@ def desc_city(desc):
     return desc[i+4:].split('רציף:')[0].strip()
 
 routes={}
-for r in csv.DictReader(open('routes.txt',encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open('routes.txt',encoding='utf-8-sig'),'routes.txt'):
     mk=r.get('route_desc','').split('-')[0].strip().lstrip('0')
     if mk in mk2cities and r.get('route_type','3')=='3':
         routes[r['route_id']]={'mk':mk,'num':r.get('route_short_name',''),
@@ -37,19 +39,19 @@ print('חלופות (route_ids):',len(routes))
 
 # נסיעה נציגה אחת לכל חלופה — כל הנסיעות של אותה חלופה חולקות רצף תחנות
 trip_of={}; trip2rid={}
-for r in csv.DictReader(open('trips.txt',encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open('trips.txt',encoding='utf-8-sig'),'trips.txt'):
     rid=r['route_id']
     if rid in routes and rid not in trip_of:
         trip_of[rid]=r['trip_id']; trip2rid[r['trip_id']]=rid
 
 seqs=defaultdict(list)
-for r in csv.DictReader(open('stop_times.txt',encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open('stop_times.txt',encoding='utf-8-sig'),'stop_times.txt'):
     t=r.get('trip_id')
     if t in trip2rid:
         seqs[t].append((int(r['stop_sequence']),r['stop_id']))
 
 stops={}; stopcity={}
-for r in csv.DictReader(open('stops.txt',encoding='utf-8-sig')):
+for r in gtfs_zip.dict_rows(open('stops.txt',encoding='utf-8-sig'),'stops.txt'):
     try:
         stops[r['stop_id']]=(r['stop_name'],r.get('stop_code',''),float(r['stop_lat']),float(r['stop_lon']))
         stopcity[r['stop_id']]=desc_city(r.get('stop_desc','') or '')

@@ -18,7 +18,6 @@ docs/osrm-shape-probe.md הראתה שההתאמה משחזרת את הקו ב-�
 """
 import argparse
 import collections
-import csv
 import datetime
 import gzip
 import io
@@ -31,6 +30,7 @@ import time
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+import gtfs_zip
 from nahagim_roundabouts import recover as recover_roundabouts
 from nahagim_coverage import assess as assess_coverage, merge_ranges
 
@@ -45,18 +45,16 @@ IL = datetime.timezone(datetime.timedelta(hours=3))
 
 # ── קריאת GTFS ───────────────────────────────────────────────────────────────
 def reader(z, name):
+    # דרך הקורא המשותף (gtfs_zip) — מתקן רשומה שבורה או פוסל אותה
     with z.open(name) as f:
-        r = csv.reader(io.TextIOWrapper(f, encoding='utf-8-sig', newline=''))
-        hdr = [h.strip() for h in next(r)]
-        yield hdr
+        h, r = gtfs_zip.rows(io.TextIOWrapper(f, encoding='utf-8-sig', newline=''), name)
+        yield sorted(h, key=h.get)
         yield from r
 
 
 def dict_rows(z, name):
-    it = reader(z, name)
-    hdr = next(it)
-    for row in it:
-        yield dict(zip(hdr, row))
+    with z.open(name) as f:
+        yield from gtfs_zip.dict_rows(io.TextIOWrapper(f, encoding='utf-8-sig', newline=''), name)
 
 
 def hm(t):

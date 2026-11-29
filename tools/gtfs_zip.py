@@ -137,6 +137,30 @@ def member_rows(url, members, name):
     return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr), name, hdr)
 
 
+def rows(src, name='?'):
+    """קורא משותף לקובץ GTFS מכל מקור: אובייקט קובץ טקסט (open / io.TextIOWrapper על איבר ב-zip), מחרוזת, או bytes.
+    מחזיר (כותרת → אינדקס, שורות) — כמו member_rows: אותו תיקון לשורות שבורות, אותה ספירה (STATS) ואזהרה.
+    name — שם הקובץ (stops.txt...), לדיווח."""
+    if isinstance(src, bytes):
+        src = src.decode('utf-8-sig')
+    if isinstance(src, str):
+        src = io.StringIO(src.lstrip('\ufeff'))
+    rd = csv.reader(src)
+    hdr = next(rd, None) or []
+    if hdr:
+        hdr[0] = hdr[0].lstrip('\ufeff')
+    return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr), name, hdr)
+
+
+def dict_rows(src, name='?'):
+    """כמו csv.DictReader, דרך הקורא המשותף: מילון לכל שורה (מפתחות — שמות העמודות בכותרת, בלי רווחים).
+    שורה ארוכה מהכותרת — העמודות העודפות לא נכנסות, כמו ב-DictReader (שם הן תחת None)."""
+    h, rd = rows(src, name)
+    keys = sorted(h, key=h.get)
+    for r in rd:
+        yield dict(zip(keys, r))
+
+
 def _report(name, st):
     STATS[name] = st
     if st['mended'] or st['dropped'] or st['long']:
@@ -177,10 +201,11 @@ def _mend(rd, n, name='?', hdr=()):
     st = {'mended': 0, 'dropped': 0, 'long': 0, 'ex': ''}
 
     def join(parts):
+        # חלק שחוזר, או שכולו כלול בחלק אחר (השם נכתב שוב בשורה הבאה) — פעם אחת
+        ps = [x.strip() for x in parts if x.strip()]
         seen = []
-        for x in parts:
-            x = x.strip()
-            if x and x not in seen:
+        for i, x in enumerate(ps):
+            if x not in seen and not any(len(y) > len(x) and x in y for y in ps):
                 seen.append(x)
         return ' '.join(seen)
 
