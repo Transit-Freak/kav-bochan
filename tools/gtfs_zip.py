@@ -7,6 +7,7 @@
 """
 import csv
 import io
+import re
 import os
 import struct
 import sys
@@ -175,6 +176,17 @@ _SMALL = {'location_type', 'route_type', 'direction_id', 'wheelchair_boarding', 
           'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'}
 
 
+def _shape(x):
+    return re.sub(r'[0-9]+', '9', re.sub(r'[A-Za-z]+', 'a', x))
+
+
+def _new_rec(x, first):
+    """x (תחילת השורה הבאה) נראה כמו מזהה של רשומה חדשה: לא ריק, בלי רווחים, עם ספרה, ובאותה צורה כמו המזהה
+    של הרשומה הפתוחה (first)"""
+    x = x.strip()
+    return bool(x) and ' ' not in x and any(c.isdigit() for c in x) and _shape(x) == _shape(first.strip())
+
+
 def _plausible(f, hdr):
     for h, v in zip(hdr, f):
         h, v = h.strip(), v.strip()
@@ -220,8 +232,11 @@ def _mend(rd, n, name='?', hdr=()):
             continue
         if acc is not None:
             f, parts, raw = acc
-            # שורה מלאה היא תמיד רשומה בפני עצמה, לא המשך של רשומה שבורה
-            if len(r) < n and len(f) + len(r) - 1 <= n and len(raw) < MEND_MAX:
+            # שורה מלאה היא רשומה בפני עצמה, לא המשך — אלא אם השדה הראשון שלה ריק (השבירה הייתה בשדה הראשון, ממש לפני
+            # הפסיק; כך ב-translations.txt של 28.11). שורה שמתחילה במזהה באותה צורה כמו המזהה של הרשומה
+            # (35135 / 585757608_291126) — רשומה חדשה (קטועה), לא המשך של שם
+            if ((len(r) < n or not r[0].strip()) and len(f) + len(r) - 1 <= n and len(raw) < MEND_MAX
+                    and not _new_rec(r[0], raw[0][0])):
                 parts = parts + [r[0]]
                 f = f[:-1] + [join(parts)] + r[1:]
                 if len(r) > 1:

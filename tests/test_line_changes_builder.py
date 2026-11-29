@@ -781,6 +781,60 @@ def test_gtfs_mend_limit():
     assert st['mended'] == 0 and st['dropped'] > 0
 
 
+def _read_as(hdr, body, name):
+    import csv
+    import io
+    sys.path.insert(0, _TOOLS)
+    import gtfs_zip
+    rd = csv.reader(io.StringIO(hdr + '\n' + body))
+    h = next(rd)
+    return list(gtfs_zip._mend(rd, len(h), name, h)), gtfs_zip.STATS[name]
+
+
+AG = 'agency_id,agency_name,agency_url,agency_timezone,agency_lang,agency_phone,agency_fare_url'
+RT = 'route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_color'
+TR = 'route_id,service_id,trip_id,trip_headsign,direction_id,shape_id,wheelchair_accessible'
+
+
+@pytest.mark.parametrize('hdr,body,want,dropped', [
+    # בכל זוג: שתי רשומות קטועות שיחד יוצאות בדיוק מספר העמודות ועוברות את בדיקת הסבירות — לא מתחברות, כי השנייה
+    # מתחילה במזהה; ושבירה אמיתית בתוך שם — מתחברת.
+    # agency — אין שדה שאפשר לבדוק בו (לא מספר ולא תאריך)
+    (AG, '3,אגד,http://a\n5,דן,http://d,he,03\n7,קווים,http://k,Asia/Jerusalem,he,*1,\n', ['7'], 2),
+    (AG, '3,אגד\nתעבורה,http://a,Asia/Jerusalem,he,*2800,\n', ['3'], 0),
+    # routes — שתי רשומות קטועות (route_type חסר בחיבור — אין מה לבדוק), והשנייה מתחילה במזהה
+    (RT, '101,3,15\n102,3,16,3,\n103,3,17,א-ב,1-#,3,\n', ['103'], 2),
+    (RT, '101,3,15,ירושלים\nחיפה,101-1-#,3,\n', ['101'], 0),
+    # trips — מזהה נסיעה מורכב (585_291126): קטועה + קטועה לא מתחברות; שבירה בשם היעד מתחברת
+    (TR, '11,s1,585_291126,חיפה\n12,s2,586_291126,1\n13,s3,587_291126,צפת,0,99,0\n', ['587_291126'], 2),
+    (TR, '11,s1,585_291126,מסוף\nמרכזי,1,99,0\n', ['585_291126'], 0),
+])
+def test_gtfs_mend_by_file_kind(hdr, body, want, dropped):
+    """קבצים שונים, גם כאלה שאין בהם שדה לבדיקת סבירות: לא מחברים שתי רשומות קטועות, ומתקנים שבירה אמיתית"""
+    rows, st = _read_as(hdr, body, 'x.txt')
+    key = 2 if hdr == TR else 0
+    assert [r[key] for r in rows] == want
+    assert st['dropped'] == dropped
+    assert all(len(r) == len(hdr.split(',')) for r in rows)
+
+
+def test_gtfs_break_in_first_field_translations():
+    """translations.txt של 28.11: השבירה בשדה הראשון (trans_id), והחלק האחרון מתחיל בפסיק — שורה עם כל העמודות"""
+    N = '\n'
+    body = (f'גבעת התחמושת (צפון),EN,Ammunition Hill (North){N}גבעת התחמושת (צפון){N}גבעת התחמושת (צפון){N}'
+            f',AR,چِڤعات{N}קריית בגין{N},EN,Kiryat Begin{N}שבטי ישראל,EN,Shivtei Israel{N}')
+    rows, st = _read_as('trans_id,lang,translation', body, 'translations.txt')
+    assert rows == [['גבעת התחמושת (צפון)', 'EN', 'Ammunition Hill (North)'], ['גבעת התחמושת (צפון)', 'AR', 'چِڤعات'],
+                    ['קריית בגין', 'EN', 'Kiryat Begin'], ['שבטי ישראל', 'EN', 'Shivtei Israel']]
+    assert (st['mended'], st['dropped']) == (2, 0)
+
+
+def test_gtfs_name_continuing_with_number_is_not_joined_to_wrong_record():
+    """שם שממשיך במספר בלבד (נראה כמו מזהה) — לא מחברים (זהירות), נפסל ומדווח; הרשומה שאחריו תקינה"""
+    rows, st = _read('5,55,תחנה\n12,d,31.8,35.2\n6,66,ב,d,31.8,35.2\n')
+    assert [r[1] for r in rows] == ['66'] and st['dropped'] == 2
+
+
 def test_gtfs_problem_is_reported(capsys, monkeypatch):
     """שורות שתוקנו או נפסלו — אזהרה בלוג (ב-GitHub Actions: ::warning:: שמופיע בסיכום הריצה)"""
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
