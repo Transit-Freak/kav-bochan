@@ -702,7 +702,8 @@ def test_tts_all_dates_exceptions_and_holidays(tmp_path, monkeypatch):
     assert r['L'][r['D']['2026-12-08']] == extra
     assert all(r['L'][i] != base for i in r['D'].values())   # רק תאריכים שבהם הלו"ז שונה
     han = [h for h in sh['hl'] if h[2] == 'חנוכה']
-    assert len(han) == 8 and han[0][0] == '2026-12-05' and han[0][1] == 'obs'
+    # 12.12 (שבת, היום השמיני) — מוצאי שבת כבר אחרי החג, לא מסומן
+    assert len(han) == 7 and han[0][0] == '2026-12-05' and han[-1][0] == '2026-12-11' and han[0][1] == 'obs'
 
 
 H = 'stop_id,stop_code,stop_name,stop_desc,stop_lat,stop_lon'
