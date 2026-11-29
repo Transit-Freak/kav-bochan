@@ -856,3 +856,11 @@ def test_backfill_geo_uses_shared_reader():
     import backfill_geo
     import gtfs_zip
     assert backfill_geo._gz is gtfs_zip
+
+
+def test_tts_end_is_license_end_not_window_end(tmp_path, monkeypatch):
+    """הקובץ נפתח רחוק (TT_FAR_DAYS) — end הוא היום האחרון שיש בו נסיעות (סוף הרישוי), בלי ימים ריקים אחריו"""
+    base = [420, 480]
+    sh, r = run_tts(tmp_path, monkeypatch, {'o': (wk_days(D(2026, 11, 22), D(2026, 12, 20)), base)}, D(2027, 2, 20))
+    assert sh['end'] == '2026-12-20'
+    assert not r.get('D')   # אין "חריגים" של ימים ריקים אחרי סוף הרישוי

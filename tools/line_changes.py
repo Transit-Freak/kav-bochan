@@ -1280,7 +1280,10 @@ def find_new_ended(keys, old_v, new_v, old, new, t0, stats):
 def run():
     t0 = TODAY
     ref_day = t0 - datetime.timedelta(days=REF_DAYS)
-    new = open_new_feed(t0, t0 + datetime.timedelta(days=HORIZON + 7))
+    # הקובץ נפתח עד סוף הרישוי (TT_FAR_DAYS) — בשביל הלו"ז העדכני ("כל התאריכים שברישוי", current_tts). זיהוי השינויים
+    # נשאר בחלון של HORIZON + 7 ימים (det_end), כמו קודם
+    det_end = t0 + datetime.timedelta(days=HORIZON + 7)
+    new = open_new_feed(t0, t0 + datetime.timedelta(days=TT_FAR_DAYS))
     old = open_baseline(t0, ref_day)
     t0 = new.day if new.day < t0 else t0
     old_v = old.variants(old.d0, old.d1)
@@ -1440,7 +1443,7 @@ def run():
     def week_tt(svcs, S):
         days = []
         d = S
-        while d <= new.d1:
+        while d <= det_end:
             days.append(d)
             d += DAY
         return day_groups(None, wk_typical(new, svcs, days))
@@ -1505,7 +1508,7 @@ def run():
         r = route_of(new, new_v[ks[0]])
         if r['ty'] == '2' or not r['line']:
             continue
-        res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, new.d1)
+        res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)
         if not res:
             if why != 'same':
                 filtered['tt_' + why] += 1
@@ -1545,6 +1548,14 @@ def run():
 TT_SHARDS = 64      # הלו"ז של כל הקווים מחולק לקבצים לפי מק"ט % 64 — הדף טוען רק את הקובץ של הקו שנבחר
 NIGHT = 180         # נסיעה לפני 03:00 שייכת לערב הקודם ("בלילה"): נשמרת ברשימה של היום שלפני, ב-1440 ומעלה
 TT_DAYS = 7         # הלו"ז של השבוע הקרוב
+TT_FAR_DAYS = int(os.environ.get('TT_FAR_DAYS', '90'))   # עד כמה רחוק נפתח הקובץ בשביל הלו"ז (הרישוי — בדרך כלל כחודשיים)
+
+
+def tt_days_all(feed, t0):
+    """כמה ימים (מ-t0) יש בלו"ז העדכני: עד היום האחרון שיש בו נסיעות בקובץ (סוף הרישוי), ולא אחרי סוף החלון שנפתח
+    (היום שלפני d1 — הנסיעות שאחרי חצות של היום האחרון כבר בתאריך הבא). לפחות שבוע."""
+    last = max((d for ds in feed.svc_dates.values() for d in ds), default=feed.d1)
+    return max(TT_DAYS, min((feed.d1 - t0).days, (last - t0).days + 1))
 
 
 def tt_shard(makat):
@@ -1763,7 +1774,7 @@ def current_tts(feed, t0):
     hol = {h[0] for h in hebcal.holidays(t0 - DAY, feed.d1)}
     week = [t0 + DAY * i for i in range(TT_DAYS)]
     # הטווח של כל הקובץ: עד היום שלפני סופו (הנסיעות שאחרי חצות של היום האחרון כבר בתאריך הבא)
-    n_all = max(TT_DAYS, (feed.d1 - t0).days)
+    n_all = tt_days_all(feed, t0)
     trips = defaultdict(lambda: defaultdict(list))   # (ag, מק"ט, כיוון) → service → [(יציאה, משך)]
     pats = defaultdict(lambda: defaultdict(int))
     hss = defaultdict(lambda: defaultdict(int))   # היעד המפורסם (trip_headsign) של כל מק"ט-כיוון
@@ -1912,7 +1923,7 @@ def current_tts(feed, t0):
     size = 0
     hw = hol_week(t0)
     # end — התאריך האחרון שיש לו לו"ז בקובץ; hl — החגים והימים המסומנים בכל הטווח (כולל חנוכה וצומות, סוג obs), ללוח השנה בדף
-    t_end = t0 + DAY * (max(TT_DAYS, (feed.d1 - t0).days) - 1)
+    t_end = t0 + DAY * (tt_days_all(feed, t0) - 1)
     hl = [[h[0].isoformat(), h[1], hebcal.label(h[1], h[2])] for h in sorted(hebcal.holidays(t0, t_end) + hebcal.observances(t0, t_end))]
     for i in range(TT_SHARDS):
         fn = os.path.join(out, f'{i}.json')
