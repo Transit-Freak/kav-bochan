@@ -336,6 +336,18 @@ def gtfs_health_rows(today, path='line-history/data/gtfs-health.json'):
         sample = (' דוגמה (' + ex['file'] + '): `' + ' ⏎ '.join(ex['raw'])[:200] + '`') if ex else ''
         rows.append(f"- **קובץ ה-GTFS של משרד התחבורה מ-{d}** — יש בו שורות שבורות בצורה שלא ראינו. {what}.{sample} "
                     "האתר ממשיך לעבוד (הרשומות תוקנו או נפסלו), אבל כדאי לבדוק שהתיקון נכון.")
+    # הנסיעות שאחרי חצות: שני הקבצים של המשרד לא מסכימים (gtfs_health.night_check) — רק לילות שעוד לא עברו
+    ni = (days[-1].get('nights') or {}).get('nights', {}) if days else {}
+    odd = [(ev, x) for ev, x in ni.items() if x.get('odd') and ev >= today.isoformat()]
+    if odd:
+        parts = []
+        for ev, x in odd[:6]:
+            dd = datetime.date.fromisoformat(ev).strftime('%d.%m')
+            parts.append(f"בלילה שאחרי {dd}: {x['missing']} חסרות, {x['extra']} כפולות ({x['lines']} חלופות)")
+        ex = next((e for _ev, x in odd for e in x.get('ex', []) if e['kind'] == 'missing'), None)
+        sample = f" לדוגמה: מק\"ט-כיוון-חלופה {ex['line']}, {ex['time']}." if ex else ''
+        rows.append('- **נסיעות אחרי חצות בקובץ של משרד התחבורה** — לא תואמות לקובץ השני של המשרד (TripIdToDate). '
+                    + ' · '.join(parts) + '.' + sample + ' האתר מציג את קובץ ה-GTFS כמו שהוא; כדאי לדווח למשרד.')
     return rows
 
 

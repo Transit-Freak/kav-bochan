@@ -1552,10 +1552,11 @@ TT_FAR_DAYS = int(os.environ.get('TT_FAR_DAYS', '90'))   # עד כמה רחוק 
 
 
 def tt_days_all(feed, t0):
-    """כמה ימים (מ-t0) יש בלו"ז העדכני: עד היום האחרון שיש בו נסיעות בקובץ (סוף הרישוי), ולא אחרי סוף החלון שנפתח
-    (היום שלפני d1 — הנסיעות שאחרי חצות של היום האחרון כבר בתאריך הבא). לפחות שבוע."""
+    """כמה ימים (מ-t0) יש בלו"ז העדכני: עד היום שלפני היום האחרון שיש בו נסיעות בקובץ (סוף הרישוי), ולא אחרי סוף החלון
+    שנפתח. היום האחרון עצמו לא נכלל: הנסיעות שאחרי חצות שלו כבר בתאריך הבא, שאין בקובץ (בדיקת 29.11: 602 כיוונים בלי
+    נסיעות הלילה ב-29.12). לפחות שבוע."""
     last = max((d for ds in feed.svc_dates.values() for d in ds), default=feed.d1)
-    return max(TT_DAYS, min((feed.d1 - t0).days, (last - t0).days + 1))
+    return max(TT_DAYS, min((feed.d1 - t0).days, (last - t0).days))
 
 
 def tt_shard(makat):
@@ -1821,7 +1822,9 @@ def current_tts(feed, t0):
         for d in week:
             alt = next((x for x in (d, d + 7 * DAY, d + 14 * DAY) if x not in hol and x + DAY <= feed.d1), d)
             usual[dow(d)] = day_list(svcs, alt, ai, pre)
-        if not any(usual.values()):
+        # כיוון בלי נסיעות בשבוע הראשון — נשמר אם יש לו נסיעות בהמשך הטווח (קו שנוסע רק בחנוכה, למשל 180 ו-280
+        # בתשפ"ז; בדיקת 29.11: 25 כיוונים ו-8 קווים שלמים חסרו)
+        if not any(usual.values()) and not any(day_list(svcs, t0 + DAY * i, ai, pre) for i in range(n_all)):
             continue
         L, A, N, ix = [], [], [], {}
 

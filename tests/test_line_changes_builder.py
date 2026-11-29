@@ -863,5 +863,18 @@ def test_tts_end_is_license_end_not_window_end(tmp_path, monkeypatch):
     """הקובץ נפתח רחוק (TT_FAR_DAYS) — end הוא היום האחרון שיש בו נסיעות (סוף הרישוי), בלי ימים ריקים אחריו"""
     base = [420, 480]
     sh, r = run_tts(tmp_path, monkeypatch, {'o': (wk_days(D(2026, 11, 22), D(2026, 12, 20)), base)}, D(2027, 2, 20))
-    assert sh['end'] == '2026-12-20'
+    assert sh['end'] == '2026-12-19'   # היום שלפני היום האחרון: הנסיעות שאחרי חצות שלו כבר מחוץ לקובץ
     assert not r.get('D')   # אין "חריגים" של ימים ריקים אחרי סוף הרישוי
+
+
+def test_tts_direction_only_later_in_range(tmp_path, monkeypatch):
+    """כיוון שנוסע רק בהמשך הטווח (קו של חנוכה, 6–10.12) — נשמר, והתאריכים שלו ב-D (קודם הוא נעלם מהאתר)"""
+    han = days(D(2026, 12, 6), D(2026, 12, 10))
+    # 'z' — נסיעה ב-31.12, כדי שסוף הרישוי יהיה 31.12 (בקובץ אמיתי הוא נקבע לפי כל הקווים)
+    sh, r = run_tts(tmp_path, monkeypatch, {'h': (han, [420, 480]), 'z': ({D(2026, 12, 31)}, [600])}, D(2026, 12, 31))
+    # מה שהדף מציג לכל תאריך (כמו ttPick / bdOnDate): D, ואם אין — w בשבוע הראשון ו-w1 (או w) אחריו
+    t0, w, w1 = D(2026, 11, 23), r['w'], r.get('w1') or r['w']
+    for i in range(37):
+        d = t0 + datetime.timedelta(days=i)
+        k = r['D'][d.isoformat()] if d.isoformat() in r['D'] else (w if i < 7 else w1)[L.DOWS.index(L.dow(d))]
+        assert r['L'][k] == ([420, 480] if d in han else []), d
