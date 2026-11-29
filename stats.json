@@ -1,0 +1,15 @@
+{
+ "built": "29.11.2026 20:39",
+ "gtfs_date": "2026-11-28",
+ "routes": 7730,
+ "seconds": 2801,
+ "bytes": 56245134,
+ "nav_weak": 6630,
+ "roundabouts_before": 2825,
+ "roundabouts_duplicates": 404,
+ "roundabouts_recovered": 1933,
+ "roundabouts_requests": 4372,
+ "roundabouts_remaining": 488,
+ "nav_ok": 15,
+ "nav_none": 1085
+}
