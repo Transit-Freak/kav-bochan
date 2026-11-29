@@ -4,6 +4,7 @@ name: gtfs-health
 # והבנייה של "מצגת לשינוי בקו" נפלה שני לילות בלי שאיש ידע. tools/gtfs_health.py קורא את כל הקבצים הקטנים דרך
 # הקורא המשותף (gtfs_zip), ורושם ביומן line-history/data/gtfs-health.json כמה רשומות תוקנו, נפסלו או ארוכות מדי,
 # עם השורות עצמן. צורה של שבירה שלא ראינו — נכנסת לסיכום היומי במייל (alert_failures.py, בערך 21:00).
+# וגם: הנסיעות שאחרי חצות מול הקובץ השני של המשרד (TripIdToDate) — בדיקה בלבד, האתר לא משתנה.
 
 on:
   workflow_run:
@@ -27,7 +28,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:

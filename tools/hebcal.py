@@ -110,7 +110,10 @@ def _observances(y):
     day = datetime.timedelta(days=1)
     out = []
     h0 = D(KISLEV, 25)
-    out += [(h0 + day * i, 'obs', 'חנוכה') for i in range(8)]
+    # בלוח האוטובוסים שבת היא מוצאי שבת — הערב שייך כבר ליום שאחריו. לכן שבת היא "חנוכה" רק כשגם יום ראשון חנוכה
+    # (שלמה 29.11: מוצ"ש השני של חנוכה תשפ"ז, 12.12, כבר אחרי החג)
+    han = [h0 + day * i for i in range(8)]
+    out += [(dt, 'obs', 'חנוכה') for dt in han if dt.weekday() != 5 or dt + day in han]
 
     def fast(dt, name, back=False):
         # צום שחל בשבת נדחה ליום ראשון; תענית אסתר — מוקדמת ליום חמישי

@@ -149,7 +149,8 @@
     return q;
   }
   /* חנוכה — מלוח השנה העברי של הדפדפן (Intl, כמו hagim.js): 25 בכסלו ושבעת הימים שאחריו. הבונה (tools/hebcal.py) לא מסמן אותו,
-     כי הוא לא משנה את הלו"ז ברוב הקווים — כאן רק כדי לתת לתאריך שם כשהשעות בו באמת שונות */
+     כי הוא לא משנה את הלו"ז ברוב הקווים — כאן רק כדי לתת לתאריך שם כשהשעות בו באמת שונות. במוצאי שבת בודקים את יום ראשון
+     שאחריו: הערב שייך כבר ליום הבא (מוצ"ש אחרי היום השמיני — כבר לא חנוכה) */
   var BD_HEB = null;
   function bdHanukkah(iso) {
     try {
@@ -188,7 +189,7 @@
       // חגים מהבונה
       ds.forEach(function (x) { if (x.hol && !x.na && !x.off && x.diff) add(x.hol + ' ' + dm(x.iso) + ': עמודה נפרדת', [], [x.iso]); });
       // חנוכה
-      var hk = ds.filter(function (x) { return x.w === 6 && !x.hol && !x.na && x.diff && bdHanukkah(x.iso); });
+      var hk = ds.filter(function (x) { return x.w === 6 && !x.hol && !x.na && x.diff && bdHanukkah(LC.addDays(x.iso, 1)); });
       if (hk.length) add('חנוכה: ' + hk.map(function (x) { return bdDayName(x.w) + ' ' + dm(x.iso); }).join(' ו-') + (hk.length > 1 ? ' בעמודות נפרדות' : ' בעמודה נפרדת'), [], hk.map(function (x) { return x.iso; }));
       // לו"ז חריג
       var odd = {};
@@ -205,7 +206,7 @@
       });
       Object.keys(odd).sort().forEach(function (iso) {
         var x = by[iso], y = by[LC.addDays(iso, 7)];
-        if (!x || !x.used || x.hol || (x.w === 6 && bdHanukkah(iso)) || (y && (y.hol || (y.w === 6 && bdHanukkah(y.iso))))) return;
+        if (!x || !x.used || x.hol || (x.w === 6 && bdHanukkah(LC.addDays(iso, 1))) || (y && (y.hol || (y.w === 6 && bdHanukkah(LC.addDays(y.iso, 1)))))) return;
         add(bdDayName(x.w).replace('מוצ״ש', 'שבת') + ' ' + dm(iso) + ' — לו״ז חריג (שונה מ-' + dm(y.iso) + '): להוציא מהלוח?', [iso], []);
       });
       return out;
