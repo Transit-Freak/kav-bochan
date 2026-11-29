@@ -128,7 +128,37 @@ def member_rows(url, members, name):
     stream_member(url, members, name, buf.write)
     rd = csv.reader(io.StringIO(buf.getvalue().decode('utf-8-sig')))
     hdr = next(rd)
-    return {h.strip(): i for i, h in enumerate(hdr)}, rd
+    return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr))
+
+
+def _mend(rd, n):
+    """שורה שנשברה באמצע שדה — ירידת שורה בתוך השם בלי מרכאות (בקובץ של משרד התחבורה מ-28.11.2026, תחנה 6158
+    "גבעת התחמושת (צפון)": השם חוזר כמה פעמים בשורות נפרדות). מחברים את החלקים לשורה אחת: השדה השבור נשאר
+    עם הטקסט שלו פעם אחת. שורה שגם אחרי החיבור לא מגיעה למספר העמודות — מדלגים עליה."""
+    def join(parts):
+        seen = []
+        for x in parts:
+            x = x.strip()
+            if x and x not in seen:
+                seen.append(x)
+        return ' '.join(seen)
+    acc = None
+    for r in rd:
+        if acc is None:
+            if len(r) >= n:
+                yield r
+            elif r:
+                acc, parts = r, [r[-1]]
+            continue
+        # השורה הבאה ממשיכה את השדה הפתוח (השדה האחרון של מה שנאסף עד עכשיו)
+        parts.append(r[0] if r else '')
+        acc[-1] = join(parts)
+        if len(r) > 1:
+            acc = acc + r[1:]
+            parts = [acc[-1]]
+        if len(acc) >= n:
+            yield acc
+            acc = None
 
 
 def member_lines(url, members, name, keep):

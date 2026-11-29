@@ -703,3 +703,16 @@ def test_tts_all_dates_exceptions_and_holidays(tmp_path, monkeypatch):
     assert all(r['L'][i] != base for i in r['D'].values())   # רק תאריכים שבהם הלו"ז שונה
     han = [h for h in sh['hl'] if h[2] == 'חנוכה']
     assert len(han) == 8 and han[0][0] == '2026-12-05' and han[0][1] == 'obs'
+
+
+def test_gtfs_broken_row_is_mended():
+    """שם תחנה עם ירידת שורה בלי מרכאות (קובץ משרד התחבורה מ-28.11.2026) — שורה אחת, והשם פעם אחת"""
+    import csv
+    import io
+    sys.path.insert(0, _TOOLS)
+    import gtfs_zip
+    t = ('35134,6157,גבעת המבתר,d,31.8,35.2\n35135,6158,גבעת התחמושת (צפון)\nגבעת התחמושת (צפון)\n'
+         ',d,31.79,35.23\n35136,6159,שם,d,31.7,35.1\n')
+    rows = list(gtfs_zip._mend(csv.reader(io.StringIO(t)), 6))
+    assert [r[1] for r in rows] == ['6157', '6158', '6159']
+    assert rows[1] == ['35135', '6158', 'גבעת התחמושת (צפון)', 'd', '31.79', '35.23']
