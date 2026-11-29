@@ -716,3 +716,11 @@ def test_gtfs_broken_row_is_mended():
     rows = list(gtfs_zip._mend(csv.reader(io.StringIO(t)), 6))
     assert [r[1] for r in rows] == ['6157', '6158', '6159']
     assert rows[1] == ['35135', '6158', 'גבעת התחמושת (צפון)', 'd', '31.79', '35.23']
+
+
+def test_backfill_geo_uses_shared_reader():
+    """שני הקוראים אוחדו: backfill_geo קורא דרך gtfs_zip (ושם מתוקנות שורות שבורות)"""
+    sys.path.insert(0, _TOOLS)
+    import backfill_geo
+    import gtfs_zip
+    assert backfill_geo._gz is gtfs_zip

@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'line-changes/**'
+      - 'tools/backfill_geo.py'
       - 'tools/gtfs_zip.py'
       - 'tools/hebcal.py'
       - '!line-changes/data/**'
