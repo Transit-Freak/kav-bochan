@@ -213,11 +213,12 @@ def _mend(rd, n, name='?', hdr=()):
     st = {'mended': 0, 'dropped': 0, 'long': 0, 'ex': ''}
 
     def join(parts):
-        # חלק שחוזר, או שכולו כלול בחלק אחר (השם נכתב שוב בשורה הבאה) — פעם אחת
-        ps = [x.strip() for x in parts if x.strip()]
+        # רק חלק שחוזר בדיוק (השם נכתב שוב בשורה הבאה) — פעם אחת. חלק שכלול בחלק אחר נשאר: הוא עשוי להיות טקסט
+        # אמיתי ("א" ו"באר שבע")
         seen = []
-        for i, x in enumerate(ps):
-            if x not in seen and not any(len(y) > len(x) and x in y for y in ps):
+        for x in parts:
+            x = x.strip()
+            if x and x not in seen:
                 seen.append(x)
         return ' '.join(seen)
 

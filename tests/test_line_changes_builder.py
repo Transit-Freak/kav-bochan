@@ -736,6 +736,13 @@ def test_gtfs_break_inside_field_keeps_both_parts():
     assert st['mended'] == 1
 
 
+def test_gtfs_mend_keeps_part_contained_in_other_part():
+    """חלק קצר שמופיע בתוך חלק אחר ("א" בתוך "באר שבע") — נשאר; רק חזרה מדויקת יורדת"""
+    rows, st = _read('1,11,א\nבאר שבע,d,31.8,35.2\n2,22,רמה\nרמה\nרמה,d,31.7,35.1\n')
+    assert [r[2] for r in rows] == ['א באר שבע', 'רמה']
+    assert st['mended'] == 2
+
+
 def test_gtfs_break_in_two_fields():
     """שתי ירידות שורה בשני שדות שונים באותה רשומה"""
     rows, st = _read('1,11,שם\nהמשך,תיאור\nהמשך,31.8,35.2\n')
