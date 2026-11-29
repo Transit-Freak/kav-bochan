@@ -705,17 +705,88 @@ def test_tts_all_dates_exceptions_and_holidays(tmp_path, monkeypatch):
     assert len(han) == 8 and han[0][0] == '2026-12-05' and han[0][1] == 'obs'
 
 
-def test_gtfs_broken_row_is_mended():
-    """שם תחנה עם ירידת שורה בלי מרכאות (קובץ משרד התחבורה מ-28.11.2026) — שורה אחת, והשם פעם אחת"""
+H = 'stop_id,stop_code,stop_name,stop_desc,stop_lat,stop_lon'
+
+
+def _read(body):
+    """קריאה כמו member_rows: כותרת ואז השורות, דרך _mend; מחזיר (שורות, סטטיסטיקה)"""
     import csv
     import io
     sys.path.insert(0, _TOOLS)
     import gtfs_zip
-    t = ('35134,6157,גבעת המבתר,d,31.8,35.2\n35135,6158,גבעת התחמושת (צפון)\nגבעת התחמושת (צפון)\n'
-         ',d,31.79,35.23\n35136,6159,שם,d,31.7,35.1\n')
-    rows = list(gtfs_zip._mend(csv.reader(io.StringIO(t)), 6))
+    rd = csv.reader(io.StringIO(H + '\n' + body))
+    hdr = next(rd)
+    rows = list(gtfs_zip._mend(rd, len(hdr), 'stops.txt', hdr))
+    return rows, gtfs_zip.STATS['stops.txt']
+
+
+def test_gtfs_broken_row_is_mended():
+    """המקרה האמיתי (קובץ המשרד מ-28.11.2026): השם חוזר בכמה שורות, והשורה האחרונה מתחילה בפסיק"""
+    rows, st = _read('35134,6157,גבעת המבתר,d,31.8,35.2\n35135,6158,גבעת התחמושת (צפון)\nגבעת התחמושת (צפון)\n'
+                     'גבעת התחמושת (צפון)\n,d,31.79,35.23\n35136,6159,שם,d,31.7,35.1\n')
     assert [r[1] for r in rows] == ['6157', '6158', '6159']
     assert rows[1] == ['35135', '6158', 'גבעת התחמושת (צפון)', 'd', '31.79', '35.23']
+    assert (st['mended'], st['dropped'], st['long']) == (1, 0, 0)
+
+
+def test_gtfs_break_inside_field_keeps_both_parts():
+    """ירידת שורה באמצע שם (שני חלקים שונים) — השם מחובר עם רווח, בלי לאבד חלק"""
+    rows, st = _read('1,11,תחנה\nמרכזית,d,31.8,35.2\n')
+    assert rows == [['1', '11', 'תחנה מרכזית', 'd', '31.8', '35.2']]
+    assert st['mended'] == 1
+
+
+def test_gtfs_break_in_two_fields():
+    """שתי ירידות שורה בשני שדות שונים באותה רשומה"""
+    rows, st = _read('1,11,שם\nהמשך,תיאור\nהמשך,31.8,35.2\n')
+    assert rows == [['1', '11', 'שם המשך', 'תיאור המשך', '31.8', '35.2']]
+    assert st['mended'] == 1
+
+
+def test_gtfs_truncated_row_does_not_swallow_next_record():
+    """שורה קטועה בלי המשך, ואחריה רשומה תקינה — הקטועה נפסלת, והתקינה נשארת כמו שהיא"""
+    rows, st = _read('1,11,קטועה\n2,22,תקינה,d,31.8,35.2\n')
+    assert rows == [['2', '22', 'תקינה', 'd', '31.8', '35.2']]
+    assert (st['mended'], st['dropped']) == (0, 1)
+
+
+def test_gtfs_two_truncated_records_are_not_joined():
+    """שתי רשומות קטועות שיחד יוצאות בדיוק 6 עמודות — החיבור לא הגיוני (קו רוחב לא מספר), ושתיהן נפסלות"""
+    rows, st = _read('1,11,א\n2,22,ב,d\n3,33,ג,d,31.8,35.2\n')
+    assert rows == [['3', '33', 'ג', 'd', '31.8', '35.2']]
+    assert (st['mended'], st['dropped']) == (0, 2)
+
+
+def test_gtfs_truncated_last_row_and_long_row():
+    """שורה קטועה בסוף הקובץ — נפסלת; שורה עם עמודה עודפת — נשארת ונספרת"""
+    rows, st = _read('1,11,א,d,31.8,35.2,x\n2,22,ב\n')
+    assert rows == [['1', '11', 'א', 'd', '31.8', '35.2', 'x']]
+    assert (st['mended'], st['dropped'], st['long']) == (0, 1, 1)
+
+
+def test_gtfs_valid_rows_untouched():
+    """שורות תקינות — כולל שם במרכאות עם פסיק וירידת שורה, ושם שחוזר על עצמו — לא משתנות, ואין דיווח"""
+    body = ('1,11,"רחוב א, פינת ב",d,31.8,35.2\n2,22,"שורה\nשנייה",d,31.8,35.2\n'
+            '3,33,ירושלים ירושלים,d,31.8,35.2\n4,44,,,31.8,35.2\n')
+    rows, st = _read(body)
+    assert rows == [['1', '11', 'רחוב א, פינת ב', 'd', '31.8', '35.2'], ['2', '22', 'שורה\nשנייה', 'd', '31.8', '35.2'],
+                    ['3', '33', 'ירושלים ירושלים', 'd', '31.8', '35.2'], ['4', '44', '', '', '31.8', '35.2']]
+    assert (st['mended'], st['dropped'], st['long']) == (0, 0, 0)
+
+
+def test_gtfs_mend_limit():
+    """שורה קצרה שאחריה הרבה שורות של שדה אחד — לא מחברים יותר מ-MEND_MAX שורות"""
+    rows, st = _read('1,11,א\n' + 'x\n' * 20 + '2,22,ב,d,31.8,35.2\n')
+    assert rows == [['2', '22', 'ב', 'd', '31.8', '35.2']]
+    assert st['mended'] == 0 and st['dropped'] > 0
+
+
+def test_gtfs_problem_is_reported(capsys, monkeypatch):
+    """שורות שתוקנו או נפסלו — אזהרה בלוג (ב-GitHub Actions: ::warning:: שמופיע בסיכום הריצה)"""
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    _read('1,11,קטועה\n2,22,תקינה,d,31.8,35.2\n')
+    err = capsys.readouterr().err
+    assert '::warning::GTFS stops.txt' in err and '1 שורות נפסלו' in err
 
 
 def test_backfill_geo_uses_shared_reader():

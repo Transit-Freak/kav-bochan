@@ -122,19 +122,60 @@ def stream_member(url, members, name, cb):
         cb(d.flush())
 
 
+# שורות שתוקנו או נפסלו בקריאה האחרונה של כל קובץ — {שם קובץ: {'mended', 'dropped', 'long'}}.
+# גם נכתב ללוג (ובריצה ב-GitHub Actions — כאזהרה בסיכום הריצה), כדי שקובץ פגום של המשרד לא יעבור בשקט.
+STATS = {}
+MEND_MAX = 8   # כמה שורות לכל היותר מחברים לרשומה אחת
+
+
 def member_rows(url, members, name):
     """קובץ קטן (routes/trips/stops/calendar): כותרת → אינדקס, ושורות."""
     buf = io.BytesIO()
     stream_member(url, members, name, buf.write)
     rd = csv.reader(io.StringIO(buf.getvalue().decode('utf-8-sig')))
     hdr = next(rd)
-    return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr))
+    return {h.strip(): i for i, h in enumerate(hdr)}, _mend(rd, len(hdr), name, hdr)
 
 
-def _mend(rd, n):
-    """שורה שנשברה באמצע שדה — ירידת שורה בתוך השם בלי מרכאות (בקובץ של משרד התחבורה מ-28.11.2026, תחנה 6158
-    "גבעת התחמושת (צפון)": השם חוזר כמה פעמים בשורות נפרדות). מחברים את החלקים לשורה אחת: השדה השבור נשאר
-    עם הטקסט שלו פעם אחת. שורה שגם אחרי החיבור לא מגיעה למספר העמודות — מדלגים עליה."""
+def _report(name, st):
+    STATS[name] = st
+    if st['mended'] or st['dropped'] or st['long']:
+        msg = (f'GTFS {name}: {st["mended"]} רשומות שבורות תוקנו, {st["dropped"]} שורות נפסלו, '
+               f'{st["long"]} שורות עם יותר עמודות מהכותרת' + (f' (לדוגמה: {st["ex"]})' if st['ex'] else ''))
+        print(('::warning::' if os.environ.get('GITHUB_ACTIONS') else '  אזהרה: ') + msg, file=sys.stderr, flush=True)
+
+
+# עמודות שאפשר לבדוק בהן שרשומה שחוברה הגיונית (קואורדינטות — מספר; תאריך — 8 ספרות; קוד קטן — ספרות)
+_NUM = {'stop_lat', 'stop_lon', 'shape_pt_lat', 'shape_pt_lon', 'shape_dist_traveled'}
+_SMALL = {'location_type', 'route_type', 'direction_id', 'wheelchair_boarding', 'exception_type',
+          'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'}
+
+
+def _plausible(f, hdr):
+    for h, v in zip(hdr, f):
+        h, v = h.strip(), v.strip()
+        if not v:
+            continue
+        try:
+            if h in _NUM:
+                float(v)
+            elif h in _SMALL and not v.isdigit():
+                return False
+            elif h.endswith('_date') and not (len(v) == 8 and v.isdigit()):
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def _mend(rd, n, name='?', hdr=()):
+    """רשומה שנשברה באמצע שדה — ירידת שורה בתוך שדה בלי מרכאות (בקובץ של משרד התחבורה מ-28.11.2026, תחנה 6158
+    "גבעת התחמושת (צפון)": השם חוזר בכמה שורות נפרדות). מחברים חלקים רק כשהם משלימים יחד בדיוק את מספר
+    העמודות: החלק הראשון של כל שורה ממשיך את השדה הפתוח, ושאר החלקים הם השדות הבאים. השדה שחובר נשאר עם הטקסט
+    שלו פעם אחת, והרשומה צריכה להיות הגיונית (_plausible). שורה קצרה שאי אפשר להשלים כך (אחריה שורה תקינה, יותר מדי עמודות, או סוף הקובץ) — נפסלת ונספרת,
+    והשורה שאחריה נקראת כרגיל. שורה תקינה לא משתנה אף פעם."""
+    st = {'mended': 0, 'dropped': 0, 'long': 0, 'ex': ''}
+
     def join(parts):
         seen = []
         for x in parts:
@@ -142,23 +183,44 @@ def _mend(rd, n):
             if x and x not in seen:
                 seen.append(x)
         return ' '.join(seen)
-    acc = None
+
+    def drop(rows):
+        st['dropped'] += len(rows)
+        if not st['ex']:
+            st['ex'] = ','.join(rows[0])[:60]
+
+    acc = None   # (השדות שנאספו, החלקים של השדה הפתוח, השורות הגולמיות)
     for r in rd:
-        if acc is None:
-            if len(r) >= n:
-                yield r
-            elif r:
-                acc, parts = r, [r[-1]]
+        if not r:
             continue
-        # השורה הבאה ממשיכה את השדה הפתוח (השדה האחרון של מה שנאסף עד עכשיו)
-        parts.append(r[0] if r else '')
-        acc[-1] = join(parts)
-        if len(r) > 1:
-            acc = acc + r[1:]
-            parts = [acc[-1]]
-        if len(acc) >= n:
-            yield acc
+        if acc is not None:
+            f, parts, raw = acc
+            # שורה מלאה היא תמיד רשומה בפני עצמה, לא המשך של רשומה שבורה
+            if len(r) < n and len(f) + len(r) - 1 <= n and len(raw) < MEND_MAX:
+                parts = parts + [r[0]]
+                f = f[:-1] + [join(parts)] + r[1:]
+                if len(r) > 1:
+                    parts = [f[-1]]
+                if len(f) == n:
+                    if _plausible(f, hdr):
+                        st['mended'] += 1
+                        yield f
+                    else:
+                        drop(raw + [r])
+                    acc = None
+                else:
+                    acc = (f, parts, raw + [r])
+                continue
+            drop(raw)   # לא משלים — הרשומה הקודמת נפסלת, והשורה הזו נבדקת לבד
             acc = None
+        if len(r) >= n:
+            st['long'] += len(r) > n
+            yield r
+        else:
+            acc = (r, [r[-1]], [r])
+    if acc is not None:
+        drop(acc[2])
+    _report(name, st)
 
 
 def member_lines(url, members, name, keep):
