@@ -7,7 +7,7 @@
 (function (g) {
   var SB_URL = 'https://nisqpjkxrltodvuicieg.supabase.co';
   var SB_KEY = 'sb_publishable_XM85T3S1d5WOZrWd6go0hQ_k4R9kWoX';
-  var GOOGLE = false;                 // להדליק אחרי שמגדירים Google ב-Supabase (Authentication → Providers → Google)
+  var GOOGLE = true;                  // מוגדר ב-Google Cloud וב-Supabase (30.11.2026)
   var DOMAIN = 'players.kavbochan.app';
   var STORE = 'kb.auth';
   var SCRIPT = (function () {
