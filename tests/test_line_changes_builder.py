@@ -541,6 +541,12 @@ class TTFeed:
                 self.trip_dep[tid], self.trip_end[tid], self.trip_pat[tid] = m, m + 50, 1
 
 
+@pytest.fixture(autouse=True)
+def _no_tripidtodate(monkeypatch):
+    """בלי רשת: התגבורים מ-TripIdToDate (load_vcnt_tid) נבדקים לבד, עם קובץ מקומי"""
+    monkeypatch.setenv('VCNT_TID', '0')
+
+
 def run_tts(tmp_path, monkeypatch, svcs, d1):
     monkeypatch.setattr(L, 'OUTDIR', str(tmp_path))
     monkeypatch.setenv('LH_SCHED', str(tmp_path / 'none'))
@@ -1007,3 +1013,35 @@ def test_keep_prev_keeps_holiday_until_week_after_its_end():
     assert len(L.keep_prev([], [p], '2026-12-18', '2025-01-01')) == 1
     assert L.keep_prev([], [p], '2026-12-21', '2026-12-07') == []   # 21.12: TODAY-14 = 7.12 > 11.12-7
     assert len(L.keep_prev([], [p], '2026-12-18', '2026-12-04')) == 1
+
+
+def test_vcnt_by_date_from_tripidtodate(tmp_path, monkeypatch):
+    """תגבורים לפי תאריך מ-TripIdToDate: 384 בחנוכה (×2 רק ב-7.12), תגבור קבוע (175, כל שישי), ונסיעה אחרי חצות
+    (24:00 של יום שני = 00:00 של שלישי)"""
+    import zipfile
+    z = tmp_path / 'TripIdToDate.zip'
+    rows = ['LineDetailRecordId,OfficeLineId,Direction,LineAlternative,FromDate,ToDate,TripId,DayInWeek,DepartureTime',
+            # 384: בימים רגילים נסיעה אחת ב-18:00; בחנוכה (6–11.12) שתיים
+            'R1,14384,1,0,30/11/2026 00:00:00,05/12/2026 00:00:00,1,2,18:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,2,2,18:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,3,2,18:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,4,2,24:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,5,2,24:00,',
+            # 175: תגבור קבוע בשישי 13:30
+            'R2,18175,1,0,30/10/2026 00:00:00,01/01/2200 00:00:00,7,6,13:30,',
+            'R2,18175,1,0,30/10/2026 00:00:00,01/01/2200 00:00:00,8,6,13:30,']
+    with zipfile.ZipFile(z, 'w') as f:
+        f.writestr('TripIdToDate.txt', '\n'.join(rows) + '\n')
+    monkeypatch.setenv('TID_URL', str(z))
+
+    class F:
+        day = D(2026, 11, 30)
+        routes = {'R1': {'rd': '14384-1-0'}, 'R2': {'rd': '18175-1-0'}}
+    v = L.load_vcnt_tid(F, D(2026, 11, 30), D(2026, 12, 31))
+    assert v['14384-1-0'] == {D(2026, 12, 7): {18 * 60: 2}, D(2026, 12, 8): {0: 2}}
+    assert sorted(v['18175-1-0']) == [D(2026, 12, 4), D(2026, 12, 11), D(2026, 12, 18), D(2026, 12, 25)]
+    assert all(m == {13 * 60 + 30: 2} for m in v['18175-1-0'].values())
+    monkeypatch.setattr(L, 'VTID', v)
+    assert L.vcnt('14384-1-0', 'ב', 18 * 60, D(2026, 12, 7)) == 2
+    assert L.vcnt('14384-1-0', 'ב', 18 * 60, D(2026, 11, 30)) == 1
+    assert L.vcnt('18175-1-0', 'ו', 13 * 60 + 30, D(2026, 12, 18)) == 2
