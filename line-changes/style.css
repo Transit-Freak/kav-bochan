@@ -590,3 +590,35 @@ html[data-kb-lang="en"] .res{text-align:left}
 /* ממשק באנגלית: החלקים המשותפים לאתר (a11y.js — שורת הזכויות ולוח הנגישות) משמאל לימין */
 html[data-kb-lang="en"] .kb-copyright{direction:ltr}
 html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
+
+/* "הלוחות שלי" (app-account.js): כפתור בסרגל השלבים וחלון */
+.steps .acct{min-height:44px;display:inline-flex;align-items:center;gap:6px;background:none;border:1px solid var(--line);color:var(--fg);border-radius:999px;padding:0 var(--sp3);font-weight:800;font-size:14px;cursor:pointer;white-space:nowrap;flex:none}
+.steps .acct:hover{border-color:var(--after);color:var(--after)}
+.steps .acct.on{border-color:var(--after);color:var(--after)}
+@media (max-width:560px){.steps .acct span{display:none}.steps .acct{padding:0 10px}}
+.acctdlg{border:1px solid var(--line);border-radius:var(--r3);background:var(--card);color:var(--fg);padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);box-shadow:var(--shadow)}
+.acctdlg::backdrop{background:rgba(10,18,15,.45)}
+.acct-h{display:flex;align-items:center;justify-content:space-between;gap:var(--sp3);padding:var(--sp4) var(--sp4) 0}
+.acct-h h2{margin:0;font:800 20px var(--f-head)}
+.acct-x{background:none;border:none;color:var(--sub);font-size:28px;line-height:1;min-width:44px;min-height:44px;cursor:pointer}
+.acct-b{padding:var(--sp3) var(--sp4) var(--sp4);display:flex;flex-direction:column;gap:var(--sp3);font-size:15.5px}
+.acct-b p{margin:0}
+.acct-p{line-height:1.5}
+.acct-s{color:var(--sub);font-size:14px;line-height:1.5}
+.acct-err{color:var(--before);font-weight:700;font-size:14.5px}
+.acct-err:empty{display:none}
+.acct-f,.acct-save{display:flex;flex-direction:column;gap:var(--sp3)}
+.acct-b label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:14.5px}
+.acct-b input{font:600 16px var(--f-body);min-height:44px;padding:0 var(--sp3);border-radius:var(--r1);border:1.5px solid var(--line);background:var(--card);color:var(--fg)}
+.acct-b input:focus-visible{outline:2px solid var(--after);outline-offset:1px}
+.acct-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp2) var(--sp3)}
+.acct-b .btn,.acct-b .btn2{width:auto;min-height:44px;font-size:15px;padding:0 var(--sp4)}
+.acct-b .btn.danger{background:var(--before);color:#fff}
+.acct-who{font-size:15px}
+.acct-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r2);overflow:hidden}
+.acct-l li{padding:var(--sp3);border-top:1px solid var(--line2);display:flex;flex-direction:column;gap:var(--sp2)}
+.acct-l li:first-child{border-top:none}
+.acct-bn{display:flex;flex-direction:column;gap:2px;min-width:0}
+.acct-bn b{font-size:16px;overflow-wrap:anywhere}
+.acct-bn small{color:var(--sub);font-size:13px}
+.acct-l .acct-row input{flex:1;min-width:140px}

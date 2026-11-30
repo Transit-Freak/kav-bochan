@@ -4,7 +4,7 @@
 (window.LCAppParts = window.LCAppParts || {})["images"] = function (A) {
   /* ---------- תמונות ----------
      התמונה נשארת במחשב או בטלפון: נקראת מהקובץ (או מההדבקה), מוקטנת על canvas לעד 1600 פיקסלים בצד הארוך
-     (JPEG, או PNG כשיש בה שקיפות) — כך ה-PDF נשאר קטן. לא עולה לשום מקום.
+     (JPEG, או PNG כשיש בה שקיפות) — כך ה-PDF נשאר קטן. עולה לחשבון רק כששומרים לוח ב"הלוחות שלי" (app-account.js).
      התמונות עצמן בזיכרון וב-IndexedDB (נשארות גם אחרי סגירת הלשונית, כמו העריכות ב-localStorage);
      במצגת (edits.imgs, xslides) נשמר רק המיקום, המזהה והתיאור. תמונות שאף מצגת שמורה לא משתמשת בהן — נמחקות בטעינה */
   var IMGS = {}, MAXPX = 1600, IDB = null;
@@ -47,6 +47,12 @@
         var e = JSON.parse(localStorage.getItem(k) || 'null') || {};
         Object.keys(e.imgs || {}).forEach(function (sid) { (e.imgs[sid] || []).forEach(function (b) { if (b && b.img) used[b.img] = 1; }); });
         (e.xslides || []).forEach(function (x) { if (x && x.img) used[x.img] = 1; });
+      }
+      // לוח שנפתח מ"הלוחות שלי" ועוד לא צויר (app-account.js) — התמונות שלו כבר ירדו, לא למחוק אותן
+      var pe = JSON.parse(sessionStorage.getItem('lc-board-ed') || 'null');
+      if (pe && pe.edits) {
+        Object.keys(pe.edits.imgs || {}).forEach(function (sid) { (pe.edits.imgs[sid] || []).forEach(function (b) { if (b && b.img) used[b.img] = 1; }); });
+        (pe.edits.xslides || []).forEach(function (x) { if (x && x.img) used[x.img] = 1; });
       }
     } catch (e) {}
     if (A.edits) { Object.keys(A.edits.imgs || {}).forEach(function (sid) { (A.edits.imgs[sid] || []).forEach(function (b) { used[b.img] = 1; }); }); (A.edits.xslides || []).forEach(function (x) { if (x.img) used[x.img] = 1; }); }
@@ -304,5 +310,5 @@
     var it = ev.target.closest && ev.target.closest('.sitem');
     addImage(f, it ? it.getAttribute('data-id') : sidNow(), false);
   });
-  return { getImg: getImg, clearImgs: clearImgs, drawImgs: drawImgs, imgAct: imgAct };
+  return { getImg: getImg, putImg: putImg, clearImgs: clearImgs, drawImgs: drawImgs, imgAct: imgAct };
 };
