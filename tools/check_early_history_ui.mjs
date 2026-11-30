@@ -66,7 +66,6 @@ try{
   await p.locator('.card.main .tdiff .tdiff-tbl').first().waitFor({timeout:30000});
   if(await p.locator('.card.main .tdiff-tbl').count()!==1)throw Error('Selecting one schedule change must open exactly one table');
   await p.waitForFunction(()=>{const r=document.querySelector('.card.main .tdiff')?.getBoundingClientRect();return r&&r.top>=0&&r.top<innerHeight;});
-  if(!(await p.locator('.tl').innerText()).includes('ירדו: 18:30'))throw Error('Missing ordinary change description');
   if(await p.getByRole('button',{name:'בחירת האירוע מ-23.02.2016: שינוי לו"ז',exact:true}).count())throw Error('No-op departure event still shown');
   const removed=p.locator('.card.main .td-removed');
   if(!(await removed.allTextContents()).some(t=>t.includes('18:30')))throw Error('Removed departure not highlighted');
@@ -76,6 +75,11 @@ try{
   await p.waitForFunction(()=>{const r=document.querySelector('.card.main .tdiff')?.getBoundingClientRect();return r&&r.top>=0&&r.top<innerHeight;});
   const again=await p.locator('.card.main .tdiff').boundingBox();
   if(!again||again.y>=viewport.height)throw Error('Selecting same event does not reveal timetable');
+  // השעות שנוספו וירדו מקופלות מאחורי ▾ (שלמה 26.11) — פותחים את החץ של האירוע הזה (בסוף: הפתיחה גוללת את הדף)
+  const fold=event.locator('xpath=..').locator('.foldbtn');
+  if((await fold.getAttribute('aria-expanded'))!=='true')await fold.click();
+  if(!(await p.locator('.tl').innerText()).includes('ירדו: 18:30'))throw Error('Missing ordinary change description');
+  if(await p.locator('.card.main .tdiff-tbl').count()!==1)throw Error('Opening the times must keep exactly one table');
   await p.close();
  }
  await p.setViewportSize({width:390,height:844});
