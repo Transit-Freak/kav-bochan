@@ -31,7 +31,12 @@ AGENCY=os.environ.get('AGENCY','agency.txt')
 CALENDAR=os.environ.get('CALENDAR','calendar.txt')
 MAIN=os.environ.get('MAIN','data-main.json')
 OUTDIR=os.environ.get('OUTDIR','line-history/data')
-TODAY=os.environ.get('TODAY') or datetime.date.today().isoformat()
+# התאריך לפי שעון ישראל, לא לפי שעון השרת (UTC). 30.11: ריצה ב-01:47 בישראל (23:47 UTC) קיבלה TODAY=28.11 עם הקובץ
+# של 29.11 — מחקה מהקובץ החודשי את אירועי התחנות של 28.11 ורשמה שוב את התגבורים בתאריך הלא נכון
+def _il_today():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo('Asia/Jerusalem')).date()
+TODAY=os.environ.get('TODAY') or _il_today().isoformat()
 # מצב יישור חד-פעמי: מתקן גאומטריות שנבחרו מנציג לא-מסונן (תבנית עתידית)
 # בלי לרשום אירועי שינוי — ההבדל אינו שינוי אמיתי שנכנס לתוקף.
 REBASE=os.environ.get('REBASE')=='1'

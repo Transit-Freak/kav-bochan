@@ -25,7 +25,13 @@ UA = 'kav-bochan/line-history (daily vcnt scan; github.com/Transit-Freak/kav-boc
 DAY_HE = {6: 'א', 0: 'ב', 1: 'ג', 2: 'ד', 3: 'ה', 4: 'ו', 5: 'ש'}
 BH = {'א': 'ימי ראשון', 'ב': 'ימי שני', 'ג': 'ימי שלישי', 'ד': 'ימי רביעי',
       'ה': 'ימי חמישי', 'ו': 'ימי שישי', 'ש': 'שבת'}
-TODAY = datetime.date.today().isoformat()
+# לפי שעון ישראל, כמו linehistory.py (30.11: ריצה אחרי חצות בישראל ולפני חצות UTC רשמה את התגבורים ביום הקודם)
+def il_today():
+    from zoneinfo import ZoneInfo
+    return datetime.datetime.now(ZoneInfo('Asia/Jerusalem')).date()
+
+
+TODAY = os.environ.get('TODAY') or il_today().isoformat()
 
 
 def fsafe(rd):
@@ -57,7 +63,7 @@ def load_rid2rd():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from backfill_geo import central_dir, member_rows, S3
     for back in range(0, 4):
-        d = datetime.date.today() - datetime.timedelta(days=back)
+        d = il_today() - datetime.timedelta(days=back)
         url = f'{S3}/gtfs_archive/{d.year}/{d.month:02d}/{d.day:02d}/israel-public-transportation.zip'
         try:
             members = central_dir(url)
