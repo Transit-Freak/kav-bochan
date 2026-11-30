@@ -301,7 +301,13 @@
     return (d.days[w] || []).join(',') + '/' + (d.da ? d.da[w] || '' : '') + '/' + (d.dn && bdX2On() ? JSON.stringify(d.dn[w] || '') : '') + '/' + (d.mk ? JSON.stringify(d.mk[w] || '') : '');
   }
   /* הכיוונים שמוצגים בלוח לקו: יש בהם נסיעות, ובלוח של מקום — החלופה הראשית שלהם עוצרת במקום */
-  function bdDirs(p) { return p.dirs.filter(function (d) { return (d.days.some(function (x) { return x && x.length; }) || (d.same && d.same.some(Boolean))) && bdServes(d, 0, p); }); }
+  /* כיוון עם נסיעות: ביום בשבוע, או בתאריך בעמודה נפרדת (בחירת תאריכים) — בלוח "עד 4.12" שבו כל שאר הימים הוצאו, יום שישי 4.12
+     בעמודה נפרדת הוא כל הלוח, והקו נעלם ממנו (נחמיה, 30.11) */
+  function bdSepHas(d) {
+    var s = bdDaysSel();
+    return !!(s && d.x) && Object.keys(s.sep).some(function (iso) { return !s.off[iso] && d.x[iso] && d.x[iso].length; });
+  }
+  function bdDirs(p) { return p.dirs.filter(function (d) { return (d.days.some(function (x) { return x && x.length; }) || (d.same && d.same.some(Boolean)) || bdSepHas(d)) && bdServes(d, 0, p); }); }
   /* סדר הקווים בלוח (ED.bord): 'add' — לפי הסדר שהקווים נוספו (ED.pord — המק"טים לפי הסדר, ברירת המחדל); 'dest' — לפי יעד
      (הפסים הבינעירוניים ואחריהם העירוניים, כל פס לפי המספר הקטן בו); 'op' — לפי מפעיל (המפעילים לפי הסדר שבו נוספו, ובכל
      מפעיל לפי מספר הקו); 'num' — לפי מספר הקו. בכל הסדרים הפסים נשארים לפי יעד: קווים לאותו יעד יחד, במקום של הראשון מהם */

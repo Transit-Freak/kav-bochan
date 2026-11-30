@@ -434,6 +434,15 @@ test('בחירת תאריכים: עמודה נפרדת לכל מוצ״ש, עם �
   assert.deepEqual(J(M2.cols.map((c) => c.label)), ['ימים א׳–ה׳', 'יום שישי', 'מוצאי שבת', 'מוצאי שבת 5.12']);
 });
 
+test('בחירת תאריכים: כל הימים הוצאו חוץ מתאריך אחד בעמודה נפרדת — הקו נשאר בלוח עם העמודה הזו (נחמיה, 30.11: יום שישי 4.12)', () => {
+  const p = datePage(), off = {};
+  for (let i = 0; i < 14; i++) { const iso = new Date(Date.UTC(2026, 10, 24 + i)).toISOString().slice(0, 10); if (iso !== '2026-11-27') off[iso] = 1; }
+  const M = ctx.LCDeck.boardModel([p], { bsplit: false, bdays: { off, sep: { '2026-11-27': 1 } } });
+  assert.deepEqual(J(M.cols.map((c) => c.label)), ['יום שישי 27.11']);
+  assert.equal(M.bands.length, 1, 'הקו לא נעלם');
+  assert.deepEqual(J(M.bands[0].rows[0].cells[0].ents.map((e) => e.t)), ['07:00']);
+});
+
 test('בחירת תאריכים: לכותרת של תאריך נפרד מפתח עריכה משלה — עריכה שלה לא משנה את כותרת היום הרגיל', () => {
   const T = ctx.LCDeck._test, p = datePage(), sep = { bsplit: false, bdays: { sep: { '2026-11-27': 1 } } };
   const keys = (M) => [...T.bdTable(M, '', ' ').matchAll(/data-bk="([^"]+)"/g)].map((m) => m[1]);
