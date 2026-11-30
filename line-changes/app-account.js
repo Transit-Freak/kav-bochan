@@ -1,0 +1,198 @@
+/* "הלוחות שלי" (שלמה 30.11, בקשה של משתמש מצפת): לוח שמור בחשבון — הקווים, העיצוב, העריכות והתמונות — ונפתח מכל מחשב
+   או טלפון, עם הלו"ז העדכני של אותו יום. החשבון — ../account.js (חשבון אחד לכל האתר); הטבלה והתמונות — supabase-boards.sql.
+   לוח = { name, q: הכתובת (?m=tt&c=...), edits: A.edits, imgs: מזהי התמונות }. התמונות עולות ל-lc-images/<user_id>/<מזהה>
+   רק כששומרים לוח; בלי חשבון — הכול נשאר בדפדפן, כמו קודם.
+   פתיחה: העריכות נכנסות ל-sessionStorage (lc-board-ed), הדף נטען בכתובת של הלוח, ו-render ב-app.js לוקח אותן במקום
+   העריכות שבדפדפן. חלק מ-app.js: נטען לפני app.js, ו-app.js מריץ אותו (LCAppParts.account) ומעביר את A. */
+(window.LCAppParts = window.LCAppParts || {})["account"] = function (A) {
+  var K = window.KBAccount, BUCKET = 'lc-images', PEND = 'lc-board-ed';
+  var btn = document.getElementById('acctbtn');
+  if (!K || !btn) return { pending: function () { return null; } };
+  var E = function (s) { return A.E(s); };
+  var dlg = null, body = null, list = null, msg = '', busy = false, ask = null;
+
+  /* העריכות של לוח שנפתח — פעם אחת, בציור הראשון אחרי הטעינה */
+  function pending() {
+    var p = null;
+    try { p = JSON.parse(sessionStorage.getItem(PEND) || 'null'); sessionStorage.removeItem(PEND); } catch (e) { /* בלי אחסון */ }
+    return p && p.edits ? p : null;
+  }
+
+  function usedIds(ed) {
+    var o = {};
+    Object.keys(ed.imgs || {}).forEach(function (sid) { (ed.imgs[sid] || []).forEach(function (b) { if (b && b.img) o[b.img] = 1; }); });
+    (ed.xslides || []).forEach(function (x) { if (x && x.img) o[x.img] = 1; });
+    return Object.keys(o).filter(function (id) { return /^[a-z0-9]{2,40}$/i.test(id); });
+  }
+  function when(iso) {
+    var d = new Date(iso); if (isNaN(d)) return '';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getDate() + '.' + (d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function canSave() { return A.step === 3 && A.curPages && A.curPages.length; }
+  function dflt() { var t = (document.getElementById('decktitle') || {}).textContent || ''; return t.trim().slice(0, 80) || 'הלוח שלי'; }
+
+  /* ---------- שמירה, פתיחה ומחיקה ---------- */
+  function upImgs(c, uid, ids) {
+    // כל תמונה פעם אחת: מה שכבר עלה (מכל לוח) — לא עולה שוב
+    return c.storage.from(BUCKET).list(uid, { limit: 1000 }).then(function (r) {
+      var have = {}; (r.data || []).forEach(function (f) { have[f.name] = 1; });
+      return ids.filter(function (id) { return !have[id] && A.getImg(id); }).reduce(function (pr, id) {
+        return pr.then(function () {
+          return fetch(A.getImg(id)).then(function (x) { return x.blob(); }).then(function (b) {
+            return c.storage.from(BUCKET).upload(uid + '/' + id, b, { upsert: true, contentType: b.type || 'image/jpeg' });
+          }).then(function (u) { if (u.error) throw u.error; });
+        });
+      }, Promise.resolve());
+    });
+  }
+  function save(id, name) {
+    var u = K.user(); if (!u || !canSave()) return Promise.resolve();
+    var ed = JSON.parse(JSON.stringify(A.edits || {})), ids = usedIds(ed);
+    var row = { name: name, q: location.search, edits: ed, imgs: ids };
+    return K.client().then(function (c) {
+      return upImgs(c, u.id, ids).then(function () {
+        return id ? c.from('lc_boards').update(row).eq('id', id) : c.from('lc_boards').insert(row);
+      }).then(function (r) { if (r.error) throw r.error; });
+    });
+  }
+  function open(id) {
+    var u = K.user(); if (!u) return Promise.resolve();
+    return K.client().then(function (c) {
+      return c.from('lc_boards').select('q,edits,imgs').eq('id', id).single().then(function (r) {
+        if (r.error) throw r.error;
+        var b = r.data, miss = (b.imgs || []).filter(function (x) { return !A.getImg(x); });
+        return miss.reduce(function (pr, x) {
+          return pr.then(function () {
+            return c.storage.from(BUCKET).download(u.id + '/' + x).then(function (d) {
+              if (d.error || !d.data) return;   // תמונה שנמחקה — הלוח נפתח בלעדיה
+              return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { A.putImg(x, fr.result).then(ok, ok); }; fr.onerror = ok; fr.readAsDataURL(d.data); });
+            });
+          });
+        }, Promise.resolve()).then(function () {
+          try { sessionStorage.setItem(PEND, JSON.stringify({ edits: b.edits })); } catch (e) { /* בלי אחסון — הלוח ייפתח בלי העיצוב */ }
+          location.href = location.pathname + (b.q || '');
+        });
+      });
+    });
+  }
+  function del(id) {
+    var u = K.user();
+    return K.client().then(function (c) {
+      return c.from('lc_boards').select('id,imgs').then(function (r) {
+        if (r.error) throw r.error;
+        var mine = (r.data || []).filter(function (x) { return x.id === id; })[0], keep = {};
+        (r.data || []).forEach(function (x) { if (x.id !== id) (x.imgs || []).forEach(function (i) { keep[i] = 1; }); });
+        return c.from('lc_boards').delete().eq('id', id).then(function (d) {
+          if (d.error) throw d.error;
+          var drop = ((mine && mine.imgs) || []).filter(function (i) { return !keep[i]; }).map(function (i) { return u.id + '/' + i; });
+          if (drop.length) return c.storage.from(BUCKET).remove(drop);
+        });
+      });
+    });
+  }
+  function rename(id, name) { return K.client().then(function (c) { return c.from('lc_boards').update({ name: name }).eq('id', id); }).then(function (r) { if (r.error) throw r.error; }); }
+  function load() {
+    return K.client().then(function (c) { return c.from('lc_boards').select('id,name,q,updated_at').order('updated_at', { ascending: false }); })
+      .then(function (r) { if (r.error) throw r.error; list = r.data || []; });
+  }
+
+  /* ---------- החלון ---------- */
+  function errText(e) {
+    var m = String(e && e.message || e || '');
+    if (/too many boards/.test(m)) return 'אפשר לשמור עד 50 לוחות. מחקו לוח ישן ונסו שוב';
+    if (/lc_boards|relation|schema cache|bucket/i.test(m)) return 'השמירה בחשבון עוד לא פעילה באתר. נסו שוב מאוחר יותר';
+    return m || 'שגיאה';
+  }
+  function run(f, after) {
+    if (busy) return; busy = true; msg = ''; draw();
+    Promise.resolve().then(f).then(function () { return after ? after() : null; })
+      .catch(function (e) { msg = errText(e); })
+      .then(function () { busy = false; draw(); });
+  }
+  function draw() {
+    if (!body) return;
+    var u = K.user(), h = '';
+    if (!u) {
+      h += '<p class="acct-p">שומרים לוח — הקווים, העיצוב והתמונות — בחשבון, ופותחים אותו מכל מחשב או טלפון עם הלו״ז העדכני.</p>' +
+        '<form class="acct-f" id="acct-f" autocomplete="on">' +
+        '<label>שם משתמש<input id="acct-u" name="username" autocomplete="username" dir="ltr" required minlength="3" maxlength="24" spellcheck="false" autocapitalize="none"></label>' +
+        '<label>סיסמה<input id="acct-p" name="password" type="password" autocomplete="current-password" dir="ltr" required minlength="6"></label>' +
+        '<div class="acct-row"><button type="submit" class="btn" data-acct="in"' + (busy ? ' disabled' : '') + '>כניסה</button>' +
+        '<button type="button" class="btn2" data-acct="up"' + (busy ? ' disabled' : '') + '>הרשמה</button></div>' +
+        (K.GOOGLE ? '<button type="button" class="btn2 acct-g" data-acct="google"' + (busy ? ' disabled' : '') + '>כניסה עם Google</button>' : '') +
+        '</form><p class="acct-s">שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.</p>';
+    } else {
+      h += '<p class="acct-who">מחוברים בתור <b dir="auto">' + E(K.name()) + '</b> · <button type="button" class="lnk" data-acct="out">יציאה</button></p>';
+      if (canSave()) h += '<form class="acct-save" id="acct-save"><label>שם ללוח הזה<input id="acct-n" maxlength="80" required value="' + E(dflt()) + '"></label>' +
+        '<button type="submit" class="btn"' + (busy ? ' disabled' : '') + '>שמירה כלוח חדש</button></form>';
+      else h += '<p class="acct-s">כדי לשמור לוח — בונים אותו (בוחרים קווים ועוברים לשלב "המצגת"), ופותחים כאן.</p>';
+      if (list === null) h += '<p class="acct-s">טוען את הלוחות…</p>';
+      else if (!list.length) h += '<p class="acct-s">עוד אין לוחות שמורים.</p>';
+      else h += '<ul class="acct-l">' + list.map(function (b) {
+        var conf = ask && ask.id === b.id;
+        return '<li><div class="acct-bn"><b dir="auto">' + E(b.name) + '</b><small>עודכן ' + E(when(b.updated_at)) + '</small></div>' +
+          (conf && ask.k === 'del' ? '<div class="acct-row"><span>למחוק את הלוח?</span><button type="button" class="btn danger" data-acct="del-yes" data-id="' + b.id + '">מחיקה</button><button type="button" class="lnk" data-acct="no">ביטול</button></div>'
+            : conf && ask.k === 'ren' ? '<form class="acct-row" data-acct-ren="' + b.id + '"><input maxlength="80" required value="' + E(b.name) + '" aria-label="שם חדש ללוח"><button type="submit" class="btn">שמירה</button><button type="button" class="lnk" data-acct="no">ביטול</button></form>'
+            : '<div class="acct-row"><button type="button" class="btn" data-acct="open" data-id="' + b.id + '"' + (busy ? ' disabled' : '') + '>פתיחה</button>' +
+              (canSave() ? '<button type="button" class="btn2" data-acct="over" data-id="' + b.id + '"' + (busy ? ' disabled' : '') + ' title="שומר בלוח הזה את מה שעל המסך עכשיו">עדכון מהמסך</button>' : '') +
+              '<button type="button" class="lnk" data-acct="ren" data-id="' + b.id + '">שינוי שם</button><button type="button" class="lnk" data-acct="del" data-id="' + b.id + '">מחיקה</button></div>') + '</li>';
+      }).join('') + '</ul>';
+    }
+    if (busy) h += '<p class="acct-s" role="status">רגע…</p>';
+    h += '<p class="acct-err" role="alert">' + E(msg) + '</p>';
+    body.innerHTML = h;
+  }
+  function make() {
+    if (dlg) return;
+    dlg = document.createElement('dialog');
+    dlg.className = 'acctdlg noprint'; dlg.setAttribute('aria-labelledby', 'acct-h');
+    dlg.innerHTML = '<div class="acct-h"><h2 id="acct-h">הלוחות שלי</h2><button type="button" class="acct-x" data-acct="close" aria-label="סגירה">×</button></div><div class="acct-b" id="acct-b"></div>';
+    document.body.appendChild(dlg);
+    body = dlg.querySelector('#acct-b');
+    dlg.addEventListener('click', function (ev) {
+      if (ev.target === dlg) { dlg.close(); return; }
+      var b = ev.target.closest('[data-acct]'); if (!b) return;
+      var k = b.getAttribute('data-acct'), id = b.getAttribute('data-id');
+      var uf = function () { return [(dlg.querySelector('#acct-u') || {}).value || '', (dlg.querySelector('#acct-p') || {}).value || '']; };
+      if (k === 'close') dlg.close();
+      else if (k === 'up') {
+        var v = uf(), un = v[0].trim().toLowerCase();
+        if (!K.userOk(un)) { msg = 'שם משתמש: 3–24 תווים, אותיות באנגלית קטנות, ספרות, נקודה, מקף או קו תחתון'; draw(); return; }
+        if (v[1].length < 6) { msg = 'הסיסמה קצרה מדי — לפחות 6 תווים'; draw(); return; }
+        run(function () { return K.signUp(un, v[1]).then(function (r) { if (r === 'confirm') msg = 'נרשמתם. אפשר להיכנס עכשיו עם שם המשתמש והסיסמה'; }); }, load);
+      }
+      else if (k === 'google') run(function () { return K.google(); });
+      else if (k === 'out') run(function () { return K.signOut(); }, function () { list = null; });
+      else if (k === 'open') run(function () { return open(id); });
+      else if (k === 'over') run(function () { var x = list.filter(function (y) { return y.id === id; })[0]; return save(id, x ? x.name : dflt()); }, load);
+      else if (k === 'del') { ask = { id: id, k: 'del' }; draw(); }
+      else if (k === 'ren') { ask = { id: id, k: 'ren' }; draw(); var i = dlg.querySelector('[data-acct-ren] input'); if (i) i.focus(); }
+      else if (k === 'no') { ask = null; draw(); }
+      else if (k === 'del-yes') { ask = null; run(function () { return del(id); }, load); }
+    });
+    dlg.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var f = ev.target;
+      if (f.id === 'acct-f') {
+        var un = (dlg.querySelector('#acct-u').value || '').trim().toLowerCase(), pw = dlg.querySelector('#acct-p').value || '';
+        run(function () { return K.signIn(un, pw); }, load);
+      } else if (f.id === 'acct-save') {
+        var nm = (dlg.querySelector('#acct-n').value || '').trim(); if (!nm) return;
+        run(function () { return save(null, nm); }, load);
+      } else if (f.hasAttribute('data-acct-ren')) {
+        var rid = f.getAttribute('data-acct-ren'), rn = (f.querySelector('input').value || '').trim(); if (!rn) return;
+        ask = null; run(function () { return rename(rid, rn); }, load);
+      }
+    });
+  }
+  btn.addEventListener('click', function () {
+    make(); msg = ''; ask = null; draw();
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    run(function () { return K.client().then(function () { return K.user() ? load() : null; }); });
+  });
+  K.on(function (u) { btn.classList.toggle('on', !!u); btn.setAttribute('title', u ? 'מחוברים בתור ' + K.name() : 'שמירת לוחות בחשבון'); if (dlg && dlg.open) draw(); });
+  // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון)
+  K.ready();
+  return { pending: pending };
+};

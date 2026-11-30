@@ -1204,8 +1204,10 @@
       // לו"ז עדכני: הוציאו או הוסיפו קו — העריכות (הצורה, "טבלה לפי יעד", הכותרת, מה שנמחק או הוסר) עוברות לרשימה החדשה
       var had = null; try { had = localStorage.getItem('lc-ed2:' + sig); } catch (x) {}
       var carry = !had && /^tt-/.test(edSig) && edits && pages.length && pages.every(function (p) { return p.kind === 'current'; }) ? JSON.parse(JSON.stringify(edits)) : null;
-      edSig = sig; edits = carry ? normEdits(carry) : loadEdits(sig);
-      if (carry) saveEdits();
+      // לוח שנפתח מ"הלוחות שלי" (app-account.js) — העיצוב והעריכות שלו במקום מה שבדפדפן
+      var pend = P_account && P_account.pending();
+      edSig = sig; edits = pend ? normEdits(pend.edits) : carry ? normEdits(carry) : loadEdits(sig);
+      if (carry || pend) saveEdits();
     }
     // נבחרו כל הקווים במקום (לו"ז עדכני) — "טבלה לפי יעד", עם שם המקום בכותרת
     if (wantBoard && pages.every(function (p) { return p.kind === 'current'; })) { if (!edits.tv && !edits.ttc) edits.tv = 'board'; if (!edits.bplace && wantBoard.nm) edits.bplace = wantBoard.nm; if (wantBoard.pl) edits.bpl = wantBoard.pl; saveEdits(); }
@@ -1359,6 +1361,10 @@
   function clearImgs() { return P_images.clearImgs.apply(this, arguments); }
   function drawImgs() { return P_images.drawImgs.apply(this, arguments); }
   function imgAct() { return P_images.imgAct.apply(this, arguments); }
+  A.getImg = getImg; A.putImg = P_images.putImg;
+
+  // "הלוחות שלי": לוחות שמורים בחשבון (הקווים, העיצוב והתמונות) — ב-app-account.js
+  var P_account = LCAppParts["account"] ? LCAppParts["account"](A) : null;
 
 
   /* עיצוב המצגת — נשמר עם המצגת (יחד עם העריכות) */
