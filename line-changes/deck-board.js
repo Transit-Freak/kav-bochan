@@ -770,9 +770,17 @@
     var h = function (nt) { return E(bdNoteLine(nt)).replace(/([#^$~+*]+)(\d\d:\d\d)/g, function (m, L, t) { return '<bdi dir="ltr">' + L + t + '</bdi>'; }); };
     return x.notes.map(function (nt) { return nt.c ? '<span class="bna" style="color:' + nt.c + '">' + h(nt) + '</span>' : h(nt); }).join('<br>');
   }
+  /* תא שעות שנערך ביד: אם יש בו רק שעות ("07:00 #08:15 09:30×2") — כל שעה מודגשת כמו בשאר התאים (ועד הר יונה, 30.11:
+     "שעה ששיניתי יוצאת לא מודגשת"). טקסט אחר (מילים) — כמו שנכתב */
+  var BD_TM = /^[#^$~+*]*\d{1,2}:\d\d(×\d+)?$/;
+  function bdTxtHtml(t) {
+    var w = String(t).trim().split(/\s+/);
+    if (!w[0] || !w.every(function (a) { return BD_TM.test(a); })) return E(t);
+    return w.map(function (a) { return '<span class="t num" dir="' + (D.ED.tord === 'rtl' ? 'rtl' : 'ltr') + '">' + E(a) + '</span>'; }).join(' ');
+  }
   function bdCellHtml(x) {
     var nt = bdNoteTxt(x), nh = nt ? '<span' + bdK(x.nkey, 'bnote') + '>' + bdNoteHtml(x) + '</span>' : x.ntxt === '' && x.notes.length ? '<span' + bdK(x.nkey, 'bnote') + '></span>' : '';
-    if (x.txt != null) return '<td class="bt' + (x.same ? ' same' : '') + '"><span' + bdK(x.key, 'tl', x.ph) + '>' + E(x.txt) + '</span>' + nh + '</td>';
+    if (x.txt != null) return '<td class="bt' + (x.same ? ' same' : '') + '"><span' + bdK(x.key, 'tl', x.ph) + '>' + bdTxtHtml(x.txt) + '</span>' + nh + '</td>';
     var rms = x.rm || [], inl = BD_RM !== 'note' && rms.length <= BD_RM_MAX;   // הרבה נסיעות שבוטלו בתא אחד — בשורה מתחת לתא
     if (!x.ents.length && !rms.length) return '<td class="bt off"><span' + bdK(x.key) + '>' + E(BD_M ? BD_M.lbl.off : bdX('off', 'אינו פעיל')) + '</span>' + nh + '</td>';
     // נסיעות שבוטלו: בשעה הקודמת שלהן, באדום מחוק (או בשורה מתחת לתא: "בוטלו: 07:35, 09:10")
