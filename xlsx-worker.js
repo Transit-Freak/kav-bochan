@@ -10,6 +10,11 @@
 
 self.importScripts("vendor/xlsx.full.min.js");
 
+// שאטלים חינמיים — לא נכנסים לניתוח בכלל, כמו קווי הנתיב המהיר (שלמה 30.11, מייל ממשתמש): במודיעין עילית קווים 10–50
+// נוסעים רק ביום שישי, בחינם, ולכן כמעט אין בהם תיקופים (רק "בטעות") והם נראו "לא יעילים". מק"ט = מספר הקו במשרד
+// (OfficeLineId). נבדק 30.11.2026 בכל הארץ: קו עירוני רגיל, רק ביום שישי, קצר, וכמעט בלי תיקופים — רק חמשת אלה.
+const FREE_SHUTTLES = new Set(['30010', '26020', '25030', '23040', '46050']);
+
 const post = (msg) => self.postMessage(msg);
 const progress = (pct, message) => post({ type: 'progress', percent: pct, message });
 
@@ -372,6 +377,7 @@ function parseXLSX(payload) {
         const mRaw = String(cv1(r, C1.makat) || "").trim();
         if (!mRaw) continue;
         const mClean = mRaw.replace(/^0+/, '');
+        if (FREE_SHUTTLES.has(mClean)) continue;
 
         let origin1 = String(cv1(r, C1.origin) || "").trim();
         let dest1 = String(cv1(r, C1.dest) || "").trim();
@@ -448,6 +454,7 @@ function parseXLSX(payload) {
     for (let r = start; r <= end; r++) {
       let makatVal = String(cvSched(r, scheduleC.makat) || "").trim();
       const mClean = makatVal.replace(/^0+/, '');
+      if (FREE_SHUTTLES.has(mClean)) continue;
 
       let clusterVal, lineNum, direction, origin, dest, district, lineType, ridership, peakLoad, distance, cost, weeklyKm, isNight, isEilat, isFeeding, tripCount, busSize;
       let opGroupValOut, uniquenessValOut, exclusiveStopsOut;
@@ -712,7 +719,7 @@ function parseJSON(payload) {
   const ws1MakatMap = new Map();
   for (const row of mainRows) {
     const makat = row[0];
-    if (!makat) continue;
+    if (!makat || FREE_SHUTTLES.has(String(makat).replace(/^0+/, ''))) continue;
     const ex = ws1MakatMap.get(makat) || {};
     const uniq = row[7] || '';
     ws1MakatMap.set(makat, {
