@@ -1113,6 +1113,29 @@ def gps_aggregate(out, agency_names, updated, bus_ops=None):
     print(f'GPS: {len(rows):,} רכבים · {len(agencies)} מפעילים · {len(ds)} ימים', flush=True)
 
 
+
+# קובץ ציבורי יציב לשימוש חיצוני (דאטאבוס / open-bus-map-search, נובמבר 2026).
+# זה חוזה: השדות והמבנה כאן לא משתנים, גם כשהאינדקס הפנימי (index.json) משתנה.
+# שינוי שאינו תואם — רק בקובץ חדש עם v אחר, לא כאן.
+PUBLIC_V = 1
+PUBLIC_CATS = ['early', 'ontime', 'late_5_10', 'late_10_20', 'late_20_plus']
+
+
+def public_origin(days, updated):
+    """יציאות מתחנת המוצא לכל יום: o = מספר הנסיעות בכל קטגוריה, לפי PUBLIC_CATS."""
+    return {
+        'v': PUBLIC_V,
+        'source': 'https://kavbochan.app/bus/',
+        'updated': updated,
+        'def': 'Departures from the first stop vs. the timetable, per Israel service day. '
+               'o = trip counts per category in "cats" order. early = left more than 2 min before schedule; '
+               'ontime = up to 5 min late; then 5-10, 10-20, 20+ min late. measured = sum(o).',
+        'cats': PUBLIC_CATS,
+        'days': [{'d': x['d'], 'o': [int(n) for n in x['o']]} for x in sorted(days, key=lambda x: x['d'])
+                 if isinstance(x.get('o'), list) and len(x['o']) == len(PUBLIC_CATS)],
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--day', default='')
@@ -1966,6 +1989,8 @@ def main():
                   {str(r.get('agency_id')) for r in g['routes'].values() if r.get('type') in BUS_TYPES and r.get('agency_id')})
     idx = {'days': days, 'updated': day_obj['built'], 'fmt': FMT}
     json.dump(idx, open(f'{a.out}/index.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    os.makedirs(f'{a.out}/public', exist_ok=True)
+    json.dump(public_origin(days, day_obj['built']), open(f'{a.out}/public/origin-departures.json', 'w', encoding='utf-8'), separators=(',', ':'))
     sz = os.path.getsize(f'{a.out}/days/{day}.json')
     print(f'נכתב {a.out}/days/{day}.json ({sz / 1e6:.1f}MB) · מסלולים: {len(out_routes):,} · בזמן ארצי: {tot["c"][ONTIME] / max(tot["meas"], 1):.1%} · {(datetime.datetime.now() - t0).seconds} שנ׳')
 
