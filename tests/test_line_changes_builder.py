@@ -960,3 +960,50 @@ def test_holiday_summary_and_page(tmp_path, monkeypatch):
     monkeypatch.setattr(L, 'TODAY', D(2026, 12, 1))
     L.write_out([], {}, {}, D(2026, 12, 1), D(2026, 11, 24))
     assert json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))['changes'] == []
+
+
+# ---------------------------------------------------------------- אחרי חג: השבוע שעבר בלו"ז המיוחד (hol_fix)
+
+A_T0 = D(2026, 12, 13)   # יום ראשון; השבוע שעבר 6–12.12 — ב-6–10.12 (א׳–ה׳) לו"ז חנוכה
+USUAL, HANUKKAH = [420, 480, 540], [420, 450, 480, 510, 540]
+
+
+def after_hol(tmp_path, new_deps, with_page=True):
+    ref_days = sorted(days(A_T0 - 7 * DAY, A_T0 - DAY))
+    hol = days(D(2026, 12, 6), D(2026, 12, 10))
+    wk = lambda ds: {d for d in ds if d.weekday() not in (4, 5)}   # noqa: E731 — א׳–ה׳ (שישי — לו"ז משלו, שבת — בלי)
+    o_svc = {'u': list(USUAL), 'h': list(HANUKKAH), 'f': [420]}
+    old = FakeFeed(ref_days[0], svc_set={'u': wk(ref_days) - hol, 'h': hol, 'f': {D(2026, 12, 11)}})
+    last = A_T0 + 21 * DAY
+    new = FakeFeed(A_T0, svc_set={'n': wk(days(A_T0, last)), 'f': {d for d in days(A_T0, last) if d.weekday() == 4}})
+    if with_page:   # הרשומה של הלו"ז המיוחד מהריצה הקודמת
+        os.makedirs(tmp_path / 'data' / 'l', exist_ok=True)
+        e = dict(t=['d0', 'd1', 'd2', 'd3', 'd4'], o=USUAL, n=HANUKKAH, ds=[f'2026-12-{x:02d}' for x in range(6, 11)])
+        json.dump(dict(dirs=[dict(rd='12594-1-#', kind='holiday', tt=[e])]), open(tmp_path / 'data' / 'l' / '12594-20261206-h.json', 'w'))
+    fix = L.hol_fix(str(tmp_path / 'data'), old, {'12594-1': o_svc}, ref_days).get('12594-1')
+    return L.tt_change(old, new, o_svc, {'n': list(new_deps), 'f': [420]}, ref_days, A_T0, last, fix), fix
+
+
+def test_after_hanukkah_back_to_usual_is_not_a_change(tmp_path):
+    """השבוע שעבר בלו"ז חנוכה, ומהיום שוב הלו"ז הרגיל — בלי התיקון זה היה "שינוי בלו"ז"; עם הרשומה של החג — לא שינוי"""
+    (res, why), fix = after_hol(tmp_path, USUAL, with_page=False)
+    assert res is not None   # בלי הרשומה מהריצה הקודמת — שינוי (מדומה)
+    (res, why), fix = after_hol(tmp_path, USUAL)
+    assert sorted(fix) == sorted(days(D(2026, 12, 6), D(2026, 12, 10))) and fix[D(2026, 12, 7)] == USUAL
+    assert res is None and why == 'same'
+
+
+def test_after_hanukkah_real_change_is_reported(tmp_path):
+    """אחרי חנוכה לו"ז חדש באמת (שונה מהרגיל של לפני החג) — שינוי, והלו"ז הישן בו הוא הרגיל ולא של החג"""
+    (res, why), _ = after_hol(tmp_path, [420, 480, 540, 600])
+    assert why == '' and res is not None
+    eff, groups, changed = res
+    assert eff == A_T0 and changed[0][1] == USUAL and changed[0][2] == [420, 480, 540, 600]
+
+
+def test_keep_prev_keeps_holiday_until_week_after_its_end():
+    """לו"ז לחג (6–11.12) נשאר עד שבוע אחרי היום האחרון — גם כשהתחיל לפני יותר מ-KEEP_DAYS"""
+    p = dict(rd='12594-1-#', kind='holiday', eff='2026-12-06', hds=['2026-12-06', '2026-12-11'])
+    assert len(L.keep_prev([], [p], '2026-12-18', '2025-01-01')) == 1
+    assert L.keep_prev([], [p], '2026-12-21', '2026-12-07') == []   # 21.12: TODAY-14 = 7.12 > 11.12-7
+    assert len(L.keep_prev([], [p], '2026-12-18', '2026-12-04')) == 1

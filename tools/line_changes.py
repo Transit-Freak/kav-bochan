@@ -24,6 +24,8 @@ GEO_LEN מ' לפחות (במרחק של יותר מ-GEO_DEV מ'). לא נספר 
   holiday    לו"ז מיוחד לחג — שינוי זמני בימים רצופים שרובם בחג או ביום מסומן (חנוכה, חול המועד...; hol_change):
              אותו מבנה כמו timetable (o — הלו"ז הרגיל של אותו יום בשבוע, n — בימים המיוחדים, ds — התאריכים),
              ועוד hol (שם החג) ו-hds (כל התאריכים המיוחדים). שינוי זמני בלי חג — נשאר מסונן (tt_temp).
+             אחרי החג השבוע שעבר עוד בלו"ז המיוחד: התאריכים האלה מקבלים את הלו"ז הרגיל מהרשומה (hol_fix), וקו
+             שפשוט חוזר ללו"ז הרגיל לא נחשב שינוי (tt_after_hol). הרשומה נשמרת עד שבוע אחרי סוף התקופה (keep_prev).
 שינוי שכבר נכנס לתוקף נשאר ברשימה KEEP_DAYS ימים (שבועיים), עם הקובץ המלא שלו (data/l) — כך אפשר להכין
 מצגת גם לשינוי שכבר התחיל (מהריצות הקודמות; בדף: "כבר התחילו"). שינוי עתידי שלא נמצא שוב בריצה של היום
 (המשרד ביטל אותו) — יורד. כשה-GTFS של השבוע שעבר עוד לא ידע על שינוי שכבר התחיל, הוא "יימצא" שוב בכל לילה
@@ -906,12 +908,15 @@ def tt_entries(groups):
     return out
 
 
-def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day):
+def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
     """שינוי בלוח הזמנים של כיוון אחד (אותו מסלול). לכל יום בשבוע: מה היה בשבוע שעבר מול הלוח הנפוץ
     בשלושת השבועות הבאים; ימים עם אותו לוח (ישן וחדש) מתקבצים, והסף נבדק לכל קבוצה.
+    fix — {תאריך: יציאות}: ימים בשבוע שעבר שהיו בלו"ז מיוחד לחג — במקומם הלו"ז הרגיל (hol_fix)
     מחזיר ((תאריך, קבוצות, קבוצות שהשתנו), '') או (None, סיבה)"""
     day = datetime.timedelta(days=1)
-    ref = {dow(d): old.day_deps(o_svcs, d) for d in ref_days}
+    fix = fix or {}
+    od = lambda x: list(fix[x]) if x in fix else old.day_deps(o_svcs, x)   # noqa: E731
+    ref = {dow(d): od(d) for d in ref_days}
     win = []
     d = t0
     while d <= last_day:
@@ -955,11 +960,11 @@ def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day):
     past = None
     for ws in by_new.values():
         seq = [x for x in sorted(ref_days) if dow(x) in ws]
-        ok = [not tt_sig(tt_sum(old.day_deps(o_svcs, x)), tt_sum(nw[dow(x)])) for x in seq]
+        ok = [not tt_sig(tt_sum(od(x)), tt_sum(nw[dow(x)])) for x in seq]
         if True in ok and False in ok and all(ok[ok.index(True):]) and chw & set(ws):
             x0 = seq[ok.index(True)]
             past = x0 if past is None or x0 < past else past
-    if past is not None and all(any(w in ws and any(not tt_sig(tt_sum(old.day_deps(o_svcs, x)), tt_sum(nw[w])) for x in ref_days if dow(x) in ws)
+    if past is not None and all(any(w in ws and any(not tt_sig(tt_sum(od(x)), tt_sum(nw[w])) for x in ref_days if dow(x) in ws)
                                     for ws in by_new.values()) for w in chw):
         return None, 'before'   # התחיל כבר בשבוע שעבר — הלילות הקודמים כבר מצאו אותו מראש
     eff = next((x for x in win if dow(x) in chw and tt_sig(tt_sum(ref[dow(x)]), tt_sum(new.day_deps(n_svcs, x)))
@@ -1502,6 +1507,7 @@ def run():
             keys_of[dir_key(k)].append(k)
     tt_n = 0
     hdays = hol_days(t0 - DAY, det_end + (HOL_TAIL + 1) * DAY)
+    hfix = hol_fix(os.path.join(OUTDIR, 'data'), old, old_deps, ref_days)
     for dk in sorted(set(old_deps) & set(new_deps)):
         mk = dk.split('-')[0]
         if dk in skip_dk or mk in new_mks or mk in ended_mks:
@@ -1512,7 +1518,10 @@ def run():
         r = route_of(new, new_v[ks[0]])
         if r['ty'] == '2' or not r['line']:
             continue
-        res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)
+        fix = hfix.get(dk)
+        res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end, fix)
+        if not res and fix and tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)[0]:
+            why = 'after_hol'   # חוזר ללו"ז הרגיל אחרי חג — לא שינוי
         if not res:
             # שינוי זמני בימי חג (למשל חנוכה) — לו"ז מיוחד לחג; שאר השינויים הזמניים מסוננים כמו קודם
             hol = hol_change(new, new_deps[dk], t0, det_end, hdays) if hdays and why in ('temp', 'same', 'shift') else None
@@ -1660,6 +1669,35 @@ def hol_change(new, svcs, t0, last_day, hdays):
         name = max(on, key=lambda n: (on.count(n), -on.index(n)))
         return dict(days=rn, usual=nw, name=name)
     return None
+
+
+def hol_fix(data_dir, old, deps_by_dk, ref_days):
+    """אחרי חג: השבוע שעבר (הבסיס להשוואה) עוד בלו"ז המיוחד, ובלי זה כל קו שחוזר ללו"ז הרגיל "משתנה".
+    המקור — רשומות הלו"ז המיוחד לחג מהריצות הקודמות (data/l/*-h.json, נשמרות עד שבוע אחרי סוף התקופה — keep_prev):
+    בהן הלו"ז הרגיל (o) והמיוחד (n) לכל תאריך (ds). תאריך בשבוע שעבר שהיציאות בו כמו המיוחד (בלי שינוי משמעותי) —
+    מקבל את הרגיל. → {מק"ט-כיוון: {תאריך: יציאות}}"""
+    rs = {d.isoformat(): d for d in ref_days}
+    out = defaultdict(dict)
+    d_l = os.path.join(data_dir, 'l')
+    if not os.path.isdir(d_l):
+        return {}
+    for fn in sorted(os.listdir(d_l)):
+        if not fn.endswith('-h.json'):
+            continue
+        try:
+            dd = json.load(open(os.path.join(d_l, fn), encoding='utf-8'))
+        except Exception:  # noqa: BLE001
+            continue
+        for f in dd.get('dirs', []):
+            dk = dir_key(f.get('rd', ''))
+            if dk not in deps_by_dk:
+                continue
+            for e in f.get('tt', []):
+                for iso in e.get('ds', []):
+                    x = rs.get(iso)
+                    if x and 'o' in e and not tt_sig(tt_sum(old.day_deps(deps_by_dk[dk], x)), tt_sum(e.get('n', []))):
+                        out[dk][x] = e['o']
+    return dict(out)
 
 
 def hol_entries(h):
@@ -2392,12 +2430,15 @@ def keep_prev(found, prev, t0, keep_from, keep_all=False):
     kind = lambda f: f.get('kind') or 'route'   # noqa: E731
     codes = lambda f: [s[0] for s in (f.get('new') or {}).get('stops', [])]   # noqa: E731
     sn = lambda f: [e.get('sn') for e in f.get('tt', [])]   # noqa: E731
+    # לו"ז מיוחד לחג — נשאר גם עד REF_DAYS ימים אחרי היום האחרון שלו: השבוע שעבר עוד בלו"ז המיוחד (hol_fix)
+    keep_d = lambda p: max(p['eff'], (datetime.date.fromisoformat(p['hds'][-1]) - datetime.timedelta(days=KEEP_DAYS - REF_DAYS)).isoformat()) \
+        if kind(p) == 'holiday' and p.get('hds') else p['eff']   # noqa: E731
     seen = {(f['rd'], kind(f), f['eff']) for f in found}
     drop = set()
     keep = []
     for p in sorted(prev, key=lambda p: p['eff']):
         key = (p['rd'], kind(p))
-        if (key + (p['eff'],)) in seen or not (keep_all or keep_from <= p['eff'] < t0):
+        if (key + (p['eff'],)) in seen or not (keep_all or keep_from <= keep_d(p) and p['eff'] < t0):
             continue
         same = [i for i, f in enumerate(found) if (f['rd'], kind(f)) == key and f['eff'] <= t0 and f.get('found', t0) >= t0
                 and (kind(p) != 'route' or codes(f) == codes(p)) and (kind(p) != 'timetable' or sn(f) == sn(p))]
