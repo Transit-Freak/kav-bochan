@@ -321,12 +321,17 @@
     if (k === 'note') return A.edits.bnote !== undefined || 'note' in A.edits.bd.t;
     return k in A.edits.bd.t;
   }
-  function bdSet(k, v) {   // v === null — שחזור
+  function bdSet(k, v, o) {   // v === null — שחזור; o — הטקסט לפני העריכה
     var t = A.edits.bd.t;
     if (k === 'title' || k === 'note') {
       var f = k === 'title' ? 'btitle' : 'bnote';
+      /* בכותרת התאריך (" · עד 4.12" / " · החל מ-5.12") מתווסף לבד. נשאר בסוף — נשמר בלעדיו ומתעדכן לבד; נמחק או שונה —
+         הכותרת נשמרת בדיוק כמו שנכתבה (ועד הר יונה, 30.11: "אין אפשרות למחוק את התאריך") */
+      var DS = / · (?:עד |החל מ-)\d{1,2}\.\d{1,2}$/, vt = v && v.trim();
+      var auto = k === 'title' && vt && ((o && DS.test(o)) || (k in t && t[k] !== '')), m = auto && vt.match(DS);
       delete t[k];
-      if (v === null) A.edits[f] = undefined; else if (v.trim()) A.edits[f] = v.trim(); else { A.edits[f] = undefined; t[k] = ''; }
+      if (auto) { if (m) A.edits[f] = vt.slice(0, -m[0].length).trim() || undefined; else { A.edits[f] = vt; t[k] = vt; } }
+      else if (v === null) A.edits[f] = undefined; else if (vt) A.edits[f] = vt; else { A.edits[f] = undefined; t[k] = ''; }
     } else if (v === null || (k === 'credit' && !v.trim())) delete t[k]; else t[k] = v.replace(/\s+$/, '');
     A.saveEdits();
   }
@@ -335,7 +340,7 @@
     if (!el.classList || !el.classList.contains('bdt') || !A.editMode) return;
     var o = el.getAttribute('data-o'); el.removeAttribute('data-o');
     if (o === null || o === el.innerText) return;
-    bdSet(el.getAttribute('data-bk'), el.innerText);
+    bdSet(el.getAttribute('data-bk'), el.innerText, o);
     setTimeout(function () { if (!bar.hidden && curEl === el) hideBar(); keepScroll(function () { A.render(A.curPages); }); }, 0);
   });
   // "להחזיר" — שורה או קו שהוסרו חוזרים ללוח
