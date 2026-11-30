@@ -637,4 +637,4 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .prefbar b{font-family:var(--f-head)}
 .prefbar span{flex:1;min-width:200px}
 .prefbar .btn,.prefbar .btn2{width:auto;min-height:44px;font-size:15px;padding:0 16px}
-@media (max-width:560px){.prefbar{padding:6px 12px;gap:6px 10px}.prefbar span{display:none}.prefbar .btn{min-height:40px;font-size:14px}}
+@media (max-width:560px){.prefbar{padding:6px 12px;gap:6px 10px}.prefbar span,.prefbar a{display:none}.prefbar .btn{min-height:40px;font-size:14px}}
