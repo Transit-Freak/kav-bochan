@@ -306,11 +306,13 @@ function render() {
   const A = aggregate(days);
   const app = $('#app');
   const last = HIST[HIST.length - 1];
-  $('#sub').innerHTML = `כמה רכבות הגיעו בזמן — עד 5 דקות איחור, לפי לוח הזמנים ומיקום הרכבת בפועל. ${HIST.length > 1 ? `נתונים מ-${heDate(HIST[0].d)} עד ${heDate(last.d)}` : `נתונים ל${heDate(last.d)}`} · מתעדכן כל לילה.`;
+  // היום עד עכשיו (שלמה 30.11: "למה זה לא מופיע?") — כתוב גם בשורת הנתונים, וכפתור בולט בראש העמוד שפותח את היום
+  $('#sub').innerHTML = `כמה רכבות הגיעו בזמן — עד 5 דקות איחור, לפי לוח הזמנים ומיקום הרכבת בפועל. ${HIST.length > 1 ? `נתונים מ-${heDate(HIST[0].d)} עד ${heDate(last.d)}` : `נתונים ל${heDate(last.d)}`}${TODAY ? `, והיום עד ${esc(TODAY.until)} · מתעדכן כל לילה, והיום — כל 10 דקות.` : ' · מתעדכן כל לילה.'}`;
   const skipped = period === 'day' ? [] : windowDays().filter(partial);
   let html = '';
   if (period === 'day' && days[0] && partial(days[0])) html += `<div class="warn">ביום זה דאטאבוס קלט שידורי מיקום רק מ-${num(days[0].fix)} מתוך ${num(days[0].rides)} רכבות שבלו״ז. המספרים של היום הזה אינם מייצגים, והוא אינו נכלל בממוצעי התקופה.</div>`;
   if (period === 'day' && days[0] && days[0].today) html += `<div class="warn">חלקי — רק רכבות שסיימו את הנסיעה עד ${esc(days[0].until)} (עודכן ב-${esc(TODAY && TODAY.now || '')})</div>`;
+  if (TODAY && !(period === 'day' && dayD === TODAY.d)) html += `<button type="button" class="todaybtn" id="todaybtn"><span class="tdot" aria-hidden="true"></span><span><b>היום עד עכשיו:</b> ${TODAY.n ? `${pct(TODAY.b[0], TODAY.n)} מהרכבות הגיעו בזמן ליעד` : `${num(TODAY.rides)} רכבות`} <small>· רכבות שסיימו עד ${esc(TODAY.until)} · עודכן ${esc(TODAY.now || '')}</small></span><span class="tgo" aria-hidden="true">‹</span></button>`;
   html += heroHtml(A.acc, days);
   if (skipped.length) html += `<div class="warn">לא נכללו ${skipped.length} ימים עם שידור חלקי: ${skipped.map(d => shortDate(d.d)).join(', ')}</div>`;
   html += `<div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { if (k === 'rides' && period !== 'day') return `<span class="tab dis" aria-disabled="true" title="בחרו יום כדי לראות כל נסיעה">${t}<small>בחרו יום כדי לראות כל נסיעה</small></span>`; const b = tabBadge(k, A, days); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${railHref(k)}">${t}${b ? `<small>${b}</small>` : ''}</a>`; }).join('')}</div>`;
@@ -331,6 +333,7 @@ function render() {
   html += `<div class="tabsec" data-tab="gain"><div id="gainbox"><div class="panel"><div class="empty">טוען…</div></div></div></div>`;
   html += `<div class="tabsec" data-tab="stations"><div class="panel"><p class="ptitle">לפי תחנה <small>איחור ההגעה לתחנה, בנסיעות שנמדדו בה</small></p><p class="pdesc">"נמדדו" — נסיעות שהיה בהן שידור מיקום. לחיצה על כותרת ממיינת.</p>${stationsTable(A.stations)}</div></div>`;
   app.innerHTML = html;
+  const tb = $('#todaybtn'); if (tb) tb.onclick = () => { dayD = TODAY.d; period = 'day'; render(); window.scrollTo({top: 0, behavior: 'smooth'}); };
   $('#tabbar').onclick = e => { const b = e.target.closest('.tab'); if (b && b.dataset.t && nv(e)) showTab(b.dataset.t); };
   showTab(tab);
   if (period !== 'day') {
