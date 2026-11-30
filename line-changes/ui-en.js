@@ -80,7 +80,7 @@
     'עיצוב': 'Design', 'הקו הבוחן': 'HaKav HaBochen', 'בהיר ונקי': 'Light and clean', 'צבעי המפעיל': 'Operator colours', 'אותיות גדולות': 'Large letters',
     'הטקסט': 'The text', 
     // הלוחות שלי (app-account.js)
-    'יש שינוי קרוב:': 'Upcoming change:', 'ההעדפות שלי': 'My preferences', 'העיר שלי': 'My city', 'למשל צפת': 'e.g. Safed',
+    'יש שינוי קרוב:': 'Upcoming change:', 'שינוי': 'Change', 'ההעדפות שלי': 'My preferences', 'העיר שלי': 'My city', 'למשל צפת': 'e.g. Safed',
     'העיר נבחרת לבד כשנכנסים למצגת.': 'Your city is chosen automatically when you open the slides.',
     'צורה, עיצוב ושפת לוח קבועים ללוח חדש:': 'Default shape, design and board language for a new board:', 'נשמרו': 'Saved', 'לא נבחרו': 'Not chosen',
     'לקחת מהלוח הזה': 'Take from this board', 'ניקוי': 'Clear',
