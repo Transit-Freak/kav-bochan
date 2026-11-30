@@ -185,7 +185,7 @@ console.log(`✓ ממשק: החודש הכי ישן (${om}.${oy}) נגיש ומ�
 {
   const box = page.locator('.srcbox');
   if (!(await box.count())) fail('רשימת המקורות לא הופיעה בעמוד');
-  await box.locator('summary').click();
+  await box.locator(':scope > summary').click();   // רק הכותרת של הרשימה — בתוכה יש עוד "פרטים" ו"עוד על המקורות"
   const n = await page.locator('.srcbox .srcitem').count();
   if (n < 4) fail(`רשימת המקורות נפתחה עם ${n} מקורות בלבד`);
   console.log(`✓ מקורות: הרשימה נפתחת ומציגה ${n} מקורות`);
