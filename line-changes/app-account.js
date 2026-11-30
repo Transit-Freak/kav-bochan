@@ -94,8 +94,57 @@
   function rename(id, name) { return K.client().then(function (c) { return c.from('lc_boards').update({ name: name }).eq('id', id); }).then(function (r) { if (r.error) throw r.error; }); }
   function load() {
     return K.client().then(function (c) { return c.from('lc_boards').select('id,name,q,updated_at').order('updated_at', { ascending: false }); })
-      .then(function (r) { if (r.error) throw r.error; list = r.data || []; });
+      .then(function (r) { if (r.error) throw r.error; list = r.data || []; badge(); });
   }
+
+  /* ---------- שינויים קרובים בקווים של הלוחות (התראה בתוך האתר) ---------- */
+  function news(b) { return (A.boardNews && A.boardNews(b.q)) || []; }
+  function newsHtml(b) {
+    var n = news(b); if (!n.length) return '';
+    var t = n.slice(0, 2).map(function (x) { var p = x.d.split('-'); return 'קו ' + x.line + ' — ' + x.kind + ' מ-' + (+p[2]) + '.' + (+p[1]); }).join(' · ');
+    return '<p class="acct-news"><span aria-hidden="true">🔔</span> יש שינוי קרוב: <span dir="auto">' + E(t) + '</span>' + (n.length > 2 ? ' · ועוד ' + (n.length - 2) : '') + '</p>';
+  }
+  var badgeT = 0;
+  function badge(tries) {
+    clearTimeout(badgeT);
+    var old = btn.querySelector('.acct-dot'); if (old) old.remove();
+    if (!K.user() || !list) return;
+    if (!A.boardNews || A.boardNews('') === null) { if ((tries || 0) < 20) badgeT = setTimeout(function () { badge((tries || 0) + 1); }, 1500); return; }
+    var n = list.filter(function (b) { return news(b).length; }).length;
+    if (!n) return;
+    // פעמון (שלמה 30.11: "בצורת פעמון, לא עיגול אדום")
+    var d = document.createElement('b'); d.className = 'acct-dot';
+    d.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.6L4.3 15a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 11.6V8a6 6 0 0 0-6-6Zm0 20a3 3 0 0 0 2.8-2h-5.6A3 3 0 0 0 12 22Z"/></svg>';
+    d.setAttribute('role', 'img');
+    d.setAttribute('aria-label', n === 1 ? 'יש שינוי קרוב בלוח אחד' : 'יש שינוי קרוב ב-' + n + ' לוחות');
+    btn.appendChild(d);
+  }
+  /* ---------- העדפות בחשבון: העיר שלי (נבחרת בשלב 1), והצורה, העיצוב ושפת הלוח ללוח חדש ---------- */
+  /* האפשרויות של הלו"ז והמצגת שנשמרות כהעדפה (שלמה 30.11: "גם ההעדפות של עריכת הלו"ז") — רק הגדרות, לא תוכן של לוח מסוים:
+     בלי טקסטים שנערכו, תמונות, תאריכים שנבחרו, סדר ידני של קווים, רוחב עמודות ומעברי עמוד */
+  var PREF_KEYS = ['form', 'look', 'blang', 'tv', 'tall', 'tt', 'ttc', 'ttper', 'tord', 'zm', 'rc', 'a4full',
+    'bclr', 'btal', 'bt1', 'bord', 'bk', 'bsub', 'bops', 'btypes', 'bthide', 'bltr', 'bflat', 'bcols', 'bx2', 'bsplit',
+    'bop', 'bend', 'bdense', 'bstop', 'bpages', 'bwk'];
+  function edPrefs(ed) {
+    var o = {};
+    PREF_KEYS.forEach(function (k) { if (ed && ed[k] !== undefined && ed[k] !== null && ed[k] !== '') o[k] = JSON.parse(JSON.stringify(ed[k])); });
+    return Object.keys(o).length ? o : null;
+  }
+  function prefs() { return K.meta().lc || {}; }
+  function setPrefs(p) { var o = {}; Object.keys(p).forEach(function (k) { if (p[k]) o[k] = p[k]; }); return K.setMeta({ lc: o }); }
+  A.prefsOf = function () { var p = prefs(); return p.ed || (p.form || p.look || p.blang ? { form: p.form, look: p.look, blang: p.blang } : null); };
+  function prefsHtml() {
+    var p = prefs(), cs = (A.cityNames && A.cityNames()) || [], has = !!A.prefsOf();
+    return '<details class="acct-pf"' + (askPf ? ' open' : '') + '><summary>ההעדפות שלי</summary>' +
+      '<form class="acct-row" id="acct-city"><label>העיר שלי<input id="acct-c" list="acct-cl" maxlength="60" value="' + E(p.city || '') + '" placeholder="למשל צפת"></label>' +
+      '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שמירה</button></form>' +
+      '<datalist id="acct-cl">' + cs.map(function (c) { return '<option value="' + E(c) + '">'; }).join('') + '</datalist>' +
+      '<p class="acct-s">העיר נבחרת לבד כשנכנסים למצגת.</p>' +
+      '<p class="acct-s">העיצוב והאפשרויות של הלו״ז ללוח חדש (צורה, עיצוב, סדר, עמודות, ×2 ועוד): <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
+      '<div class="acct-row">' + (canSave() ? '<button type="button" class="btn2" data-acct="pf-take"' + (busy ? ' disabled' : '') + '>לקחת מהלוח הזה</button>' : '') +
+      (has ? '<button type="button" class="lnk" data-acct="pf-clear">ניקוי</button>' : '') + '</div></details>';
+  }
+  var askPf = false;
 
   /* ---------- החלון ---------- */
   function errText(e) {
@@ -121,9 +170,11 @@
         '<div class="acct-row"><button type="submit" class="btn" data-acct="in"' + (busy ? ' disabled' : '') + '>כניסה</button>' +
         '<button type="button" class="btn2" data-acct="up"' + (busy ? ' disabled' : '') + '>הרשמה</button></div>' +
         (K.GOOGLE ? '<button type="button" class="btn2 acct-g" data-acct="google"' + (busy ? ' disabled' : '') + '>כניסה עם Google</button>' : '') +
-        '</form><p class="acct-s">שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.</p>';
+        '</form><p class="acct-s">שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.</p>';
     } else {
       h += '<p class="acct-who">מחוברים בתור <b dir="auto">' + E(K.name()) + '</b> · <button type="button" class="lnk" data-acct="out">יציאה</button></p>';
+      h += prefsHtml();
+      h += '<p class="acct-s acct-bell"><span aria-hidden="true">🔔</span> התראות: לא צריך להירשם. כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון על הכפתור "הלוחות שלי" ושורה צהובה ליד הלוח.</p>';
       if (canSave()) h += '<form class="acct-save" id="acct-save"><label>שם ללוח הזה<input id="acct-n" maxlength="80" required value="' + E(dflt()) + '"></label>' +
         '<button type="submit" class="btn"' + (busy ? ' disabled' : '') + '>שמירה כלוח חדש</button></form>';
       else h += '<p class="acct-s">כדי לשמור לוח — בונים אותו (בוחרים קווים ועוברים לשלב "המצגת"), ופותחים כאן.</p>';
@@ -131,7 +182,7 @@
       else if (!list.length) h += '<p class="acct-s">עוד אין לוחות שמורים.</p>';
       else h += '<ul class="acct-l">' + list.map(function (b) {
         var conf = ask && ask.id === b.id;
-        return '<li><div class="acct-bn"><b dir="auto">' + E(b.name) + '</b><small>עודכן ' + E(when(b.updated_at)) + '</small></div>' +
+        return '<li><div class="acct-bn"><b dir="auto">' + E(b.name) + '</b><small>עודכן ' + E(when(b.updated_at)) + '</small></div>' + newsHtml(b) +
           (conf && ask.k === 'del' ? '<div class="acct-row"><span>למחוק את הלוח?</span><button type="button" class="btn danger" data-acct="del-yes" data-id="' + b.id + '">מחיקה</button><button type="button" class="lnk" data-acct="no">ביטול</button></div>'
             : conf && ask.k === 'ren' ? '<form class="acct-row" data-acct-ren="' + b.id + '"><input maxlength="80" required value="' + E(b.name) + '" aria-label="שם חדש ללוח"><button type="submit" class="btn">שמירה</button><button type="button" class="lnk" data-acct="no">ביטול</button></form>'
             : '<div class="acct-row"><button type="button" class="btn" data-acct="open" data-id="' + b.id + '"' + (busy ? ' disabled' : '') + '>פתיחה</button>' +
@@ -169,6 +220,8 @@
       else if (k === 'del') { ask = { id: id, k: 'del' }; draw(); }
       else if (k === 'ren') { ask = { id: id, k: 'ren' }; draw(); var i = dlg.querySelector('[data-acct-ren] input'); if (i) i.focus(); }
       else if (k === 'no') { ask = null; draw(); }
+      else if (k === 'pf-take') { askPf = true; run(function () { return setPrefs({ city: prefs().city, ed: edPrefs(A.edits) }); }); }
+      else if (k === 'pf-clear') { askPf = true; run(function () { return setPrefs({ city: prefs().city }); }); }
       else if (k === 'del-yes') { ask = null; run(function () { return del(id); }, load); }
     });
     dlg.addEventListener('submit', function (ev) {
@@ -180,6 +233,9 @@
       } else if (f.id === 'acct-save') {
         var nm = (dlg.querySelector('#acct-n').value || '').trim(); if (!nm) return;
         run(function () { return save(null, nm); }, load);
+      } else if (f.id === 'acct-city') {
+        var c = (dlg.querySelector('#acct-c').value || '').trim(), pp = prefs(); askPf = true;
+        run(function () { return setPrefs({ city: c, ed: pp.ed, form: pp.form, look: pp.look, blang: pp.blang }); }, function () { if (c && A.pickCity) A.pickCity(c); });
       } else if (f.hasAttribute('data-acct-ren')) {
         var rid = f.getAttribute('data-acct-ren'), rn = (f.querySelector('input').value || '').trim(); if (!rn) return;
         ask = null; run(function () { return rename(rid, rn); }, load);
@@ -191,8 +247,24 @@
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
     run(function () { return K.client().then(function () { return K.user() ? load() : null; }); });
   });
-  K.on(function (u) { btn.classList.toggle('on', !!u); btn.setAttribute('title', u ? 'מחוברים בתור ' + K.name() : 'שמירת לוחות בחשבון'); if (dlg && dlg.open) draw(); });
-  // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון)
-  K.ready();
+  var lastUid = null;
+  K.on(function (u) {
+    btn.classList.toggle('on', !!u); btn.setAttribute('title', u ? 'מחוברים בתור ' + K.name() : 'שמירת לוחות בחשבון');
+    A.prefs = u ? A.prefsOf() : null;
+    if (u && u.id !== lastUid) {
+      // כניסה (או חיבור שמור): העיר שלי בשלב 1, והלוחות — לתג של "יש שינוי"
+      var pc = prefs().city; if (pc && A.pickCity) A.pickCity(pc);
+      load().catch(function () { /* בלי טבלה או בלי רשת — בלי תג */ });
+    }
+    if (!u) { list = null; badge(); }
+    lastUid = u ? u.id : null;
+    if (dlg && dlg.open) draw();
+  });
+  // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון). ?acct=1 (הקישור "האזור האישי" בדף הבית) — פותח את החלון
+  var wantOpen = /[?&]acct=1/.test(location.search);
+  K.ready().then(function () {
+    var e = K.takeError && K.takeError();
+    if (e || wantOpen) { btn.click(); if (e) { msg = 'הכניסה עם Google לא הושלמה: ' + e; draw(); } }
+  });
   return { pending: pending };
 };
