@@ -630,3 +630,11 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .acct-pf summary{cursor:pointer;font-weight:800;min-height:36px;display:flex;align-items:center}
 .acct-pf[open]{display:flex;flex-direction:column;gap:var(--sp2)}
 .acct-pf .acct-row label{flex:1;min-width:160px}
+/* ☆ המקום שלי, ופס עריכת העדפות הלוח (?prefs=1) */
+.plstar{margin-inline-start:6px;min-height:36px;font-size:14px}
+.plstar[aria-pressed="true"]{color:var(--warn);text-decoration:none}
+.prefbar{position:sticky;top:60px;z-index:650;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px;background:var(--warn-bg);color:var(--fg);border-bottom:2px solid var(--warn);font-size:15px}
+.prefbar b{font-family:var(--f-head)}
+.prefbar span{flex:1;min-width:200px}
+.prefbar .btn,.prefbar .btn2{width:auto;min-height:44px;font-size:15px;padding:0 16px}
+@media (max-width:560px){.prefbar{padding:6px 12px;gap:6px 10px}.prefbar span{display:none}.prefbar .btn{min-height:40px;font-size:14px}}

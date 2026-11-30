@@ -1,13 +1,17 @@
 /* חשבון באתר של הקו הבוחן (שלמה 30.11): חשבון אחד לכל האתר — אותו Supabase של משחק הקווים, אותם שמות משתמש.
-   כניסה בשם משתמש וסיסמה (נשמר כ-<שם>@players.kavbochan.app, בלי מייל אמיתי), או עם חשבון Google (מוסתר עד שמגדירים
-   אותו ב-Supabase — KB_GOOGLE). רק המפתח הציבורי (publishable) כאן; מה שכל אחד רואה ומשנה — לפי RLS בטבלאות.
+   כניסה בשם משתמש וסיסמה (נשמר ככתובת פנימית ב-players.kavbochan.app, בלי מייל אמיתי — ראו toEmail), או עם חשבון Google
+   (נעול כרגע — ראו GOOGLE). רק המפתח הציבורי (publishable) כאן; מה שכל אחד רואה ומשנה — לפי RLS בטבלאות.
    הספרייה נטענת רק כשצריך: מי שלא נכנס לחשבון — לא מוריד אותה ולא פונה לרשת.
    שימוש: KBAccount.ready() → המשתמש (או null); KBAccount.on(fn) — כשהחיבור משתנה; KBAccount.client() — ה-Supabase.
    מצגת לשינוי בקו ("הלוחות שלי") — line-changes/app-account.js; הטבלאות — line-changes/supabase-boards.sql. */
 (function (g) {
   var SB_URL = 'https://nisqpjkxrltodvuicieg.supabase.co';
   var SB_KEY = 'sb_publishable_XM85T3S1d5WOZrWd6go0hQ_k4R9kWoX';
-  var GOOGLE = true;                  // מוגדר ב-Google Cloud וב-Supabase (30.11.2026)
+  /* Google — נעול (שלמה 30.11). מוגדר ב-Google Cloud (פרויקט "My First Project", לקוח kavbochan, מפורסם) וב-Supabase
+     (Authentication → Sign In / Providers → Google, Site URL ו-Redirect URLs של kavbochan.app). חסר: הסוד (Client Secret)
+     ששמור ב-Supabase לא תואם — הכניסה נכשלת ב-"Unable to exchange external code". כדי לפתוח: סוד חדש ב-Google Cloud
+     (Clients ← kavbochan ← Add secret) ← Supabase ← Google ← Client Secret ← Save, לבדוק כניסה, ואז GOOGLE = true. */
+  var GOOGLE = false;
   var DOMAIN = 'players.kavbochan.app';
   var STORE = 'kb.auth';
   var SCRIPT = (function () {
@@ -27,12 +31,23 @@
     return r;
   })();
 
-  function userOk(u) { return /^[a-z0-9][a-z0-9_.-]{2,23}$/.test(u); }
-  function toEmail(u) { return u + '@' + DOMAIN; }
+  /* שם משתמש (שלמה 30.11: "גם בעברית, ולא כזה מסובך"): 2–16 תווים — אותיות בכל שפה, ספרות, רווח, נקודה, מקף, קו תחתון.
+     Supabase דורש מייל, ולכן השם הופך לכתובת פנימית: שם ישן באנגלית (כמו במשחק: a-z, 0-9, ._- , 3–24) — כמו שהוא;
+     כל שם אחר — "u+" ואחריו השם בקידוד base32hex של UTF-8 (רק אותיות קטנות וספרות, ו-"+" לא מותר בשם ישן — אין התנגשות) */
+  var OLD = /^[a-z0-9][a-z0-9_.-]{2,23}$/, B32 = '0123456789abcdefghijklmnopqrstuv';
+  function norm(u) { return String(u || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); }
+  function userOk(u) { u = norm(u); return OLD.test(u) || (/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,14}[\p{L}\p{N}]$/u.test(u) && [...u].length <= 16); }
+  function b32(bytes) { var out = '', bits = 0, v = 0; bytes.forEach(function (b) { v = (v << 8) | b; bits += 8; while (bits >= 5) { out += B32[(v >>> (bits - 5)) & 31]; bits -= 5; } }); if (bits) out += B32[(v << (5 - bits)) & 31]; return out; }
+  function unb32(s) { var out = [], bits = 0, v = 0; for (var i = 0; i < s.length; i++) { var k = B32.indexOf(s[i]); if (k < 0) return null; v = (v << 5) | k; bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return out; }
+  function toEmail(u) { u = norm(u); return (OLD.test(u) ? u : 'u+' + b32(Array.from(new TextEncoder().encode(u)))) + '@' + DOMAIN; }
+  function fromLocal(l) {
+    if (l.slice(0, 2) !== 'u+') return l;
+    try { var b = unb32(l.slice(2)); return b ? new TextDecoder().decode(new Uint8Array(b)) : l; } catch (e) { return l; }
+  }
   function nameOf(u) {
     if (!u) return '';
     var e = u.email || '';
-    if (e.slice(-DOMAIN.length - 1) === '@' + DOMAIN) return e.slice(0, -DOMAIN.length - 1);
+    if (e.slice(-DOMAIN.length - 1) === '@' + DOMAIN) return fromLocal(e.slice(0, -DOMAIN.length - 1));
     var m = u.user_metadata || {};
     return m.full_name || m.name || e;
   }
@@ -81,7 +96,7 @@
     on: function (f) { subs.push(f); return function () { subs = subs.filter(function (x) { return x !== f; }); }; },
     signIn: function (u, p) { return act(function (c) { return c.auth.signInWithPassword({ email: toEmail(u), password: p }); }); },
     signUp: function (u, p) {
-      return act(function (c) { return c.auth.signUp({ email: toEmail(u), password: p }); }).then(function (r) { return r.data && r.data.session ? true : 'confirm'; });
+      return act(function (c) { return c.auth.signUp({ email: toEmail(u), password: p, options: { data: { name: norm(u) } } }); }).then(function (r) { return r.data && r.data.session ? true : 'confirm'; });
     },
     google: function () { return act(function (c) { return c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href } }); }); },
     // נתונים קטנים של המשתמש (user_metadata) — העדפות, בלי טבלה. ממזג במפתח העליון

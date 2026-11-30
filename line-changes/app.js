@@ -120,7 +120,7 @@
       else if (ll) { cur = ll; go(2, 'replace'); }
       else if (goneMk && lineOf(goneMk)) { goneNote = goneMk; cur = lineOf(goneMk); go(2, 'replace'); }   // קישור ישן לשינוי שירד — הקו
       else go(1, 'replace');
-      if (wantCity) { var wc = wantCity; wantCity = null; pickCity(wc); }
+      if (wantCity) { var wc = wantCity; wantCity = null; pickPlace(wc); }
       // שלב 1 מוכן: הקוד של המצגת יורד ברקע, כדי שהמעבר למצגת יהיה מיידי
       (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(function () { deckLib().catch(function () {}); }, { timeout: 4000 });
     });
@@ -435,7 +435,7 @@
       var what = kindF === 'all' ? (rows.length === 1 ? 'קו אחד משתנה' : rows.length + ' קווים משתנים') : rows.length + ' ' + KF_ALL[kindF].replace(/^הקווים/, 'קווים');
       $('reshead').innerHTML = '<button type="button" class="lnk" id="plback">→ לכל התוצאות</button> <b class="pltitle">' +
         E(plName(placeSel)) +
-        '</b> · ' + E(what) + ' (מתוך ' + all.length + ' שעוצרים כאן)' +
+        '</b>' + starBtn() + ' · ' + E(what) + ' (מתוך ' + all.length + ' שעוצרים כאן)' +
         (rows.length > 1 ? ' <button type="button" class="btn sm" id="plall">+ כל ' + rows.length + ' ' + (kindF === 'all' ? 'הקווים למצגת אחת' : KF_ALL[kindF]) + '</button>' : '');
       PLROWS = rows;
       $('results').innerHTML = rows.length ? rows.map(lineRow).join('') : '<div class="none">' + (kindF === 'all' ? 'אין שינויים קרובים בקווים שעוצרים כאן.' : 'אין כאן ' + E(KF_ALL[kindF].replace(/^הקווים/, 'קווים')) + '. אפשר לבחור "הכול".') + '</div>';
@@ -559,7 +559,7 @@
       var seen = {}, all = placeSel.lines.map(function (i) { return LINES[i]; }).filter(function (l) { if (!l || !isBus(l) || seen[l.makat]) return false; seen[l.makat] = 1; return true; });
       all.sort(function (a, b) { return (parseInt(a.line, 10) || 0) - (parseInt(b.line, 10) || 0) || (a.line < b.line ? -1 : 1); });
       PLROWS = all;
-      $('reshead').innerHTML = '<button type="button" class="lnk" id="plback">→ לכל התוצאות</button> <b class="pltitle">' + E(plName(placeSel)) + '</b> · ' +
+      $('reshead').innerHTML = '<button type="button" class="lnk" id="plback">→ לכל התוצאות</button> <b class="pltitle">' + E(plName(placeSel)) + '</b>' + starBtn() + ' · ' +
         (all.length === 1 ? 'קו אחד עוצר כאן' : all.length + ' קווים עוצרים כאן') +
         (all.length > 1 ? ' <button type="button" class="btn sm" id="plall">+ כל ' + all.length + ' הקווים ללוח אחד</button>' : '');
       $('results').innerHTML = all.length ? all.map(ttRow).join('') : '<div class="none">אין כאן קווי אוטובוס.</div>';
@@ -702,6 +702,7 @@
   });
   $('reshead').addEventListener('click', function (ev) {
     if (ev.target.id === 'plback') { placeSel = null; drawResults(); }
+    if (ev.target.closest('#plstar') && placeSel && A.starPlace) A.starPlace(placeOf(placeSel)).then(function () { drawResults(); });
     if (ev.target.id === 'plall') { if (mode === 'tt') addAllTT(PLROWS, ev.target); else addAll(PLROWS, ev.target); }
   });
   $('kfil').addEventListener('click', function (ev) {
@@ -1385,14 +1386,29 @@
   };
   A.cityNames = function () { return LINES.length ? cities().map(function (c) { return c.name; }) : []; };
   var wantCity = null;
-  function pickCity(nm) {
-    if (!LINES.length) { wantCity = nm; return; }
+  /* המקום שלי (שלמה 30.11: "גם שכונה"): עיר, שכונה או רחוב — {k: c/h/s, n: שם, c: עיר}. ☆ בכותרת של מקום בשלב 1 שומר אותו */
+  function placeOf(pl) { return { k: pl.kind || 'c', n: pl.name, c: pl.kind === 'c' || !pl.kind ? pl.name : pl.city }; }
+  function samePlace(a, b) { return !!(a && b && a.k === b.k && a.n === b.n && (a.c || '') === (b.c || '')); }
+  function starBtn() {
+    if (!A.signedIn || !A.signedIn() || !placeSel) return '';
+    var on = samePlace(A.myPlace && A.myPlace(), placeOf(placeSel));
+    return ' <button type="button" class="lnk plstar" id="plstar" aria-pressed="' + on + '" title="' + (on ? 'המקום שלי — נבחר לבד כשנכנסים' : 'לשמור כמקום שלי — ייבחר לבד כשנכנסים') + '">' + (on ? '★ המקום שלי' : '☆ המקום שלי') + '</button>';
+  }
+  function pickCity(nm) { pickPlace({ k: 'c', n: nm, c: nm }); }
+  function pickPlace(pp, tries) {
+    if (!pp || !pp.n) return;
+    if (!LINES.length) { wantCity = pp; return; }
     if (step !== 1 || q || picks.length) return;
-    q = nm; $('q').value = enN(q);
-    placeSel = cities().filter(function (c) { return c.name === q; })[0] || null;
+    var hit = null;
+    if (pp.k === 'c') hit = cities().filter(function (c) { return c.name === pp.n; })[0] || null;
+    else {
+      if (!PL) { loadPlaces(); if ((tries || 0) < 40) setTimeout(function () { pickPlace(pp, (tries || 0) + 1); }, 250); return; }
+      hit = (pp.k === 's' ? PL.streets : PL.hoods).filter(function (x) { return x.name === pp.n && x.city === pp.c; })[0] || null;
+    }
+    q = pp.n; $('q').value = enN(q); placeSel = hit;
     drawResults();
   }
-  A.pickCity = pickCity;
+  A.pickCity = pickCity; A.pickPlace = pickPlace;
 
   // "הלוחות שלי": לוחות שמורים בחשבון (הקווים, העיצוב והתמונות) — ב-app-account.js
   var P_account = LCAppParts["account"] ? LCAppParts["account"](A) : null;

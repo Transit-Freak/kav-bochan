@@ -233,12 +233,25 @@
   /* סדר העמודות (edits.bcols — מזהי העמודות, LCDeck.boardColId): רשימה עם ↑↓, למעלה — הראשונה בלוח. עמודות "יום חול" מפוצלות —
      פריט אחד. "סדר מקורי" — רק כשהסדר שונה מהרגיל (לעמודה שזזה יש _i) */
   var colIds = [];
+  /* שם העמודה ברשימה — בשפת הממשק, לא בשפת הלוח (שלמה 30.11: לוח באנגלית והממשק בעברית — הרשימה יצאה באנגלית) */
+  var HE_DOW = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+  function heDays(ds) {
+    var run = ds.every(function (d, i) { return !i || d === ds[i - 1] + 1; });
+    return run && ds.length > 2 ? HE_DOW[ds[0]] + '–' + HE_DOW[ds[ds.length - 1]] : ds.map(function (d) { return HE_DOW[d]; }).join(', ');
+  }
+  function heColLabel(c) {
+    var ds = c.days || [], dt = c.hol && c.hol[0] ? ' ' + LC.dm(c.hol[0]) : '';
+    if (c.hol && c.hol[2] && !/^[A-Za-z]/.test(c.hol[2])) return c.hol[2] + dt;
+    if (ds.length === 1 && ds[0] === 5) return 'יום שישי' + dt;
+    if (ds.length === 1 && ds[0] === 6) return (/night/i.test(c.label || '') ? 'מוצאי שבת' : 'שבת') + dt;
+    return (ds.length === 1 ? 'יום ' : 'ימים ') + heDays(ds) + dt;
+  }
   function colsUi(M) {
-    var us = [], lb = {}, sub = {};
+    var us = [], lb = {}, sub = {}, he = A.blangOf() === 'en' && !(window.LCUI && LCUI.en);
     M.cols.forEach(function (c) {
-      var id = LCDeck.boardColId(c);
-      if (!lb[id]) { us.push(id); lb[id] = c.wk ? M.th.wk : c.label; sub[id] = []; }
-      if (c.wk) sub[id].push(c.label);
+      var id = LCDeck.boardColId(c), l = he ? heColLabel(c) : c.label;
+      if (!lb[id]) { us.push(id); lb[id] = c.wk ? (he ? 'ימי חול' : M.th.wk) : l; sub[id] = []; }
+      if (c.wk) sub[id].push(l);
     });
     colIds = us;
     A.$('bcolw').hidden = us.length < 2;
