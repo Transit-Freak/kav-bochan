@@ -87,6 +87,8 @@
     'לקחת מהלוח הזה': 'Take from this board', 'ניקוי': 'Clear',
     'שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.': 'Username in lowercase English letters or digits (3–24 characters). With a username — no email and no personal details. One account for the whole HaKav HaBochen site.',
     'האזור האישי': 'Personal area',
+    '⚙️ העדפות הלוח — עותק של הכל: כל האפשרויות, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן:': '⚙️ Board preferences — a copy of everything: all options, edited texts, title, notes and images. Every new board starts from them:',
+    'שמירת הלוח הזה כהעדפה': 'Save this board as my preference',
     'המקום שלי — נבחר לבד כשנכנסים': 'My place — chosen automatically when you come in', 'לשמור כמקום שלי — ייבחר לבד כשנכנסים': 'Save as my place — it will be chosen automatically',
     'מוצאי שבת': 'Saturday night', '★ המקום שלי': '★ My place', '☆ המקום שלי': '☆ My place', 'ימי חול': 'Weekdays', 'שבת': 'Saturday', 'לא נבחר': 'Not chosen',
     '📍 המקום שלי:': '📍 My place:', 'בוחרים בשלב "איזה קו?": מחפשים עיר, שכונה או רחוב, פותחים אותו ולוחצים ☆ המקום שלי. כשנכנסים — הוא נבחר לבד.': 'Choose it in the "Which line?" step: search for a city, neighbourhood or street, open it and tap ☆ My place. When you come in, it is chosen automatically.',

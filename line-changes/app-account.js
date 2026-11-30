@@ -56,20 +56,24 @@
       }).then(function (r) { if (r.error) throw r.error; });
     });
   }
+  // תמונות שאין בדפדפן הזה — מהחשבון (תמונה שנמחקה — בלעדיה)
+  function dlImgs(c, uid, imgs) {
+    return (imgs || []).filter(function (x) { return !A.getImg(x); }).reduce(function (pr, x) {
+      return pr.then(function () {
+        return c.storage.from(BUCKET).download(uid + '/' + x).then(function (d) {
+          if (d.error || !d.data) return;
+          return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { A.putImg(x, fr.result).then(ok, ok); }; fr.onerror = ok; fr.readAsDataURL(d.data); });
+        });
+      });
+    }, Promise.resolve());
+  }
   function open(id) {
     var u = K.user(); if (!u) return Promise.resolve();
     return K.client().then(function (c) {
       return c.from('lc_boards').select('q,edits,imgs').eq('id', id).single().then(function (r) {
         if (r.error) throw r.error;
-        var b = r.data, miss = (b.imgs || []).filter(function (x) { return !A.getImg(x); });
-        return miss.reduce(function (pr, x) {
-          return pr.then(function () {
-            return c.storage.from(BUCKET).download(u.id + '/' + x).then(function (d) {
-              if (d.error || !d.data) return;   // תמונה שנמחקה — הלוח נפתח בלעדיה
-              return new Promise(function (ok) { var fr = new FileReader(); fr.onload = function () { A.putImg(x, fr.result).then(ok, ok); }; fr.onerror = ok; fr.readAsDataURL(d.data); });
-            });
-          });
-        }, Promise.resolve()).then(function () {
+        var b = r.data;
+        return dlImgs(c, u.id, b.imgs).then(function () {
           try { sessionStorage.setItem(PEND, JSON.stringify({ edits: b.edits })); } catch (e) { /* בלי אחסון — הלוח ייפתח בלי העיצוב */ }
           location.href = location.pathname + (b.q || '');
         });
@@ -94,7 +98,7 @@
   function rename(id, name) { return K.client().then(function (c) { return c.from('lc_boards').update({ name: name }).eq('id', id); }).then(function (r) { if (r.error) throw r.error; }); }
   function load() {
     return K.client().then(function (c) { return c.from('lc_boards').select('id,name,q,updated_at').order('updated_at', { ascending: false }); })
-      .then(function (r) { if (r.error) throw r.error; list = r.data || []; badge(); });
+      .then(function (r) { if (r.error) throw r.error; list = (r.data || []).filter(function (b) { return b.name !== PREF_ROW; }); badge(); });
   }
 
   /* ---------- שינויים קרובים בקווים של הלוחות (התראה בתוך האתר) ---------- */
@@ -119,16 +123,26 @@
     d.setAttribute('aria-label', n === 1 ? 'יש שינוי קרוב בלוח אחד' : 'יש שינוי קרוב ב-' + n + ' לוחות');
     btn.appendChild(d);
   }
-  /* ---------- העדפות בחשבון: העיר שלי (נבחרת בשלב 1), והצורה, העיצוב ושפת הלוח ללוח חדש ---------- */
-  /* האפשרויות של הלו"ז והמצגת שנשמרות כהעדפה (שלמה 30.11: "גם ההעדפות של עריכת הלו"ז") — רק הגדרות, לא תוכן של לוח מסוים:
-     בלי טקסטים שנערכו, תמונות, תאריכים שנבחרו, סדר ידני של קווים, רוחב עמודות ומעברי עמוד */
-  var PREF_KEYS = ['form', 'look', 'blang', 'tv', 'tall', 'tt', 'ttc', 'ttper', 'tord', 'zm', 'rc', 'a4full',
-    'bclr', 'btal', 'bt1', 'bord', 'bk', 'bsub', 'bops', 'btypes', 'bthide', 'bltr', 'bflat', 'bcols', 'bx2', 'bsplit',
-    'bop', 'bend', 'bdense', 'bstop', 'bpages', 'bwk'];
-  function edPrefs(ed) {
-    var o = {};
-    PREF_KEYS.forEach(function (k) { if (ed && ed[k] !== undefined && ed[k] !== null && ed[k] !== '') o[k] = JSON.parse(JSON.stringify(ed[k])); });
-    return Object.keys(o).length ? o : null;
+  /* ---------- העדפות בחשבון: המקום שלי (נבחר בשלב 1), וכל האפשרויות של הלוח ללוח חדש ---------- */
+  /* העדפות הלוח = עותק של הכל (שלמה 30.11: "יש רק 5 העדפות?! תעתיק את כל האפשרויות — הכל"): כל ההגדרות, הטקסטים
+     שנערכו, הכותרת, ההערות והתמונות. נשמר כשורה מיוחדת בטבלת הלוחות (PREF_ROW, עם התמונות ב-Storage) ולא ב-user_metadata,
+     כי הוא יכול להיות גדול. לא נכנסים: התאריכים שנבחרו, הסדר של הקווים שנבחרו, שם המקום ושם הקובץ — הם של הלוח הזה בלבד */
+  var PREF_ROW = '__prefs__', PREF_SKIP = { bdays: 1, pord: 1, bplace: 1, bpl: 1, fname: 1 }, prefRow = null;
+  function allPrefs(ed) { var o = {}; Object.keys(ed || {}).forEach(function (k) { if (!PREF_SKIP[k] && ed[k] !== undefined && ed[k] !== null) o[k] = JSON.parse(JSON.stringify(ed[k])); }); return o; }
+  function loadPrefs() {
+    var u = K.user(); if (!u) { prefRow = null; return Promise.resolve(); }
+    return K.client().then(function (c) {
+      return c.from('lc_boards').select('id,edits,imgs').eq('name', PREF_ROW).then(function (r) {
+        prefRow = r.data && r.data[0] || null;
+        A.prefs = A.prefsOf();
+        return prefRow ? dlImgs(c, u.id, prefRow.imgs) : null;
+      });
+    }).catch(function () { prefRow = null; });
+  }
+  function savePrefs() { return save(prefRow && prefRow.id, PREF_ROW).then(loadPrefs); }
+  function clearPrefs() {
+    var p = prefs(), o = {}; Object.keys(p).forEach(function (x) { if (x === 'city' || x === 'place') o[x] = p[x]; });
+    return (prefRow ? del(prefRow.id) : Promise.resolve()).then(function () { prefRow = null; return setPrefs(o); });
   }
   function prefs() { return K.meta().lc || {}; }
   function setPrefs(p) { var o = {}; Object.keys(p).forEach(function (k) { if (p[k]) o[k] = p[k]; }); return K.setMeta({ lc: o }); }
@@ -139,16 +153,16 @@
   A.signedIn = function () { return !!K.user(); };
   A.myPlace = myPlace;
   A.starPlace = function (pp) { var cur = myPlace(), same = cur && cur.k === pp.k && cur.n === pp.n && (cur.c || '') === (pp.c || ''); return setPref('place', same ? undefined : pp).catch(function () {}); };
-  A.prefsOf = function () { var p = prefs(); return p.ed || (p.form || p.look || p.blang ? { form: p.form, look: p.look, blang: p.blang } : null); };
+  A.prefsOf = function () { if (prefRow) return allPrefs(prefRow.edits); var p = prefs(); return p.ed || (p.form || p.look || p.blang ? { form: p.form, look: p.look, blang: p.blang } : null); };
   function prefsHtml() {
     var p = prefs(), cs = (A.cityNames && A.cityNames()) || [], has = !!A.prefsOf();
     return '<details class="acct-pf"' + (askPf ? ' open' : '') + '><summary>ההעדפות שלי</summary>' +
       '<p class="acct-s">📍 המקום שלי: <b dir="auto">' + E(placeTxt(myPlace()) || 'לא נבחר') + '</b>' + (myPlace() ? ' <button type="button" class="lnk" data-acct="pl-clear">ניקוי</button>' : '') + '</p>' +
       '<p class="acct-s">בוחרים בשלב "איזה קו?": מחפשים עיר, שכונה או רחוב, פותחים אותו ולוחצים ☆ המקום שלי. כשנכנסים — הוא נבחר לבד.</p>' +
-      '<p class="acct-s">⚙️ העדפות הלוח (צורה, עיצוב, סדר הקווים, עמודות, ×2 ועוד) ללוח חדש: <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
-      '<div class="acct-row">' + (canSave() ? '<button type="button" class="btn2" data-acct="pf-take"' + (busy ? ' disabled' : '') + '>שמירת האפשרויות של הלוח הזה</button>' : '') +
+      '<p class="acct-s">⚙️ העדפות הלוח — עותק של הכל: כל האפשרויות, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן: <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
+      '<div class="acct-row">' + (canSave() ? '<button type="button" class="btn2" data-acct="pf-take"' + (busy ? ' disabled' : '') + '>שמירת הלוח הזה כהעדפה</button>' : '') +
       (has ? '<button type="button" class="lnk" data-acct="pf-clear">ניקוי</button>' : '') + '</div>' +
-      '<p class="acct-s">או: בוחרים את כל האפשרויות בלוח לדוגמה, ב<a class="lnk" href="?prefs=1">עריכת העדפות הלוח</a>.</p></details>';
+      '</details>';
   }
   var askPf = false;
 
@@ -226,8 +240,8 @@
       else if (k === 'del') { ask = { id: id, k: 'del' }; draw(); }
       else if (k === 'ren') { ask = { id: id, k: 'ren' }; draw(); var i = dlg.querySelector('[data-acct-ren] input'); if (i) i.focus(); }
       else if (k === 'no') { ask = null; draw(); }
-      else if (k === 'pf-take') { askPf = true; run(function () { return setPref('ed', edPrefs(A.edits) || undefined); }); }
-      else if (k === 'pf-clear') { askPf = true; run(function () { var p = prefs(), o = {}; Object.keys(p).forEach(function (x) { if (x === 'city' || x === 'place') o[x] = p[x]; }); return setPrefs(o); }); }
+      else if (k === 'pf-take') { askPf = true; run(savePrefs); }
+      else if (k === 'pf-clear') { askPf = true; run(clearPrefs); }
       else if (k === 'pl-clear') { askPf = true; run(function () { return setPref('place', undefined); }); }
       else if (k === 'del-yes') { ask = null; run(function () { return del(id); }, load); }
     });
@@ -260,50 +274,21 @@
     A.prefs = u ? A.prefsOf() : null;
     if (u && u.id !== lastUid) {
       // כניסה (או חיבור שמור): העיר שלי בשלב 1, והלוחות — לתג של "יש שינוי"
-      var pp = myPlace(); if (pp && A.pickPlace && !wantPrefs) A.pickPlace(pp);
+      var pp = myPlace(); if (pp && A.pickPlace) A.pickPlace(pp);
       load().catch(function () { /* בלי טבלה או בלי רשת — בלי תג */ });
+      loadPrefs();
     }
     if (!u) { list = null; badge(); }
     lastUid = u ? u.id : null;
     if (dlg && dlg.open) draw();
   });
   // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון). ?acct=1 (הקישור "האזור האישי" בדף הבית) — פותח את החלון
-  var wantPrefs = /[?&]prefs=1/.test(location.search);
   var wantOpen = /[?&]acct=1/.test(location.search), wantBoard = (location.search.match(/[?&]board=([\w-]{4,40})/) || [])[1];
   K.ready().then(function () {
     // ?board=<id> — פתיחת לוח מהאזור האישי (account/)
-    if (wantPrefs) { prefsMode(); return; }
     if (wantBoard && K.user()) { open(wantBoard).catch(function (e) { make(); btn.click(); msg = errText(e); draw(); }); return; }
     var e = K.takeError && K.takeError();
     if (e || wantOpen) { btn.click(); if (e) { msg = 'הכניסה עם Google לא הושלמה: ' + e; draw(); } }
   });
-  /* עריכת העדפות הלוח (שלמה 30.11: "אין מקום לבחור העדפות"): לוח לדוגמה עם כל האפשרויות הרגילות, ופס למעלה —
-     כל מה שבוחרים כאן נשמר כהעדפה (רק אפשרויות, PREF_KEYS — לא הטקסטים והקווים של הלוח לדוגמה) */
-  function prefsMode() {
-    var bar = document.createElement('div');
-    bar.className = 'prefbar noprint'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'עריכת העדפות הלוח');
-    var nav = document.querySelector('nav.steps');
-    if (nav && nav.parentNode) nav.parentNode.insertBefore(bar, nav.nextSibling); else document.body.appendChild(bar);
-    var drawBar = function (note) {
-      if (!K.user()) { bar.innerHTML = '<b>עריכת העדפות הלוח</b><span>כדי לשמור העדפות צריך להיכנס לחשבון.</span><button type="button" class="btn2" data-pb="in">כניסה</button>'; return; }
-      bar.innerHTML = '<b>⚙️ עריכת העדפות הלוח</b><span>' + E(note || 'בוחרים למטה את האפשרויות (צורה, עיצוב, סדר, עמודות ועוד). כל לוח חדש יתחיל איתן.') + '</span>' +
-        '<button type="button" class="btn" data-pb="save">' + (note && note.charAt(0) === '✓' ? '✓ נשמר' : 'שמירת ההעדפות') + '</button><a class="lnk" href="../account/">לאזור האישי</a>';
-    };
-    bar.addEventListener('click', function (ev) {
-      var b = ev.target.closest('[data-pb]'); if (!b) return;
-      if (b.getAttribute('data-pb') === 'in') { btn.click(); return; }
-      b.disabled = true;
-      setPref('ed', edPrefs(A.edits) || undefined).then(function () { drawBar('✓ נשמר. כל לוח חדש יתחיל עם האפשרויות האלה.'); }, function (e) { drawBar(errText(e)); });
-    });
-    drawBar();
-    K.on(function () { drawBar(); });
-    // הלוח לדוגמה מתחיל מההעדפות השמורות
-    var tries = 0, apply = function () {
-      if (!A.curPages || !A.curPages.length) { if (tries++ < 60) setTimeout(apply, 500); return; }
-      var pf = A.prefsOf && A.prefsOf();
-      if (pf) { Object.keys(pf).forEach(function (k) { A.edits[k] = JSON.parse(JSON.stringify(pf[k])); }); A.saveEdits(); A.render(A.curPages); }
-    };
-    apply();
-  }
   return { pending: pending };
 };
