@@ -1882,6 +1882,8 @@ def load_vcnt(path):
 
 
 VCNT = {}
+TID_MIN_ROWS = int(os.environ.get('TID_MIN_ROWS', '100000'))   # בקובץ אמיתי — כמיליון וחצי שורות
+TID_MIN_COVER = 0.9   # לפחות 90% מחלופות האוטובוס שב-GTFS מופיעות ב-TripIdToDate (ב-30.11: 99%+)
 VTID = {}   # {rd: {תאריך: {דקה: N}}} — מ-TripIdToDate (load_vcnt_tid); כשיש — לפי תאריך, אחרת VCNT לפי יום בשבוע
 
 
@@ -1902,37 +1904,89 @@ def load_vcnt_tid(feed, d0, d1):
         print(f'  אין TripIdToDate ({e}) — התגבורים לפי יום בשבוע (sched)', flush=True)
         return {}
     lines = buf.getvalue().decode('utf-8-sig', 'replace').splitlines()
-    hd = {k.strip(): i for i, k in enumerate(lines[0].split(','))}
+    hd = {k.strip(): i for i, k in enumerate(lines[0].split(','))} if lines else {}
+    need = ('LineDetailRecordId', 'FromDate', 'ToDate', 'TripId', 'DayInWeek', 'DepartureTime')
+    if any(k not in hd for k in need):
+        print(f'  TripIdToDate בלי העמודות הנדרשות ({", ".join(k for k in need if k not in hd)}) — התגבורים לפי sched', flush=True)
+        return {}
     wd = {1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5}   # DayInWeek של המשרד (1 ראשון … 7 שבת) → weekday()
     day = datetime.timedelta(days=1)
     pd = lambda x: datetime.date(int(x[6:10]), int(x[3:5]), int(x[0:2]))  # noqa: E731 — 30/11/2026 00:00:00
     ids = defaultdict(set)
+    bad = rows = 0
+    seen_r, max_to = set(), None
     for ln in lines[1:]:
+        if not ln.strip():
+            continue
+        rows += 1
         f = ln.split(',')
         if len(f) < len(hd) - 1:
+            bad += 1
             continue
-        rd = rid2rd.get(f[hd['LineDetailRecordId']])
         tm = f[hd['DepartureTime']]
-        if not rd or len(tm) < 5 or not tm[:2].isdigit():
-            continue
         try:
             fr, to, w = pd(f[hd['FromDate']]), pd(f[hd['ToDate']]), wd[int(f[hd['DayInWeek']])]
-        except (KeyError, ValueError):
+            hh, mm = int(tm[:2]), int(tm[3:5])
+        except (KeyError, ValueError, IndexError):
+            bad += 1
             continue
-        hh, mm = int(tm[:2]), int(tm[3:5])
+        seen_r.add(f[hd['LineDetailRecordId']])
+        max_to = to if max_to is None or to > max_to else max_to
+        rd = rid2rd.get(f[hd['LineDetailRecordId']])
+        if not rd:
+            continue
         d = max(fr, d0 - day)
         d += datetime.timedelta(days=(w - d.weekday()) % 7)
         while d <= min(to, d1):
             # הנסיעה יוצאת ביום השירות d; אחרי חצות (24:xx) — בתאריך שאחריו
             ids[(rd, d + day * (hh // 24), (hh % 24) * 60 + mm)].add(f[hd['TripId']])
             d += 7 * day
+    # קובץ שלם? (שלמה 30.11: "מה קורה כשהקובץ קיים אבל חסר, פגום או לא שלם") — בלי זה, קובץ חלקי היה נותן לחלק
+    # מהקווים ×1 בלי שאיש ידע. נבדק: שורות פגומות, כיסוי של החלופות (בלי רכבת), וטווח התאריכים
+    bus = {rid for rid, r in feed.routes.items() if r.get('ty') != '2'}
+    cover = len(bus & seen_r) / max(1, len(bus))
+    why = []
+    if rows < TID_MIN_ROWS:
+        why.append(f'רק {rows:,} שורות')
+    if bad > rows * 0.01:
+        why.append(f'{bad:,} שורות פגומות מתוך {rows:,}')
+    if cover < TID_MIN_COVER:
+        why.append(f'רק {cover:.0%} מהחלופות של ה-GTFS מופיעות בו')
+    if max_to is None or max_to < d0 + 7 * day:
+        why.append(f'הטווח נגמר ב-{max_to}')
+    if why:
+        print(f'  ::warning::TripIdToDate לא שלם ({"; ".join(why)}) — התגבורים לפי sched (יום בשבוע)', flush=True)
+        return {}
     out = {}
     for (rd, d, m), s in ids.items():
         if len(s) >= 2:
             out.setdefault(rd, {}).setdefault(d, {})[m] = len(s)
+    print(f'  TripIdToDate: {rows:,} שורות · {bad:,} פגומות · כיסוי חלופות {cover:.1%}', flush=True)
     print(f'  תגבורים מ-TripIdToDate: {sum(len(m) for v in out.values() for m in v.values()):,} דקות-תאריך '
           f'ב-{len(out):,} חלופות', flush=True)
     return out
+
+
+def vcnt_diff(vc, vt, d0, d1):
+    """החריגים בין שני המקורות (שלמה 30.11: "לשמור רשימה של החריגים, לוודא שאין מידע תקין שהולך לאיבוד"): כל דקה שבה
+    sched (Gtfs_10_days, לפי יום בשבוע) אומר ×N ו-TripIdToDate לא אומר ×N באף תאריך של אותו יום בשבוע בכל הטווח שבקובץ — רשימה
+    עם הדקה והמספרים, ל-data/vcnt-diff.json. דקה של יום השירות אחרי חצות (25:00) — בתאריך שאחריו, כמו ב-load_vcnt_tid"""
+    day = datetime.timedelta(days=1)
+    items = []
+    for rd, days in vc.items():
+        for dl, mm in days.items():
+            for m, n in mm.items():
+                dates = []
+                d = d0
+                while d <= d1:
+                    if HE_DOW[dow(d)] == dl:
+                        dates.append((d + day * (m // 1440), m % 1440))
+                    d += day
+                got = [vt.get(rd, {}).get(x, {}).get(mi, 1) for x, mi in dates]
+                if dates and max(got) < n:
+                    items.append({'rd': rd, 'day': dl, 'time': f'{m // 60:02d}:{m % 60:02d}', 'sched': n,
+                                  'tid': max(got)})
+    return sorted(items, key=lambda x: (x['rd'], x['day'], x['time']))
 
 
 def vcnt(rd, dl, m, d=None):
@@ -1964,6 +2018,14 @@ def current_tts(feed, t0):
     VTID.clear()
     if os.environ.get('VCNT_TID', '1') == '1':
         VTID.update(load_vcnt_tid(feed, t0, feed.d1))
+        if VTID and VCNT:
+            # בכל הטווח: תגבור של יום ראשון רגיל שבעשרת הימים יצא בחנוכה, אבל קיים בימי ראשון שאחריה — לא אבד
+            vd = vcnt_diff(VCNT, VTID, t0, feed.d1)
+            os.makedirs(os.path.join(OUTDIR, 'data'), exist_ok=True)
+            json.dump({'gen': t0.isoformat(), 'n': len(vd), 'items': vd},
+                      open(os.path.join(OUTDIR, 'data', 'vcnt-diff.json'), 'w', encoding='utf-8'),
+                      ensure_ascii=False, separators=(',', ':'))
+            print(f'  תגבורים ב-sched שאין ב-TripIdToDate באף תאריך: {len(vd)} — data/vcnt-diff.json', flush=True)
     hol = {h[0] for h in hebcal.holidays(t0 - DAY, feed.d1)}
     week = [t0 + DAY * i for i in range(TT_DAYS)]
     # הטווח של כל הקובץ: עד היום שלפני סופו (הנסיעות שאחרי חצות של היום האחרון כבר בתאריך הבא)

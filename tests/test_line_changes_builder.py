@@ -1033,6 +1033,7 @@ def test_vcnt_by_date_from_tripidtodate(tmp_path, monkeypatch):
     with zipfile.ZipFile(z, 'w') as f:
         f.writestr('TripIdToDate.txt', '\n'.join(rows) + '\n')
     monkeypatch.setenv('TID_URL', str(z))
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 1)
 
     class F:
         day = D(2026, 11, 30)
@@ -1045,3 +1046,54 @@ def test_vcnt_by_date_from_tripidtodate(tmp_path, monkeypatch):
     assert L.vcnt('14384-1-0', 'ב', 18 * 60, D(2026, 12, 7)) == 2
     assert L.vcnt('14384-1-0', 'ב', 18 * 60, D(2026, 11, 30)) == 1
     assert L.vcnt('18175-1-0', 'ו', 13 * 60 + 30, D(2026, 12, 18)) == 2
+
+
+def _tid_zip(tmp_path, rows, name='t.zip'):
+    import zipfile
+    z = tmp_path / name
+    with zipfile.ZipFile(z, 'w') as f:
+        f.writestr('TripIdToDate.txt', '\n'.join(rows) + '\n')
+    return str(z)
+
+
+TIDH = 'LineDetailRecordId,OfficeLineId,Direction,LineAlternative,FromDate,ToDate,TripId,DayInWeek,DepartureTime'
+
+
+class _F:
+    day = D(2026, 11, 30)
+    routes = {'R1': {'rd': '14384-1-0', 'ty': '3'}, 'R2': {'rd': '18175-1-0', 'ty': '3'},
+              'T': {'rd': '', 'ty': '2'}}   # רכבת — לא נספרת בכיסוי
+
+
+def test_tid_partial_or_broken_falls_back(tmp_path, monkeypatch):
+    """TripIdToDate חלקי או פגום — לא משתמשים בו (חוזרים ל-sched), ומדווחים למה"""
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 1)
+    ok = ['R1,14384,1,0,30/11/2026 00:00:00,01/01/2200 00:00:00,1,2,18:00,',
+          'R2,18175,1,0,30/11/2026 00:00:00,01/01/2200 00:00:00,2,6,13:30,']
+    # תקין
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok, 'ok.zip'))
+    L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31))   # לא נופל; אין תגבורים (נסיעה אחת)
+    # חסרה חצי מהחלופות (R2) — כיסוי 50%
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok[:1], 'part.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # בלי כותרת נכונה
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, ['a,b,c'] + ok, 'hdr.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # הרבה שורות פגומות
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok + ['R1,14384,1,0,xx,yy,3,2,18:00,'] * 5, 'bad.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # קובץ חסר
+    monkeypatch.setenv('TID_URL', str(tmp_path / 'none.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # קצר מדי (מתחת ל-TID_MIN_ROWS)
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 100)
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok, 'short.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+
+
+def test_vcnt_diff_lists_sched_only():
+    """רשימת החריגים: ×2 ב-sched שאין באף תאריך של אותו יום בשבוע ב-TripIdToDate; כולל 25:00 (= 01:00 למחרת)"""
+    vc = {'A': {'ב': {600: 2, 1500: 3}}, 'B': {'ו': {810: 2}}}
+    vt = {'A': {D(2026, 12, 8): {60: 3}}, 'B': {D(2026, 12, 4): {810: 2}}}
+    items = L.vcnt_diff(vc, vt, D(2026, 11, 30), D(2026, 12, 9))
+    assert items == [{'rd': 'A', 'day': 'ב', 'time': '10:00', 'sched': 2, 'tid': 1}]
