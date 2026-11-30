@@ -654,11 +654,14 @@
       var w = window.LCBoardEN.name(s, BD_IX, D.ED.ben, null);
       return w !== s || s.indexOf(', ') < 0 ? bdN(s) : s.split(', ').map(bdN).join(', ');
     })(D.ED.bplace) : D.ED.bplace;   // בלוח באנגלית — טקסט בעברית של העורך לא נכנס כמו שהוא
-    var dflt = chg ? bdX('titleNew', 'לוח הזמנים החדש') + ' · ' + bdLinesT(ps) : bdX('title', 'זמני נסיעות') + ' · ' + (bplace || (ps.length <= 3 ? bdLinesT(ps) : cities.map(bdN).join(', ')) || bdLinesT(ps));
+    // לו״ז מיוחד לחג (כל הקווים בלוח): "הלו״ז בחנוכה", ובשורת המשנה — התאריכים
+    var hp = ps.length && ps.every(function (p) { return p.holi; }) ? ps[0] : null;
+    var dflt = hp ? (bdEn() ? D.holN(hp) + ' timetable' : 'הלו״ז ב' + D.holN(hp)) + ' · ' + bdLinesT(ps) : chg ? bdX('titleNew', 'לוח הזמנים החדש') + ' · ' + bdLinesT(ps) : bdX('title', 'זמני נסיעות') + ' · ' + (bplace || (ps.length <= 3 ? bdLinesT(ps) : cities.map(bdN).join(', ')) || bdLinesT(ps));
     var alts = bands.some(function (b) { return b.rows.some(function (r) { return !r.off && r.cells.some(function (x) { return x.notes.length && x.ntxt == null && x.txt == null; }); }); });
     // השבוע עד השינוי: "עד 28.11 · מ-29.11 — לוח זמנים חדש" (הלוח שאחריו — "החל מ-29.11")
     var sub = bdEn() ? [WK ? bdX('fromD') + LC.dm(valid) + bdX('until') + LC.dm(WK) + ' · ' + bdX('from') + LC.dm(LC.addDays(WK, 1)) + ' — ' + bdX('newTt') : BD_FROM ? bdX('fromEach') : BD_FE ? bdX('fromD') + LC.dm(BD_FE) + (until ? bdX('until') + LC.dm(until) : '') : valid ? bdX('validFrom') + LC.dmy(valid) + (until ? bdX('until') + LC.dmy(until) : '') : '', vps.length ? bdLinesT(vps) : ''].filter(Boolean).join(' · ')
       : [WK ? 'מ-' + LC.dm(valid) + ' עד ' + LC.dm(WK) + ' · מ-' + LC.dm(LC.addDays(WK, 1)) + ' — לוח זמנים חדש' : BD_FROM ? 'בתוקף מהתאריך שליד כל קו' : BD_FE ? 'החל מ-' + LC.dm(BD_FE) + (until ? ' עד ' + LC.dm(until) : '') : valid ? 'בתוקף מ-' + LC.dmy(valid) + (until ? ' עד ' + LC.dmy(until) : '') : '', vps.length ? linesTxt(vps) : ''].filter(Boolean).join(' · ');
+    if (hp) sub = [(bdEn() ? 'Dates: ' : 'בתאריכים ') + D.holRng(hp), vps.length ? bdLinesT(vps) : ''].filter(Boolean).join(' · ');
     var contacts = ops.map(function (o) { return [o, bdPhone(o)]; }).filter(function (x) { return x[1]; }).concat([['משרד התחבורה', MOT]])
       .map(function (c) { return [bdT('phn:' + c[0], bdOpN(c[0])), bdT('php:' + c[0], c[1]), c[0]]; }).filter(function (c) { return c[0] || c[1]; });
     var btitle = bdEn() ? D.ED.btitleEn : D.ED.btitle, bnote = bdEn() ? D.ED.bnoteEn : D.ED.bnote;
@@ -1220,7 +1223,7 @@
      לכל יום: השעות החדשות (days), הסימונים מול הלוח הקודם (mk — mergeSh), וימים בלי שינוי (same — אין שעות בנתונים) */
   function chgBdPages(pages) {
     return pages.filter(ttCap).map(function (p) {
-      var q = { id: p.id, makat: p.makat, line: p.line, op: p.op, ag: agOf(p), feed: p.feed, valid: start(p), eff: start(p), until: '', chg: p.kind, od: p.od, hol: [] };
+      var q = { id: p.id, makat: p.makat, line: p.line, op: p.op, ag: agOf(p), feed: p.feed, valid: start(p), eff: start(p), until: '', chg: p.kind, od: p.od, hol: [], holi: p.holi };
       q.dirs = mtDirs(p).map(function (d) {
         var S = (d.new && d.new.stops.length ? d.new : d.old).stops, s0 = S[0] || {}, cs = [];
         S.forEach(function (x) { if (x.city && cs.indexOf(x.city) < 0) cs.push(x.city); });
@@ -1316,6 +1319,12 @@
       var title = X ? (old ? X.oldUntil + (when ? LC.dmy(LC.addDays(when, -1)) : X.theChange) : X.newTimetable) + ' · ' + bdLinesT(ps)
         : (old ? 'לו״ז עד ' + (when ? LC.dmy(LC.addDays(when, -1)) : 'השינוי') : 'לו״ז חדש') + ' · ' + linesTxt(ps);
       var sub = X ? (old ? X.prevTt : when ? X.validFrom + LC.dmy(when) : '') : old ? 'לוח הזמנים הקודם — לפני השינוי' : when ? 'בתוקף מ-' + LC.dmy(when) : '';
+      // לו״ז מיוחד לחג (כל הקווים): "הלו״ז בחנוכה" מול "הלו״ז הרגיל", עם התאריכים
+      var hp = ps.length && ps.every(function (p) { return p.holi; }) ? ps[0] : null;
+      if (hp) {
+        title = (X ? (old ? 'Regular timetable' : D.holN(hp) + ' timetable') + ' · ' + bdLinesT(ps) : (old ? 'הלו״ז הרגיל' : 'הלו״ז ב' + D.holN(hp)) + ' · ' + linesTxt(ps));
+        sub = old ? '' : (X ? 'Dates: ' : 'בתאריכים ') + D.holRng(hp);
+      }
       return { title: title, sub: sub, subDflt: null, cols: cols, bands: bands, pages: ps, credit: D.ED.credit !== false, en: !!X, miss: Object.keys(BD_MISS),
         note: X ? (old ? X.oldNote : ps.some(function (p) { return p.kind === 'timetable'; }) ? X.newNote : '') : old ? 'באדום — נסיעה שמתבטלת או שהשעה שלה משתנה' : ps.some(function (p) { return p.kind === 'timetable'; }) ? 'בירוק — נסיעה חדשה או בשעה חדשה' : '',
         legend: X ? X.legendDep + (bdX2On() ? ' · ' + X.legendX2 : '') + ' · ' + X.legendMot + ' · ' + X.legendNoOff

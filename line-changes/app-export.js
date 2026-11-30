@@ -353,9 +353,11 @@
         blob = LCXlsx.book([[B, 'לוח מודעות']]);
       } else {
         // הודעה על שינוי: הלו"ז החדש מיום השינוי, ובגיליון שני — הלוח הקודם
-        var N = LCDeck.chgModel(tt, o, false), sheets = [[N, 'לו״ז חדש']];
+        // לו״ז מיוחד לחג: "לו״ז לחג" ו"הלו״ז הרגיל"
+        var hol = tt.every(function (p) { return p.holi; });
+        var N = LCDeck.chgModel(tt, o, false), sheets = [[N, hol ? 'לו״ז לחג' : 'לו״ז חדש']];
         if (!N.when) N.when = N.valid;
-        if (LCDeck.hasOld(tt)) sheets.push([LCDeck.chgModel(tt, o, true), 'הלו״ז הקודם']);
+        if (LCDeck.hasOld(tt)) sheets.push([LCDeck.chgModel(tt, o, true), hol ? 'הלו״ז הרגיל' : 'הלו״ז הקודם']);
         nm = fileName('לו״ז-חדש-קו-' + tt.map(function (p) { return p.line; }).slice(0, 4).join('-') + '-מ-' + (N.when || LC.todayIso()));
         blob = LCXlsx.book(sheets);
       }

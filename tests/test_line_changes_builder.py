@@ -541,6 +541,12 @@ class TTFeed:
                 self.trip_dep[tid], self.trip_end[tid], self.trip_pat[tid] = m, m + 50, 1
 
 
+@pytest.fixture(autouse=True)
+def _no_tripidtodate(monkeypatch):
+    """בלי רשת: התגבורים מ-TripIdToDate (load_vcnt_tid) נבדקים לבד, עם קובץ מקומי"""
+    monkeypatch.setenv('VCNT_TID', '0')
+
+
 def run_tts(tmp_path, monkeypatch, svcs, d1):
     monkeypatch.setattr(L, 'OUTDIR', str(tmp_path))
     monkeypatch.setenv('LH_SCHED', str(tmp_path / 'none'))
@@ -878,3 +884,216 @@ def test_tts_direction_only_later_in_range(tmp_path, monkeypatch):
         d = t0 + datetime.timedelta(days=i)
         k = r['D'][d.isoformat()] if d.isoformat() in r['D'] else (w if i < 7 else w1)[L.DOWS.index(L.dow(d))]
         assert r['L'][k] == ([420, 480] if d in han else []), d
+
+
+# ---------------------------------------------------------------- לו"ז מיוחד לחג (hol_change / hol_entries — kind 'holiday')
+
+H_T0 = D(2026, 11, 30)   # יום שני; חנוכה תשפ"ז: 5.12–11.12 (hebcal.observances)
+H_END = H_T0 + 21 * DAY
+
+
+def hol_feed(special, weekday=(420, 480, 540), fri=(420,)):
+    """קו שנוסע א׳–ה׳ (weekday) ובשישי (fri), ולא בשבת. special — {תאריך: יציאות} לימים חריגים"""
+    reg = days(H_T0, H_END + 20 * DAY) - set(special)
+    svc = {'wk': list(weekday), 'fr': list(fri)}
+    sset = {'wk': {d for d in reg if d.weekday() in (6, 0, 1, 2, 3)}, 'fr': {d for d in reg if d.weekday() == 4}}
+    for i, (d, deps) in enumerate(sorted(special.items())):
+        svc['x%d' % i] = list(deps)
+        sset['x%d' % i] = {d}
+    return FakeFeed(H_T0, svc_set=sset), svc
+
+
+def hol_of(special, **kw):
+    feed, svc = hol_feed(special, **kw)
+    return L.hol_change(feed, svc, H_T0, H_END, L.hol_days(H_T0 - DAY, H_END + 11 * DAY))
+
+
+def test_holiday_hanukkah_more_trips():
+    """חנוכה: יותר נסיעות בימי חול 6–10.12 ובשישי 11.12 — רצף אחד, עם שם החג; השבת (בלי נסיעות) לא קוטעת"""
+    sp = {d: [420, 450, 480, 510, 540] for d in days(D(2026, 12, 6), D(2026, 12, 10))}
+    sp[D(2026, 12, 11)] = [420, 600]
+    h = hol_of(sp)
+    assert h and h['name'] == 'חנוכה'
+    assert [d for d, _ in h['days']] == sorted(sp)
+    ent = L.hol_entries(h)
+    wk = [e for e in ent if e['t'] == ['d0', 'd1', 'd2', 'd3', 'd4']][0]
+    assert wk['o'] == [420, 480, 540] and wk['n'] == [420, 450, 480, 510, 540]
+    assert wk['ds'] == [f'2026-12-{x:02d}' for x in range(6, 11)]
+    fr = [e for e in ent if e['t'] == ['d5']][0]
+    assert fr['o'] == [420] and fr['n'] == [420, 600] and fr['ds'] == ['2026-12-11']
+
+
+def test_holiday_ignores_temp_change_without_holiday():
+    """שינוי זמני בלי חג (עבודות 1–3.12) — לא לו"ז לחג"""
+    assert hol_of({d: [480] for d in days(D(2026, 12, 1), D(2026, 12, 3))}) is None
+
+
+def test_holiday_ignores_long_works_touching_holiday():
+    """עבודות 1–6.12 שנגמרות ביום הראשון של חנוכה — רוב הימים לא בחג ולא לידו: לא לו"ז לחג"""
+    sp = {d: [480] for d in days(D(2026, 12, 1), D(2026, 12, 6)) if d.weekday() != 5}
+    assert hol_of(sp) is None
+
+
+def test_holiday_same_timetable_is_none():
+    assert hol_of({}) is None
+
+
+def test_holiday_summary_and_page(tmp_path, monkeypatch):
+    """רשומה מסוג holiday: מזהה עם -h, שם החג והתאריכים באינדקס, סיכום "לו״ז מיוחד לחנוכה", ונשארת אחרי שהתחילה"""
+    monkeypatch.setattr(L, 'OUTDIR', str(tmp_path))
+    monkeypatch.setattr(L, 'TODAY', H_T0)
+    open(tmp_path / 'line-template.html', 'w', encoding='utf-8').write('<title>{{TITLE}}</title>{{DESC}}{{URL}}{{ID}}')
+    r = route(line='594', long='תחנה-אופקים<->תחנה-בני ברק-1#')
+    ent = [dict(t=['d0', 'd1', 'd2', 'd3', 'd4'], o=[420, 480], so=L.tt_sum([420, 480]), n=[420, 450, 480], sn=L.tt_sum([420, 450, 480]),
+                ds=['2026-12-06', '2026-12-07'])]
+    rec = L.kind_rec('12594-1', 'holiday', r, 'גלים', D(2026, 12, 6), H_T0, tt=ent, same=[], hol='חנוכה',
+                     hds=['2026-12-06', '2026-12-07', '2026-12-11'], cities=['אופקים'])
+    L.write_out([rec], {}, {}, H_T0, H_T0 - 7 * DAY)
+    idx = json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))
+    c = idx['changes'][0]
+    assert c['id'] == '12594-20261206-h' and c['kind'] == 'holiday'
+    assert c['hol'] == 'חנוכה' and c['hds'] == ['2026-12-06', '2026-12-07', '2026-12-11'] and c['tot'] == {'kind': 'holiday', 'hol': 'חנוכה'}
+    assert c['summary'] == 'לו״ז מיוחד לחנוכה: יותר נסיעות בימי חול'
+    html = open(tmp_path / 'l' / '12594-20261206-h.html', encoding='utf-8').read()
+    assert 'לו״ז מיוחד לחנוכה בקו 594' in html and 'מ-6.12 עד 11.12.2026' in html
+    # אחרי שהתחיל (8.12): נשאר ברשימה ("כבר התחילו"), גם כשהריצה של היום מוצאת את ההמשך שלו מהיום
+    monkeypatch.setattr(L, 'TODAY', D(2026, 12, 8))
+    again = dict(rec, eff='2026-12-08', found='2026-12-08')
+    L.write_out([again], {}, {}, D(2026, 12, 8), D(2026, 12, 1))
+    idx = json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))
+    assert [(c['id'], c.get('started')) for c in idx['changes']] == [('12594-20261206-h', 1)]
+    # עתידי שהמשרד ביטל (לא נמצא שוב) — יורד
+    monkeypatch.setattr(L, 'TODAY', D(2026, 12, 1))
+    L.write_out([], {}, {}, D(2026, 12, 1), D(2026, 11, 24))
+    assert json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))['changes'] == []
+
+
+# ---------------------------------------------------------------- אחרי חג: השבוע שעבר בלו"ז המיוחד (hol_fix)
+
+A_T0 = D(2026, 12, 13)   # יום ראשון; השבוע שעבר 6–12.12 — ב-6–10.12 (א׳–ה׳) לו"ז חנוכה
+USUAL, HANUKKAH = [420, 480, 540], [420, 450, 480, 510, 540]
+
+
+def after_hol(tmp_path, new_deps, with_page=True):
+    ref_days = sorted(days(A_T0 - 7 * DAY, A_T0 - DAY))
+    hol = days(D(2026, 12, 6), D(2026, 12, 10))
+    wk = lambda ds: {d for d in ds if d.weekday() not in (4, 5)}   # noqa: E731 — א׳–ה׳ (שישי — לו"ז משלו, שבת — בלי)
+    o_svc = {'u': list(USUAL), 'h': list(HANUKKAH), 'f': [420]}
+    old = FakeFeed(ref_days[0], svc_set={'u': wk(ref_days) - hol, 'h': hol, 'f': {D(2026, 12, 11)}})
+    last = A_T0 + 21 * DAY
+    new = FakeFeed(A_T0, svc_set={'n': wk(days(A_T0, last)), 'f': {d for d in days(A_T0, last) if d.weekday() == 4}})
+    if with_page:   # הרשומה של הלו"ז המיוחד מהריצה הקודמת
+        os.makedirs(tmp_path / 'data' / 'l', exist_ok=True)
+        e = dict(t=['d0', 'd1', 'd2', 'd3', 'd4'], o=USUAL, n=HANUKKAH, ds=[f'2026-12-{x:02d}' for x in range(6, 11)])
+        json.dump(dict(dirs=[dict(rd='12594-1-#', kind='holiday', tt=[e])]), open(tmp_path / 'data' / 'l' / '12594-20261206-h.json', 'w'))
+    fix = L.hol_fix(str(tmp_path / 'data'), old, {'12594-1': o_svc}, ref_days).get('12594-1')
+    return L.tt_change(old, new, o_svc, {'n': list(new_deps), 'f': [420]}, ref_days, A_T0, last, fix), fix
+
+
+def test_after_hanukkah_back_to_usual_is_not_a_change(tmp_path):
+    """השבוע שעבר בלו"ז חנוכה, ומהיום שוב הלו"ז הרגיל — בלי התיקון זה היה "שינוי בלו"ז"; עם הרשומה של החג — לא שינוי"""
+    (res, why), fix = after_hol(tmp_path, USUAL, with_page=False)
+    assert res is not None   # בלי הרשומה מהריצה הקודמת — שינוי (מדומה)
+    (res, why), fix = after_hol(tmp_path, USUAL)
+    assert sorted(fix) == sorted(days(D(2026, 12, 6), D(2026, 12, 10))) and fix[D(2026, 12, 7)] == USUAL
+    assert res is None and why == 'same'
+
+
+def test_after_hanukkah_real_change_is_reported(tmp_path):
+    """אחרי חנוכה לו"ז חדש באמת (שונה מהרגיל של לפני החג) — שינוי, והלו"ז הישן בו הוא הרגיל ולא של החג"""
+    (res, why), _ = after_hol(tmp_path, [420, 480, 540, 600])
+    assert why == '' and res is not None
+    eff, groups, changed = res
+    assert eff == A_T0 and changed[0][1] == USUAL and changed[0][2] == [420, 480, 540, 600]
+
+
+def test_keep_prev_keeps_holiday_until_week_after_its_end():
+    """לו"ז לחג (6–11.12) נשאר עד שבוע אחרי היום האחרון — גם כשהתחיל לפני יותר מ-KEEP_DAYS"""
+    p = dict(rd='12594-1-#', kind='holiday', eff='2026-12-06', hds=['2026-12-06', '2026-12-11'])
+    assert len(L.keep_prev([], [p], '2026-12-18', '2025-01-01')) == 1
+    assert L.keep_prev([], [p], '2026-12-21', '2026-12-07') == []   # 21.12: TODAY-14 = 7.12 > 11.12-7
+    assert len(L.keep_prev([], [p], '2026-12-18', '2026-12-04')) == 1
+
+
+def test_vcnt_by_date_from_tripidtodate(tmp_path, monkeypatch):
+    """תגבורים לפי תאריך מ-TripIdToDate: 384 בחנוכה (×2 רק ב-7.12), תגבור קבוע (175, כל שישי), ונסיעה אחרי חצות
+    (24:00 של יום שני = 00:00 של שלישי)"""
+    import zipfile
+    z = tmp_path / 'TripIdToDate.zip'
+    rows = ['LineDetailRecordId,OfficeLineId,Direction,LineAlternative,FromDate,ToDate,TripId,DayInWeek,DepartureTime',
+            # 384: בימים רגילים נסיעה אחת ב-18:00; בחנוכה (6–11.12) שתיים
+            'R1,14384,1,0,30/11/2026 00:00:00,05/12/2026 00:00:00,1,2,18:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,2,2,18:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,3,2,18:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,4,2,24:00,',
+            'R1,14384,1,0,06/12/2026 00:00:00,11/12/2026 00:00:00,5,2,24:00,',
+            # 175: תגבור קבוע בשישי 13:30
+            'R2,18175,1,0,30/10/2026 00:00:00,01/01/2200 00:00:00,7,6,13:30,',
+            'R2,18175,1,0,30/10/2026 00:00:00,01/01/2200 00:00:00,8,6,13:30,']
+    with zipfile.ZipFile(z, 'w') as f:
+        f.writestr('TripIdToDate.txt', '\n'.join(rows) + '\n')
+    monkeypatch.setenv('TID_URL', str(z))
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 1)
+
+    class F:
+        day = D(2026, 11, 30)
+        routes = {'R1': {'rd': '14384-1-0'}, 'R2': {'rd': '18175-1-0'}}
+    v = L.load_vcnt_tid(F, D(2026, 11, 30), D(2026, 12, 31))
+    assert v['14384-1-0'] == {D(2026, 12, 7): {18 * 60: 2}, D(2026, 12, 8): {0: 2}}
+    assert sorted(v['18175-1-0']) == [D(2026, 12, 4), D(2026, 12, 11), D(2026, 12, 18), D(2026, 12, 25)]
+    assert all(m == {13 * 60 + 30: 2} for m in v['18175-1-0'].values())
+    monkeypatch.setattr(L, 'VTID', v)
+    assert L.vcnt('14384-1-0', 'ב', 18 * 60, D(2026, 12, 7)) == 2
+    assert L.vcnt('14384-1-0', 'ב', 18 * 60, D(2026, 11, 30)) == 1
+    assert L.vcnt('18175-1-0', 'ו', 13 * 60 + 30, D(2026, 12, 18)) == 2
+
+
+def _tid_zip(tmp_path, rows, name='t.zip'):
+    import zipfile
+    z = tmp_path / name
+    with zipfile.ZipFile(z, 'w') as f:
+        f.writestr('TripIdToDate.txt', '\n'.join(rows) + '\n')
+    return str(z)
+
+
+TIDH = 'LineDetailRecordId,OfficeLineId,Direction,LineAlternative,FromDate,ToDate,TripId,DayInWeek,DepartureTime'
+
+
+class _F:
+    day = D(2026, 11, 30)
+    routes = {'R1': {'rd': '14384-1-0', 'ty': '3'}, 'R2': {'rd': '18175-1-0', 'ty': '3'},
+              'T': {'rd': '', 'ty': '2'}}   # רכבת — לא נספרת בכיסוי
+
+
+def test_tid_partial_or_broken_falls_back(tmp_path, monkeypatch):
+    """TripIdToDate חלקי או פגום — לא משתמשים בו (חוזרים ל-sched), ומדווחים למה"""
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 1)
+    ok = ['R1,14384,1,0,30/11/2026 00:00:00,01/01/2200 00:00:00,1,2,18:00,',
+          'R2,18175,1,0,30/11/2026 00:00:00,01/01/2200 00:00:00,2,6,13:30,']
+    # תקין
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok, 'ok.zip'))
+    L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31))   # לא נופל; אין תגבורים (נסיעה אחת)
+    # חסרה חצי מהחלופות (R2) — כיסוי 50%
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok[:1], 'part.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # בלי כותרת נכונה
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, ['a,b,c'] + ok, 'hdr.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # הרבה שורות פגומות
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok + ['R1,14384,1,0,xx,yy,3,2,18:00,'] * 5, 'bad.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # קובץ חסר
+    monkeypatch.setenv('TID_URL', str(tmp_path / 'none.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+    # קצר מדי (מתחת ל-TID_MIN_ROWS)
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 100)
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, [TIDH] + ok, 'short.zip'))
+    assert L.load_vcnt_tid(_F, D(2026, 11, 30), D(2026, 12, 31)) == {}
+
+
+def test_vcnt_diff_lists_sched_only():
+    """רשימת החריגים: ×2 ב-sched שאין באף תאריך של אותו יום בשבוע ב-TripIdToDate; כולל 25:00 (= 01:00 למחרת)"""
+    vc = {'A': {'ב': {600: 2, 1500: 3}}, 'B': {'ו': {810: 2}}}
+    vt = {'A': {D(2026, 12, 8): {60: 3}}, 'B': {D(2026, 12, 4): {810: 2}}}
+    items = L.vcnt_diff(vc, vt, D(2026, 11, 30), D(2026, 12, 9))
+    assert items == [{'rd': 'A', 'day': 'ב', 'time': '10:00', 'sched': 2, 'tid': 1}]

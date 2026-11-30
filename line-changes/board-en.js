@@ -22,7 +22,7 @@
     xOp: 'Operator', xPhone: 'Phone', xLine: 'Line', xNotes: 'Notes', xOnly: ' only', xValidUntil: 'Timetable valid until ', xFeed: 'Based on Ministry of Transport data from '
   };
   /* שמות הגיליונות באקסל */
-  var SHEET = { 'לוח זמנים': 'Timetable', 'לוח מודעות': 'Timetable', 'לו״ז חדש': 'New timetable', 'הלו״ז הקודם': 'Previous timetable', 'לו״ז': 'Timetable' };
+  var SHEET = { 'לוח זמנים': 'Timetable', 'לוח מודעות': 'Timetable', 'לו״ז חדש': 'New timetable', 'הלו״ז הקודם': 'Previous timetable', 'לו״ז לחג': 'Holiday timetable', 'הלו״ז הרגיל': 'Regular timetable', 'לו״ז': 'Timetable' };
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   /* שמות החגים מהבונה (tools/hebcal.py — hol: [תאריך, סוג, שם]) */
   var HOL = {

@@ -32,9 +32,10 @@ var LC = (function () {
     return n === 1 ? 'תחנה אחת עוברת מקום' : n + ' תחנות עוברות מקום';
   }
   /* תגיות סיכום (geo/add/rem/mv) — בשפה של נוסעים */
-  var KIND_CHIP = { 'new': ['add', 'קו חדש'], ended: ['rem', 'הקו מבוטל'], timetable: ['tt', 'שינוי בלו״ז'] };
+  var KIND_CHIP = { 'new': ['add', 'קו חדש'], ended: ['rem', 'הקו מבוטל'], timetable: ['tt', 'שינוי בלו״ז'], holiday: ['tt', 'לו״ז מיוחד לחג'] };
   function chips(c) {
     var h = '';
+    if (c.kind === 'holiday' && c.hol) return '<span class="chip tt">' + esc(holName(c.hol)) + '</span>';
     if (c.kind && KIND_CHIP[c.kind]) return '<span class="chip ' + KIND_CHIP[c.kind][0] + '">' + KIND_CHIP[c.kind][1] + '</span>';
     if (c.var) h += '<span class="chip ' + (c.var === 'end' ? 'rem' : 'add') + '">' + (c.var === 'end' ? 'חלופה בוטלה' : 'חלופה חדשה') + '</span>';
     else if (c.ext) h += '<span class="chip geo">' + (c.ext === 'end' ? 'הקו ממשיך יותר רחוק' : c.ext === 'start' ? 'הקו מתחיל מוקדם יותר' : 'הקו מתארך') + '</span>';
@@ -97,10 +98,19 @@ var LC = (function () {
     }
     return out;
   }
+  /* לו"ז מיוחד לחג: "לו״ז מיוחד לחנוכה" · התאריכים: ['2026-12-06', ..., '2026-12-11'] → "6–11.12" */
+  function holName(n) { return 'לו״ז מיוחד לחג'.replace(/חג$/, n); }   // (בממשק באנגלית: "Hanukkah timetable" — ui-en.js)
+  function holRange(ds, year) {   // year — עם השנה: "6–11.12.2026"
+    if (!ds || !ds.length) return '';
+    var a = ds[0], b = ds[ds.length - 1];
+    if (a === b) return year ? dmy(a) : dm(a);
+    // בתוך בידוד משמאל לימין (LRI…PDI): בטקסט עברי הטווח לא מתהפך ל-"10.12–6"
+    return '\u2066' + (a.slice(0, 7) === b.slice(0, 7) ? String(pd(a).getDate()) : dm(a)) + '–' + (year ? dmy(b) : dm(b)) + '\u2069';
+  }
   function todayIso() {
     var d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
   return { decodePoly: decodePoly, odOf: odOf, norm: norm, todayIso: todayIso, daysBetween: daysBetween, dm: dm, dmy: dmy, wd: wd, rel: rel, esc: esc, chips: chips, od: od, dirOd: dirOd,
-           addDays: addDays, getJSON: getJSON, stopsWord: stopsWord, hm: hm, ttFromEff: ttFromEff };
+           addDays: addDays, getJSON: getJSON, stopsWord: stopsWord, hm: hm, ttFromEff: ttFromEff, holName: holName, holRange: holRange };
 })();

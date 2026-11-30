@@ -219,7 +219,8 @@ def collapse_buckets(day2times):
 
 
 def main():
-    today = datetime.date.today().isoformat()
+    from zoneinfo import ZoneInfo
+    today = datetime.datetime.now(ZoneInfo('Asia/Jerusalem')).date().isoformat()   # שעון ישראל, לא UTC (30.11)
     pend = pending_variants(today)
     if not pend:
         print('אין קווים ממתינים — הכל הושלם')

@@ -223,11 +223,12 @@
     var u = list.slice().sort(function (a, b) { return (a.formal || a.eff) < (b.formal || b.eff) ? -1 : 1; });
     return u.filter(function (c) { return (c.formal || c.eff) >= idx.gen; })[0] || u[u.length - 1];
   }
-  function upNext(l) { return upNextOf(l.up); }
+  /* לו״ז מיוחד לחג — רק כשאין לקו שינוי אחר */
+  function upNext(l) { var u = l.up.filter(function (c) { return c.kind !== 'holiday'; }); return upNextOf(u.length ? u : l.up); }
   /* ---------- סינון לפי סוג השינוי — בכל שלב 1: רשימה, חיפוש, מקום, "כל הקווים", קבוצות ---------- */
-  var KF = [['all', 'הכול'], ['route', 'שינוי מסלול'], ['new', 'קו חדש'], ['ended', 'קו מבוטל'], ['timetable', 'שינוי בלו״ז'], ['past', 'כבר התחילו']];
-  var KF_URL = { route: 'route', 'new': 'new', ended: 'ended', timetable: 'tt', past: 'past' };
-  var KF_ALL = { route: 'הקווים עם שינוי מסלול', 'new': 'הקווים החדשים', ended: 'הקווים שמבוטלים', timetable: 'הקווים עם שינוי בלו״ז', past: 'הקווים עם שינוי שכבר התחיל' };
+  var KF = [['all', 'הכול'], ['route', 'שינוי מסלול'], ['new', 'קו חדש'], ['ended', 'קו מבוטל'], ['timetable', 'שינוי בלו״ז'], ['holiday', 'לו״ז לחג'], ['past', 'כבר התחילו']];
+  var KF_URL = { route: 'route', 'new': 'new', ended: 'ended', timetable: 'tt', holiday: 'hol', past: 'past' };
+  var KF_ALL = { route: 'הקווים עם שינוי מסלול', 'new': 'הקווים החדשים', ended: 'הקווים שמבוטלים', timetable: 'הקווים עם שינוי בלו״ז', holiday: 'הקווים עם לו״ז מיוחד לחג', past: 'הקווים עם שינוי שכבר התחיל' };
   var kindF = (function () {
     var k = new URLSearchParams(location.search).get('k'), v = null;
     Object.keys(KF_URL).forEach(function (x) { if (KF_URL[x] === k) v = x; });
@@ -279,8 +280,8 @@
   }
   /* כתובות קצרות: c=27018 כשלקו יש שינוי קרוב אחד; c=27018.1118 כשצריך את התאריך; c=27018.1118t כשגם זה לא מספיק.
      (r שינוי מסלול · n קו חדש · e קו מבוטל · t לו"ז · v חלופה שבוטלה או נוספה). מזהים ארוכים (27018-20261118-t, p-...) — עובדים כמו קודם */
-  var KL = { '': 'r', '-n': 'n', '-e': 'e', '-t': 't', '-v': 'v' };
-  function idParts(id) { var m = String(id).match(/^(\d+)-(\d{8})(-[netv])?$/); return m ? { mk: m[1], md: m[2].slice(4), k: KL[m[3] || ''] } : null; }
+  var KL = { '': 'r', '-n': 'n', '-e': 'e', '-t': 't', '-h': 'h', '-v': 'v' };
+  function idParts(id) { var m = String(id).match(/^(\d+)-(\d{8})(-[nethv])?$/); return m ? { mk: m[1], md: m[2].slice(4), k: KL[m[3] || ''] } : null; }
   function shortId(id) {
     if (/^tt-/.test(id)) return id.slice(3);
     var a = idParts(id); if (!a) return id;
@@ -308,7 +309,7 @@
       if (al === undefined) goneMk = lp.mk;
       return al || null;
     }
-    var m = tok.match(/^(\d+)(?:\.(\d{4}))?([rnetv])?$/);
+    var m = tok.match(/^(\d+)(?:\.(\d{4}))?([rnethv])?$/);
     if (!m) return tok;
     var match = function (b) { return b && b.mk === m[1] && (!m[2] || b.md === m[2]) && (!m[3] || b.k === m[3]); };
     var hit = idx.changes.filter(function (c) { return match(idParts(c.id)); });
@@ -332,10 +333,13 @@
     var s = c.formal || c.eff, soon = !begun(c);
     if (c.kind === 'new') return '<span class="tag new">' + (soon ? 'קו חדש מ-' : 'קו חדש מ-') + LC.dm(s) + '</span>';
     if (c.kind === 'ended') return '<span class="tag end">' + (soon ? 'נוסע עד ' + LC.dm(c.last || LC.addDays(s, -1)) : 'בוטל ב-' + LC.dm(s)) + '</span>';
+    if (c.kind === 'holiday') return '<span class="tag tt">' + E(holTag(c)) + '</span>';
     if (c.kind === 'timetable') return '<span class="tag tt">' + (soon ? 'לו״ז חדש מ-' : 'לו״ז השתנה ב-') + LC.dm(s) + '</span>';
     if (c.var) return '<span class="tag ' + (soon ? 'soon' : 'was') + '">' + (c.var === 'end' ? (soon ? 'חלופה מתבטלת מ-' : 'חלופה בוטלה ב-') : 'חלופה חדשה מ-') + LC.dm(s) + '</span>';
     return '<span class="tag ' + (soon ? 'soon' : 'was') + '">' + (soon ? 'משתנה מ-' : 'השתנה ב-') + LC.dm(s) + '</span>';
   }
+  /* לו״ז מיוחד לחג: "לו״ז מיוחד לחנוכה · 6–11.12" */
+  function holTag(c) { return LC.holName(c.hol) + ' · ' + LC.holRange(c.hds || [c.eff]); }
   function badge(l) {
     var u = upK(l);
     if (u) return tagOf(u);
@@ -747,12 +751,12 @@
   function drawChanges() {
     var l = cur;
     $('linehead').innerHTML = '<span class="badge">' + E(l.line) + '</span><div class="t"><b>' + E(enN(l.from)) + ' ↔ ' + E(enN(l.to)) + '</b><span>' + E(enOp(l.op)) + '</span></div>';
-    var KO = { route: 0, 'new': 1, ended: 1, timetable: 2 }, many = Object.keys(kindsOf(l)).filter(function (k) { return k !== 'past'; }).length > 1;
+    var KO = { route: 0, 'new': 1, ended: 1, timetable: 2, holiday: 3 }, many = Object.keys(kindsOf(l)).filter(function (k) { return k !== 'past'; }).length > 1;
     var up = l.up.slice().sort(function (a, b) { return KO[kindOf(a)] - KO[kindOf(b)] || ((a.formal || a.eff) < (b.formal || b.eff) ? -1 : 1); });
     var html = up.map(function (c) {
       var t = c.tot || {}, sm = (c.dev || 0) < 1000 && (t.add || 0) + (t.rem || 0) + (t.mv || 0) <= 3;
       return card({ key: c.id, date: c.formal || c.eff, tot: c.tot, soon: (c.formal || c.eff) >= idx.gen, dirs: c.dirs.length, size: c.kind ? null : sm,
-        kind: c.kind, last: c.last, summary: c.summary, kchip: many && !c.kind, basis: c.inferred ? null : c.basis, inferred: c.inferred });
+        kind: c.kind, last: c.last, summary: c.summary, hol: c.hol, hds: c.hds, kchip: many && !c.kind, basis: c.inferred ? null : c.basis, inferred: c.inferred });
     }).join('');
     // שינוי מהארכיון שכבר יש לו רישום מלא (גם לפי התאריך של כיוון אחד) — פעם אחת.
     // הארכיון רושם את יום הפרסום של קובץ הלו"ז, והרישום המלא את היום הראשון שהשינוי נוסע — עד שבועיים אחרי
@@ -803,8 +807,8 @@
     });
     return out.slice(0, 8);
   }
-  var KIND_LBL = { 'new': ['הקו מתחיל לנסוע', 'הקו התחיל לנסוע'], ended: ['הנסיעה האחרונה', 'הנסיעה האחרונה'], timetable: ['לוח זמנים חדש מ', 'לוח זמנים חדש מ'] };
-  var KIND_META = { 'new': 'מפה של המסלול, התחנות ומתי הקו נוסע', ended: 'מפה של המסלול, ואילו קווים עוצרים באותן תחנות', timetable: 'הלוח הישן והחדש — כללי או מפורט' };
+  var KIND_LBL = { 'new': ['הקו מתחיל לנסוע', 'הקו התחיל לנסוע'], ended: ['הנסיעה האחרונה', 'הנסיעה האחרונה'], timetable: ['לוח זמנים חדש מ', 'לוח זמנים חדש מ'], holiday: ['לו״ז מיוחד מ', 'לו״ז מיוחד מ'] };
+  var KIND_META = { 'new': 'מפה של המסלול, התחנות ומתי הקו נוסע', ended: 'מפה של המסלול, ואילו קווים עוצרים באותן תחנות', timetable: 'הלוח הישן והחדש — כללי או מפורט', holiday: 'הלו״ז הרגיל והלו״ז בימים המיוחדים' };
   /* על מה מבוססת ההשוואה (חלופה שהוחלפה / בוטלה / חדשה) — שורה קטנה בכרטיס */
   function basisLine(b) {
     if (!b || !b.length) return '';
@@ -818,7 +822,8 @@
         '<span class="when"><span class="l">' + KIND_LBL[c.kind][c.soon ? 0 : 1] + '</span><b>' + E(LC.wd(d) + ' ' + LC.dmy(d)) + '</b>' +
         '<span class="l">' + E(LC.rel(idx.gen, d)) + '</span></span>' +
         '<span class="what"><span class="chips">' + LC.chips(c.tot || { kind: c.kind }) + '</span>' +
-        '<span class="size">' + E(c.kind === 'timetable' ? String(c.summary || '').replace(/^שינוי בלוח הזמנים:?\s*/, '') : '') + '</span>' +
+        '<span class="size">' + E(c.kind === 'timetable' ? String(c.summary || '').replace(/^שינוי בלוח הזמנים:?\s*/, '')
+          : c.kind === 'holiday' ? [LC.holRange(c.hds || [c.date])].concat(String(c.summary || '').replace(/^לו״ז מיוחד ל[^:]*:?\s*/, '') || []).join(' · ') : '') + '</span>' +
         '<span class="meta">' + E(KIND_META[c.kind]) + ' · ' + (c.dirs > 1 ? 'הלוך וחזור' : 'רק בנסיעה לצד אחד') + '</span></span>' +
         '<span class="pick-arrow" aria-hidden="true">←</span></a>';
     }
@@ -856,6 +861,13 @@
     return o;
   }
   function normPage(p) {
+    // לו״ז מיוחד לחג: במצגת — כמו שינוי בלו״ז (הלו״ז הרגיל מול הלו״ז בימים המיוחדים), עם holi: {n: שם החג, ds: התאריכים}
+    if (p.kind === 'holiday') {
+      // (hol של דף במצגת הוא רשימת החגים של הלוח — לכן השם עובר ל-holi)
+      p.holi = { n: p.hol, ds: p.hds || [p.eff] };
+      p.kind = 'timetable'; delete p.hol;
+      p.dirs.forEach(function (d) { d.kind = 'timetable'; delete d.hol; });
+    }
     // השמות באנגלית של הדף (en מהבונה — translations.txt) — למצגת באנגלית
     var en = p.en || {};
     Object.keys(en).forEach(function (k) { EN_NAMES[k] = en[k]; });
@@ -958,7 +970,7 @@
   function drawPicked() {
     var showN = pkOpen || picks.length <= PK_MAX + 2 ? picks.length : PK_MAX;
     $('picked').innerHTML = picks.slice(0, showN).map(function (p, i) {
-      var when = p.kind === 'current' ? 'לו״ז עדכני' : p.kind === 'ended' ? 'עד ' + LC.dmy(p.last || p.eff) : (p.past ? 'היה ב-' : p.kind === 'new' ? 'קו חדש מ-' : p.kind === 'timetable' ? 'לו״ז מ-' : 'מ-') + LC.dmy(p.formal || p.eff);
+      var when = p.holi ? LC.holName(p.holi.n) + ' · ' + LC.holRange(p.holi.ds) : p.kind === 'current' ? 'לו״ז עדכני' : p.kind === 'ended' ? 'עד ' + LC.dmy(p.last || p.eff) : (p.past ? 'היה ב-' : p.kind === 'new' ? 'קו חדש מ-' : p.kind === 'timetable' ? 'לו״ז מ-' : 'מ-') + LC.dmy(p.formal || p.eff);
       // ↑↓ — הסדר של הקווים (בלוח המודעות: סדר ידני)
       var mv = picks.length > 1 ? '<button type="button" class="pkmv" data-pkmv="' + i + ':-1" aria-label="להעביר את קו ' + E(p.line) + ' למעלה"' + (i ? '' : ' disabled') + '>↑</button>' +
         '<button type="button" class="pkmv" data-pkmv="' + i + ':1" aria-label="להעביר את קו ' + E(p.line) + ' למטה"' + (i < picks.length - 1 ? '' : ' disabled') + '>↓</button>' : '';
