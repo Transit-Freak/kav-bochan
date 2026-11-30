@@ -41,8 +41,8 @@
         '<button type="button" role="tab" data-mode="up" aria-selected="' + (mode === 'up') + '">הרשמה חדשה</button></div>';
       // טופס אמיתי עם autocomplete — הדפדפן מציע לשמור את הסיסמה ולמלא אותה בפעם הבאה
       h += '<form id="f" method="post" action="#" autocomplete="on" novalidate>' +
-        '<label>שם משתמש<input id="u" name="username" autocomplete="username" dir="ltr" required minlength="3" maxlength="24" spellcheck="false" autocapitalize="none" inputmode="email">' +
-        (mode === 'up' ? '<span class="hint">באנגלית קטנה, ספרות, נקודה, מקף או קו תחתון. 3–24 תווים</span>' : '') + '</label>' +
+        '<label>שם משתמש<input id="u" name="username" autocomplete="username" dir="auto" required minlength="2" maxlength="16" spellcheck="false" autocapitalize="none">' +
+        (mode === 'up' ? '<span class="hint">2–16 תווים: אותיות בעברית או באנגלית, ספרות ורווח. למשל: שלמה ה</span>' : '') + '</label>' +
         '<label>סיסמה<span class="pw"><input id="p" name="password" type="' + (showPw ? 'text' : 'password') + '" autocomplete="' + (mode === 'up' ? 'new-password' : 'current-password') + '" dir="ltr" required minlength="6">' +
         '<button type="button" data-act="pw" aria-pressed="' + showPw + '">' + (showPw ? 'הסתרה' : 'הצגה') + '</button></span>' +
         (mode === 'up' ? '<span class="hint">לפחות 6 תווים. אין דרך לשחזר סיסמה שנשכחה — כדאי לשמור אותה בדפדפן</span>' : '') + '</label>' +
@@ -64,11 +64,17 @@
       }).join('') + '</ul>';
       h += '<a class="btn2" href="../line-changes/">ללוח חדש במצגת לשינוי בקו</a>';
       h += '<p class="muted">🔔 לא צריך להירשם להתראות: כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון.</p></section>';
-      var pf = (K.meta().lc || {});
+      var pf = (K.meta().lc || {}), pl = pf.place || (pf.city ? { k: 'c', n: pf.city, c: pf.city } : null), hasEd = !!(pf.ed || pf.look || pf.form);
+      // הלוח לדוגמה לעריכת ההעדפות: הקווים של הלוח השמור האחרון, או קו אחד
+      var sample = (boards && boards[0] && /[?&]c=/.test(boards[0].q || '') ? boards[0].q : '?m=tt&c=10425').replace(/^\?/, '');
       h += '<section class="card"><h2>ההעדפות שלי</h2>' +
-        '<form id="fc" class="row"><label>העיר שלי<input id="c" maxlength="60" value="' + E(pf.city || '') + '" placeholder="למשל צפת" autocomplete="address-level2"></label>' +
-        '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שמירה</button></form>' +
-        '<p class="muted">העיר נבחרת לבד כשנכנסים למצגת. העיצוב והאפשרויות של הלו״ז ללוח חדש: <b>' + (pf.ed || pf.look || pf.form ? 'נשמרו' : 'לא נבחרו') + '</b> (שומרים אותם במצגת: "הלוחות שלי" ← "ההעדפות שלי" ← "לקחת מהלוח הזה").</p></section>';
+        '<p>📍 <b>המקום שלי:</b> <span dir="auto">' + E(pl ? pl.n + (pl.k !== 'c' && pl.c && pl.c !== pl.n ? ', ' + pl.c : '') : 'לא נבחר') + '</span>' +
+        (pl ? ' <button type="button" class="lnk" data-act="plclr">ניקוי</button>' : '') + '</p>' +
+        '<p class="muted">עיר, שכונה או רחוב שנבחרים לבד כשנכנסים למצגת. בוחרים במצגת: מחפשים את המקום, פותחים אותו ולוחצים ☆ המקום שלי.</p>' +
+        '<a class="btn2" href="../line-changes/?m=tt">לבחירת המקום במצגת</a>' +
+        '<p>⚙️ <b>העדפות הלוח:</b> ' + (hasEd ? 'נשמרו' : 'לא נבחרו') + (hasEd ? ' <button type="button" class="lnk" data-act="edclr">ניקוי</button>' : '') + '</p>' +
+        '<p class="muted">צורה, עיצוב, סדר הקווים, עמודות, ×2, שם המפעיל ועוד — כל לוח חדש מתחיל איתן.</p>' +
+        '<a class="btn" href="../line-changes/?' + E(sample) + '&prefs=1">עריכת העדפות הלוח</a></section>';
     }
     app.innerHTML = h;
     Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
@@ -90,18 +96,17 @@
     var a = b.getAttribute('data-act');
     if (a === 'pw') { showPw = !showPw; draw(); return; }
     if (a === 'google') run(function () { return K.google(); });
+    if (a === 'plclr' || a === 'edclr') {
+      var pf = K.meta().lc || {}, o = {}; Object.keys(pf).forEach(function (k) { o[k] = pf[k]; });
+      if (a === 'plclr') { o.place = undefined; o.city = undefined; } else { o.ed = o.look = o.form = o.blang = undefined; }
+      run(function () { return K.setMeta({ lc: o }); }, function () { ok = a === 'plclr' ? 'המקום נמחק' : 'העדפות הלוח נמחקו'; });
+    }
     if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; });
   });
   app.addEventListener('submit', function (ev) {
     ev.preventDefault();
-    if (ev.target.id === 'fc') {
-      var c = document.getElementById('c').value.trim(), pf = K.meta().lc || {}, o = {};
-      Object.keys(pf).forEach(function (k) { o[k] = pf[k]; }); o.city = c || undefined;
-      run(function () { return K.setMeta({ lc: o }); }, function () { ok = c ? 'העיר נשמרה: ' + c : 'העיר נמחקה'; });
-      return;
-    }
-    var un = document.getElementById('u').value.trim().toLowerCase(), pw = document.getElementById('p').value, p2 = (document.getElementById('p2') || {}).value;
-    if (!K.userOk(un)) { msg = 'שם משתמש: 3–24 תווים — אותיות באנגלית קטנות, ספרות, נקודה, מקף או קו תחתון'; draw(); return; }
+    var un = document.getElementById('u').value.trim(), pw = document.getElementById('p').value, p2 = (document.getElementById('p2') || {}).value;
+    if (!K.userOk(un)) { msg = 'שם משתמש: 2–16 תווים — אותיות בעברית או באנגלית, ספרות ורווח'; draw(); return; }
     if (pw.length < 6) { msg = 'הסיסמה קצרה מדי — לפחות 6 תווים'; draw(); return; }
     if (mode === 'up' && pw !== p2) { msg = 'שתי הסיסמאות לא זהות'; draw(); return; }
     run(function () { return mode === 'up' ? K.signUp(un, pw) : K.signIn(un, pw); }, function (r) {

@@ -132,17 +132,23 @@
   }
   function prefs() { return K.meta().lc || {}; }
   function setPrefs(p) { var o = {}; Object.keys(p).forEach(function (k) { if (p[k]) o[k] = p[k]; }); return K.setMeta({ lc: o }); }
+  function myPlace() { var p = prefs(); return p.place || (p.city ? { k: 'c', n: p.city, c: p.city } : null); }
+  function placeTxt(pp) { return pp ? pp.n + (pp.k !== 'c' && pp.c && pp.c !== pp.n ? ', ' + pp.c : '') : ''; }
+  // שומר בלי לאבד את שאר ההעדפות
+  function setPref(k, v) { var o = {}, p = prefs(); Object.keys(p).forEach(function (x) { o[x] = p[x]; }); o[k] = v; if (k === 'place') o.city = undefined; return setPrefs(o); }
+  A.signedIn = function () { return !!K.user(); };
+  A.myPlace = myPlace;
+  A.starPlace = function (pp) { var cur = myPlace(), same = cur && cur.k === pp.k && cur.n === pp.n && (cur.c || '') === (pp.c || ''); return setPref('place', same ? undefined : pp).catch(function () {}); };
   A.prefsOf = function () { var p = prefs(); return p.ed || (p.form || p.look || p.blang ? { form: p.form, look: p.look, blang: p.blang } : null); };
   function prefsHtml() {
     var p = prefs(), cs = (A.cityNames && A.cityNames()) || [], has = !!A.prefsOf();
     return '<details class="acct-pf"' + (askPf ? ' open' : '') + '><summary>ההעדפות שלי</summary>' +
-      '<form class="acct-row" id="acct-city"><label>העיר שלי<input id="acct-c" list="acct-cl" maxlength="60" value="' + E(p.city || '') + '" placeholder="למשל צפת"></label>' +
-      '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שמירה</button></form>' +
-      '<datalist id="acct-cl">' + cs.map(function (c) { return '<option value="' + E(c) + '">'; }).join('') + '</datalist>' +
-      '<p class="acct-s">העיר נבחרת לבד כשנכנסים למצגת.</p>' +
-      '<p class="acct-s">העיצוב והאפשרויות של הלו״ז ללוח חדש (צורה, עיצוב, סדר, עמודות, ×2 ועוד): <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
-      '<div class="acct-row">' + (canSave() ? '<button type="button" class="btn2" data-acct="pf-take"' + (busy ? ' disabled' : '') + '>לקחת מהלוח הזה</button>' : '') +
-      (has ? '<button type="button" class="lnk" data-acct="pf-clear">ניקוי</button>' : '') + '</div></details>';
+      '<p class="acct-s">📍 המקום שלי: <b dir="auto">' + E(placeTxt(myPlace()) || 'לא נבחר') + '</b>' + (myPlace() ? ' <button type="button" class="lnk" data-acct="pl-clear">ניקוי</button>' : '') + '</p>' +
+      '<p class="acct-s">בוחרים בשלב "איזה קו?": מחפשים עיר, שכונה או רחוב, פותחים אותו ולוחצים ☆ המקום שלי. כשנכנסים — הוא נבחר לבד.</p>' +
+      '<p class="acct-s">⚙️ העדפות הלוח (צורה, עיצוב, סדר הקווים, עמודות, ×2 ועוד) ללוח חדש: <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
+      '<div class="acct-row">' + (canSave() ? '<button type="button" class="btn2" data-acct="pf-take"' + (busy ? ' disabled' : '') + '>שמירת האפשרויות של הלוח הזה</button>' : '') +
+      (has ? '<button type="button" class="lnk" data-acct="pf-clear">ניקוי</button>' : '') + '</div>' +
+      '<p class="acct-s">או: בוחרים את כל האפשרויות בלוח לדוגמה, ב<a class="lnk" href="?prefs=1">עריכת העדפות הלוח</a>.</p></details>';
   }
   var askPf = false;
 
@@ -165,12 +171,12 @@
     if (!u) {
       h += '<p class="acct-p">שומרים לוח — הקווים, העיצוב והתמונות — בחשבון, ופותחים אותו מכל מחשב או טלפון עם הלו״ז העדכני.</p>' +
         '<form class="acct-f" id="acct-f" autocomplete="on">' +
-        '<label>שם משתמש<input id="acct-u" name="username" autocomplete="username" dir="ltr" required minlength="3" maxlength="24" spellcheck="false" autocapitalize="none"></label>' +
+        '<label>שם משתמש<input id="acct-u" name="username" autocomplete="username" dir="auto" required minlength="2" maxlength="16" spellcheck="false" autocapitalize="none"></label>' +
         '<label>סיסמה<input id="acct-p" name="password" type="password" autocomplete="current-password" dir="ltr" required minlength="6"></label>' +
         '<div class="acct-row"><button type="submit" class="btn" data-acct="in"' + (busy ? ' disabled' : '') + '>כניסה</button>' +
         '<button type="button" class="btn2" data-acct="up"' + (busy ? ' disabled' : '') + '>הרשמה</button></div>' +
         (K.GOOGLE ? '<button type="button" class="btn2 acct-g" data-acct="google"' + (busy ? ' disabled' : '') + '>כניסה עם Google</button>' : '') +
-        '</form><p class="acct-s">שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.</p>';
+        '</form><p class="acct-s">שם משתמש: 2–16 תווים, בעברית או באנגלית. בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.</p>';
     } else {
       h += '<p class="acct-who">מחוברים בתור <b dir="auto">' + E(K.name()) + '</b> · <a class="lnk" href="../account/">האזור האישי</a> · <button type="button" class="lnk" data-acct="out">יציאה</button></p>';
       h += prefsHtml();
@@ -209,7 +215,7 @@
       if (k === 'close') dlg.close();
       else if (k === 'up') {
         var v = uf(), un = v[0].trim().toLowerCase();
-        if (!K.userOk(un)) { msg = 'שם משתמש: 3–24 תווים, אותיות באנגלית קטנות, ספרות, נקודה, מקף או קו תחתון'; draw(); return; }
+        if (!K.userOk(un)) { msg = 'שם משתמש: 2–16 תווים — אותיות בעברית או באנגלית, ספרות ורווח'; draw(); return; }
         if (v[1].length < 6) { msg = 'הסיסמה קצרה מדי — לפחות 6 תווים'; draw(); return; }
         run(function () { return K.signUp(un, v[1]).then(function (r) { if (r === 'confirm') msg = 'נרשמתם. אפשר להיכנס עכשיו עם שם המשתמש והסיסמה'; }); }, load);
       }
@@ -220,8 +226,9 @@
       else if (k === 'del') { ask = { id: id, k: 'del' }; draw(); }
       else if (k === 'ren') { ask = { id: id, k: 'ren' }; draw(); var i = dlg.querySelector('[data-acct-ren] input'); if (i) i.focus(); }
       else if (k === 'no') { ask = null; draw(); }
-      else if (k === 'pf-take') { askPf = true; run(function () { return setPrefs({ city: prefs().city, ed: edPrefs(A.edits) }); }); }
-      else if (k === 'pf-clear') { askPf = true; run(function () { return setPrefs({ city: prefs().city }); }); }
+      else if (k === 'pf-take') { askPf = true; run(function () { return setPref('ed', edPrefs(A.edits) || undefined); }); }
+      else if (k === 'pf-clear') { askPf = true; run(function () { var p = prefs(), o = {}; Object.keys(p).forEach(function (x) { if (x === 'city' || x === 'place') o[x] = p[x]; }); return setPrefs(o); }); }
+      else if (k === 'pl-clear') { askPf = true; run(function () { return setPref('place', undefined); }); }
       else if (k === 'del-yes') { ask = null; run(function () { return del(id); }, load); }
     });
     dlg.addEventListener('submit', function (ev) {
@@ -253,7 +260,7 @@
     A.prefs = u ? A.prefsOf() : null;
     if (u && u.id !== lastUid) {
       // כניסה (או חיבור שמור): העיר שלי בשלב 1, והלוחות — לתג של "יש שינוי"
-      var pc = prefs().city; if (pc && A.pickCity) A.pickCity(pc);
+      var pp = myPlace(); if (pp && A.pickPlace && !wantPrefs) A.pickPlace(pp);
       load().catch(function () { /* בלי טבלה או בלי רשת — בלי תג */ });
     }
     if (!u) { list = null; badge(); }
@@ -261,12 +268,42 @@
     if (dlg && dlg.open) draw();
   });
   // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון). ?acct=1 (הקישור "האזור האישי" בדף הבית) — פותח את החלון
+  var wantPrefs = /[?&]prefs=1/.test(location.search);
   var wantOpen = /[?&]acct=1/.test(location.search), wantBoard = (location.search.match(/[?&]board=([\w-]{4,40})/) || [])[1];
   K.ready().then(function () {
     // ?board=<id> — פתיחת לוח מהאזור האישי (account/)
+    if (wantPrefs) { prefsMode(); return; }
     if (wantBoard && K.user()) { open(wantBoard).catch(function (e) { make(); btn.click(); msg = errText(e); draw(); }); return; }
     var e = K.takeError && K.takeError();
     if (e || wantOpen) { btn.click(); if (e) { msg = 'הכניסה עם Google לא הושלמה: ' + e; draw(); } }
   });
+  /* עריכת העדפות הלוח (שלמה 30.11: "אין מקום לבחור העדפות"): לוח לדוגמה עם כל האפשרויות הרגילות, ופס למעלה —
+     כל מה שבוחרים כאן נשמר כהעדפה (רק אפשרויות, PREF_KEYS — לא הטקסטים והקווים של הלוח לדוגמה) */
+  function prefsMode() {
+    var bar = document.createElement('div');
+    bar.className = 'prefbar noprint'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', 'עריכת העדפות הלוח');
+    var nav = document.querySelector('nav.steps');
+    if (nav && nav.parentNode) nav.parentNode.insertBefore(bar, nav.nextSibling); else document.body.appendChild(bar);
+    var drawBar = function (note) {
+      if (!K.user()) { bar.innerHTML = '<b>עריכת העדפות הלוח</b><span>כדי לשמור העדפות צריך להיכנס לחשבון.</span><button type="button" class="btn2" data-pb="in">כניסה</button>'; return; }
+      bar.innerHTML = '<b>⚙️ עריכת העדפות הלוח</b><span>' + E(note || 'בוחרים למטה את האפשרויות (צורה, עיצוב, סדר, עמודות ועוד). כל לוח חדש יתחיל איתן.') + '</span>' +
+        '<button type="button" class="btn" data-pb="save">' + (note && note.charAt(0) === '✓' ? '✓ נשמר' : 'שמירת ההעדפות') + '</button><a class="lnk" href="../account/">לאזור האישי</a>';
+    };
+    bar.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-pb]'); if (!b) return;
+      if (b.getAttribute('data-pb') === 'in') { btn.click(); return; }
+      b.disabled = true;
+      setPref('ed', edPrefs(A.edits) || undefined).then(function () { drawBar('✓ נשמר. כל לוח חדש יתחיל עם האפשרויות האלה.'); }, function (e) { drawBar(errText(e)); });
+    });
+    drawBar();
+    K.on(function () { drawBar(); });
+    // הלוח לדוגמה מתחיל מההעדפות השמורות
+    var tries = 0, apply = function () {
+      if (!A.curPages || !A.curPages.length) { if (tries++ < 60) setTimeout(apply, 500); return; }
+      var pf = A.prefsOf && A.prefsOf();
+      if (pf) { Object.keys(pf).forEach(function (k) { A.edits[k] = JSON.parse(JSON.stringify(pf[k])); }); A.saveEdits(); A.render(A.curPages); }
+    };
+    apply();
+  }
   return { pending: pending };
 };
