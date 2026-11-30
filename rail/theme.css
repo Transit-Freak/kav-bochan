@@ -271,3 +271,10 @@ details.how p b{color:var(--ink)}
 .tabbar .tab.dis{opacity:.6;cursor:default;box-shadow:none}
 .tabbar .tab.dis:hover{border-color:var(--line2);color:var(--ink2)}
 .legend b{color:var(--ink2)}
+/* היום עד עכשיו — כפתור בראש העמוד (30.11) */
+.todaybtn{display:flex;align-items:center;gap:10px;width:100%;text-align:start;margin:0 0 16px;padding:12px 16px;border-radius:16px;border:1px solid rgba(14,165,233,.45);background:var(--sky2);color:var(--ink);font:600 14px/1.5 var(--disp);cursor:pointer;box-shadow:0 6px 14px -10px rgba(14,165,233,.6)}
+.todaybtn:hover{background:var(--sky)}
+.todaybtn b{color:var(--brand-ink)}
+.todaybtn small{color:var(--mut);font-weight:500;font-size:12.5px}
+.todaybtn .tdot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 25%,transparent)}
+.todaybtn .tgo{margin-inline-start:auto;font-size:20px;color:var(--brand-ink)}
