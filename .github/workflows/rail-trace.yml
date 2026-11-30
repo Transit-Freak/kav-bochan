@@ -5,10 +5,8 @@ name: rail-trace
 # כ-1,600 צילומי-דקה של השידורים הגולמיים מהארכיון של דאטאבוס ב-S3 (כ-2 דקות ליום).
 
 on:
-  workflow_run:
-    workflows: [rail-reliability]
-    types: [completed]
-    branches: [main]
+  # מוזנק מסוף ריצה של rail-reliability שחישבה יום (30.11 — המדד בודק עכשיו כל שעה, ו-workflow_run היה מפעיל
+  # את זה גם אחרי כל בדיקה שלא חישבה כלום)
   schedule:
     - cron: '20 5 * * *'   # רשת ביטחון, אם ההפעלה אחרי המדד הלילי לא קרתה
   workflow_dispatch:
