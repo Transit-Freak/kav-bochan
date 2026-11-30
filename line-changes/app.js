@@ -1209,9 +1209,11 @@
       // לוח שנפתח מ"הלוחות שלי" (app-account.js) — העיצוב והעריכות שלו במקום מה שבדפדפן
       var pend = P_account && P_account.pending();
       edSig = sig; edits = pend ? normEdits(pend.edits) : carry ? normEdits(carry) : loadEdits(sig);
-      // לוח חדש (בלי עריכות שמורות): ההעדפות מהחשבון — הצורה, העיצוב ואפשרויות הלו"ז (app-account.js, PREF_KEYS)
+      // לוח חדש (בלי עריכות שמורות): ההעדפות מהחשבון — עותק של הכל (app-account.js, PREF_ROW)
       var pf = !had && !carry && !pend && A.prefs;
-      if (pf) Object.keys(pf).forEach(function (k) { if (pf[k] != null && edits[k] === undefined) edits[k] = JSON.parse(JSON.stringify(pf[k])); });
+      // הכל (שלמה 30.11): כל מפתח שבלוח החדש ריק — גם הטקסטים ({}), התמונות והשקפים הנוספים ([])
+      var empty = function (v) { return v === undefined || v === null || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) || (Array.isArray(v) && !v.length); };
+      if (pf) { Object.keys(pf).forEach(function (k) { if (pf[k] != null && empty(edits[k])) edits[k] = JSON.parse(JSON.stringify(pf[k])); }); edits = normEdits(edits); }
       if (carry || pend || pf) saveEdits();
     }
     // נבחרו כל הקווים במקום (לו"ז עדכני) — "טבלה לפי יעד", עם שם המקום בכותרת
