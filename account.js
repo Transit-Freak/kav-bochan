@@ -49,7 +49,7 @@
       sb.auth.onAuthStateChange(function (ev, session) { var u = session && session.user || null; if ((u && u.id) !== (user && user.id)) { user = u; emit(); } });
       var ret = RET; RET = null;
       var first = ret && ret.at && ret.rt ? sb.auth.setSession({ access_token: ret.at, refresh_token: ret.rt }).catch(function () { return null; }) : Promise.resolve();
-      if (ret && ret.err) lastErr = ret.err;
+      if (ret && ret.err) { lastErr = ret.err; try { lastErr = decodeURIComponent(lastErr.replace(/\+/g, ' ')); } catch (e) { /* כמו שהוא */ } }
       return first.then(function () { return sb.auth.getSession(); }).then(function (r) { user = r.data.session && r.data.session.user || null; emit(); return sb; });
     });
     loading.catch(function () { loading = null; });
