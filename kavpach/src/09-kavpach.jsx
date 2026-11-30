@@ -382,6 +382,8 @@ const DAYS_FILTER = [
           
           const lineNum = getValue(cols.lineNum);
           if (!lineNum) continue;
+          // שאטלים חינמיים במודיעין עילית — לא בניתוח, כמו בקובץ הנתונים (FREE_SHUTTLES ב-xlsx-worker.js)
+          if (['30010', '26020', '25030', '23040', '46050'].includes(getValue(cols.makat).replace(/^0+/, ''))) continue;
           
           const ridership = parseFloat(getValue(cols.ridership)) || 0;
           const peakLoad = parseFloat(getValue(cols.peakLoad)) || 0;
