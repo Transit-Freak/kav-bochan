@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script src="ui-en.js?v=10"></script>
+<script src="ui-en.js?v=11"></script>
 <script src="../theme-boot.js?v=20261120c" data-inline="off"></script>
 <link rel="stylesheet" href="../dark/line-changes.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -48,11 +48,11 @@
   function after() { return window.LC || document.readyState !== 'loading' ? Promise.resolve() : new Promise(function (res) { document.addEventListener('DOMContentLoaded', res); }); }
   window.LCDeckLoad = function () {
     return dp || (dp = after().then(function () {
-      return Promise.all([js(LJS, LSRI).catch(function () {}), js('deck.js?v=46'), js('deck-sign.js?v=4'), js('board-en.js?v=4'), js('deck-en-a.js?v=3'), js('deck-en-b.js?v=3'), js('deck-en-c.js?v=3'), js('deck-en-d.js?v=2'), js('deck-board.js?v=14'), js('deck-maps.js?v=2'), js('editor.js?v=12'), css('leafcss'), css('slidecss')]);
+      return Promise.all([js(LJS, LSRI).catch(function () {}), js('deck.js?v=47'), js('deck-sign.js?v=5'), js('board-en.js?v=5'), js('deck-en-a.js?v=3'), js('deck-en-b.js?v=3'), js('deck-en-c.js?v=3'), js('deck-en-d.js?v=2'), js('deck-board.js?v=15'), js('deck-maps.js?v=2'), js('editor.js?v=12'), css('leafcss'), css('slidecss')]);
     }).catch(function (e) { dp = null; throw e; }));
   };
   if (c.length || sp.get('l')) {
-    [[LJS, LSRI], ['deck.js?v=46'], ['deck-sign.js?v=4'], ['board-en.js?v=4'], ['deck-en-a.js?v=3'], ['deck-en-b.js?v=3'], ['deck-en-c.js?v=3'], ['deck-en-d.js?v=2'], ['deck-board.js?v=14'], ['deck-maps.js?v=2'], ['editor.js?v=12']].forEach(function (a) {
+    [[LJS, LSRI], ['deck.js?v=47'], ['deck-sign.js?v=5'], ['board-en.js?v=5'], ['deck-en-a.js?v=3'], ['deck-en-b.js?v=3'], ['deck-en-c.js?v=3'], ['deck-en-d.js?v=2'], ['deck-board.js?v=15'], ['deck-maps.js?v=2'], ['editor.js?v=12']].forEach(function (a) {
       var l = document.createElement('link');
       l.rel = 'preload'; l.as = 'script'; l.href = a[0];
       if (a[1]) { l.integrity = a[1]; l.crossOrigin = ''; }
@@ -440,14 +440,14 @@
   </div>
 </footer>
 
-<script src="common.js?v=8"></script>
+<script src="common.js?v=9"></script>
 <script src="app-settings.js?v=9"></script>
 <script src="app-edit.js?v=4"></script>
 <script src="app-images.js?v=1"></script>
-<script src="app-export.js?v=8"></script>
+<script src="app-export.js?v=9"></script>
 <!-- שמות החברות באנגלית (LCBoardEN.OPS) — גם לרשימת הקווים בממשק באנגלית -->
-<script src="board-en.js?v=4"></script>
-<script src="app.js?v=59"></script>
+<script src="board-en.js?v=5"></script>
+<script src="app.js?v=60"></script>
 <script src="../a11y.js?v=20261119" defer></script>
 </body>
 </html>

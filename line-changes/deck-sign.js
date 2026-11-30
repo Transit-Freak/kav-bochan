@@ -7,7 +7,7 @@
       opsOf = D.opsOf, plu = D.plu, ttOpt = D.ttOpt, isKind = D.isKind, started = D.started, lastOf = D.lastOf, ttDirs = D.ttDirs,
       ttCount = D.ttCount, ttOne = D.ttOne, kindItems = D.kindItems, altsOf = D.altsOf, TTM = D.TTM, ttBlocks = D.ttBlocks, paginate = D.paginate,
       ttKey = D.ttKey, ttPagesHtml = D.ttPagesHtml, routeLegend = D.routeLegend, routeMap = D.routeMap, altList = D.altList, kTwo = D.kTwo,
-      kDirBlocks = D.kDirBlocks, zoomOn = D.zoomOn, zoomGroups = D.zoomGroups, zoomMap = D.zoomMap, zoomList = D.zoomList, badgeTitle = D.badgeTitle,
+      kDirBlocks = D.kDirBlocks, zoomOn = D.zoomOn, zoomGroups = D.zoomGroups, zoomMap = D.zoomMap, zoomList = D.zoomList, badgeTitle = D.badgeTitle, holN = D.holN, holRng = D.holRng,
       linesTxt = D.linesTxt, ttCap = D.ttCap, mtWhen = D.mtWhen, mtSlides = D.mtSlides, sumLine = D.sumLine;
   /* לוח באנגלית (ראו deck.js — ENc, deck-en-c.js) */
   var ENc = D.ENc, TX = D.TX, NM = D.NM, OPN = D.OPN, LDIR = D.LDIR, WDM = D.WDM;
@@ -263,6 +263,7 @@
   /* ================= קו חדש · קו מבוטל · שינוי בלוח הזמנים — שלט וסטטוס ================= */
   /* ---- שלט להדפסה ---- */
   function kindWhen(p) {
+    if (p.holi) return '<b>' + E((ENc() ? holN(p) + ': ' : 'ב' + holN(p) + ': ') + holRng(p)) + '</b><span>' + E(ENc() ? 'Then back to the regular timetable' : 'אחר כך — הלו״ז הרגיל') + '</span>';
     if (ENc()) return p.kind === 'ended' ? '<b>Last trip: ' + E(WDM(lastOf(p))) + '</b>' : '<b>Effective ' + E(WDM(start(p))) + '</b>';
     return p.kind === 'ended' ? '<b>הנסיעה האחרונה: ' + E(LC.wd(lastOf(p)) + ' ' + LC.dmy(lastOf(p))) + '</b><span>' + E(hebDate(lastOf(p))) + '</span>'
       : '<b>החל מ' + E(LC.wd(start(p)) + ' ' + LC.dmy(start(p))) + '</b><span>' + E(hebDate(start(p))) + '</span>';
@@ -315,7 +316,7 @@
         out.push({ id: 'sg-' + p.id + '-tt' + i, label: pre + (p.kind === 'new' ? 'מתי הקו נוסע' : 'שלט · לוח הזמנים') + (pages.length > 1 ? ' (' + (i + 1) + '/' + pages.length + ')' : ''),
           html: '<div class="s-sign s-signtt"' + LDIR() + '>' + (i === 0 && first ? signBand(p) + '<div class="sg-when">' + kindWhen(p) + '</div>'
               : '<div class="sg-shead"><div class="badges">' + badgesHtml([p.line]).replace(/class="badge num"/g, 'class="badge sm num"') + '</div><div class="t"><h2 class="hd">' +
-                TX(p.kind === 'new' ? 'מתי הקו נוסע' : 'לוח הזמנים החדש') + (i ? TX(' (המשך)') : '') + '</h2><p class="sub">' + E(odTxt(p) + (en ? ' · Effective ' + window.LCDeckEN.a_dy(start(p)) : ' · החל מ-' + LC.dmy(start(p)))) + '</p></div></div><div class="seam"><i></i></div>') +
+                (p.holi ? E(en ? holN(p) + ' timetable' : 'הלו״ז ב' + holN(p)) : TX(p.kind === 'new' ? 'מתי הקו נוסע' : 'לוח הזמנים החדש')) + (i ? TX(' (המשך)') : '') + '</h2><p class="sub">' + E(odTxt(p) + (p.holi ? ' · ' + holRng(p) : en ? ' · Effective ' + window.LCDeckEN.a_dy(start(p)) : ' · החל מ-' + LC.dmy(start(p)))) + '</p></div></div><div class="seam"><i></i></div>') +
             ttKey(p).replace('tt-key', 'tt-key sg') +
             '<div class="tt-body f-' + o.f + ' v-' + o.v + '">' + h + '</div>' + (i === 0 && first ? contact : '') + signFoot(feed, false) + '</div>' });
       });
@@ -328,8 +329,9 @@
     var out = [], o = ttOpt(), en = ENc();
     var top = function (sub, small) {
       return '<div class="st-top' + (small ? ' sm' : '') + '"><div class="badges">' + badgesHtml([p.line]) + '</div>' +
-        '<h1 class="hd">' + E(TX(p.kind === 'new' ? 'קו חדש' : p.kind === 'ended' ? (started(p) ? 'הקו לא נוסע יותר' : 'הקו מפסיק לפעול') : 'לוח זמנים חדש')) + ' <span class="nw">' +
-          E(en ? (p.kind === 'ended' ? (started(p) ? 'since ' + LC.dm(start(p)) : 'after ' + LC.dm(lastOf(p))) : 'from ' + LC.dm(start(p))) : p.kind === 'ended' ? (started(p) ? 'מ-' + LC.dm(start(p)) : 'אחרי ' + LC.dm(lastOf(p))) : 'מ-' + LC.dm(start(p))) + '</span></h1>' +
+        '<h1 class="hd">' + (p.holi ? E(badgeTitle(p)) + ' <span class="nw">' + E(holRng(p)) + '</span>' :
+          E(TX(p.kind === 'new' ? 'קו חדש' : p.kind === 'ended' ? (started(p) ? 'הקו לא נוסע יותר' : 'הקו מפסיק לפעול') : 'לוח זמנים חדש')) + ' <span class="nw">' +
+          E(en ? (p.kind === 'ended' ? (started(p) ? 'since ' + LC.dm(start(p)) : 'after ' + LC.dm(lastOf(p))) : 'from ' + LC.dm(start(p))) : p.kind === 'ended' ? (started(p) ? 'מ-' + LC.dm(start(p)) : 'אחרי ' + LC.dm(lastOf(p))) : 'מ-' + LC.dm(start(p))) + '</span>') + '</h1>' +
         '<p class="sub">' + E(sub) + '</p><div class="seam"><i></i></div></div>';
     };
     var foot = '<div class="st-foot"><p class="st-check">' + TX('לפני הנסיעה בדקו:') + ' ' + (phoneOf(p.op) ? E(OPN(p.op)) + ' <b class="ltr">' + E(phoneOf(p.op)) + '</b> · ' : '') + TX('משרד התחבורה') + ' <b class="ltr">' + MOT + '</b></p>' +

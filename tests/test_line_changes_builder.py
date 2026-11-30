@@ -878,3 +878,85 @@ def test_tts_direction_only_later_in_range(tmp_path, monkeypatch):
         d = t0 + datetime.timedelta(days=i)
         k = r['D'][d.isoformat()] if d.isoformat() in r['D'] else (w if i < 7 else w1)[L.DOWS.index(L.dow(d))]
         assert r['L'][k] == ([420, 480] if d in han else []), d
+
+
+# ---------------------------------------------------------------- לו"ז מיוחד לחג (hol_change / hol_entries — kind 'holiday')
+
+H_T0 = D(2026, 11, 30)   # יום שני; חנוכה תשפ"ז: 5.12–11.12 (hebcal.observances)
+H_END = H_T0 + 21 * DAY
+
+
+def hol_feed(special, weekday=(420, 480, 540), fri=(420,)):
+    """קו שנוסע א׳–ה׳ (weekday) ובשישי (fri), ולא בשבת. special — {תאריך: יציאות} לימים חריגים"""
+    reg = days(H_T0, H_END + 20 * DAY) - set(special)
+    svc = {'wk': list(weekday), 'fr': list(fri)}
+    sset = {'wk': {d for d in reg if d.weekday() in (6, 0, 1, 2, 3)}, 'fr': {d for d in reg if d.weekday() == 4}}
+    for i, (d, deps) in enumerate(sorted(special.items())):
+        svc['x%d' % i] = list(deps)
+        sset['x%d' % i] = {d}
+    return FakeFeed(H_T0, svc_set=sset), svc
+
+
+def hol_of(special, **kw):
+    feed, svc = hol_feed(special, **kw)
+    return L.hol_change(feed, svc, H_T0, H_END, L.hol_days(H_T0 - DAY, H_END + 11 * DAY))
+
+
+def test_holiday_hanukkah_more_trips():
+    """חנוכה: יותר נסיעות בימי חול 6–10.12 ובשישי 11.12 — רצף אחד, עם שם החג; השבת (בלי נסיעות) לא קוטעת"""
+    sp = {d: [420, 450, 480, 510, 540] for d in days(D(2026, 12, 6), D(2026, 12, 10))}
+    sp[D(2026, 12, 11)] = [420, 600]
+    h = hol_of(sp)
+    assert h and h['name'] == 'חנוכה'
+    assert [d for d, _ in h['days']] == sorted(sp)
+    ent = L.hol_entries(h)
+    wk = [e for e in ent if e['t'] == ['d0', 'd1', 'd2', 'd3', 'd4']][0]
+    assert wk['o'] == [420, 480, 540] and wk['n'] == [420, 450, 480, 510, 540]
+    assert wk['ds'] == [f'2026-12-{x:02d}' for x in range(6, 11)]
+    fr = [e for e in ent if e['t'] == ['d5']][0]
+    assert fr['o'] == [420] and fr['n'] == [420, 600] and fr['ds'] == ['2026-12-11']
+
+
+def test_holiday_ignores_temp_change_without_holiday():
+    """שינוי זמני בלי חג (עבודות 1–3.12) — לא לו"ז לחג"""
+    assert hol_of({d: [480] for d in days(D(2026, 12, 1), D(2026, 12, 3))}) is None
+
+
+def test_holiday_ignores_long_works_touching_holiday():
+    """עבודות 1–6.12 שנגמרות ביום הראשון של חנוכה — רוב הימים לא בחג ולא לידו: לא לו"ז לחג"""
+    sp = {d: [480] for d in days(D(2026, 12, 1), D(2026, 12, 6)) if d.weekday() != 5}
+    assert hol_of(sp) is None
+
+
+def test_holiday_same_timetable_is_none():
+    assert hol_of({}) is None
+
+
+def test_holiday_summary_and_page(tmp_path, monkeypatch):
+    """רשומה מסוג holiday: מזהה עם -h, שם החג והתאריכים באינדקס, סיכום "לו״ז מיוחד לחנוכה", ונשארת אחרי שהתחילה"""
+    monkeypatch.setattr(L, 'OUTDIR', str(tmp_path))
+    monkeypatch.setattr(L, 'TODAY', H_T0)
+    open(tmp_path / 'line-template.html', 'w', encoding='utf-8').write('<title>{{TITLE}}</title>{{DESC}}{{URL}}{{ID}}')
+    r = route(line='594', long='תחנה-אופקים<->תחנה-בני ברק-1#')
+    ent = [dict(t=['d0', 'd1', 'd2', 'd3', 'd4'], o=[420, 480], so=L.tt_sum([420, 480]), n=[420, 450, 480], sn=L.tt_sum([420, 450, 480]),
+                ds=['2026-12-06', '2026-12-07'])]
+    rec = L.kind_rec('12594-1', 'holiday', r, 'גלים', D(2026, 12, 6), H_T0, tt=ent, same=[], hol='חנוכה',
+                     hds=['2026-12-06', '2026-12-07', '2026-12-11'], cities=['אופקים'])
+    L.write_out([rec], {}, {}, H_T0, H_T0 - 7 * DAY)
+    idx = json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))
+    c = idx['changes'][0]
+    assert c['id'] == '12594-20261206-h' and c['kind'] == 'holiday'
+    assert c['hol'] == 'חנוכה' and c['hds'] == ['2026-12-06', '2026-12-07', '2026-12-11'] and c['tot'] == {'kind': 'holiday', 'hol': 'חנוכה'}
+    assert c['summary'] == 'לו״ז מיוחד לחנוכה: יותר נסיעות בימי חול'
+    html = open(tmp_path / 'l' / '12594-20261206-h.html', encoding='utf-8').read()
+    assert 'לו״ז מיוחד לחנוכה בקו 594' in html and 'מ-6.12 עד 11.12.2026' in html
+    # אחרי שהתחיל (8.12): נשאר ברשימה ("כבר התחילו"), גם כשהריצה של היום מוצאת את ההמשך שלו מהיום
+    monkeypatch.setattr(L, 'TODAY', D(2026, 12, 8))
+    again = dict(rec, eff='2026-12-08', found='2026-12-08')
+    L.write_out([again], {}, {}, D(2026, 12, 8), D(2026, 12, 1))
+    idx = json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))
+    assert [(c['id'], c.get('started')) for c in idx['changes']] == [('12594-20261206-h', 1)]
+    # עתידי שהמשרד ביטל (לא נמצא שוב) — יורד
+    monkeypatch.setattr(L, 'TODAY', D(2026, 12, 1))
+    L.write_out([], {}, {}, D(2026, 12, 1), D(2026, 11, 24))
+    assert json.load(open(tmp_path / 'data' / 'index.json', encoding='utf-8'))['changes'] == []

@@ -31,9 +31,10 @@
     'אין שינויים קרובים בקווים שעוצרים כאן.': 'No upcoming changes for lines that stop here.',
     'אין לו״ז לקו הזה בשבוע הקרוב': 'No timetable for this line in the coming week', 'אין לו״ז לקווים האלה בשבוע הקרוב': 'No timetable for these lines in the coming week',
     'קווים שמשתנים בשבועיים הקרובים או השתנו בשבועיים האחרונים': 'Lines changing in the next two weeks or changed in the last two weeks',
-    'הקווים עם שינוי מסלול': 'Lines with a route change', 'הקווים עם שינוי בלו״ז': 'Lines with a timetable change', 'הקווים החדשים': 'New lines', 'הקווים שמבוטלים': 'Cancelled lines',
+    'הקווים עם שינוי מסלול': 'Lines with a route change', 'הקווים עם שינוי בלו״ז': 'Lines with a timetable change', 'הקווים עם לו״ז מיוחד לחג': 'Lines with a special holiday timetable', 'הקווים החדשים': 'New lines', 'הקווים שמבוטלים': 'Cancelled lines',
     'הקווים עם שינוי שכבר התחיל': 'Lines with a change that already started', 'הקווים למצגת אחת': 'Lines for one set of slides',
-    'הכול': 'All', 'שינוי מסלול': 'Route change', 'שינוי בלו״ז': 'Timetable change', 'קו חדש': 'New line', 'קו מבוטל': 'Cancelled line', 'כבר התחילו': 'Already started',
+    'הכול': 'All', 'שינוי מסלול': 'Route change', 'שינוי בלו״ז': 'Timetable change', 'לו״ז לחג': 'Holiday timetable', 'הלו״ז הרגיל': 'Regular timetable', 'לו״ז מיוחד לחג': 'Special holiday timetable', 'לו״ז מיוחד מ': 'Special timetable from',
+    'הלו״ז הרגיל והלו״ז בימים המיוחדים': 'The regular timetable and the timetable on the special days', 'קו חדש': 'New line', 'קו מבוטל': 'Cancelled line', 'כבר התחילו': 'Already started',
     'מומלץ': 'Recommended', 'כל הקווים': 'All lines', 'קו אחד משתנה': 'A line changes', 'קו אחד עוצר כאן': 'One line stops here', 'קו אחד': 'One line',
     // שלב 2
     'אין שינוי בקו הזה בשבועיים הקרובים או בשבועיים האחרונים.': 'No change on this line in the next two weeks or the last two weeks.',
@@ -197,13 +198,16 @@
     [/^מ-(\d+\.\d+(?:\.\d+)?)$/, 'from $1'], [/^עד (\d+\.\d+(?:\.\d+)?)$/, 'until $1'], [/^רחוב (.+)$/, 'Street $1'], [/^שכונת (.+)$/, 'Neighbourhood $1'],
     [/^תמונה (\d+) לסטטוס$/, 'Status image $1'], [/^תמונה (\d+)$/, 'Image $1'], [/^\(ועוד (\d+)\)$/, '(and $1 more)'],
     [/^שיתוף התמונות \(ווטסאפ ועוד\)$/, 'Share the images (WhatsApp and more)'], [/^שיתוף התמונה \(ווטסאפ ועוד\)$/, 'Share the image (WhatsApp and more)'],
-    [/^\+ כל (\d+) (הקווים עם שינוי מסלול|הקווים החדשים|הקווים שמבוטלים|הקווים עם שינוי בלו״ז|הקווים עם שינוי שכבר התחיל)$/, function (m, n, k) {
+    [/^\+ כל (\d+) (הקווים עם שינוי מסלול|הקווים החדשים|הקווים שמבוטלים|הקווים עם שינוי בלו״ז|הקווים עם לו״ז מיוחד לחג|הקווים עם שינוי שכבר התחיל)$/, function (m, n, k) {
       return '+ All ' + n + ' ' + ({ 'הקווים עם שינוי מסלול': 'lines with a route change', 'הקווים החדשים': 'new lines', 'הקווים שמבוטלים': 'cancelled lines',
-        'הקווים עם שינוי בלו״ז': 'lines with a timetable change', 'הקווים עם שינוי שכבר התחיל': 'lines whose change already started' })[k]; }],
+        'הקווים עם שינוי בלו״ז': 'lines with a timetable change', 'הקווים עם לו״ז מיוחד לחג': 'lines with a special holiday timetable', 'הקווים עם שינוי שכבר התחיל': 'lines whose change already started' })[k]; }],
     [/^המצגת שלך: (.+)$/, function (m, a) { return 'Your slides: ' + (a === 'קו אחד' ? 'one line' : a.replace(/^(\d+) קווים$/, '$1 lines')); }],
     // תגיות בתוצאות (tagOf / badge ב-app.js) וכרטיסי "איזה שינוי?"
     // שינוי בלו"ז — הסיכום מהבונה (kind_summary): "יותר נסיעות בימים א׳–ד׳ ו-ו׳–ש׳, פחות נסיעות ביום חמישי"
     [/^(?:(?:יותר נסיעות|פחות נסיעות|שעות אחרות|נסיעות חדשות|בלי נסיעות) (?:בימי חול|בשישי|בשבת|ביום \S+|בימים [^,]+)(?:, |$))+$/, function (m) { return m.split(', ').map(function (x, i) { var t = ttSum(x); return i ? low(t) : t; }).join('; '); }],
+    // לו״ז מיוחד לחג: "לו״ז מיוחד לחנוכה" (תגית, כרטיס, הקווים במצגת) — שם החג מהרשימה של הלוח באנגלית
+    [/^לו״ז מיוחד ל(.+)$/, function (m, n) { var H = g.LCBoardEN && g.LCBoardEN.HOL; return H && H[n] ? H[n] + ' timetable' : m; }],
+    [/^הלו״ז ב(.+)$/, function (m, n) { var H = g.LCBoardEN && g.LCBoardEN.HOL; return H && H[n] ? H[n] + ' timetable' : m; }],
     [/^משתנה מ-(\d+\.\d+)$/, 'Changes from $1'], [/^השתנה ב-(\d+\.\d+)$/, 'Changed on $1'], [/^קו חדש מ-(\d+\.\d+)$/, 'New line from $1'],
     [/^נוסע עד (\d+\.\d+)$/, 'Runs until $1'], [/^בוטל ב-(\d+\.\d+)$/, 'Cancelled on $1'], [/^לו״ז חדש מ-(\d+\.\d+)$/, 'New timetable from $1'],
     [/^לו״ז השתנה ב-(\d+\.\d+)$/, 'Timetable changed on $1'], [/^חלופה מתבטלת מ-(\d+\.\d+)$/, 'Variant cancelled from $1'],
@@ -222,8 +226,8 @@
     [/^(.+) \((\d+) ועוד (\d+)\)$/, function (m, a, n, k) { return (tr(a) || a).trim() + ' (' + n + ' and ' + k + ' more)'; }], [/^(.+) \(ועוד (\d+)\)$/, function (m, a, n) { return (tr(a) || a).trim() + ' (' + n + ' more)'; }],
     [/^(.+) — בשבועיים הקרובים או בשבועיים האחרונים \((\d+)\)$/, function (m, a, n) { return (UI[a.replace(/^קווים/, 'הקווים')] || a) + ' — in the next two weeks or the last two weeks (' + n + ')'; }],
     [/^קווים שהשתנו בשבועיים האחרונים \((\d+)\)$/, 'Lines that changed in the last two weeks ($1)'],
-    [/^(\d+) (קווים עם שינוי מסלול|קווים החדשים|קווים שמבוטלים|קווים עם שינוי בלו״ז|קווים עם שינוי שכבר התחיל)$/, function (m, n, a) { return n + ' ' + low(UI['ה' + a]); }],
-    [/^\+ כל (\d+) (הקווים למצגת אחת|הקווים עם שינוי מסלול|הקווים החדשים|הקווים שמבוטלים|הקווים עם שינוי בלו״ז|הקווים עם שינוי שכבר התחיל)$/, function (m, n, a) { return '+ All ' + n + ' ' + low(UI[a]); }],
+    [/^(\d+) (קווים עם שינוי מסלול|קווים החדשים|קווים שמבוטלים|קווים עם שינוי בלו״ז|קווים עם לו״ז מיוחד לחג|קווים עם שינוי שכבר התחיל)$/, function (m, n, a) { return n + ' ' + low(UI['ה' + a]); }],
+    [/^\+ כל (\d+) (הקווים למצגת אחת|הקווים עם שינוי מסלול|הקווים החדשים|הקווים שמבוטלים|הקווים עם שינוי בלו״ז|הקווים עם לו״ז מיוחד לחג|הקווים עם שינוי שכבר התחיל)$/, function (m, n, a) { return '+ All ' + n + ' ' + low(UI[a]); }],
     [/^תאורה: (\S+(?: \S+)?) \(לחיצה: (\S+(?: \S+)?)\)$/, function (m, a, b) { return 'Theme: ' + (THEME[a] || a) + ' (click: ' + (THEME[b] || b) + ')'; }], [/^תאורה: (.+)$/, function (m, a) { return 'Theme: ' + (THEME[a] || a); }],
     [/^אין כאן (.+)\. אפשר לבחור "הכול"\.$/, function (m, a) { return 'No ' + (UI[a.replace(/^קווים/, 'הקווים')] || a).replace(/^Lines/, 'lines') + ' here. You can choose "All".'; }],
     [/^תמונה בשקף(: .+)?\. חיצים להזזה, פלוס ומינוס לשינוי גודל, Delete למחיקה$/, function (m, a) { return 'Image on slide' + (a || '') + '. Arrows move it, plus and minus resize, Delete removes it'; }],

@@ -21,6 +21,9 @@ GEO_LEN מ' לפחות (במרחק של יותר מ-GEO_DEV מ'). לא נספר 
   timetable  שינוי בלוח הזמנים — אותו מסלול, שעות אחרות. משמעותי רק אם באחת מקבוצות הימים (ימים בשבוע שיש להם אותו לוח ישן ואותו לוח חדש, למשל א׳–ד׳ וחמישי לחוד) מספר הנסיעות השתנה,
              הנסיעה הראשונה/האחרונה זזה ב-10 דק' או יותר, או התדירות בשעות השיא/בשאר היום השתנתה ב-3 דק' או יותר,
              והלוח החדש נשאר גם בשבוע שאחריו (אחרת: שינוי זמני — tt_temp). הזזה קטנה של כל הנסיעות — tt_shift.
+  holiday    לו"ז מיוחד לחג — שינוי זמני בימים רצופים שרובם בחג או ביום מסומן (חנוכה, חול המועד...; hol_change):
+             אותו מבנה כמו timetable (o — הלו"ז הרגיל של אותו יום בשבוע, n — בימים המיוחדים, ds — התאריכים),
+             ועוד hol (שם החג) ו-hds (כל התאריכים המיוחדים). שינוי זמני בלי חג — נשאר מסונן (tt_temp).
 שינוי שכבר נכנס לתוקף נשאר ברשימה KEEP_DAYS ימים (שבועיים), עם הקובץ המלא שלו (data/l) — כך אפשר להכין
 מצגת גם לשינוי שכבר התחיל (מהריצות הקודמות; בדף: "כבר התחילו"). שינוי עתידי שלא נמצא שוב בריצה של היום
 (המשרד ביטל אותו) — יורד. כשה-GTFS של השבוע שעבר עוד לא ידע על שינוי שכבר התחיל, הוא "יימצא" שוב בכל לילה
@@ -1498,6 +1501,7 @@ def run():
         if k in new_v:
             keys_of[dir_key(k)].append(k)
     tt_n = 0
+    hdays = hol_days(t0 - DAY, det_end + (HOL_TAIL + 1) * DAY)
     for dk in sorted(set(old_deps) & set(new_deps)):
         mk = dk.split('-')[0]
         if dk in skip_dk or mk in new_mks or mk in ended_mks:
@@ -1510,6 +1514,24 @@ def run():
             continue
         res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)
         if not res:
+            # שינוי זמני בימי חג (למשל חנוכה) — לו"ז מיוחד לחג; שאר השינויים הזמניים מסוננים כמו קודם
+            hol = hol_change(new, new_deps[dk], t0, det_end, hdays) if hdays and why in ('temp', 'same', 'shift') else None
+            if hol and hol['days'][0][0] <= t0 + datetime.timedelta(days=HORIZON):
+                eff = hol['days'][0][0]
+                om = dir_main(old_v, [k for k in ks if k in old_v])
+                nm = dir_main(new_v, ks, eff, eff + 7 * DAY)
+                if dk in nm:
+                    nmv, nvs = nm[dk]
+                    r = new.routes[nvs[nmv]['rid']]
+                    omv = om.get(dk)
+                    ds = [x.isoformat() for x, _ in hol['days']]
+                    found.append(kind_rec(dk, 'holiday', r, new.agency.get(r['ag'], ''), eff, t0,
+                                          old=side_of(old, omv[0][0], {}, '', full=False) if omv else None,
+                                          new=side_of(new, nmv[0], {}, '', full=False), tt=hol_entries(hol), same=[],
+                                          hol=hol['name'], hds=ds,
+                                          cities=sorted({st['city'] for st in stops_of(new, nmv[0]) if st['city']})))
+                    stats['holiday'] += 1
+                    continue
             if why != 'same':
                 filtered['tt_' + why] += 1
             continue
@@ -1581,6 +1603,80 @@ def hol_lists(feed, svcs, t0, eff, by_dow):
         if lst != by_dow.get(dow(d), []):
             out[iso] = lst
     return out
+
+
+# לו"ז מיוחד לחג (kind 'holiday'): שינוי זמני (tt_temp) בימים של חג או יום מסומן (חנוכה, חול המועד...)
+HOL_RUN_MAX = 16   # ימים — תקופה מיוחדת ארוכה מזה אינה לו"ז לחג (עבודות וכו')
+HOL_TAIL = 10      # כמה ימים אחרי סוף החלון עוד בודקים, כדי שתקופה שהתחילה בחלון תיגמר בה
+HOL_BASE = {'חול המועד סוכות': 'חג הסוכות', 'חול המועד פסח': 'פסח', 'שביעי של פסח': 'פסח', 'שושן פורים': 'פורים'}
+
+
+def hol_base(n):
+    """שם החג הראשי: "ערב פסח" / "חול המועד פסח" → "פסח" """
+    n = n[4:] if n.startswith('ערב ') else n
+    return HOL_BASE.get(n, n)
+
+
+def hol_days(d0, d1):
+    """{תאריך: שם החג} — החגים והימים המסומנים (גם חנוכה) בין d0 ל-d1"""
+    out = {}
+    for d, _k, n in hebcal.holidays(d0, d1) + hebcal.observances(d0, d1):
+        out.setdefault(d, hol_base(n))
+    return out
+
+
+def hol_change(new, svcs, t0, last_day, hdays):
+    """לו"ז מיוחד לחג בכיוון אחד: ימים רצופים שהיציאות בהם שונות באופן משמעותי מהלו"ז הנפוץ באותו יום בשבוע
+    (בחלון t0..last_day), ולפחות שני שלישים מהם בחג או ביום שלידו. יום בלי נסיעות בכלל (גם בדרך כלל) לא קוטע את הרצף.
+    מחזיר את הרצף הראשון: dict(days=[(תאריך, יציאות)], usual={יום בשבוע: יציאות}, name) או None"""
+    day = datetime.timedelta(days=1)
+    win = []
+    d = t0
+    while d <= last_day:
+        win.append(d)
+        d += day
+    nw = wk_typical(new, svcs, win)
+    runs, run = [], []
+    d = t0
+    while d <= last_day + HOL_TAIL * day:
+        lst, us = new.day_deps(svcs, d), nw.get(dow(d), [])
+        if tt_sig(tt_sum(us), tt_sum(lst)):
+            run.append((d, lst))
+        elif not (run and not lst and not us):
+            if run:
+                runs.append(run)
+            run = []
+        d += day
+    if run:
+        runs.append(run)
+    for rn in runs:
+        ds = [x for x, _ in rn]
+        if (ds[-1] - ds[0]).days + 1 > HOL_RUN_MAX:
+            continue
+        near = sum(1 for x in ds if any(x + k * day in hdays for k in (-1, 0, 1)))
+        on = [hdays[x] for x in ds if x in hdays]
+        if not on or near * 3 < len(ds) * 2:
+            continue
+        name = max(on, key=lambda n: (on.count(n), -on.index(n)))
+        return dict(days=rn, usual=nw, name=name)
+    return None
+
+
+def hol_entries(h):
+    """רשומות הלו"ז לתקופה המיוחדת: לכל יום בשבוע — הלו"ז הרגיל (o) מול הלו"ז בתאריך המיוחד (n), ובאילו תאריכים (ds).
+    יום בשבוע שמופיע פעמיים בתקופה עם שעות אחרות — לפי התאריך הראשון"""
+    by_w = {}
+    for d, lst in h['days']:
+        w = dow(d)
+        if w not in by_w:
+            by_w[w] = (lst, [d])
+        elif by_w[w][0] == lst:
+            by_w[w][1].append(d)
+    groups = day_groups({w: h['usual'].get(w, []) for w in by_w}, {w: v[0] for w, v in by_w.items()})
+    ent = tt_entries(groups)
+    for e in ent:
+        e['ds'] = sorted(x.isoformat() for w in e['t'] for x in by_w[w][1])
+    return ent
 
 
 TT_ALTS = 6   # כמה חלופות לכל היותר מסומנות בסימן (* # ^ $ ~ +); השאר — "במסלול אחר" (הסימן האחרון)
@@ -2256,7 +2352,7 @@ def add_walks(found, data):
     print(f'הליכה: {calls} בקשות, {fails} שגיאות, {len(used)} זוגות', flush=True)
 
 
-KIND_SUFFIX = {'new': '-n', 'ended': '-e', 'timetable': '-t'}
+KIND_SUFFIX = {'new': '-n', 'ended': '-e', 'timetable': '-t', 'holiday': '-h'}
 
 
 def kind_summary(kd, dirs):
@@ -2282,7 +2378,8 @@ def kind_summary(kd, dirs):
             x = 'בלי נסיעות'
         words.setdefault(x, []).append(w)
     parts = [f'{x} {day_in(ws)}' for x, ws in sorted(words.items(), key=lambda kv: DOWS.index(kv[1][0]))]
-    return 'שינוי בלוח הזמנים' + (': ' + ', '.join(parts[:2]) if parts else '')
+    head = f'לו״ז מיוחד ל{dirs[0]["hol"]}' if kd == 'holiday' else 'שינוי בלוח הזמנים'
+    return head + (': ' + ', '.join(parts[:2]) if parts else '')
 
 
 def keep_prev(found, prev, t0, keep_from, keep_all=False):
@@ -2332,7 +2429,7 @@ def make_alias(prev_pages, prev_alias, new_pages, index, t0):
     השתנה, או שהשינוי ירד) — המזהה החדש: באותו מק"ט ובאותו סוג, עם כיוון משותף (ואחרת — כל סוג עם כיוון משותף,
     למשל שינוי בלו"ז שהתברר כשינוי מסלול). אין כזה — None, והדף מציג את הקו. נשמר ALIAS_DAYS ימים, עם הכינויים
     מהריצות הקודמות; כינוי שהיעד שלו ירד היום — מצביע על היעד החדש של היעד."""
-    suf = lambda i: (re.match(r'^\d+-\d{8}(-[netv])?$', i) or [None, None])[1] or ''   # noqa: E731
+    suf = lambda i: (re.match(r'^\d+-\d{8}(-[nethv])?$', i) or [None, None])[1] or ''   # noqa: E731
     dk = lambda rds: {dir_key(r) for r in rds}   # noqa: E731
     by_mk = defaultdict(list)
     for r in index:
@@ -2467,6 +2564,11 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
             del rec['dev']
         if kd == 'ended':
             rec['last'] = max(f['last'] for f in dirs)
+        if kd == 'holiday':
+            # לו"ז מיוחד לחג: שם החג והתאריכים המיוחדים (של כל הכיוונים)
+            rec['hol'] = f0['hol']
+            rec['hds'] = sorted({x for f in dirs for x in f.get('hds', [])})
+            rec['tot']['hol'] = f0['hol']
         index.append(rec)
         rds = {f['rd'] for f in dirs if f.get('was')}
         sp = [x for x in splits if x['split_of'] in rds]
@@ -2487,9 +2589,11 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
             desc = f'{f0["op"]}. מפה של המסלול, ואילו קווים עוצרים באותן תחנות.'
         elif was:
             title = {'new': f'קו חדש: {f0["line"]} {od_t} מאז {fmt_d(eff)}',
+                     'holiday': f'לו״ז מיוחד ל{f0.get("hol", "")} בקו {f0["line"]} {od_t} מאז {fmt_d(eff)}',
                      'timetable': f'לוח זמנים חדש לקו {f0["line"]} {od_t} מאז {fmt_d(eff)}'}.get(
                 kd, f'שינוי בקו {f0["line"]} {f0["od"][0]} ↔ {f0["od"][1]} מאז {fmt_d(rec["formal"] or eff)}')
             desc = {'new': f'{f0["op"]}. מפה של המסלול, כל התחנות, ומתי הקו נוסע.',
+                    'holiday': f'{summ}. {f0["op"]}. הלו״ז הרגיל והלו״ז בימים המיוחדים.',
                     'timetable': f'{summ}. {f0["op"]}. מה השתנה בלוח הזמנים, ושעות היציאה הישנות והחדשות.'}.get(
                 kd, f'{summ}. {f0["op"]}. מה השתנה, מפה של המסלול הישן והחדש, ואיפה התחנה הקרובה במקום תחנה שבוטלה.')
         elif kd == 'new':
@@ -2498,6 +2602,10 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
         elif kd == 'ended':
             title = f'קו {f0["line"]} {od_t} מפסיק לפעול — נסיעה אחרונה ב-{fmt_d(rec["last"])}'
             desc = f'{f0["op"]}. מפה של המסלול, ואילו קווים עוצרים באותן תחנות.'
+        elif kd == 'holiday':
+            rng = (f'מ-{fmt_d(rec["hds"][0]).rsplit(".", 1)[0]} עד ' if len(rec['hds']) > 1 else 'ב-') + fmt_d(rec['hds'][-1])
+            title = f'לו״ז מיוחד ל{f0["hol"]} בקו {f0["line"]} {od_t} {rng}'
+            desc = f'{summ}. {f0["op"]}. הלו״ז הרגיל והלו״ז בימים המיוחדים.'
         elif kd == 'timetable':
             title = f'לוח זמנים חדש לקו {f0["line"]} {od_t} מ-{fmt_d(eff)}'
             desc = f'{summ}. {f0["op"]}. מה משתנה בלוח הזמנים, ושעות היציאה הישנות והחדשות.'

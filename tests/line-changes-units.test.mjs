@@ -803,3 +803,19 @@ test('סדר העמודות בלוח (ED.bcols): סדר ידני, מזהים ש�
   // עמודה חדשה ראשונה בסדר הרגיל — בהתחלה
   assert.deepEqual(o(['wk', '5', '6'], ['6', '5']), ['wk', '6', '5']);
 });
+
+// ---------- לו"ז מיוחד לחג (kind 'holiday'): התאריכים, והתרגום של התגית ----------
+test('לו״ז מיוחד לחג: טווח התאריכים (בבידוד משמאל לימין) והתגית באנגלית', () => {
+  const LC = vm.runInContext('LC', ctx);
+  assert.equal(LC.holRange(['2026-12-06', '2026-12-08', '2026-12-11']), '⁦6–11.12⁩');
+  assert.equal(LC.holRange(['2026-12-31', '2027-01-01'], true), '⁦31.12–1.1.2027⁩');
+  assert.equal(LC.holRange(['2026-12-11']), '11.12');
+  assert.equal(LC.holName('חנוכה'), 'לו״ז מיוחד לחנוכה');
+  const c = {}; c.window = c; vm.createContext(c);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'board-en.js'), 'utf8'), c);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'ui-en.js'), 'utf8'), c);
+  const tr = c.LCUI.tr;
+  assert.equal(tr('לו״ז מיוחד לחנוכה · ' + LC.holRange(['2026-12-06', '2026-12-11'])), 'Hanukkah timetable · ⁦6–11.12⁩');
+  assert.equal(tr('הלו״ז בפסח'), 'Passover timetable');
+  assert.equal(tr('+ כל 4 הקווים עם לו״ז מיוחד לחג'), '+ All 4 lines with a special holiday timetable');
+});
