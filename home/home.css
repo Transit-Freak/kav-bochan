@@ -329,3 +329,5 @@ html.kbh-js .kbh .rv:not(.in){opacity:0;transform:translateY(14px)}
 .kbh .acct-top:hover{border-color:var(--brand);color:var(--brand-ink)}
 .kbh .brand{white-space:nowrap}
 @media (max-width:720px){.kbh .top .wrap{gap:8px}.kbh .acct-top{width:36px;padding:0;justify-content:center}.kbh .acct-top span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+.kbh .acct-top.on{border-color:var(--brand);color:var(--brand-ink)}
+.kbh .acct-top span{max-width:14ch;overflow:hidden;text-overflow:ellipsis}

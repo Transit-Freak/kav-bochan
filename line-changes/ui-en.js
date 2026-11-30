@@ -86,6 +86,7 @@
     'התראות: לא צריך להירשם. כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון על הכפתור "הלוחות שלי" ושורה צהובה ליד הלוח.': 'Notices: no sign-up needed. Every saved board is checked automatically, and when its lines have an upcoming change a bell appears on the "My boards" button and a yellow line next to the board.', 'נשמרו': 'Saved', 'לא נבחרו': 'Not chosen',
     'לקחת מהלוח הזה': 'Take from this board', 'ניקוי': 'Clear',
     'שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.': 'Username in lowercase English letters or digits (3–24 characters). With a username — no email and no personal details. One account for the whole HaKav HaBochen site.',
+    'האזור האישי': 'Personal area',
     'הלוחות שלי': 'My boards', 'שמירת לוחות בחשבון': 'Save boards to your account', 'סגירה': 'Close',
     'שומרים לוח — הקווים, העיצוב והתמונות — בחשבון, ופותחים אותו מכל מחשב או טלפון עם הלו״ז העדכני.': 'Save a board — the lines, the design and the images — to your account, and open it from any computer or phone with the current timetable.',
     'שם משתמש': 'Username', 'סיסמה': 'Password', 'כניסה': 'Sign in', 'הרשמה': 'Sign up', 'כניסה עם Google': 'Sign in with Google',

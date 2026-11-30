@@ -172,7 +172,7 @@
         (K.GOOGLE ? '<button type="button" class="btn2 acct-g" data-acct="google"' + (busy ? ' disabled' : '') + '>כניסה עם Google</button>' : '') +
         '</form><p class="acct-s">שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.</p>';
     } else {
-      h += '<p class="acct-who">מחוברים בתור <b dir="auto">' + E(K.name()) + '</b> · <button type="button" class="lnk" data-acct="out">יציאה</button></p>';
+      h += '<p class="acct-who">מחוברים בתור <b dir="auto">' + E(K.name()) + '</b> · <a class="lnk" href="../account/">האזור האישי</a> · <button type="button" class="lnk" data-acct="out">יציאה</button></p>';
       h += prefsHtml();
       h += '<p class="acct-s acct-bell"><span aria-hidden="true">🔔</span> התראות: לא צריך להירשם. כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון על הכפתור "הלוחות שלי" ושורה צהובה ליד הלוח.</p>';
       if (canSave()) h += '<form class="acct-save" id="acct-save"><label>שם ללוח הזה<input id="acct-n" maxlength="80" required value="' + E(dflt()) + '"></label>' +
@@ -261,8 +261,10 @@
     if (dlg && dlg.open) draw();
   });
   // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון). ?acct=1 (הקישור "האזור האישי" בדף הבית) — פותח את החלון
-  var wantOpen = /[?&]acct=1/.test(location.search);
+  var wantOpen = /[?&]acct=1/.test(location.search), wantBoard = (location.search.match(/[?&]board=([\w-]{4,40})/) || [])[1];
   K.ready().then(function () {
+    // ?board=<id> — פתיחת לוח מהאזור האישי (account/)
+    if (wantBoard && K.user()) { open(wantBoard).catch(function (e) { make(); btn.click(); msg = errText(e); draw(); }); return; }
     var e = K.takeError && K.takeError();
     if (e || wantOpen) { btn.click(); if (e) { msg = 'הכניסה עם Google לא הושלמה: ' + e; draw(); } }
   });
