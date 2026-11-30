@@ -120,6 +120,7 @@
       else if (ll) { cur = ll; go(2, 'replace'); }
       else if (goneMk && lineOf(goneMk)) { goneNote = goneMk; cur = lineOf(goneMk); go(2, 'replace'); }   // קישור ישן לשינוי שירד — הקו
       else go(1, 'replace');
+      if (wantCity) { var wc = wantCity; wantCity = null; pickCity(wc); }
       // שלב 1 מוכן: הקוד של המצגת יורד ברקע, כדי שהמעבר למצגת יהיה מיידי
       (window.requestIdleCallback || function (f) { setTimeout(f, 1500); })(function () { deckLib().catch(function () {}); }, { timeout: 4000 });
     });
@@ -1207,7 +1208,10 @@
       // לוח שנפתח מ"הלוחות שלי" (app-account.js) — העיצוב והעריכות שלו במקום מה שבדפדפן
       var pend = P_account && P_account.pending();
       edSig = sig; edits = pend ? normEdits(pend.edits) : carry ? normEdits(carry) : loadEdits(sig);
-      if (carry || pend) saveEdits();
+      // לוח חדש (בלי עריכות שמורות): ההעדפות מהחשבון — הצורה, העיצוב ושפת הלוח (app-account.js)
+      var pf = !had && !carry && !pend && A.prefs;
+      if (pf) ['form', 'look', 'blang'].forEach(function (k) { if (pf[k] && !edits[k]) edits[k] = pf[k]; });
+      if (carry || pend || pf) saveEdits();
     }
     // נבחרו כל הקווים במקום (לו"ז עדכני) — "טבלה לפי יעד", עם שם המקום בכותרת
     if (wantBoard && pages.every(function (p) { return p.kind === 'current'; })) { if (!edits.tv && !edits.ttc) edits.tv = 'board'; if (!edits.bplace && wantBoard.nm) edits.bplace = wantBoard.nm; if (wantBoard.pl) edits.bpl = wantBoard.pl; saveEdits(); }
@@ -1362,6 +1366,33 @@
   function drawImgs() { return P_images.drawImgs.apply(this, arguments); }
   function imgAct() { return P_images.imgAct.apply(this, arguments); }
   A.getImg = getImg; A.putImg = P_images.putImg;
+
+  /* "הלוחות שלי" — מה שהחשבון צריך מכאן: השינויים הקרובים בקווים של לוח (לפי הכתובת שלו), שמות הערים, ועיר מראש בשלב 1 */
+  var KF_TXT = { route: 'שינוי מסלול', 'new': 'קו חדש', ended: 'קו מבוטל', timetable: 'שינוי בלו״ז', holiday: 'לו״ז לחג' };
+  A.boardNews = function (qs) {
+    if (!LINES.length) return null;
+    var ids = (new URLSearchParams(qs || '').get('c') || '').split(',').filter(Boolean), mks = {}, own = {}, out = [];
+    ids.forEach(function (id) { var m = String(id).match(/\d{4,6}/); if (m) mks[m[0]] = 1; own[id] = 1; });
+    Object.keys(mks).forEach(function (mk) {
+      var l = lineOf(mk); if (!l) return;
+      l.up.forEach(function (c) {
+        var d = c.formal || c.eff;
+        if (!d || d < idx.gen || own[shortId(c.id)]) return;   // שינוי שהלוח עצמו מציג (מצגת על שינוי) — לא "חדש"
+        out.push({ line: l.line, makat: mk, d: d, kind: KF_TXT[kindOf(c)] || 'שינוי' });
+      });
+    });
+    return out.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
+  };
+  A.cityNames = function () { return LINES.length ? cities().map(function (c) { return c.name; }) : []; };
+  var wantCity = null;
+  function pickCity(nm) {
+    if (!LINES.length) { wantCity = nm; return; }
+    if (step !== 1 || q || picks.length) return;
+    q = nm; $('q').value = enN(q);
+    placeSel = cities().filter(function (c) { return c.name === q; })[0] || null;
+    drawResults();
+  }
+  A.pickCity = pickCity;
 
   // "הלוחות שלי": לוחות שמורים בחשבון (הקווים, העיצוב והתמונות) — ב-app-account.js
   var P_account = LCAppParts["account"] ? LCAppParts["account"](A) : null;

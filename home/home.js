@@ -575,6 +575,7 @@ function html(V) {
 <a class="brand" href="./" data-top>הקו הבוחן</a>
 <nav class="nav" aria-label="ניווט ראשי"><a href="#tools">הכלים</a><a href="#g-lines">קווים ותחנות</a><a href="#g-rail">רכבת</a><a href="#partners">שיתופי פעולה</a><a href="#about" data-about>קצת עליי</a></nav>
 <button class="chip-ver" type="button" data-ver-chip title="מה השתנה בגרסה הזו">${hv}</button>
+<a class="acct-top" href="line-changes/?acct=1" title="הלוחות השמורים בחשבון — כניסה עם Google או שם משתמש"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>האזור האישי</span></a>
 <a class="gh" href="${GH_URL}" target="_blank" rel="noopener" aria-label="קוד המקור של האתר ב-GitHub" title="קוד המקור ב-GitHub">${GH}</a>
 <span data-a11y-slot style="display:inline-flex;flex:none;width:44px;height:44px"></span>
 </div></header>

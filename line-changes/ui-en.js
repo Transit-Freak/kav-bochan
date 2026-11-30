@@ -80,6 +80,11 @@
     'עיצוב': 'Design', 'הקו הבוחן': 'HaKav HaBochen', 'בהיר ונקי': 'Light and clean', 'צבעי המפעיל': 'Operator colours', 'אותיות גדולות': 'Large letters',
     'הטקסט': 'The text', 
     // הלוחות שלי (app-account.js)
+    'יש שינוי קרוב:': 'Upcoming change:', 'ההעדפות שלי': 'My preferences', 'העיר שלי': 'My city', 'למשל צפת': 'e.g. Safed',
+    'העיר נבחרת לבד כשנכנסים למצגת.': 'Your city is chosen automatically when you open the slides.',
+    'צורה, עיצוב ושפת לוח קבועים ללוח חדש:': 'Default shape, design and board language for a new board:', 'נשמרו': 'Saved', 'לא נבחרו': 'Not chosen',
+    'לקחת מהלוח הזה': 'Take from this board', 'ניקוי': 'Clear',
+    'שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.': 'Username in lowercase English letters or digits (3–24 characters). With a username — no email and no personal details. One account for the whole HaKav HaBochen site.',
     'הלוחות שלי': 'My boards', 'שמירת לוחות בחשבון': 'Save boards to your account', 'סגירה': 'Close',
     'שומרים לוח — הקווים, העיצוב והתמונות — בחשבון, ופותחים אותו מכל מחשב או טלפון עם הלו״ז העדכני.': 'Save a board — the lines, the design and the images — to your account, and open it from any computer or phone with the current timetable.',
     'שם משתמש': 'Username', 'סיסמה': 'Password', 'כניסה': 'Sign in', 'הרשמה': 'Sign up', 'כניסה עם Google': 'Sign in with Google',
@@ -189,7 +194,9 @@
   function low(t) { return t.charAt(0).toLowerCase() + t.slice(1); }
   function lines(t) { return t.replace(/^קו /, 'Line ').replace(/^קווים /, 'Lines ').replace(/ ועוד$/, ' and more').replace(/ ו-?(\S+)$/, ' and $1'); }
   var UIP = [
-    [/^עודכן (\d+\.\d+ \d+:\d+)$/, 'Updated $1'], [/^מחוברים בתור (.+)$/, 'Signed in as $1'],
+    [/^עודכן (\d+\.\d+ \d+:\d+)$/, 'Updated $1'],
+    [/^קו (\S+) — (.+) מ-(\d+\.\d+)$/, function (m, l, k, d) { return Object.prototype.hasOwnProperty.call(UI, k) ? 'Line ' + l + ' — ' + UI[k] + ' from ' + d : m; }],
+    [/^· ועוד (\d+)$/, '· and $1 more'], [/^יש שינוי קרוב בלוח אחד$/, 'Upcoming change in one board'], [/^יש שינוי קרוב ב-(\d+) לוחות$/, 'Upcoming change in $1 boards'], [/^מחוברים בתור (.+)$/, 'Signed in as $1'],
     [/^טוען (\d+) קווים…$/, 'Loading $1 lines…'], [/^(\d+) קווים$/, '$1 lines'], [/^(\d+) שקפים$/, '$1 slides'], [/^(\d+) עמודים$/, '$1 pages'], [/^(\d+) תמונות$/, '$1 images'],
     [/^\((\d+) מתוך (\d+)\)$/, '($1 of $2)'], [/^בעוד (\d+) ימים$/, 'In $1 days'], [/^לפני (\d+) ימים$/, '$1 days ago'],
     [/^יום (\S+) (\d+\.\d+(?:\.\d+)?)$/, function (m, d, t) { return (DOWS[d] || d) + ' ' + t; }], [/^יום (\S+)$/, function (m, d) { return DOWS[d] ? DOWS[d] : m; }],

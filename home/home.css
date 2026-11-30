@@ -323,3 +323,9 @@ html.kbh-js .kbh .rv:not(.in){opacity:0;transform:translateY(14px)}
   .kbh .kb-zzz text:nth-child(3){animation-delay:1.2s}
 }
 @keyframes kb-zzz{0%{opacity:0;transform:translateY(4px)}25%{opacity:.9}70%{opacity:.6}100%{opacity:0;transform:translateY(-6px)}}
+
+/* האזור האישי (שלמה 30.11): כפתור בסרגל העליון, גם בטלפון — פותח את "הלוחות שלי" במצגת לשינוי בקו */
+.kbh .acct-top{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:11px;color:var(--ink2);background:var(--surface);border:1px solid var(--line2);box-shadow:var(--shadow-sm);font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap;flex:none;transition:border-color .2s,color .2s}
+.kbh .acct-top:hover{border-color:var(--brand);color:var(--brand-ink)}
+.kbh .brand{white-space:nowrap}
+@media (max-width:720px){.kbh .top .wrap{gap:8px}.kbh .acct-top{width:36px;padding:0;justify-content:center}.kbh .acct-top span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
