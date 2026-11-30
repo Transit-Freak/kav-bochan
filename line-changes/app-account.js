@@ -112,21 +112,35 @@
     if (!A.boardNews || A.boardNews('') === null) { if ((tries || 0) < 20) badgeT = setTimeout(function () { badge((tries || 0) + 1); }, 1500); return; }
     var n = list.filter(function (b) { return news(b).length; }).length;
     if (!n) return;
-    var d = document.createElement('span'); d.className = 'acct-dot'; d.textContent = n;
+    // פעמון (שלמה 30.11: "בצורת פעמון, לא עיגול אדום")
+    var d = document.createElement('b'); d.className = 'acct-dot';
+    d.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 2a6 6 0 0 0-6 6v3.6L4.3 15a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 11.6V8a6 6 0 0 0-6-6Zm0 20a3 3 0 0 0 2.8-2h-5.6A3 3 0 0 0 12 22Z"/></svg>';
+    d.setAttribute('role', 'img');
     d.setAttribute('aria-label', n === 1 ? 'יש שינוי קרוב בלוח אחד' : 'יש שינוי קרוב ב-' + n + ' לוחות');
     btn.appendChild(d);
   }
   /* ---------- העדפות בחשבון: העיר שלי (נבחרת בשלב 1), והצורה, העיצוב ושפת הלוח ללוח חדש ---------- */
+  /* האפשרויות של הלו"ז והמצגת שנשמרות כהעדפה (שלמה 30.11: "גם ההעדפות של עריכת הלו"ז") — רק הגדרות, לא תוכן של לוח מסוים:
+     בלי טקסטים שנערכו, תמונות, תאריכים שנבחרו, סדר ידני של קווים, רוחב עמודות ומעברי עמוד */
+  var PREF_KEYS = ['form', 'look', 'blang', 'tv', 'tall', 'tt', 'ttc', 'ttper', 'tord', 'zm', 'rc', 'a4full',
+    'bclr', 'btal', 'bt1', 'bord', 'bk', 'bsub', 'bops', 'btypes', 'bthide', 'bltr', 'bflat', 'bcols', 'bx2', 'bsplit',
+    'bop', 'bend', 'bdense', 'bstop', 'bpages', 'bwk'];
+  function edPrefs(ed) {
+    var o = {};
+    PREF_KEYS.forEach(function (k) { if (ed && ed[k] !== undefined && ed[k] !== null && ed[k] !== '') o[k] = JSON.parse(JSON.stringify(ed[k])); });
+    return Object.keys(o).length ? o : null;
+  }
   function prefs() { return K.meta().lc || {}; }
   function setPrefs(p) { var o = {}; Object.keys(p).forEach(function (k) { if (p[k]) o[k] = p[k]; }); return K.setMeta({ lc: o }); }
+  A.prefsOf = function () { var p = prefs(); return p.ed || (p.form || p.look || p.blang ? { form: p.form, look: p.look, blang: p.blang } : null); };
   function prefsHtml() {
-    var p = prefs(), cs = (A.cityNames && A.cityNames()) || [], has = p.form || p.look || p.blang;
+    var p = prefs(), cs = (A.cityNames && A.cityNames()) || [], has = !!A.prefsOf();
     return '<details class="acct-pf"' + (askPf ? ' open' : '') + '><summary>ההעדפות שלי</summary>' +
       '<form class="acct-row" id="acct-city"><label>העיר שלי<input id="acct-c" list="acct-cl" maxlength="60" value="' + E(p.city || '') + '" placeholder="למשל צפת"></label>' +
       '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שמירה</button></form>' +
       '<datalist id="acct-cl">' + cs.map(function (c) { return '<option value="' + E(c) + '">'; }).join('') + '</datalist>' +
       '<p class="acct-s">העיר נבחרת לבד כשנכנסים למצגת.</p>' +
-      '<p class="acct-s">צורה, עיצוב ושפת לוח קבועים ללוח חדש: <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
+      '<p class="acct-s">העיצוב והאפשרויות של הלו״ז ללוח חדש (צורה, עיצוב, סדר, עמודות, ×2 ועוד): <b>' + (has ? 'נשמרו' : 'לא נבחרו') + '</b></p>' +
       '<div class="acct-row">' + (canSave() ? '<button type="button" class="btn2" data-acct="pf-take"' + (busy ? ' disabled' : '') + '>לקחת מהלוח הזה</button>' : '') +
       (has ? '<button type="button" class="lnk" data-acct="pf-clear">ניקוי</button>' : '') + '</div></details>';
   }
@@ -160,6 +174,7 @@
     } else {
       h += '<p class="acct-who">מחוברים בתור <b dir="auto">' + E(K.name()) + '</b> · <button type="button" class="lnk" data-acct="out">יציאה</button></p>';
       h += prefsHtml();
+      h += '<p class="acct-s acct-bell"><span aria-hidden="true">🔔</span> התראות: לא צריך להירשם. כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון על הכפתור "הלוחות שלי" ושורה צהובה ליד הלוח.</p>';
       if (canSave()) h += '<form class="acct-save" id="acct-save"><label>שם ללוח הזה<input id="acct-n" maxlength="80" required value="' + E(dflt()) + '"></label>' +
         '<button type="submit" class="btn"' + (busy ? ' disabled' : '') + '>שמירה כלוח חדש</button></form>';
       else h += '<p class="acct-s">כדי לשמור לוח — בונים אותו (בוחרים קווים ועוברים לשלב "המצגת"), ופותחים כאן.</p>';
@@ -205,7 +220,7 @@
       else if (k === 'del') { ask = { id: id, k: 'del' }; draw(); }
       else if (k === 'ren') { ask = { id: id, k: 'ren' }; draw(); var i = dlg.querySelector('[data-acct-ren] input'); if (i) i.focus(); }
       else if (k === 'no') { ask = null; draw(); }
-      else if (k === 'pf-take') { askPf = true; var ed = A.edits || {}; run(function () { return setPrefs({ city: prefs().city, form: ed.form, look: ed.look, blang: ed.blang }); }); }
+      else if (k === 'pf-take') { askPf = true; run(function () { return setPrefs({ city: prefs().city, ed: edPrefs(A.edits) }); }); }
       else if (k === 'pf-clear') { askPf = true; run(function () { return setPrefs({ city: prefs().city }); }); }
       else if (k === 'del-yes') { ask = null; run(function () { return del(id); }, load); }
     });
@@ -220,7 +235,7 @@
         run(function () { return save(null, nm); }, load);
       } else if (f.id === 'acct-city') {
         var c = (dlg.querySelector('#acct-c').value || '').trim(), pp = prefs(); askPf = true;
-        run(function () { return setPrefs({ city: c, form: pp.form, look: pp.look, blang: pp.blang }); }, function () { if (c && A.pickCity) A.pickCity(c); });
+        run(function () { return setPrefs({ city: c, ed: pp.ed, form: pp.form, look: pp.look, blang: pp.blang }); }, function () { if (c && A.pickCity) A.pickCity(c); });
       } else if (f.hasAttribute('data-acct-ren')) {
         var rid = f.getAttribute('data-acct-ren'), rn = (f.querySelector('input').value || '').trim(); if (!rn) return;
         ask = null; run(function () { return rename(rid, rn); }, load);
@@ -235,10 +250,10 @@
   var lastUid = null;
   K.on(function (u) {
     btn.classList.toggle('on', !!u); btn.setAttribute('title', u ? 'מחוברים בתור ' + K.name() : 'שמירת לוחות בחשבון');
-    A.prefs = u ? prefs() : null;
+    A.prefs = u ? A.prefsOf() : null;
     if (u && u.id !== lastUid) {
       // כניסה (או חיבור שמור): העיר שלי בשלב 1, והלוחות — לתג של "יש שינוי"
-      if (A.prefs.city && A.pickCity) A.pickCity(A.prefs.city);
+      var pc = prefs().city; if (pc && A.pickCity) A.pickCity(pc);
       load().catch(function () { /* בלי טבלה או בלי רשת — בלי תג */ });
     }
     if (!u) { list = null; badge(); }

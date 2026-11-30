@@ -82,7 +82,8 @@
     // הלוחות שלי (app-account.js)
     'יש שינוי קרוב:': 'Upcoming change:', 'שינוי': 'Change', 'ההעדפות שלי': 'My preferences', 'העיר שלי': 'My city', 'למשל צפת': 'e.g. Safed',
     'העיר נבחרת לבד כשנכנסים למצגת.': 'Your city is chosen automatically when you open the slides.',
-    'צורה, עיצוב ושפת לוח קבועים ללוח חדש:': 'Default shape, design and board language for a new board:', 'נשמרו': 'Saved', 'לא נבחרו': 'Not chosen',
+    'העיצוב והאפשרויות של הלו״ז ללוח חדש (צורה, עיצוב, סדר, עמודות, ×2 ועוד):': 'Design and timetable options for a new board (shape, design, order, columns, ×2 and more):',
+    'התראות: לא צריך להירשם. כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון על הכפתור "הלוחות שלי" ושורה צהובה ליד הלוח.': 'Notices: no sign-up needed. Every saved board is checked automatically, and when its lines have an upcoming change a bell appears on the "My boards" button and a yellow line next to the board.', 'נשמרו': 'Saved', 'לא נבחרו': 'Not chosen',
     'לקחת מהלוח הזה': 'Take from this board', 'ניקוי': 'Clear',
     'שם משתמש באנגלית קטנה או ספרות (3–24 תווים). בשם משתמש — בלי מייל ובלי פרטים אישיים. חשבון אחד לכל האתר של הקו הבוחן.': 'Username in lowercase English letters or digits (3–24 characters). With a username — no email and no personal details. One account for the whole HaKav HaBochen site.',
     'הלוחות שלי': 'My boards', 'שמירת לוחות בחשבון': 'Save boards to your account', 'סגירה': 'Close',
