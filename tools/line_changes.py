@@ -56,6 +56,7 @@ CITIES (רשימת ערים מופרדת בפסיקים לבדיקה מקומי�
 NEW_GTFS, NEW_GTFS_DAY, SLICES_DIR (למעלה).
 """
 import datetime
+import io
 import json
 import math
 import os
@@ -1747,10 +1748,64 @@ def load_vcnt(path):
 
 
 VCNT = {}
+VTID = {}   # {rd: {תאריך: {דקה: N}}} — מ-TripIdToDate (load_vcnt_tid); כשיש — לפי תאריך, אחרת VCNT לפי יום בשבוע
 
 
-def vcnt(rd, dl, m):
-    """כמה אוטובוסים יוצאים בדקה m (מחצות של אותו יום) לפי הרישוי; 1 כשאין תגבור"""
+def load_vcnt_tid(feed, d0, d1):
+    """תגבורים לפי תאריך (שלמה 30.11: 384 בחנוכה — ×2 במיקודרך ולא אצלנו): TripIdToDate של משרד התחבורה, מהארכיון
+    של דאטאבוס באותה תיקייה כמו ה-GTFS. בקובץ הזה כל אוטובוס הוא נסיעה נפרדת (TripId) עם ימים וטווח תאריכים, ולכן
+    מספר ה-TripId באותה חלופה, תאריך ודקה = מספר האוטובוסים. Gtfs_10_days (load_vcnt) שומר רק לפי יום בשבוע ורק עשרה
+    ימים — תגבור של תקופה (חנוכה) לא נכנס או נכנס לכל ימי השבוע. בדיקה ב-30.11 על עשרת הימים המשותפים: 3,001 דקות
+    זהות, 0 עם מספר שונה, 575 תגבורי חנוכה שהיו חסרים. שעה של יום השירות (24:30) נשמרת בתאריך הבא (00:30).
+    מחזיר {} כשאין קובץ — ואז נשארים עם VCNT."""
+    url = os.environ.get('TID_URL') or gtfs_zip.archive_url(feed.day).rsplit('/', 1)[0] + '/TripIdToDate.zip'
+    try:
+        rid2rd = {rid: r['rd'] for rid, r in feed.routes.items()}
+        mt = gtfs_zip.central_dir(url)
+        buf = io.BytesIO()
+        gtfs_zip.stream_member(url, mt, next(iter(mt)), buf.write)
+    except Exception as e:  # noqa: BLE001
+        print(f'  אין TripIdToDate ({e}) — התגבורים לפי יום בשבוע (sched)', flush=True)
+        return {}
+    lines = buf.getvalue().decode('utf-8-sig', 'replace').splitlines()
+    hd = {k.strip(): i for i, k in enumerate(lines[0].split(','))}
+    wd = {1: 6, 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 5}   # DayInWeek של המשרד (1 ראשון … 7 שבת) → weekday()
+    day = datetime.timedelta(days=1)
+    pd = lambda x: datetime.date(int(x[6:10]), int(x[3:5]), int(x[0:2]))  # noqa: E731 — 30/11/2026 00:00:00
+    ids = defaultdict(set)
+    for ln in lines[1:]:
+        f = ln.split(',')
+        if len(f) < len(hd) - 1:
+            continue
+        rd = rid2rd.get(f[hd['LineDetailRecordId']])
+        tm = f[hd['DepartureTime']]
+        if not rd or len(tm) < 5 or not tm[:2].isdigit():
+            continue
+        try:
+            fr, to, w = pd(f[hd['FromDate']]), pd(f[hd['ToDate']]), wd[int(f[hd['DayInWeek']])]
+        except (KeyError, ValueError):
+            continue
+        hh, mm = int(tm[:2]), int(tm[3:5])
+        d = max(fr, d0 - day)
+        d += datetime.timedelta(days=(w - d.weekday()) % 7)
+        while d <= min(to, d1):
+            # הנסיעה יוצאת ביום השירות d; אחרי חצות (24:xx) — בתאריך שאחריו
+            ids[(rd, d + day * (hh // 24), (hh % 24) * 60 + mm)].add(f[hd['TripId']])
+            d += 7 * day
+    out = {}
+    for (rd, d, m), s in ids.items():
+        if len(s) >= 2:
+            out.setdefault(rd, {}).setdefault(d, {})[m] = len(s)
+    print(f'  תגבורים מ-TripIdToDate: {sum(len(m) for v in out.values() for m in v.values()):,} דקות-תאריך '
+          f'ב-{len(out):,} חלופות', flush=True)
+    return out
+
+
+def vcnt(rd, dl, m, d=None):
+    """כמה אוטובוסים יוצאים בדקה m (מחצות של התאריך d) לפי הרישוי; 1 כשאין תגבור. כש-VTID נטען — לפי התאריך,
+    אחרת לפי היום בשבוע (dl)"""
+    if VTID and d is not None:
+        return VTID.get(rd, {}).get(d, {}).get(m, 1)
     return VCNT.get(rd, {}).get(dl, {}).get(m, 1)
 
 
@@ -1772,6 +1827,9 @@ def current_tts(feed, t0):
     DAY = datetime.timedelta(days=1)
     VCNT.clear()
     VCNT.update(load_vcnt(os.environ.get('LH_SCHED', 'line-history/data/sched')))
+    VTID.clear()
+    if os.environ.get('VCNT_TID', '1') == '1':
+        VTID.update(load_vcnt_tid(feed, t0, feed.d1))
     hol = {h[0] for h in hebcal.holidays(t0 - DAY, feed.d1)}
     week = [t0 + DAY * i for i in range(TT_DAYS)]
     # הטווח של כל הקובץ: עד היום שלפני סופו (הנסיעות שאחרי חצות של היום האחרון כבר בתאריך הבא)
@@ -1804,9 +1862,9 @@ def current_tts(feed, t0):
         for sv, lst in svcs.items():
             ss = feed.svc_set.get(sv, ())
             if d in ss:
-                a += [(x[0], ai.get(x[2], 0), vcnt(pre + x[2], l0, x[0])) for x in lst if x[0] >= NIGHT]
+                a += [(x[0], ai.get(x[2], 0), vcnt(pre + x[2], l0, x[0], d)) for x in lst if x[0] >= NIGHT]
             if d + DAY in ss:
-                b += [(x[0] + 1440, ai.get(x[2], 0), vcnt(pre + x[2], l1, x[0])) for x in lst if x[0] < NIGHT]
+                b += [(x[0] + 1440, ai.get(x[2], 0), vcnt(pre + x[2], l1, x[0], d + DAY)) for x in lst if x[0] < NIGHT]
         return tuple(sorted(a + b))
 
     shards = defaultdict(dict)
