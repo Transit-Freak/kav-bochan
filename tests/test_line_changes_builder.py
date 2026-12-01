@@ -1097,3 +1097,30 @@ def test_vcnt_diff_lists_sched_only():
     vt = {'A': {D(2026, 12, 8): {60: 3}}, 'B': {D(2026, 12, 4): {810: 2}}}
     items = L.vcnt_diff(vc, vt, D(2026, 11, 30), D(2026, 12, 9))
     assert items == [{'rd': 'A', 'day': 'ב', 'time': '10:00', 'sched': 2, 'tid': 1}]
+
+
+def test_night_fix_from_tripidtodate(tmp_path, monkeypatch):
+    """תיקון זמני (01.12): הנסיעות שאחרי חצות לפי TripIdToDate. במוצ"ש 5.12 הנסיעה של 00:30 חסרה ב-GTFS — נוספת;
+    במוצ"ש 12.12 היא כפולה ב-GTFS — נשארת אחת. בשאר הלילות — כמו שהיא. nf מסמן מה תוקן"""
+    D_ = lambda m, d: D(2026, m, d)  # noqa: E731
+    every = [D(2026, 11, 23) + datetime.timedelta(days=i) for i in range(28)]
+    svcs = {'day': (every, [600]),
+            'n1': ([D_(11, 29), D_(12, 13)], [30]),   # חסרה בלילה שאחרי 5.12 (6.12)
+            'n2': ([D_(12, 13)], [30])}               # כפולה בלילה שאחרי 12.12
+    rows = [TIDH, 'r1,14384,1,#,21/11/2026 00:00:00,01/01/2200 00:00:00,9,7,24:30,'] + \
+        [f'r1,14384,1,#,21/11/2026 00:00:00,01/01/2200 00:00:00,{i},{w},10:00,' for i, w in enumerate(range(1, 8), 1)]
+    monkeypatch.setenv('VCNT_TID', '1')
+    monkeypatch.setenv('TID_URL', _tid_zip(tmp_path, rows))
+    monkeypatch.setattr(L, 'TID_MIN_ROWS', 1)
+    sh, r = run_tts(tmp_path, monkeypatch, svcs, D_(12, 19))
+    day_of = lambda iso: r['L'][r['D'][iso]] if iso in r.get('D', {}) else None  # noqa: E731
+    assert r['nf'] == {'2026-12-05': [1, 0], '2026-12-12': [0, 1]}
+    assert [m for m in (day_of('2026-12-05') or r['L'][(r.get('w1') or r['w'])[6]]) if m >= 1440] == [1470]
+    assert [m for m in (day_of('2026-12-12') or r['L'][(r.get('w1') or r['w'])[6]]) if m >= 1440] == [1470]
+
+
+def test_night_fix_off_without_tripidtodate(tmp_path, monkeypatch):
+    """בלי TripIdToDate — הלו"ז כמו ב-GTFS, בלי nf"""
+    every = [D(2026, 11, 23) + datetime.timedelta(days=i) for i in range(28)]
+    sh, r = run_tts(tmp_path, monkeypatch, {'day': (every, [600]), 'n2': ([D(2026, 12, 13)] * 1, [30, 30])}, D(2026, 12, 19))
+    assert 'nf' not in r

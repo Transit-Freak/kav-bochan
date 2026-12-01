@@ -2246,10 +2246,24 @@ var LCDeck = (function () {
   /* לוחות לשבוע של השינוי (ED.bwk): בלי בחירה — רק הלו"ז שבתוקף עכשיו (הלוח עד השינוי); 'new' — רק הלוח מהשינוי;
      'both' — שניהם, הלוח "עד…" ואחריו הלוח "החל מ-…" */
   function wkSel(v) { return { a: v !== 'new', b: v === 'new' || v === 'both' }; }
+  /* בחירת תאריכים בלוח (ED.bdays) בשבוע של השינוי (שמואל 01.12 — גני איילון בלוד: בחר תאריכים אחרי השינוי, והלוח הראה רק את
+     "עד 3.12" — ריק, או בלי הקווים שנוסעים רק אחרי השינוי): הלוח עד השינוי — רק אם נבחר תאריך עד wu; הלוח מהשינוי — רק אם נבחר
+     תאריך אחריו. כשנבחרו תאריכים משני הצדדים — שני הלוחות. בלי בחירת תאריכים — null (לפי ED.bwk, כמו קודם) */
+  function curDaysSel(pages, wu) {
+    if (D.ED.ttc !== 'board') return null;
+    var s = D.ED.bdays || {}, off = s.off || {}, sep = s.sep || {};
+    if (!Object.keys(off).length && !Object.keys(sep).length) return null;
+    var t0 = pages.map(function (p) { return p.tv || ''; }).filter(Boolean).sort()[0];
+    var t1 = pages.map(function (p) { return p.tvEnd || ''; }).filter(Boolean).sort().pop();
+    if (!t0 || !t1 || !wu) return null;
+    var a = false, b = false;
+    for (var d = t0; d <= t1; d = LC.addDays(d, 1)) { if (off[d]) continue; if (d <= wu) a = true; else b = true; }
+    return a || b ? { a: a, b: b } : null;
+  }
   function curBuild(pages, feed) {
     var pre = curPre(pages);
     if (!pre) return curBuild1(pages, feed);
-    var sel = wkSel(D.ED.bwk);
+    var sel = curDaysSel(pages, pre[0].wkUntil) || wkSel(D.ED.bwk);
     if (!sel.a) return curBuild1(pages, feed);
     if (!sel.b) return curBuild1(pre, feed);
     var wu = pre[0].wkUntil, fe = LC.addDays(wu, 1);
