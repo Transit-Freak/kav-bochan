@@ -1115,6 +1115,14 @@ def test_night_fix_from_tripidtodate(tmp_path, monkeypatch):
     sh, r = run_tts(tmp_path, monkeypatch, svcs, D_(12, 19))
     day_of = lambda iso: r['L'][r['D'][iso]] if iso in r.get('D', {}) else None  # noqa: E731
     assert r['nf'] == {'2026-12-05': [1, 0], '2026-12-12': [0, 1]}
+    # הקובץ הראשי כמו שהוא (raw / rawD): בלילה שאחרי 5.12 — בלי 00:30, ובלילה שאחרי 12.12 — שתיים
+    def raw_day(iso):
+        if iso in r.get('rawD', {}):
+            return r['L'][r['rawD'][iso]]
+        i = r['D'][iso] if iso in r.get('D', {}) else (r.get('w1') or r['w'])[6]
+        return r['L'][r['raw'].get(str(i), i)]
+    assert [m for m in raw_day('2026-12-05') if m >= 1440] == []
+    assert [m for m in raw_day('2026-12-12') if m >= 1440] == [1470, 1470]
     assert [m for m in (day_of('2026-12-05') or r['L'][(r.get('w1') or r['w'])[6]]) if m >= 1440] == [1470]
     assert [m for m in (day_of('2026-12-12') or r['L'][(r.get('w1') or r['w'])[6]]) if m >= 1440] == [1470]
 

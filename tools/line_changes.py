@@ -2069,9 +2069,9 @@ def current_tts(feed, t0):
         if tid in ths:
             hss[key][ths[tid]] += len(feed.svc_dates[sv])
 
-    def day_list(svcs, d, ai, pre):
+    def day_list(svcs, d, ai, pre, fix=True):
         """היציאות של יום שירות: מ-03:00, ועוד הנסיעות שלפני 03:00 של למחרת (בסוף, 1440+) —
-        [(דקה, אינדקס חלופה, כמה אוטובוסים לפי הרישוי)]"""
+        [(דקה, אינדקס חלופה, כמה אוטובוסים לפי הרישוי)]. fix=False — בלי התיקון הזמני (הקובץ הראשי כמו שהוא)"""
         a, b = [], []
         l0, l1 = HE_DOW[dow(d)], HE_DOW[dow(d + DAY)]
         for sv, lst in svcs.items():
@@ -2080,7 +2080,7 @@ def current_tts(feed, t0):
                 a += [(x[0], ai.get(x[2], 0), vcnt(pre + x[2], l0, x[0], d)) for x in lst if x[0] >= NIGHT]
             if d + DAY in ss:
                 b += [(x[0] + 1440, ai.get(x[2], 0), vcnt(pre + x[2], l1, x[0], d + DAY), x[2]) for x in lst if x[0] < NIGHT]
-        b = night_fix(pre, d, b, ai, cur_nf)
+        b = night_fix(pre, d, b, ai, cur_nf) if fix else [x[:3] for x in b]
         return tuple(sorted(a + b))
 
     def night_fix(pre, d, b, ai, nf):
@@ -2131,13 +2131,24 @@ def current_tts(feed, t0):
         V, ai = alt_labels(feed, pats[key], VS, VEN)
         pre = f'{mk}-{dr}-'
         cur_nf.clear()
+        # הקובץ הראשי כמו שהוא (שלמה 01.12 — בחירה בלוח): לכל תאריך שבו התיקון הזמני שינה משהו — הרשימה בלעדיו
+        raw_of, fx_raw = {}, {}
+
+        def dl(d):
+            f = day_list(svcs, d, ai, pre)
+            if VNIGHT:
+                r0 = day_list(svcs, d, ai, pre, fix=False)
+                if r0 != f:
+                    raw_of[d] = r0
+                    fx_raw.setdefault(f, r0)
+            return f
         usual = {}
         for d in week:
             alt = next((x for x in (d, d + 7 * DAY, d + 14 * DAY) if x not in hol and x + DAY <= feed.d1), d)
-            usual[dow(d)] = day_list(svcs, alt, ai, pre)
+            usual[dow(d)] = dl(alt)
         # כיוון בלי נסיעות בשבוע הראשון — נשמר אם יש לו נסיעות בהמשך הטווח (קו שנוסע רק בחנוכה, למשל 180 ו-280
         # בתשפ"ז; בדיקת 29.11: 25 כיוונים ו-8 קווים שלמים חסרו)
-        if not any(usual.values()) and not any(day_list(svcs, t0 + DAY * i, ai, pre) for i in range(n_all)):
+        if not any(usual.values()) and not any(dl(t0 + DAY * i) for i in range(n_all)):
             continue
         L, A, N, ix = [], [], [], {}
 
@@ -2153,17 +2164,18 @@ def current_tts(feed, t0):
         w1 = []
         for d in week:
             alt = next((x for x in (d + 7 * DAY, d + 14 * DAY, d + 21 * DAY) if x not in hol and x + DAY <= feed.d1), None)
-            w1.append((dow(d), None if alt is None else idx(day_list(svcs, alt, ai, pre))))
+            w1.append((dow(d), None if alt is None else idx(dl(alt))))
         w1 = [dict(w1)[x] for x in DOWS]
         x = {}
         for d in week:
             if d in hol:
-                lst = day_list(svcs, d, ai, pre)
+                lst = dl(d)
                 if lst != usual[dow(d)]:
                     x[d.isoformat()] = idx(lst)
         # כל התאריכים שברישוי (שלמה 28.11 — בחירת תאריכים לכל הטווח, למשל שבוע חנוכה): D = {תאריך: אינדקס ל-L} לכל תאריך
         # מהיום ועד סוף הקובץ שבו היציאות שונות ממה שהדף מחשב בלעדיו — בשבוע הראשון x או w, אחריו w1 (או w)
         D = {}
+        used = {}   # תאריך → (הרשימה של התאריך, האינדקס שהדף ייקח לו)
         for i in range(n_all):
             d = t0 + DAY * i
             k = dow(d)
@@ -2171,9 +2183,18 @@ def current_tts(feed, t0):
                 exp = x.get(d.isoformat(), w[DOWS.index(k)])
             else:
                 exp = w1[DOWS.index(k)] if w1 != w else w[DOWS.index(k)]
-            lst = day_list(svcs, d, ai, pre)
+            lst = dl(d)
             if exp is None or ix.get(lst) != exp:
                 D[d.isoformat()] = idx(lst)
+            used[d] = (lst, D.get(d.isoformat(), exp))
+        # raw: {אינדקס מתוקן: אינדקס בלי התיקון}; rawD: {תאריך: אינדקס} — תאריכים שבהם המיפוי לא נותן את הרשימה בלי התיקון
+        RAWM = {ix[f]: idx(r0) for f, r0 in fx_raw.items() if f in ix}
+        RAWD = {}
+        if RAWM:
+            for d, (lst, u) in used.items():
+                want = idx(raw_of.get(d, lst))
+                if want != RAWM.get(u, u):
+                    RAWD[d.isoformat()] = want
         (pid, rid), _n = max(pats[key].items(), key=lambda kv: kv[1])
         r = feed.routes[rid]
         st = stops_of(feed, pid) if pid is not None else []
@@ -2198,6 +2219,10 @@ def current_tts(feed, t0):
             rec['vc'] = [stop_cities(VS[i] if i < len(VS) else []) for i in range(len(V))]
         if any(N):
             rec['N'] = N
+        if RAWM:   # הקובץ הראשי כמו שהוא — לבחירה בלוח (ED.nfsrc = 'gtfs')
+            rec['raw'] = {str(a): b for a, b in sorted(RAWM.items())}
+            if RAWD:
+                rec['rawD'] = RAWD
         if cur_nf:   # nf: {הערב: [נוספו, הוסרו]} — הנסיעות שאחרי חצות שתוקנו לפי TripIdToDate (night_fix), לסימון בדף
             rec['nf'] = dict(sorted(cur_nf.items()))
         sh = shards[tt_shard(mk)]

@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script src="ui-en.js?v=17"></script>
+<script src="ui-en.js?v=18"></script>
 <script src="../theme-boot.js?v=20261120c" data-inline="off"></script>
 <link rel="stylesheet" href="../dark/line-changes.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -192,6 +192,14 @@
         </div>
         <label class="credit-opt" id="tallw" hidden><input type="checkbox" id="tall"> <span>להציג את כל השעות</span></label>
         <div class="tvopts" id="tvopts">
+          <div id="nfw" hidden>
+            <span class="flabel sm">נסיעות אחרי חצות</span>
+            <p class="hint">בכמה לילות יש טעות בקובץ של משרד התחבורה: נסיעות אחרי חצות חסרות או כפולות. בוחרים לפי איזה קובץ להציג אותן</p>
+            <div class="seg2 tvseg" id="nfseg" role="radiogroup" aria-label="נסיעות אחרי חצות">
+              <button type="button" role="radio" data-nfs="fix"><b>מתוקן</b><small>לפי הקובץ השני של המשרד (מומלץ)</small></button>
+              <button type="button" role="radio" data-nfs="gtfs"><b>הקובץ הראשי כמו שהוא</b><small>כמו באתרים של החברות</small></button>
+            </div>
+          </div>
           <div id="bwkw" hidden>
             <span class="flabel sm">לוחות לשבוע של השינוי</span>
             <p class="hint">הקו משתנה השבוע. בוחרים איזה לו״ז להוציא: עד השינוי, אחריו או שניהם</p>
@@ -442,7 +450,7 @@
 </footer>
 
 <script src="common.js?v=9"></script>
-<script src="app-settings.js?v=10"></script>
+<script src="app-settings.js?v=11"></script>
 <script src="app-edit.js?v=6"></script>
 <script src="app-images.js?v=2"></script>
 <script src="../account.js?v=5"></script>
@@ -450,7 +458,7 @@
 <script src="app-export.js?v=9"></script>
 <!-- שמות החברות באנגלית (LCBoardEN.OPS) — גם לרשימת הקווים בממשק באנגלית -->
 <script src="board-en.js?v=5"></script>
-<script src="app.js?v=66"></script>
+<script src="app.js?v=67"></script>
 <script src="../a11y.js?v=20261119" defer></script>
 </body>
 </html>
