@@ -616,6 +616,29 @@
     });
     if (need.length) Promise.all(need).then(function () { if (curPages === pages) keepScroll(function () { render(pages); }); });
   }
+  /* נסיעות אחרי חצות לפי הקובץ הראשי כמו שהוא (edits.nfsrc = 'gtfs'): הכיוונים בלי התיקון הזמני (rawDirs מ-ttPick) */
+  function nfPages(pages) {
+    if (edits.nfsrc !== 'gtfs') return pages;
+    return pages.map(function (p) {
+      if (!p.rawDirs) return p;
+      var q = {}; Object.keys(p).forEach(function (k) { q[k] = p[k]; });
+      q.dirs = p.rawDirs;
+      if (p.pre && p.pre.rawDirs) { q.pre = {}; Object.keys(p.pre).forEach(function (k) { q.pre[k] = p.pre[k]; }); q.pre.dirs = p.pre.rawDirs; }
+      return q;
+    });
+  }
+  /* כיוון בלי התיקון הזמני (raw: {אינדקס מתוקן: אינדקס בלי התיקון}, rawD: {תאריך: אינדקס} — מהבונה): אותו מבנה, בלי nf */
+  function rawRec(r) {
+    if (!r.raw && !r.rawD) return null;
+    var m = function (i) { return i != null && r.raw && r.raw[i] != null ? r.raw[i] : i; }, o = {};
+    Object.keys(r).forEach(function (k) { o[k] = r[k]; });
+    o.w = r.w.map(m); if (r.w1) o.w1 = r.w1.map(m);
+    if (r.x) { o.x = {}; Object.keys(r.x).forEach(function (iso) { o.x[iso] = m(r.x[iso]); }); }
+    o.D = {}; Object.keys(r.D || {}).forEach(function (iso) { o.D[iso] = m(r.D[iso]); });
+    Object.keys(r.rawD || {}).forEach(function (iso) { o.D[iso] = r.rawD[iso]; });
+    delete o.nf; delete o.raw; delete o.rawD;
+    return o;
+  }
   function ttPick(mk) {
     return ttShard(mk).then(function (sh) {
       var e = sh && sh.lines[mk]; if (!e) return null;
@@ -626,9 +649,9 @@
       Object.keys(e.d).forEach(function (k) { if (fe) wk[k] = LC.ttFromEff(e.d[k], sh.valid, fe, !!sh.w1); });
       if (Object.keys(wk).some(function (k) { return !wk[k]; })) fe = '';
       // in — באילו ימים בשבוע יש נתונים (בלו"ז של השבוע עד השינוי — רק הימים מהיום ועד יום לפני השינוי); xin — אילו תאריכים חריגים
-      var mkDirs = function (Wof, inW, xin) {
+      var mkDirs = function (Wof, inW, xin, raw) {
         return Object.keys(e.d).sort().map(function (k) {
-          var r = e.d[k], W = Wof(k, r), x = {}, xa = {}, xn = {}, A = r.A || [], N = r.N || [];
+          var r = raw ? rawRec(e.d[k]) || e.d[k] : e.d[k], W = Wof(k, r), x = {}, xa = {}, xn = {}, A = r.A || [], N = r.N || [];
           var at = function (L, w) { return inW(w) && W[w] != null ? L[W[w]] : null; };
           Object.keys(r.x || {}).forEach(function (iso) { if (!xin(iso)) return; x[iso] = r.L[r.x[iso]]; xa[iso] = A[r.x[iso]] || 0; xn[iso] = N[r.x[iso]] || 0; });
           // חלופות: v — תיאור לכל חלופה שאינה הראשית; da/xa — לכל יציאה, באיזו חלופה (0 = ראשית)
@@ -649,19 +672,24 @@
       };
       var all7 = function () { return true; };
       var dirs = mkDirs(function (k, r) { return fe ? wk[k] : r.w; }, all7, function (iso) { return !fe || iso >= fe; });
+      // הקובץ הראשי כמו שהוא (בלי התיקון הזמני לנסיעות שאחרי חצות) — רק כשיש בקו לילה שתוקן
+      var nfAny = Object.keys(e.d).some(function (k) { return e.d[k].raw || e.d[k].rawD; });
+      var wkR = {}; if (nfAny && fe) Object.keys(e.d).forEach(function (k) { var rr = rawRec(e.d[k]) || e.d[k]; wkR[k] = LC.ttFromEff(rr, sh.valid, fe, !!sh.w1) || wk[k]; });
+      var rawDirs = nfAny ? mkDirs(function (k, r) { return fe ? wkR[k] : r.w; }, all7, function (iso) { return !fe || iso >= fe; }, true) : null;
       // הקו משתנה השבוע: גם הלו"ז של הימים שעד השינוי (pre — מהיום ועד יום לפני השינוי, מ-r.w), ללוח נפרד "עד 28.11" לפני הלוח "החל מ-29.11"
       var pre = null;
       if (fe) {
         var d0 = new Date(sh.valid + 'T12:00:00').getDay(), inPre = function (w) { return LC.addDays(sh.valid, (w - d0 + 7) % 7) < fe; };
         var wu = LC.addDays(fe, -1), dow = [0, 1, 2, 3, 4, 5, 6].filter(inPre);
-        pre = { dirs: mkDirs(function (k, r) { return r.w; }, inPre, function (iso) { return iso < fe; }), valid: sh.valid, eff: sh.valid, wkUntil: wu, dow: dow,
+        pre = { dirs: mkDirs(function (k, r) { return r.w; }, inPre, function (iso) { return iso < fe; }),
+          rawDirs: nfAny ? mkDirs(function (k, r) { return r.w; }, inPre, function (iso) { return iso < fe; }, true) : null, valid: sh.valid, eff: sh.valid, wkUntil: wu, dow: dow,
           hol: (sh.hol || []).filter(function (h) { return h[0] < fe; }) };
       }
       // עד מתי: היום שלפני השינוי הקרוב בקו (אם יש; בלו"ז מתאריך השינוי — השינוי שאחריו)
       var nx = ups.filter(function (d) { return d > (fe || sh.valid); })[0];
       // מוצא ויעד: מהכיוונים בלו"ז (הנסיעות שמוצגות), לא מהשם של הקו ברשימה — שם שנלקח לפעמים מחלופה אחרת של הקו
       var dod = dirs.filter(function (d) { return d.od && d.od[0] && d.od[1] && d.days.some(function (x) { return x && x.length; }); }).map(function (d) { return d.od; })[0];
-      return { id: 'tt-' + mk, kind: 'current', line: e.l, op: e.o, ag: e.a, makat: mk, od: dod ? dod.slice() : l ? [l.from, l.to] : (dirs[0] || {}).od || ['', ''],
+      return { id: 'tt-' + mk, kind: 'current', rawDirs: rawDirs, nfAny: nfAny, line: e.l, op: e.o, ag: e.a, makat: mk, od: dod ? dod.slice() : l ? [l.from, l.to] : (dirs[0] || {}).od || ['', ''],
         eff: fe || sh.valid, valid: fe || sh.valid, fromEff: fe, tv: sh.valid, tvh: sh.hol || [], tvEnd: sh.end || '', hl: sh.hl || [], until: nx ? LC.addDays(nx, -1) : '', gen: sh.gen, feed: sh.feed, hol: (sh.hol || []).filter(function (h) { return !fe || h[0] >= fe; }), dirs: dirs, pre: pre, tot: { kind: 'current' } };
     });
   }
@@ -1222,7 +1250,7 @@
     wantBoard = null;
     enShards(pages);
     var form = formOf();
-    var base = LCDeck.build(pages, deckCity(pages), edOpts(form));
+    var base = LCDeck.build(nfPages(pages), deckCity(pages), edOpts(form));
     pastTense(base, pages);
     drawKinds(pages);
     ttUi(pages); zmUi(pages); rcUi(pages); a4Ui(form); fnUi();
