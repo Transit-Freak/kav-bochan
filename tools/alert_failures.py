@@ -347,7 +347,7 @@ def gtfs_health_rows(today, path='line-history/data/gtfs-health.json'):
         ex = next((e for _ev, x in odd for e in x.get('ex', []) if e['kind'] == 'missing'), None)
         sample = f" לדוגמה: מק\"ט-כיוון-חלופה {ex['line']}, {ex['time']}." if ex else ''
         rows.append('- **נסיעות אחרי חצות בקובץ של משרד התחבורה** — לא תואמות לקובץ השני של המשרד (TripIdToDate). '
-                    + ' · '.join(parts) + '.' + sample + ' האתר מציג את קובץ ה-GTFS כמו שהוא; כדאי לדווח למשרד.')
+                    + ' · '.join(parts) + '.' + sample + ' במצגת לשינוי בקו הן מתוקנות זמנית לפי TripIdToDate (עם הערה בלוח); כדאי לדווח למשרד.')
     return rows
 
 

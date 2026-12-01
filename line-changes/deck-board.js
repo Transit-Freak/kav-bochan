@@ -671,6 +671,7 @@
     var contacts = ops.map(function (o) { return [o, bdPhone(o)]; }).filter(function (x) { return x[1]; }).concat([['משרד התחבורה', MOT]])
       .map(function (c) { return [bdT('phn:' + c[0], bdOpN(c[0])), bdT('php:' + c[0], c[1]), c[0]]; }).filter(function (c) { return c[0] || c[1]; });
     var btitle = bdEn() ? D.ED.btitleEn : D.ED.btitle, bnote = bdEn() ? D.ED.bnoteEn : D.ED.bnote;
+    var NF = bdNightFix(ps, DSEL, SEPD, WK);
     // מראה הלוח — גם לייצוא לאקסל: יישור הכותרת, צבעים, רקע ויישור לשורה ולתא
     return { look: { tal: D.ED.btal || '', clr: D.ED.bclr || null, bg: (D.ED.bd && D.ED.bd.bg) || {}, al: (D.ED.bd && D.ED.bd.al) || {} }, ord: ord, keys: keys, flat: flat, opList: opl.map(function (o) { return opn[o]; }).filter(Boolean), cw: bdCwOf(cols), tcount: tcount, flatFx: Object.keys(bandN).length > Object.keys(flatN).length, types: bdTypeOrder(), title: bdT('title', ((btitle || '').trim() || dflt) + (WK ? ' · ' + bdX('untilD', 'עד ') + LC.dm(WK) : BD_FE ? ' · ' + bdX('fromD', 'החל מ-') + LC.dm(BD_FE) : '')), dflt: dflt, valid: valid, fe: BD_FE, wk: WK, until: until, sub: bdT(WK ? 'wsub' : 'sub', sub), subDflt: sub, subK: WK ? 'wsub' : 'sub', home: home, cols: cols, bands: bands, pages: vps.length ? vps : ps,
       // "עדכונים": מה שהמשתמש כתב; בלי טקסט — משפט על הנסיעות באדום, רק כשיש כאלה בלוח (אחרת השורה לא מופיעה); נמחק בלוח — לא מופיע
@@ -680,7 +681,7 @@
       feed: pages.map(function (p) { return p.feed; }).filter(Boolean).sort().pop() || '', credit: D.ED.credit !== false, tord: D.ED.tord || 'ltr', x2: bdX2On(),
       // כל טקסט בלוח ניתן לעריכה: כותרות העמודות, "עדכונים", "מוקדי מידע", שורת ההסבר והקרדיט (את הקרדיט מורידים ב"להוסיף קרדיט", שלמה 22.11)
       th: { line: bdT('th:line', bdX('thLine', 'קו')), orig: bdT('th:orig', bdX('thOrig', 'מוצא')), wk: bdT('th:wk', bdX('thWk', 'יום חול')) }, lbl: { upd: bdT('lbl:upd', bdX('upd', 'עדכונים')), ph: bdT('lbl:ph', bdX('ph', 'מוקדי מידע')), cont: bdT('lbl:cont', bdX('cont', '(המשך)')), off: bdT('lbl:off', bdX('off', 'אינו פעיל')), same: bdT('lbl:same', bdX('same', 'ללא שינוי')) },
-      legend: bdT('legend', null), creditTxt: bdT('credit', '') || BD_CR, en: bdEn(), miss: Object.keys(BD_MISS),
+      legend: bdT('legend', null), nf: NF, creditTxt: bdT('credit', '') || BD_CR, en: bdEn(), miss: Object.keys(BD_MISS),
       // הודעה על שינוי: מקרא לסימונים (ירוק — חדש או שונה, אדום מחוק — בוטל), רק כשיש כאלה בלוח
       chg: chg, key: chg ? { nw: bdT('lbl:knw', bdX('keyNew', 'חדש או שונה')), rm: bdT('lbl:krm', bdX('keyRm', 'בוטל')), hasNw: bdHas(bands, 'nw'), hasRm: bdHas(bands, 'rm') } : null };
   }
@@ -1053,6 +1054,25 @@
   function bdAltRows(rows) { return (rows || []).filter(function (r) { return !r.off && r.alts && r.alts.length; }); }
   function bdAltLegend(rows) { rows = bdAltRows(rows); return rows.length ? '<div class="bd-alts">' + rows.map(bdAltEntry).join('') + '</div>' : ''; }
   /* מוקדי מידע: רק החברות שהקווים שלהן בעמוד הזה (ops), ומשרד התחבורה. בלי ops — כל החברות שבלוח. rows — השורות בעמוד (למקרא החלופות) */
+  /* תיקון זמני (שלמה 01.12): הלילות שבלוח שבהם הנסיעות שאחרי חצות תוקנו לפי TripIdToDate, הקובץ השני של משרד התחבורה
+     (d.nf מהבונה — night_fix ב-tools/line_changes.py). התאריכים שבלוח: בבחירת תאריכים — התאריך של כל יום בשבוע ועמודות
+     נפרדות; אחרת — השבוע מתחילת הלו"ז (או עד השינוי, WK) */
+  function bdNightFix(ps, DSEL, SEPD, WK) {
+    var out = {};
+    ps.forEach(function (p) {
+      var ds = [];
+      if (DSEL && p._bd) { ds = Object.keys(p._bd).map(function (w) { return p._bd[w]; }).concat(SEPD); }
+      else if (p.tv) { var a = p.fromEff || p.tv; for (var i = 0; i < 7; i++) { var iso = LC.addDays(a, i); if (!WK || iso <= WK) ds.push(iso); } }
+      (p.dirs || []).forEach(function (d) { if (d.nf) ds.forEach(function (iso) { if (iso && d.nf[iso]) out[iso] = 1; }); });
+    });
+    return Object.keys(out).sort();
+  }
+  function bdNfTxt(M) {
+    if (!M.nf || !M.nf.length) return '';
+    var ds = M.nf.map(function (iso) { return LC.dm(iso); }).join(M.en ? ', ' : ', ');
+    return M.en ? 'After-midnight trips on the night after ' + ds + ' — from the Ministry of Transport\u2019s second file (its main file has an error)'
+      : 'נסיעות אחרי חצות בלילה שאחרי ' + ds + ' — לפי הקובץ השני של משרד התחבורה (בקובץ הראשי יש טעות)';
+  }
   function bdFoot(M, ops, pgi, rows) {
     var cs = ops ? M.contacts.filter(function (c) { return c[2] === 'משרד התחבורה' || ops.indexOf(c[2]) >= 0; }) : M.contacts, X = M.en ? window.LCBoardEN.TXT : null;
     // מה שבעמוד הזה (שלמה 24.11): נסיעה בסימן (חלופה) — המשפט ב"עדכונים" והחלק במקרא; ×2 — החלק במקרא. בלי rows (מדידה) — כל הלוח
@@ -1060,8 +1080,8 @@
     var pAlt = vr.some(function (r) { return r.cells.some(function (x) { return x.txt == null && x.ents.some(function (e) { return e.a; }); }); });
     var pX2 = M.x2 !== false && vr.some(function (r) { return r.cells.some(function (x) { return x.txt == null && x.ents.some(function (e) { return e.n > 1; }); }); });
     var note = M.note && (pAlt || !M.noteAuto) ? M.note : '';
-    var leg = X ? [X.legendDep, M.chg ? '<span class="nwt">' + X.legendNew.replace(' — ', '</span> — ') + ' · <span class="alt">' + X.legendRm.replace(' — ', '</span> — ') : pAlt ? '<span class="alt">' + X.legendAlt.replace(' (', '</span> (') : '', pX2 ? X.legendX2 : '', X.legendMot + (M.feed ? ' · ' + LC.dmy(M.feed) : '')]
-      : ['שעות היציאה מהתחנה הראשונה', M.chg ? '<span class="nwt">בירוק</span> — נסיעה חדשה או בשעה חדשה · <span class="alt">באדום מחוק</span> — נסיעה שבוטלה' : pAlt ? '<span class="alt">בסימן ובצבע</span> (# ^ $…) — נסיעה בדרך אחרת' : '', pX2 ? '×2 — שני אוטובוסים' : '', 'לפי נתוני משרד התחבורה' + (M.feed ? ' מ-' + LC.dmy(M.feed) : '')];
+    var leg = X ? [X.legendDep, M.chg ? '<span class="nwt">' + X.legendNew.replace(' — ', '</span> — ') + ' · <span class="alt">' + X.legendRm.replace(' — ', '</span> — ') : pAlt ? '<span class="alt">' + X.legendAlt.replace(' (', '</span> (') : '', pX2 ? X.legendX2 : '', X.legendMot + (M.feed ? ' · ' + LC.dmy(M.feed) : ''), bdNfTxt(M)]
+      : ['שעות היציאה מהתחנה הראשונה', M.chg ? '<span class="nwt">בירוק</span> — נסיעה חדשה או בשעה חדשה · <span class="alt">באדום מחוק</span> — נסיעה שבוטלה' : pAlt ? '<span class="alt">בסימן ובצבע</span> (# ^ $…) — נסיעה בדרך אחרת' : '', pX2 ? '×2 — שני אוטובוסים' : '', 'לפי נתוני משרד התחבורה' + (M.feed ? ' מ-' + LC.dmy(M.feed) : ''), bdNfTxt(M)];
     return '<div class="bd-foot">' + bdAltLegend(rows) + (note ? '<p class="bd-upd">' + (M.lbl.upd ? '<b' + bdK('lbl:upd') + '>' + E(M.lbl.upd) + '</b> ' : '') + '<span' + bdK('note') + '>' + E(note) + '</span></p>' : '') +
       (cs.length ? '<p class="bd-ph">' + (M.lbl.ph ? '<b' + bdK('lbl:ph') + '>' + E(M.lbl.ph) + '</b> ' : '') + cs.map(function (c) {
         return '<span>' + (c[0] ? '<span' + bdK('phn:' + c[2]) + '>' + E(c[0]) + '</span>' : '') + ' ' + (c[1] ? '<b' + bdK('php:' + c[2], 'ltr') + '>' + E(c[1]) + '</b>' : '') + '</span>';

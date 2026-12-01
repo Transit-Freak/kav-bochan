@@ -641,6 +641,7 @@
             // לבחירת תאריכים בלוח (deck-board.js — bdDatePage): הלו"ז של כל יום בשבוע מ-r.w (wd) ומהשבוע שאחריו (wd1 — null כשזהה),
             // ו-l — מספר הקו בכיוון הזה, כשהוא שונה משאר הקו (1 / 1א באותו מק"ט)
             wd: r.w.map(function (i) { return [r.L[i] || [], A[i] || 0, N[i] || 0]; }),
+            nf: r.nf || null,   // הלילות שבהם הנסיעות שאחרי חצות תוקנו לפי הקובץ השני של המשרד (night_fix בבונה)
             wd1: r.w1 ? r.w1.map(function (i) { return i == null ? null : [r.L[i] || [], A[i] || 0, N[i] || 0]; }) : null, l: r.l || '',
             // כל התאריכים שברישוי (שלמה 28.11): D — {תאריך: [יציאות, חלופות, תגבורים]} לתאריכים שבהם הלו"ז שונה מ-wd/wd1
             D: r.D ? Object.keys(r.D).reduce(function (o, iso) { var i = r.D[iso]; o[iso] = [r.L[i] || [], A[i] || 0, N[i] || 0]; return o; }, {}) : null };

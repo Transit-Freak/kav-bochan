@@ -1885,6 +1885,10 @@ VCNT = {}
 TID_MIN_ROWS = int(os.environ.get('TID_MIN_ROWS', '100000'))   # בקובץ אמיתי — כמיליון וחצי שורות
 TID_MIN_COVER = 0.9   # לפחות 90% מחלופות האוטובוס שב-GTFS מופיעות ב-TripIdToDate (ב-30.11: 99%+)
 VTID = {}   # {rd: {תאריך: {דקה: N}}} — מ-TripIdToDate (load_vcnt_tid); כשיש — לפי תאריך, אחרת VCNT לפי יום בשבוע
+# הנסיעות שאחרי חצות (00:00–02:59) לפי TripIdToDate — לתיקון הזמני (night_fix). מתמלא ב-load_vcnt_tid, רק כשהקובץ שלם:
+# {(מק"ט, כיוון): {חלופה: {תאריך: {דקה: כמה נסיעות}}}}; VNIGHT_RANGE — (התאריך הראשון, האחרון) שהתיקון חל עליהם
+VNIGHT = {}
+VNIGHT_RANGE = []
 
 
 def load_vcnt_tid(feed, d0, d1):
@@ -1961,6 +1965,17 @@ def load_vcnt_tid(feed, d0, d1):
     for (rd, d, m), s in ids.items():
         if len(s) >= 2:
             out.setdefault(rd, {}).setdefault(d, {})[m] = len(s)
+        if m < NIGHT and os.environ.get('NIGHT_FIX', '1') == '1':
+            mk, _, rest = rd.partition('-')
+            dr, _, alt = rest.partition('-')
+            VNIGHT.setdefault((mk, dr), {}).setdefault(alt, {}).setdefault(d, {})[m] = len(s)
+    if VNIGHT:
+        # כל חלופה שמופיעה ב-TripIdToDate — גם בלי נסיעות לילה (אז בלילה שלה אין נסיעות, וכפולות ב-GTFS יוצאות)
+        for rd in {r['rd'] for rid, r in feed.routes.items() if rid in seen_r and r.get('rd')}:
+            mk, _, rest = rd.partition('-')
+            dr, _, alt = rest.partition('-')
+            VNIGHT.setdefault((mk, dr), {}).setdefault(alt, {})
+        VNIGHT_RANGE[:] = [d0 + day, d1]
     print(f'  TripIdToDate: {rows:,} שורות · {bad:,} פגומות · כיסוי חלופות {cover:.1%}', flush=True)
     print(f'  תגבורים מ-TripIdToDate: {sum(len(m) for v in out.values() for m in v.values()):,} דקות-תאריך '
           f'ב-{len(out):,} חלופות', flush=True)
@@ -2016,6 +2031,10 @@ def current_tts(feed, t0):
     VCNT.clear()
     VCNT.update(load_vcnt(os.environ.get('LH_SCHED', 'line-history/data/sched')))
     VTID.clear()
+    VNIGHT.clear()
+    VNIGHT_RANGE.clear()
+    NF_TOT = {}    # (מק"ט-כיוון, הערב) → [נוספו, הוסרו] — לסיכום בלוג
+    cur_nf = {}    # הערב → [נוספו, הוסרו] של הכיוון שנבנה עכשיו (rec['nf'])
     if os.environ.get('VCNT_TID', '1') == '1':
         VTID.update(load_vcnt_tid(feed, t0, feed.d1))
         if VTID and VCNT:
@@ -2060,8 +2079,47 @@ def current_tts(feed, t0):
             if d in ss:
                 a += [(x[0], ai.get(x[2], 0), vcnt(pre + x[2], l0, x[0], d)) for x in lst if x[0] >= NIGHT]
             if d + DAY in ss:
-                b += [(x[0] + 1440, ai.get(x[2], 0), vcnt(pre + x[2], l1, x[0], d + DAY)) for x in lst if x[0] < NIGHT]
+                b += [(x[0] + 1440, ai.get(x[2], 0), vcnt(pre + x[2], l1, x[0], d + DAY), x[2]) for x in lst if x[0] < NIGHT]
+        b = night_fix(pre, d, b, ai, cur_nf)
         return tuple(sorted(a + b))
+
+    def night_fix(pre, d, b, ai, nf):
+        """תיקון זמני (שלמה 01.12): הנסיעות שאחרי חצות בלילה שאחרי d — לפי TripIdToDate, הקובץ השני של משרד התחבורה.
+        ב-GTFS המשרד הופך 24:30 של יום השירות ל-00:30 של התאריך הבא בלי להזיז את טווח התאריכים, ולכן בלילה האחרון של
+        תקופה נסיעות חסרות, ובלילה שלפני תחילת התקופה הבאה הן כפולות (gtfs_health.night_check — אותה השוואה). לכל חלופה
+        שמופיעה ב-TripIdToDate: דקה שאין בה נסיעה ב-GTFS — נוספת (עם מספר האוטובוסים); דקה עם יותר נסיעות ב-GTFS — נשארות
+        כמה שיש ב-TripIdToDate. nf[d] = [נוספו, הוסרו] — לסימון בדף. כשהקובץ של המשרד יתוקן, אין הבדלים והתיקון לא עושה כלום.
+        b — [(דקה + 1440, אינדקס חלופה, אוטובוסים, חלופה)]; מחזיר בלי החלופה (כמו a)"""
+        dd = d + DAY
+        tn = VNIGHT.get(tuple(pre.split('-')[:2]))
+        if not tn or not VNIGHT_RANGE or not VNIGHT_RANGE[0] <= dd <= VNIGHT_RANGE[1]:
+            return [x[:3] for x in b]
+        out, add, rem = [], 0, 0
+        by = defaultdict(list)
+        for x in b:
+            by[x[3]].append(x)
+        for alt in set(by) | set(tn):
+            if alt not in tn:      # חלופה שאין ב-TripIdToDate (חדשה מאוד) — כמו שהיא
+                out += [x[:3] for x in by[alt]]
+                continue
+            want = tn[alt].get(dd, {})
+            have = defaultdict(list)
+            for x in by.get(alt, []):
+                have[x[0] - 1440].append(x[:3])
+            for m in set(have) | set(want):
+                g, w = have.get(m, []), want.get(m, 0)
+                if not g:
+                    out.append((m + 1440, ai.get(alt, 0), w))
+                    add += 1
+                elif len(g) > w:
+                    out += g[:w]
+                    rem += len(g) - w
+                else:
+                    out += g
+        if add or rem:
+            nf[d.isoformat()] = [add, rem]
+            NF_TOT[(pre, d.isoformat())] = [add, rem]
+        return out
 
     shards = defaultdict(dict)
     n_dirs = 0
@@ -2072,6 +2130,7 @@ def current_tts(feed, t0):
         VS = []
         V, ai = alt_labels(feed, pats[key], VS, VEN)
         pre = f'{mk}-{dr}-'
+        cur_nf.clear()
         usual = {}
         for d in week:
             alt = next((x for x in (d, d + 7 * DAY, d + 14 * DAY) if x not in hol and x + DAY <= feed.d1), d)
@@ -2139,6 +2198,8 @@ def current_tts(feed, t0):
             rec['vc'] = [stop_cities(VS[i] if i < len(VS) else []) for i in range(len(V))]
         if any(N):
             rec['N'] = N
+        if cur_nf:   # nf: {הערב: [נוספו, הוסרו]} — הנסיעות שאחרי חצות שתוקנו לפי TripIdToDate (night_fix), לסימון בדף
+            rec['nf'] = dict(sorted(cur_nf.items()))
         sh = shards[tt_shard(mk)]
         e = sh.get(mk)
         if e and e['a'] != ag:     # אותו מק"ט בשתי חברות (נדיר) — נשאר הקו עם יותר נסיעות
@@ -2189,6 +2250,14 @@ def current_tts(feed, t0):
         json.dump(dict(gen=TODAY.isoformat(), feed=feed.day.isoformat(), valid=t0.isoformat(), hol=hw, w1=1, end=t_end.isoformat(), hl=hl, lines=lines, **({'en': en_i} if en_i else {})),
                   open(fn, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
         size += os.path.getsize(fn)
+    if NF_TOT:
+        ev = defaultdict(lambda: [0, 0, 0])
+        for (_p, d), (a, r) in NF_TOT.items():
+            ev[d][0] += a
+            ev[d][1] += r
+            ev[d][2] += 1
+        print('  תיקון זמני לנסיעות שאחרי חצות (לפי TripIdToDate): ' + ' · '.join(
+            f'בלילה שאחרי {d}: {a} נוספו, {r} הוסרו ({n} כיוונים)' for d, (a, r, n) in sorted(ev.items())), flush=True)
     print(f'לו"ז עדכני: {sum(len(v) for v in shards.values())} קווים · {n_dirs} כיוונים · {size // 1024} KB ב-{TT_SHARDS} קבצים', flush=True)
 
 
