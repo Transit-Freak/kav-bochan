@@ -126,7 +126,7 @@
     'לשמירה בתמונות: לחיצה ארוכה על התמונה ← "הוספה לתמונות".': 'To save to Photos: long-press the image → "Add to Photos".', 'טוען את המפה שוב…': 'Loading the map again…',
     'לנסות שוב': 'Try again', 'להוריד בכל זאת': 'Download anyway', 'שמירה': 'Save', 'בלי תיאור': 'No description',
     // עריכה בשקפים ובלוח (סרגלים)
-    'לא לכלול את השקף': 'Leave this slide out', 'להחזיר את השקף': 'Bring the slide back', 'השקף הזה לא ייכלל במצגת': 'This slide will not be included', 'מחיקת השקף': 'Delete slide', 'מחיקת התיבה': 'Delete box',
+    'לא לכלול את השקף': 'Leave this slide out', 'להחזיר את השקף': 'Bring the slide back', 'השקף הזה לא ייכלל במצגת': 'This slide will not be included', 'מחיקת השקף': 'Delete slide', 'מחיקת התיבה': 'Delete box', 'הקטנת הכתב': 'Smaller text', 'הגדלת הכתב': 'Larger text', 'שינוי גודל': 'Resize',
     '+ תיבת טקסט': '+ Text box', '+ תמונה': '+ Image', '+ שקף תמונה': '+ Image slide', '+ שקף טקסט כאן': '+ Text slide here', 'הוספת תמונה לשקף הזה': 'Add an image to this slide', 'שקף חדש עם תמונה על כל השקף, אחרי השקף הזה': 'A new full-slide image after this slide', 'תיאור התמונה': 'Image description', 'תיאור': 'Description', 'איפוס מפה': 'Reset map', 'הגדלה +': 'Zoom in +', 'הקטנה −': 'Zoom out −',
     'הסתרה / החזרה': 'Hide / show', 'הסתרת מפת ההתמצאות': 'Hide the overview map', 'הטקסט ארוך מדי לשקף — קצרו אותו': 'The text is too long for the slide — shorten it',
     'מחיקה': 'Delete', '+ שורה אחרי': '+ Line after', 'שחזור': 'Restore', 'ריקון התא': 'Clear cell', 'שחזור התא': 'Restore cell', 'הוספת שורה מתחת': 'Add row below', 'מעבר לעמוד הבא': 'Page break', 'ביטול המעבר לעמוד הבא': 'Remove page break',

@@ -7,7 +7,7 @@
    boxes — תיבות טקסט חופשיות לכל שקף · xslides — שקפי טקסט (ותמונה) שנוספו · off — שקפים שלא ייכללו ·
    imgs — תמונות על שקף: מיקום ורוחב באחוזים מגודל השקף (כך הן נשארות במקום גם כשהשקף מוקטן). */
 var LCEdit = (function () {
-  var SKIP = '.bdt,.bd-upd,.bd-ph,.bdx,.boff,.ibox,.s-img,table,.ttc,.tt-run,.tt-key,.smap,.inset,.dot,.segn,.segb,.sw,.lc-mk,.pg,.seam,.leaflet-container,svg,.ebar,.tbox-h';
+  var SKIP = '.bdt,.bd-upd,.bd-ph,.bdx,.boff,.ibox,.s-img,table,.ttc,.tt-run,.tt-key,.smap,.inset,.dot,.segn,.segb,.sw,.lc-mk,.pg,.seam,.leaflet-container,svg,.ebar,.tbox-h,.tbox-r';
   // עד כאן מורידים אלמנטים ריקים אחרי מחיקה (לא את השקף, העמודות או הרשימה עצמה)
   var STOP = '.slide,.tt-body,.tt-blk,.s-tt,.alts,.instead,.side,.body,.cols,.grp,.two,ul,ol,.legend,.what,.owhat,.cards,.ocontact,.s-stops,.s-map,.s-one,.s-cover,.s-text,.s-close,.s-over,.s-sign,.s-signstops,.s-status,.sg-what,.sg-near,.sg-cols,.col,.sg-contact,.st-what,.st-foot';
   var MARKS = '.alts .badge,.side .segn,.side .segb,.side .dot,.side .sw,.s-stops .dot,.legend .dot,.legend .sw,.ohead .badge,.s-map .badge,.sg-near .dot,.sg-cols .dot';
@@ -121,7 +121,11 @@ var LCEdit = (function () {
     d.className = 'tbox';
     d.setAttribute('data-box', b.id);
     d.style.left = b.x + 'px'; d.style.top = b.y + 'px'; d.style.width = (b.w || 420) + 'px';
-    d.innerHTML = '<span class="tbox-h noprint" aria-label="גרירה" title="גרירה">⠿</span><div class="tbox-t" data-boxt="' + b.id + '"></div>';
+    // גודל התיבה והכתב (ועד הר יונה, 01.12 — "כמו ב-Word"): h — גובה מינימלי (הטקסט נשבר לפי הרוחב), fs — גודל הכתב
+    if (b.h) d.style.minHeight = b.h + 'px';
+    if (b.fs) d.style.fontSize = b.fs + 'px';
+    d.innerHTML = '<span class="tbox-h noprint" aria-label="גרירה" title="גרירה">⠿</span><div class="tbox-t" data-boxt="' + b.id + '"></div>' +
+      '<span class="tbox-r noprint" aria-label="שינוי גודל" title="שינוי גודל"></span>';
     d.querySelector('.tbox-t').innerText = b.text;
     return d;
   }

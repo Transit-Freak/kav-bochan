@@ -243,6 +243,10 @@
 .tbox-t{min-height:1.4em;outline:none}
 .tbox-h{position:absolute;top:-16px;left:-16px;width:32px;height:32px;border-radius:50%;background:#1f5fd1;color:#fff;font-size:18px;line-height:32px;text-align:center;cursor:grab;display:none;touch-action:none;transform:scale(var(--ik,1))}
 .editing .tbox-h{display:block}
+.tbox{box-sizing:border-box;overflow-wrap:anywhere}
+.tbox-r{position:absolute;bottom:-16px;right:-16px;width:32px;height:32px;border-radius:50%;background:#1f5fd1;border:3px solid #fff;cursor:nwse-resize;display:none;touch-action:none;transform:scale(var(--ik,1))}
+.tbox-r::after{content:'';position:absolute;inset:8px;border-right:3px solid #fff;border-bottom:3px solid #fff}
+.editing .tbox-r{display:block}
 
 
 /* ---- תמונה על שקף: מיקום וגודל באחוזים מהשקף; הידיות רק במצב עריכה ---- */
@@ -290,7 +294,7 @@
   .sframe{width:1280px!important;height:720px!important;aspect-ratio:auto;border-radius:0;box-shadow:none;overflow:hidden;margin:0}
   .sitem{break-after:page;page-break-after:always}
   .sitem.lastvis{break-after:auto;page-break-after:auto}
-  .tbox-h,.ibox-x,.ibox-r{display:none!important}
+  .tbox-h,.tbox-r,.ibox-x,.ibox-r{display:none!important}
   .slide .ibox{outline:none!important}
   .slide{transform:none!important}
   .leaflet-control-zoom{display:none}
