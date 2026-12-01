@@ -45,7 +45,8 @@
   // סרגל קטן ליד הטקסט שעורכים
   var bar = document.createElement('div');
   bar.id = 'etb'; bar.className = 'etb noprint'; bar.hidden = true;
-  bar.innerHTML = '<button type="button" data-t="del">מחיקה</button><button type="button" data-t="add">+ שורה אחרי</button><button type="button" data-t="reset">שחזור</button>' +
+  bar.innerHTML = '<button type="button" data-t="fsdn" class="bfs" title="הקטנת הכתב" aria-label="הקטנת הכתב">A−</button><button type="button" data-t="fsup" class="bfs" title="הגדלת הכתב" aria-label="הגדלת הכתב">A+</button>' +
+    '<button type="button" data-t="del">מחיקה</button><button type="button" data-t="add">+ שורה אחרי</button><button type="button" data-t="reset">שחזור</button>' +
     '<button type="button" data-t="mvup" class="mvb">העברה למעלה ↑</button><button type="button" data-t="mvdn" class="mvb">העברה למטה ↓</button>' +
     '<button type="button" data-t="al-r" class="bal" title="יישור לימין" aria-label="יישור לימין">⇥ ימין</button><button type="button" data-t="al-c" class="bal" title="יישור למרכז" aria-label="יישור למרכז">↔ מרכז</button><button type="button" data-t="al-l" class="bal" title="יישור לשמאל" aria-label="יישור לשמאל">⇤ שמאל</button><button type="button" data-t="cellclr" class="rowdel">ריקון התא</button><button type="button" data-t="rowadd" class="rowdel">הוספת שורה מתחת</button><button type="button" data-t="pgbrk" class="rowdel" title="מכאן הלוח ממשיך בעמוד חדש">מעבר לעמוד הבא</button>' +
     // הכותרת וכותרות העמודות (כמו בוורד, שמואל 22.11): יישור, "רק בעמוד הראשון", רקע וצבע טקסט
@@ -63,6 +64,7 @@
     curEl = el;
     var r = el.getBoundingClientRect(), isBox = el.classList.contains('tbox-t'), isBd = el.classList.contains('bdt'), isRow = el.tagName === 'TR';
     bar.querySelector('[data-t="add"]').hidden = isBox || isBd || isRow;
+    bar.querySelectorAll('.bfs').forEach(function (b) { b.hidden = !isBox; });   // גודל הכתב — בתיבת טקסט
     // הקרדיט בלוח — אפשר לשנות, לא למחוק (מורידים אותו רק ב"להוסיף קרדיט")
     bar.querySelector('[data-t="del"]').hidden = isRow || (isBd && el.getAttribute('data-bk') === 'credit');
     bar.querySelector('[data-t="rowadd"]').hidden = !bdSel || !!bdSel.band;
@@ -412,6 +414,15 @@
       return;
     }
     if (el.classList.contains('tbox-t')) {
+      if (t === 'fsup' || t === 'fsdn') {   // גודל הכתב בתיבה: 12–72, בקפיצות של 2 (ברירת המחדל 22)
+        var bid = el.getAttribute('data-boxt'), bx0 = el.closest('.tbox');
+        (A.edits.boxes[bxk(sid)] || []).forEach(function (x) {
+          if (x.id !== bid) return;
+          x.fs = Math.max(12, Math.min(72, (x.fs || 22) + (t === 'fsup' ? 2 : -2)));
+          bx0.style.fontSize = x.fs + 'px';
+        });
+        A.saveEdits(); showBar(el); return;
+      }
       if (t === 'del') { var id = el.getAttribute('data-boxt'); A.edits.boxes[bxk(sid)] = (A.edits.boxes[bxk(sid)] || []).filter(function (x) { return x.id !== id; }); A.saveEdits(); el.closest('.tbox').remove(); hideBar(); }
       return;
     }
@@ -474,6 +485,24 @@
     function up() {
       document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
       (A.edits.boxes[bxk(sid)] || []).forEach(function (b) { if (b.id === id) { b.x = Math.round(parseFloat(box.style.left)); b.y = Math.round(parseFloat(box.style.top)); } });
+      A.saveEdits();
+    }
+    document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
+  // שינוי גודל של תיבת טקסט (הפינה התחתונה): הרוחב והגובה, והטקסט נשבר לפי הרוחב החדש
+  A.$('deck').addEventListener('pointerdown', function (ev) {
+    var h = ev.target.closest('.tbox-r'); if (!h || !A.editMode) return;
+    ev.preventDefault();
+    var box = h.closest('.tbox'), sid = sidOf(box), id = box.getAttribute('data-box');
+    var D = A.dims(), k = box.closest('.slide').getBoundingClientRect().width / D.w;
+    var x0 = ev.clientX, y0 = ev.clientY, bx = parseFloat(box.style.left), by = parseFloat(box.style.top), w0 = box.offsetWidth, h0 = box.offsetHeight;
+    function mv(e) {
+      var nw = Math.max(80, Math.min(D.w - bx, w0 + (e.clientX - x0) / k)), nh = Math.max(40, Math.min(D.h - by, h0 + (e.clientY - y0) / k));
+      box.style.width = nw + 'px'; box.style.minHeight = nh + 'px';
+    }
+    function up() {
+      document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      (A.edits.boxes[bxk(sid)] || []).forEach(function (b) { if (b.id === id) { b.w = Math.round(parseFloat(box.style.width)); b.h = Math.round(parseFloat(box.style.minHeight)); } });
       A.saveEdits();
     }
     document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
