@@ -137,7 +137,8 @@
     '@keyframes kbr-swing{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}.kbr-swing{animation:kbr-swing 2.4s ease-in-out infinite}' +
     '@keyframes kbr-spinq{0%,70%{transform:rotate(0)}85%{transform:rotate(-18deg)}100%{transform:rotate(0)}}.kbr-spinq{animation:kbr-spinq 3.2s ease-in-out infinite}' +
     '@keyframes kbr-glow{0%,100%{opacity:.2}50%{opacity:.5}}.kbr-glow{animation:kbr-glow 2.6s ease-in-out infinite}' +
-    '.kbr-toast{position:fixed;z-index:99999;inset-inline-start:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:12px;background:#13201b;color:#fff;border-radius:18px;padding:9px 16px 9px 10px;box-shadow:0 10px 30px rgba(0,0,0,.28);font:600 14px/1.35 Assistant,Heebo,system-ui,sans-serif;direction:rtl;pointer-events:none;max-width:calc(100vw - 32px);transition:transform .35s ease,opacity .35s ease}' +
+    '.kbr-toast{position:fixed;z-index:99999;left:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:12px;background:#13201b;color:#fff;border-radius:18px;padding:9px 16px 9px 10px;box-shadow:0 10px 30px rgba(0,0,0,.28);font:600 14px/1.35 Assistant,Heebo,system-ui,sans-serif;direction:rtl;pointer-events:none;max-width:calc(100vw - 32px);transition:transform .35s ease,opacity .35s ease}' +
+    '.kbr-mute{pointer-events:auto;flex:none;margin-inline-start:6px;font:700 13px Assistant,Heebo,system-ui,sans-serif;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);border-radius:10px;padding:6px 10px;cursor:pointer}.kbr-mute:hover{background:rgba(255,255,255,.22)}.kbr-mute:focus-visible{outline:2px solid #fff;outline-offset:2px}' +
     '.kbr-toast b{display:block;font:800 16px/1.2 Heebo,system-ui,sans-serif}.kbr-toast span{opacity:.82}.kbr-toast.out{opacity:0;transform:translateY(20px)}' +
     '@media (prefers-reduced-motion:reduce){.kbr-shine,.kbr-twk,.kbr-flick,.kbr-bob,.kbr-swing,.kbr-spinq,.kbr-glow{animation:none!important}.kbr-toast{transition:none}}';
   function css() { if (document.getElementById('kbr-css')) return; var st = document.createElement('style'); st.id = 'kbr-css'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
@@ -147,13 +148,21 @@
   function next() {
     var x = Q.shift(); if (!x || !document.body) { showing = false; return; }
     showing = true; css();
-    // ההודעה לא לחיצה ולא תופסת לחיצות (pointer-events:none) — כדי שלא תסתיר כפתור שמתחתיה. הדרגות: התג בדף הבית
+    // ההודעה עצמה לא תופסת לחיצות (pointer-events:none), כדי שלא תסתיר כפתור שמתחתיה — רק הכפתור "להסתיר הודעות"
     var a = document.createElement('div'); a.className = 'kbr-toast out'; a.setAttribute('role', 'status');
-    a.innerHTML = x[2] + '<div><b></b><span></span></div>'; a.querySelector('b').textContent = x[0]; a.querySelector('span').textContent = x[1];
+    a.innerHTML = x[2] + '<div><b></b><span></span></div><button type="button" class="kbr-mute">להסתיר הודעות</button>';
+    a.querySelector('b').textContent = x[0]; a.querySelector('span').textContent = x[1];
     document.body.appendChild(a);
+    var tm, gone = function (ms) { clearTimeout(tm); tm = setTimeout(function () { a.classList.add('out'); setTimeout(function () { a.remove(); next(); }, 400); }, ms); };
+    a.querySelector('.kbr-mute').addEventListener('click', function () {
+      S.mute = 1; save(); Q.length = 0;
+      a.querySelector('b').textContent = 'ההודעות הוסתרו'; a.querySelector('span').textContent = 'הנקודות ממשיכות להיספר. להחזיר: בדף הדרגות';
+      this.remove(); gone(2600);
+    });
     requestAnimationFrame(function () { requestAnimationFrame(function () { a.classList.remove('out'); }); });
-    setTimeout(function () { a.classList.add('out'); setTimeout(function () { a.remove(); next(); }, 400); }, 4200);
+    gone(6000);
   }
+
 
   var quiet = !Object.keys(S.done).length;   // הביקור הראשון: בלי הודעה על כל משימה, רק "ברוך הבא"
   function check() {
@@ -163,7 +172,7 @@
     M.forEach(function (m) { if (!S.done[m[0]] && m[7]()) { S.done[m[0]] = Date.now(); fresh.push([m[2], m[3], m[4], m]); } });
     var p = points(), r = rankOf(p), up = r > S.rank;
     S.rank = r; save();
-    if (quiet) { quiet = false; if (fresh.length) toast('ברוך הבא! צברת ' + p + ' נקודות', 'הדרגה בראש דף הבית · שם אפשר גם להסתיר את ההודעות', badge(r, 50)); return; }
+    if (quiet) { quiet = false; if (fresh.length) toast('ברוך הבא! צברת ' + p + ' נקודות', 'הדרגה שלך מופיעה בראש דף הבית', badge(r, 50)); return; }
     if (up) toast('עלית לדרגת ' + RANKS[r][0] + '!', r < 5 ? 'עוד ' + (RANKS[r + 1][1] - p) + ' נקודות ל' + RANKS[r + 1][0] : 'הדרגה הגבוהה ביותר', badge(r, 50, true));
     else fresh.slice(0, 2).forEach(function (f) { toast('משימה: ' + f[0] + ' · +' + f[2], f[1], f[3] ? micon(f[3], true).replace('class="kbr-ico"', 'class="kbr-ico" width="44" height="44"') : badge(r, 44)); });
     chips();
