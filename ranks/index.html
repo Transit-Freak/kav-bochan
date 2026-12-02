@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<script src="../theme-boot.js?v=20261120c" data-inline="off"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>הדרגות והמשימות שלי — הקו הבוחן</title>
+<meta name="description" content="נקודות על שימוש בכלים של הקו הבוחן, משימות קטנות ודרגה שעולה בדרך. נשמר רק בדפדפן שלך.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;800;900&family=Assistant:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* מסלול הדרגות: הדרגות הן תחנות על קו אחד, והאוטובוס עומד בנקודות שלך.
+   יום / לילה לפי הכפתור של האתר (theme-boot.js → html.kb-dark). */
+:root{--bg:#fff;--soft:#f1f6f3;--ink:#13201b;--sub:#53635d;--line:#dbe4df;--green:#1f9152;--dark:#13201b}
+html.kb-dark{--bg:#0e1a15;--soft:#16261f;--ink:#e9f1ed;--sub:#9fb2aa;--line:#28392f;--green:#3cc27a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Assistant,Heebo,system-ui,sans-serif;overflow-x:clip}
+.top{padding:10px max(5vw,16px);padding-top:calc(10px + env(safe-area-inset-top,0px))}
+.top .wrap{max-width:1240px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top a.home{color:var(--ink);font:800 17px Heebo,sans-serif;text-decoration:none}
+.band{padding-block:clamp(16px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1,h2{font-family:Heebo,sans-serif;letter-spacing:-.02em;line-height:1.05}
+h1{font-size:clamp(32px,4.4vw,48px);font-weight:900;margin:0}
+h2{font-size:24px;font-weight:800;margin:0 0 14px}
+.head{display:flex;flex-wrap:wrap;gap:18px 32px;align-items:flex-end;justify-content:space-between}
+.head p{margin:8px 0 0;color:var(--sub);max-width:52ch}
+.pts{display:flex;align-items:center;gap:14px}
+.pts svg{width:76px;height:76px;flex:none}
+.pts .n{font-family:Heebo;font-weight:900;font-size:44px;line-height:1}
+.pts .n small{font-size:16px;color:var(--sub);font-weight:700}
+.pts .nx{font-size:14px;color:var(--sub)}
+.route{background:var(--soft);border-radius:22px;margin-top:22px;padding:18px 10px 8px}
+.fig{position:relative;height:300px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font-family:Heebo;paint-order:stroke;stroke:var(--soft);stroke-width:5px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:stretch}
+.card{border:1px solid var(--line);border-radius:18px;padding:16px 18px;background:var(--bg)}
+.card h2{font-size:20px;margin-bottom:10px}
+.wk{display:flex;gap:14px;align-items:center}
+.wk svg{width:60px;height:60px;flex:none}
+.wk b{font-family:Heebo;font-size:18px;display:block}.wk span{color:var(--sub);font-size:14.5px}
+.wk a{color:var(--green);font-weight:700}
+.sum{display:grid;grid-template-columns:1fr auto;gap:4px 14px;font-size:15px;margin:0}
+.sum dt{color:var(--sub)}.sum dd{margin:0;font-family:Heebo;font-weight:800;text-align:end}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.tools a{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;color:var(--sub);text-decoration:none;background:var(--bg)}
+.tools a.on{color:var(--ink);border-color:color-mix(in srgb,var(--green) 45%,var(--line));background:color-mix(in srgb,var(--green) 10%,var(--bg));font-weight:700}
+.tools a.on::before{content:"✓";color:var(--green);font-weight:900}
+.grp{font-family:Heebo;font-weight:800;font-size:15px;color:var(--sub);margin:22px 0 10px;display:flex;justify-content:space-between}
+.ms{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.m{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:10px 12px;background:var(--bg);transition:transform .18s ease,box-shadow .18s ease}
+.m svg{width:54px;height:54px;flex:none}
+.m b{display:block;font-family:Heebo;font-size:15.5px;font-weight:800}.m span{display:block;color:var(--sub);font-size:13.5px;line-height:1.3}
+.m .bar{display:block;height:5px;border-radius:5px;background:var(--line);margin-top:6px;overflow:hidden}
+.m .bar i{display:block;height:100%;background:var(--green);border-radius:5px}
+.m .p{margin-inline-start:auto;font-family:Heebo;font-weight:900;font-size:15px;color:var(--green);white-space:nowrap}
+.m.done{background:color-mix(in srgb,var(--green) 9%,var(--bg));border-color:color-mix(in srgb,var(--green) 35%,var(--line))}
+.m.todo svg{filter:grayscale(.9);opacity:.5}.m.todo .p{color:var(--sub)}
+.m:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(19,32,27,.1)}
+.note{font-size:13.5px;color:var(--sub);margin-top:22px}
+.note button{font:inherit;color:var(--sub);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.note button.sure{color:#c0392b;font-weight:700}
+@media (prefers-reduced-motion:reduce){.m{transition:none}.m:hover{transform:none}}
+@media(max-width:760px){.row2{grid-template-columns:minmax(0,1fr)}.fig{height:560px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a class="home" href="../">→ הקו הבוחן</a><span data-a11y-slot style="display:inline-flex;flex:none;width:44px;height:44px"></span></div></header>
+<main>
+<div class="band"><div class="in">
+  <div class="head">
+    <div><h1>הדרגות והמשימות שלי</h1><p>נקודות על כל שימוש באתר, משימות קטנות בכל הכלים, ודרגה שעולה בדרך. רק אצלך, בלי טבלת מובילים.</p></div>
+    <div class="pts"><span id="curBadge"></span><div><div class="n" id="ptsN"></div><div class="nx" id="ptsNx"></div></div></div>
+  </div>
+  <div class="route"><div class="fig" id="fig" role="img"></div></div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="in row2">
+  <div class="card"><h2>משימת השבוע</h2><div class="wk" id="week"></div></div>
+  <div class="card"><h2>מאיפה הנקודות</h2><dl class="sum" id="sum"></dl></div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="in">
+  <h2>הכלים שניסית <small style="font:600 15px Assistant;color:var(--sub)">· 10 נקודות על הפעם הראשונה בכל כלי</small></h2>
+  <div class="tools" id="tools"></div>
+  <h2 style="margin-top:34px">משימות</h2>
+  <div id="missions"></div>
+  <p class="note">ההתקדמות נשמרת רק בדפדפן הזה, ולא נשלחת לשום מקום. הסמלים: <bdi>Mingcute Fill</bdi> מ-<bdi>Streamline</bdi>. <button type="button" id="reset">לאפס את ההתקדמות</button></p>
+</div></div>
+</main>
+<script>
+(function () {
+  var TOOL_URL = { pach: '../#פח', gold: '../#מוזהב', bug: 'https://transit-freak.github.io/kav-bug/', next: '../next-station/', skip: '../skip-stops/', hist: '../line-history/',
+    lc: '../line-changes/', bus: '../bus/', speed: '../bus-speed/', alerts: '../alerts/', fleet: '../fleet/', rail: '../rail/', recep: '../rail/reception/', feeder: '../feeder/', fares: '../fares/', ratzif: '../ratzif/' };
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  var fig = document.getElementById('fig'), R, S, P, CUR;
+
+  function draw() {
+    var RANKS = R.RANKS, W = fig.clientWidth, H = fig.clientHeight, v = W < 700, n = RANKS.length;
+    var B = v ? 74 : Math.min(104, W / 8.5), pos = [], i;
+    for (i = 0; i < n; i++) pos.push(v ? { x: i % 2 ? W * 0.64 : W * 0.36, y: 50 + i * (H - 100) / (n - 1) } : { x: W - 60 - i * (W - 120) / (n - 1), y: i % 2 ? H * 0.32 : H * 0.52 });
+    var d = 'M' + pos[0].x + ' ' + pos[0].y;
+    for (i = 1; i < n; i++) { var a = pos[i - 1], b = pos[i], m = (a.y + b.y) / 2, mx = (a.x + b.x) / 2; d += v ? ' C' + a.x + ' ' + m + ' ' + b.x + ' ' + m + ' ' + b.x + ' ' + b.y : ' C' + mx + ' ' + a.y + ' ' + mx + ' ' + b.y + ' ' + b.x + ' ' + b.y; }
+    var f = CUR < n - 1 ? (P - RANKS[CUR][1]) / (RANKS[CUR + 1][1] - RANKS[CUR][1]) : 0;
+    var s = '<path d="' + d + '" fill="none" stroke="var(--line)" stroke-width="10" stroke-linecap="round"/><path id="done" d="' + d + '" fill="none" stroke="var(--green)" stroke-width="10" stroke-linecap="round"/>';
+    for (i = 0; i < n; i++) {
+      var p = pos[i];
+      s += '<g transform="translate(' + (p.x - B / 2) + ' ' + (p.y - B / 2) + ')" opacity="' + (i > CUR ? .45 : 1) + '">' + R.badge(i, B, i === CUR) + '</g>' +
+        // בטלפון: השם בצד של התג (הקו יורד למטה); במחשב: מתחת
+        (v ? '<text x="' + (p.x + (i % 2 ? -1 : 1) * B * .62) + '" y="' + (p.y - 2) + '" text-anchor="' + (i % 2 ? 'start' : 'end') + '" font-size="16" font-weight="800" fill="var(--ink)">' + RANKS[i][0] + '</text>' +
+          '<text x="' + (p.x + (i % 2 ? -1 : 1) * B * .62) + '" y="' + (p.y + 17) + '" text-anchor="' + (i % 2 ? 'start' : 'end') + '" font-size="13.5" fill="var(--sub)">' + RANKS[i][1] + ' נקודות</text>'
+        : '<text x="' + p.x + '" y="' + (p.y + B * .6 + 20) + '" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">' + RANKS[i][0] + '</text>' +
+          '<text x="' + p.x + '" y="' + (p.y + B * .6 + 38) + '" text-anchor="middle" font-size="13.5" fill="var(--sub)">' + RANKS[i][1] + ' נקודות</text>');
+    }
+    fig.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '">' + s + '<g id="busg"></g></svg>';
+    // החלק הירוק עד הנקודות שלך: אורך כל קטע בנפרד, כדי שהאוטובוס יעמוד בדיוק במקום
+    var full = fig.querySelector('#done'), L = full.getTotalLength(), at = 0;
+    var seg = document.createElementNS('http://www.w3.org/2000/svg', 'path'), lens = [0];
+    var dd = 'M' + pos[0].x + ' ' + pos[0].y;
+    for (i = 1; i < n; i++) { var a2 = pos[i - 1], b2 = pos[i], m2 = (a2.y + b2.y) / 2, mx2 = (a2.x + b2.x) / 2; dd += v ? ' C' + a2.x + ' ' + m2 + ' ' + b2.x + ' ' + m2 + ' ' + b2.x + ' ' + b2.y : ' C' + mx2 + ' ' + a2.y + ' ' + mx2 + ' ' + b2.y + ' ' + b2.x + ' ' + b2.y; seg.setAttribute('d', dd); lens.push(seg.getTotalLength()); }
+    at = CUR < n - 1 ? lens[CUR] + (lens[CUR + 1] - lens[CUR]) * f : L;
+    full.setAttribute('stroke-dasharray', at + ' ' + L);
+    var q = full.getPointAtLength(at);
+    fig.querySelector('#busg').innerHTML = '<g class="kbr-an kbr-bob"><circle cx="' + q.x + '" cy="' + q.y + '" r="22" fill="#13201b" stroke="#fff" stroke-width="3"/>' + R.icon('bus', q.x - 12, q.y - 12, 24) + '</g>';
+  }
+
+  function render() {
+    R = window.KBRanks; S = R.state(); P = R.points(); CUR = R.rankOf(P);
+    var RANKS = R.RANKS, nx = CUR < RANKS.length - 1;
+    R.css();
+    document.getElementById('curBadge').innerHTML = R.badge(CUR, 76, true);
+    document.getElementById('ptsN').innerHTML = P + ' <small>נקודות</small>';
+    document.getElementById('ptsNx').textContent = RANKS[CUR][0] + (nx ? ' · עוד ' + (RANKS[CUR + 1][1] - P) + ' ל' + RANKS[CUR + 1][0] : ' · הדרגה הגבוהה ביותר');
+    fig.setAttribute('aria-label', 'מסלול הדרגות: ' + RANKS.map(function (r) { return r[0]; }).join(', ') + '. הדרגה שלך: ' + RANKS[CUR][0] + ', ' + P + ' נקודות');
+    draw();
+
+    var wt = R.weekTool(), wdone = S.wk && S.wk[R.weekId()];
+    document.getElementById('week').innerHTML = R.micon({ 5: 'flag-1', 6: '#1d4db5' }, !!wdone) +
+      '<div><b>הכלי של השבוע: ' + esc(wt[1]) + '</b><span>' + (wdone ? '✓ בוצע · 20 נקודות. משימה חדשה ביום ראשון.' : '20 נקודות · מתחלפת בכל יום ראשון. <a href="' + TOOL_URL[wt[0]] + '">לפתוח את הכלי</a>') + '</span></div>';
+
+    var mp = 0; R.MISSIONS.forEach(function (m) { if (S.done[m[0]]) mp += m[4]; });
+    var rows = [['משימות', mp], ['כלים שניסית', Object.keys(S.tools).length * 10], ['ימים באתר', S.days.length], ['משימות השבוע', Object.keys(S.wk || {}).length * 20]];
+    document.getElementById('sum').innerHTML = rows.map(function (r) { return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '<dt style="color:var(--ink);font-weight:700">ביחד</dt><dd>' + P + '</dd>';
+
+    document.getElementById('tools').innerHTML = R.TOOLS.map(function (t) { return '<a href="' + TOOL_URL[t[0]] + '" class="' + (S.tools[t[0]] ? 'on' : '') + '">' + esc(t[1]) + '</a>'; }).join('');
+
+    var groups = [], by = {};
+    R.MISSIONS.forEach(function (m) { if (m[0] === 'hanukkah' && !S.done.hanukkah && !R.hanukkahSoon()) return; if (!by[m[1]]) { by[m[1]] = []; groups.push(m[1]); } by[m[1]].push(m); });
+    document.getElementById('missions').innerHTML = groups.map(function (gname) {
+      var ms = by[gname], got = ms.filter(function (m) { return S.done[m[0]]; }).length;
+      return '<div class="grp"><span>' + esc(gname) + '</span><span>' + got + ' / ' + ms.length + '</span></div><div class="ms">' + ms.map(function (m) {
+        var d = !!S.done[m[0]], pr = !d && R.prog(m);
+        return '<div class="m ' + (d ? 'done' : 'todo') + '">' + R.micon(m, d) + '<div><b>' + esc(m[2]) + '</b><span>' + esc(m[3]) + (pr ? ' · ' + pr[0] + '/' + pr[1] : '') + '</span>' +
+          (pr && pr[0] ? '<span class="bar"><i style="width:' + Math.round(100 * pr[0] / pr[1]) + '%"></i></span>' : '') + '</div><span class="p">' + (d ? '✓ ' : '') + m[4] + '</span></div>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+
+  var rb = document.getElementById('reset');
+  rb.addEventListener('click', function () {
+    if (!rb.classList.contains('sure')) { rb.classList.add('sure'); rb.textContent = 'בטוח? כל הנקודות יימחקו — ללחוץ שוב'; setTimeout(function () { rb.classList.remove('sure'); rb.textContent = 'לאפס את ההתקדמות'; }, 5000); return; }
+    window.KBRanks.reset(); location.reload();
+  });
+
+  function boot() { render(); if (window.ResizeObserver) new ResizeObserver(function () { if (R) draw(); }).observe(fig); window.addEventListener('storage', function (e) { if (e.key === 'kb.ranks') location.reload(); }); }
+  var s = document.createElement('script'); s.src = '../ranks.js?v=20261202'; s.onload = boot; document.head.appendChild(s);
+})();
+</script>
+<script src="../a11y.js?v=20261119" defer></script>
+</body>
+</html>

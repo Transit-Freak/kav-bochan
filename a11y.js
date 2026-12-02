@@ -404,7 +404,16 @@
     p.innerHTML = '© 2026 שלמה הרטמן · נבנה בעזרת בינה מלאכותית לפי הנחיותיו · מותר לצטט ולקשר בציון המקור · <a href="' + base + 'terms.html#copyright">זכויות יוצרים ותנאי שימוש</a>';
     document.body.appendChild(p);
   }
-  function start() { build(); copyright(); }
+  // דרגות ומשימות (שלמה 02.12) — מנוע קטן לכל האתר, נטען אחרי שהדף מוכן. הכל נשמר רק בדפדפן.
+  function ranks() {
+    if (window.KBRanks || document.querySelector('script[src*="ranks.js"]')) return;
+    var me = document.querySelector('script[src*="a11y.js"]');
+    var base = me ? me.getAttribute("src").replace(/a11y\.js.*$/, "") : "/";
+    var s = document.createElement("script");
+    s.src = base + "ranks.js?v=20261202"; s.async = true;
+    document.head.appendChild(s);
+  }
+  function start() { build(); copyright(); setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(ranks, { timeout: 3000 }); else ranks(); }, 800); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();

@@ -417,6 +417,7 @@
     // בחירת תאריכים: תאריך (בלוח / לא), "נפרד", הצעה, וביטול
     var dd = ev.target.closest('[data-bdd],[data-bds],[data-bsg],[data-bdw],#bdreset');
     if (dd) {
+      if (dd.hasAttribute('data-bdd') && dd.querySelector('small') && window.KBRanks) KBRanks.hit('lc-hol');   // תאריך של חג (ranks.js)
       if (dd.id === 'bdreset') A.edits.bdays = undefined;
       else if (dd.hasAttribute('data-bdw')) {
         // "כל השבוע": כל שאר התאריכים בחוץ (נפרד נשאר רק בשבוע הזה); לחיצה נוספת — בלי בחירה

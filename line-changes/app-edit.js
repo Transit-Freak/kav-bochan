@@ -520,6 +520,7 @@
       var D0 = A.dims(), box = { id: 'b' + Date.now().toString(36), x: 80, y: Math.round(D0.h * 0.72), w: Math.min(520, D0.w - 160), text: 'טקסט חדש' };
       (A.edits.boxes[bxk(sid)] = A.edits.boxes[bxk(sid)] || []).push(box);
       A.saveEdits();
+      if (window.KBRanks) KBRanks.hit('lc-box');
       var el = LCEdit.boxEl(box);
       A.frameOf(sid).querySelector('.slide').appendChild(el);
       var t = el.querySelector('.tbox-t'); t.setAttribute('contenteditable', 'true'); t.focus(); selectAll(t);
@@ -566,6 +567,7 @@
     var s = ev.target.closest('[data-ff]'); if (!s || !curEl) return;
     var el = curEl, k = ffKey(el), v = s.value, css = A.fontOf(v);
     if (k == null) return;
+    if (v && window.KBRanks) KBRanks.hit('lc-font');
     if (k === '') { var b = boxOf(el); if (b) { if (v) b.ff = v; else delete b.ff; } el.closest('.tbox').style.fontFamily = css; A.saveEdits(); return; }
     A.edits.ff = A.edits.ff || {};
     if (v) A.edits.ff[k] = v; else delete A.edits.ff[k];
