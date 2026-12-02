@@ -47,11 +47,14 @@
   var bar = document.createElement('div');
   bar.id = 'etb'; bar.className = 'etb noprint'; bar.hidden = true;
   bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'סרגל העריכה');
+  // גופנים (חינמיים, עברית ואנגלית — Google Fonts, נטענים ב-index.html): '' — לפי העיצוב
+  var FONTS = [['', 'רגיל'], ['Heebo', 'Heebo'], ['Assistant', 'Assistant'], ['Rubik', 'Rubik'], ['Secular One', 'Secular One'], ['Varela Round', 'Varela Round'], ['Frank Ruhl Libre', 'Frank Ruhl Libre'], ['David Libre', 'David Libre']];
   var EG = function (lbl, html) { return '<div class="eg"><div class="egb">' + html + '</div><span class="egl">' + lbl + '</span></div>'; };
   bar.innerHTML =
     EG('טקסט', '<button type="button" data-t="al-r" class="bal" title="יישור לימין" aria-label="יישור לימין">⇥ ימין</button><button type="button" data-t="al-c" class="bal" title="יישור למרכז" aria-label="יישור למרכז">↔ מרכז</button><button type="button" data-t="al-l" class="bal" title="יישור לשמאל" aria-label="יישור לשמאל">⇤ שמאל</button>' +
       // הכותרת וכותרות העמודות (כמו בוורד, שמואל 22.11): יישור, "רק בעמוד הראשון", רקע וצבע טקסט
       '<button type="button" data-t="hal-r" class="bhd hal">⇥ ימין</button><button type="button" data-t="hal-c" class="bhd hal">↔ מרכז</button><button type="button" data-t="hal-l" class="bhd hal">⇤ שמאל</button>' +
+      '<label class="bclrb bff">גופן <select data-ff>' + FONTS.map(function (f) { return '<option value="' + f[0] + '"' + (f[0] ? ' style="font-family:\'' + f[0] + '\'"' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></label>' +
       '<button type="button" data-t="fsdn" class="bfs" title="הקטנת הכתב" aria-label="הקטנת הכתב">A−</button><button type="button" data-t="fsup" class="bfs" title="הגדלת הכתב" aria-label="הגדלת הכתב">A+</button>' +
       '<button type="button" data-t="cellclr" class="rowdel">ריקון התא</button><button type="button" data-t="reset">↺ שחזור</button>') +
     EG('שורה', '<button type="button" data-t="add">+ שורה אחרי</button><button type="button" data-t="rowadd">+ שורה מתחת</button>' +
@@ -73,7 +76,7 @@
     if (hd) bar.querySelectorAll('.bal').forEach(function (b) { b.hidden = true; });
   }
   function barIdle() {
-    bar.querySelectorAll('.bfs,.bhd,.brow,.bcell').forEach(function (x) { x.hidden = true; });
+    bar.querySelectorAll('.bfs,.bff,.bhd,.brow,.bcell').forEach(function (x) { x.hidden = true; });
     barFix(true);
     bar.querySelector('[data-t="del"]').textContent = 'מחיקה';
   }
@@ -85,6 +88,10 @@
     var r = el.getBoundingClientRect(), isBox = el.classList.contains('tbox-t'), isBd = el.classList.contains('bdt'), isRow = el.tagName === 'TR';
     bar.querySelector('[data-t="add"]').hidden = isBox || isBd || isRow;
     bar.querySelectorAll('.bfs').forEach(function (b) { b.hidden = !isBox; });   // גודל הכתב — בתיבת טקסט
+    // גופן — לטקסט שסומן (לא לשורה שלמה)
+    var fk = ffKey(el), ffs = bar.querySelector('.bff');
+    ffs.hidden = isRow || fk == null;
+    if (!ffs.hidden) ffs.querySelector('select').value = ffNow(el, fk) || '';
     // הקרדיט בלוח — אפשר לשנות, לא למחוק (מורידים אותו רק ב"להוסיף קרדיט")
     bar.querySelector('[data-t="del"]').hidden = isRow || (isBd && el.getAttribute('data-bk') === 'credit');
     bar.querySelector('[data-t="rowadd"]').hidden = !bdSel || !!bdSel.band;
@@ -505,6 +512,30 @@
       A.saveEdits();
     }
     document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+  });
+  /* הגופן של מה שסומן: תיבת טקסט — בתיבה (b.ff); טקסט בלוח — 'b:' + המפתח שלו; טקסט בשקף — 'e:' + המזהה שלו */
+  function ffKey(el) {
+    if (!el || el.tagName === 'TR') return null;
+    if (el.classList.contains('tbox-t')) return '';
+    if (el.hasAttribute('data-bk')) return 'b:' + el.getAttribute('data-bk');
+    if (el.hasAttribute('data-eid')) return 'e:' + el.getAttribute('data-eid');
+    return null;
+  }
+  function boxOf(el) { var sid = sidOf(el), id = el.getAttribute('data-boxt'); return (A.edits.boxes[bxk(sid)] || []).filter(function (b) { return b.id === id; })[0]; }
+  function ffNow(el, k) { if (k === '') { var b = boxOf(el); return b && b.ff; } return (A.edits.ff || {})[k]; }
+  bar.addEventListener('change', function (ev) {
+    var s = ev.target.closest('[data-ff]'); if (!s || !curEl) return;
+    var el = curEl, k = ffKey(el), v = s.value, css = A.fontOf(v);
+    if (k == null) return;
+    if (k === '') { var b = boxOf(el); if (b) { if (v) b.ff = v; else delete b.ff; } el.closest('.tbox').style.fontFamily = css; A.saveEdits(); return; }
+    A.edits.ff = A.edits.ff || {};
+    if (v) A.edits.ff[k] = v; else delete A.edits.ff[k];
+    // אותו טקסט בכל העמודים (הכותרת חוזרת בכל עמוד של הלוח)
+    var at = k.charAt(0) === 'b' ? 'data-bk' : 'data-eid';
+    A.$('deck').querySelectorAll('[' + at + '="' + CSS.escape(k.slice(2)) + '"]').forEach(function (x) { x.style.fontFamily = css; });
+    A.saveEdits();
+    if (k.charAt(0) === 'b') { if (el.classList.contains('bdt')) el.removeAttribute('data-o'); keepScroll(function () { A.render(A.curPages); }); }   // הלוח — העמודים נמדדים מחדש
+    else LCEdit.fit(el.closest('.sframe'));
   });
   // שינוי גודל של תיבת טקסט (הפינה התחתונה): הרוחב והגובה, והטקסט נשבר לפי הרוחב החדש
   A.$('deck').addEventListener('pointerdown', function (ev) {
