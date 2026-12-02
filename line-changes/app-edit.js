@@ -67,9 +67,25 @@
       '<label class="bclrb bhd">ערכת צבעים <select data-c="preset"><option value="">—</option><option value="dflt">לפי העיצוב</option><option value="blue">כחול</option><option value="green">ירוק</option><option value="gray">אפור</option><option value="yellow">צהוב</option></select></label>' +
       '<label class="bclrb bhd">רקע השעות <input type="color" data-c="call"></label><label class="bclrb bhd">טקסט השעות <input type="color" data-c="cfall"></label>') +
     EG('מחיקה', '<button type="button" data-t="del" class="dang">מחיקה</button><button type="button" data-t="rowdel" class="dang" title="מוחק רק את הכיוון הזה">מחיקת השורה</button><button type="button" data-t="linedel" class="dang" title="מוחק את הקו מכל הלוח">מחיקת הקו</button>');
+  /* קומפקטי (שלמה 02.12: "התפריט גדול מדי ותופס חצי מסך"): שורה אחת, רק סמלים — השם מופיע כשעוברים עם העכבר (title)
+     ולקוראי מסך (aria-label). טקסט שהקוד שם בכפתור (למשל "מחיקת התיבה") — עובר ל-title, והסמל נשאר */
+  var ICON = { 'al-r': '⇥', 'al-c': '↔', 'al-l': '⇤', 'hal-r': '⇥', 'hal-c': '↔', 'hal-l': '⇤', fsdn: 'A−', fsup: 'A+', cellclr: '⌫', reset: '↺',
+    add: '＋', rowadd: '⊕', mvup: '↑', mvdn: '↓', pgbrk: '⤓', h1st: '①', bgx: '⊘', del: '✕', rowdel: '⊖', linedel: '⊗' };
+  function iconize() {
+    bar.querySelectorAll('button[data-t]').forEach(function (b) {
+      var ic = ICON[b.getAttribute('data-t')]; if (!ic) return;
+      var tx = b.textContent.replace(/^[⇥↔⇤⌫↺＋+⊕↑↓⤓①⊘✕⊖⊗\s]+/, '').trim();
+      if (b.textContent !== ic) { if (tx) { b.title = tx; b.setAttribute('aria-label', tx); } b.textContent = ic; }
+    });
+    bar.querySelectorAll('.bclrb').forEach(function (l) {
+      var tx = ''; Array.prototype.slice.call(l.childNodes).forEach(function (n) { if (n.nodeType === 3 && n.textContent.trim()) { tx += n.textContent.trim(); l.removeChild(n); } });
+      if (tx) { l.title = tx; var c = l.querySelector('input,select'); if (c) c.setAttribute('aria-label', tx); }
+    });
+  }
   var CORE = ['al-r', 'al-c', 'al-l', 'cellclr', 'reset', 'add', 'rowadd', 'mvup', 'mvdn', 'pgbrk', 'del', 'rowdel', 'linedel'];
   /* אחרי שנקבע מה מוצג: הכפתורים הקבועים — אפורים במקום להיעלם; קבוצה בלי שום דבר פעיל או מוצג — עדיין מוצגת (הכותרת שלה) */
   function barFix(none) {
+    iconize();
     CORE.forEach(function (t) { var b = bar.querySelector('[data-t="' + t + '"]'); if (!b) return; var off = none || b.hidden; b.hidden = false; b.disabled = off; });
     // יישור לכותרת — במקום היישור של התא (אותו מקום בסרגל)
     var hd = bar.querySelector('[data-t="hal-r"]') && !bar.querySelector('[data-t="hal-r"]').hidden;
@@ -77,8 +93,8 @@
   }
   function barIdle() {
     bar.querySelectorAll('.bfs,.bff,.bhd,.brow,.bcell').forEach(function (x) { x.hidden = true; });
-    barFix(true);
     bar.querySelector('[data-t="del"]').textContent = 'מחיקה';
+    barFix(true);
   }
   // מעל המצגת (לא צף מעל הטבלה); עד שהדף נבנה — בגוף הדף
   (function () { var dk = A.$('deck'); if (dk && dk.parentElement) dk.parentElement.insertBefore(bar, dk); else document.body.appendChild(bar); })();

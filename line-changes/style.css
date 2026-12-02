@@ -655,3 +655,13 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .etb .bclrb input{border:1px solid var(--line)}
 .etb .bclrb select{border:1px solid var(--line)}
 @media (max-width:700px){.etb{top:56px;border-radius:10px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.etb button,.etb .bclrb{font-size:13px;padding:0 7px}}
+/* קומפקטי: שורה אחת, סמלים בלבד, בלי כותרות לקבוצות — מפרידים דקים בין הקבוצות */
+.etb{padding:3px 4px;row-gap:2px;margin:0 0 10px;border-radius:10px}
+.etb .eg{flex-direction:row;padding:0 4px}
+.etb .egl{display:none}
+.etb button,.etb .bclrb{min-height:32px;min-width:32px;padding:0 6px;font-size:17px;line-height:1;justify-content:center}
+.etb button[data-t="fsdn"],.etb button[data-t="fsup"]{font-size:14px;font-weight:800}
+.etb .bclrb{padding:0 3px}
+.etb .bclrb input{width:24px;height:20px}
+.etb .bclrb select{max-width:118px;font-size:13px;padding:2px 3px}
+@media (max-width:700px){.etb button,.etb .bclrb{min-width:36px;min-height:36px}}
