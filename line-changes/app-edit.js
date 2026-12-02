@@ -66,23 +66,37 @@
       // צבעי כל הלוח (במקום הלשונית שבצד, שמואל 22.11): ערכה מוכנה, ורקע וטקסט של כל השעות
       '<label class="bclrb bhd">ערכת צבעים <select data-c="preset"><option value="">—</option><option value="dflt">לפי העיצוב</option><option value="blue">כחול</option><option value="green">ירוק</option><option value="gray">אפור</option><option value="yellow">צהוב</option></select></label>' +
       '<label class="bclrb bhd">רקע השעות <input type="color" data-c="call"></label><label class="bclrb bhd">טקסט השעות <input type="color" data-c="cfall"></label>') +
-    EG('מחיקה', '<button type="button" data-t="del" class="dang">מחיקה</button><button type="button" data-t="rowdel" class="dang" title="מוחק רק את הכיוון הזה">מחיקת השורה</button><button type="button" data-t="linedel" class="dang" title="מוחק את הקו מכל הלוח">מחיקת הקו</button>');
-  /* קומפקטי (שלמה 02.12: "התפריט גדול מדי ותופס חצי מסך"): שורה אחת, רק סמלים — השם מופיע כשעוברים עם העכבר (title)
-     ולקוראי מסך (aria-label). טקסט שהקוד שם בכפתור (למשל "מחיקת התיבה") — עובר ל-title, והסמל נשאר */
-  var ICON = { 'al-r': '⇥', 'al-c': '↔', 'al-l': '⇤', 'hal-r': '⇥', 'hal-c': '↔', 'hal-l': '⇤', fsdn: 'A−', fsup: 'A+', cellclr: '⌫', reset: '↺',
-    add: '＋', rowadd: '⊕', mvup: '↑', mvdn: '↓', pgbrk: '⤓', h1st: '①', bgx: '⊘', del: '✕', rowdel: '⊖', linedel: '⊗' };
+    EG('מחיקה', '<span class="dmw"><button type="button" data-dm class="dang" aria-haspopup="true" aria-expanded="false" title="מחיקה"><span class="bi" aria-hidden="true">✕</span><span class="bw">מחיקה ▾</span></button>' +
+      '<span class="dmenu" hidden><button type="button" data-t="del" class="dang">מחיקה</button><button type="button" data-t="rowdel" class="dang" title="מוחק רק את הכיוון הזה">מחיקת השורה</button><button type="button" data-t="linedel" class="dang" title="מוחק את הקו מכל הלוח">מחיקת הקו</button></span></span>');
+  /* קומפקטי וברור (שלמה 02.12: "התפריט גדול מדי", ו"את שני המלבנים קשה להבין"): שורה אחת — סמל ומילה קצרה; השם המלא
+     ב-title (כשעוברים עם העכבר) וב-aria-label. טקסט שהקוד שם בכפתור (למשל "מחיקת התיבה") — עובר ל-title, והתווית נשארת */
+  var LBL = { 'al-r': ['⇥', ''], 'al-c': ['↔', ''], 'al-l': ['⇤', ''], 'hal-r': ['⇥', ''], 'hal-c': ['↔', ''], 'hal-l': ['⇤', ''], fsdn: ['A−', ''], fsup: ['A+', ''],
+    cellclr: ['⌫', 'ריקון'], reset: ['↺', 'שחזור'], add: ['＋', 'שורה'], rowadd: ['＋', 'שורה'], mvup: ['↑', 'למעלה'], mvdn: ['↓', 'למטה'],
+    pgbrk: ['⤓', 'עמוד חדש'], h1st: ['①', 'עמוד ראשון'], bgx: ['⊘', 'בלי רקע'], del: ['✕', 'הטקסט'], rowdel: ['✕', 'השורה'], linedel: ['✕', 'הקו'] };
+  var CLBL = { rbg: 'רקע שורה', cbg: 'רקע תא', hbg: 'רקע כותרות', hfg: 'טקסט כותרות', call: 'רקע שעות', cfall: 'טקסט שעות', preset: 'ערכת צבעים' };
   function iconize() {
     bar.querySelectorAll('button[data-t]').forEach(function (b) {
-      var ic = ICON[b.getAttribute('data-t')]; if (!ic) return;
-      var tx = b.textContent.replace(/^[⇥↔⇤⌫↺＋+⊕↑↓⤓①⊘✕⊖⊗\s]+/, '').trim();
-      if (b.textContent !== ic) { if (tx) { b.title = tx; b.setAttribute('aria-label', tx); } b.textContent = ic; }
+      var L = LBL[b.getAttribute('data-t')]; if (!L) return;
+      var cur = b.textContent;
+      if (cur !== b._lbl) {   // טקסט חדש מהקוד (או ראשון) — השם המלא ל-title
+        var full = cur.replace(/^[⇥↔⇤⌫↺＋+⊕↑↓⤓①⊘✕\s]+|[\s↑↓]+$/g, '').trim();
+        if (full) { b.title = full; b.setAttribute('aria-label', full); }
+        b.innerHTML = '<span class="bi" aria-hidden="true">' + L[0] + '</span>' + (L[1] ? '<span class="bw" aria-hidden="true">' + L[1] + '</span>' : '');
+        b._lbl = b.textContent;
+      }
     });
     bar.querySelectorAll('.bclrb').forEach(function (l) {
+      if (l._done) return; l._done = 1;
       var tx = ''; Array.prototype.slice.call(l.childNodes).forEach(function (n) { if (n.nodeType === 3 && n.textContent.trim()) { tx += n.textContent.trim(); l.removeChild(n); } });
-      if (tx) { l.title = tx; var c = l.querySelector('input,select'); if (c) c.setAttribute('aria-label', tx); }
+      var c = l.querySelector('input,select'), k = c && (c.getAttribute('data-c') || (c.hasAttribute('data-ff') ? 'ff' : ''));
+      if (tx) { l.title = tx; if (c) c.setAttribute('aria-label', tx); }
+      var w = document.createElement('span'); w.className = 'bw'; w.textContent = k === 'ff' ? 'גופן' : CLBL[k] || tx; l.insertBefore(w, l.firstChild);
     });
+    // מחיקה: כפתור אחד, ותפריט קטן עם מה שאפשר למחוק (הטקסט · השורה · הקו)
+    var dm = bar.querySelector('.dmenu'), any = dm && Array.prototype.some.call(dm.querySelectorAll('button'), function (x) { return !x.hidden && !x.disabled; });
+    var dt = bar.querySelector('[data-dm]'); if (dt) dt.disabled = !any;
   }
-  var CORE = ['al-r', 'al-c', 'al-l', 'cellclr', 'reset', 'add', 'rowadd', 'mvup', 'mvdn', 'pgbrk', 'del', 'rowdel', 'linedel'];
+  var CORE = ['al-r', 'al-c', 'al-l', 'cellclr', 'reset', 'rowadd', 'mvup', 'mvdn', 'pgbrk', 'del', 'rowdel', 'linedel'];
   /* אחרי שנקבע מה מוצג: הכפתורים הקבועים — אפורים במקום להיעלם; קבוצה בלי שום דבר פעיל או מוצג — עדיין מוצגת (הכותרת שלה) */
   function barFix(none) {
     iconize();
@@ -90,9 +104,11 @@
     // יישור לכותרת — במקום היישור של התא (אותו מקום בסרגל)
     var hd = bar.querySelector('[data-t="hal-r"]') && !bar.querySelector('[data-t="hal-r"]').hidden;
     if (hd) bar.querySelectorAll('.bal').forEach(function (b) { b.hidden = true; });
+    if (none) { var dm0 = bar.querySelector('.dmenu'); if (dm0) dm0.hidden = true; }
+    iconize();   // אחרי שנקבע מה כבוי — גם כפתור המחיקה
   }
   function barIdle() {
-    bar.querySelectorAll('.bfs,.bff,.bhd,.brow,.bcell').forEach(function (x) { x.hidden = true; });
+    bar.querySelectorAll('.bfs,.bff,.bhd,.brow,.bcell,[data-t="add"]').forEach(function (x) { x.hidden = true; });   // "+ שורה אחרי" — רק בטקסט בשקף
     bar.querySelector('[data-t="del"]').textContent = 'מחיקה';
     barFix(true);
   }
@@ -428,9 +444,16 @@
     else if (sel) { A.edits.bd.bg = A.edits.bd.bg || {}; var k = c === 'cbg' && sel.cell ? sel.cell[0] : sel.line ? 'l:' + sel.mk : 'r:' + sel.rk; A.edits.bd.bg[k] = v; }
     A.saveEdits(); clearTimeout(inp._t); inp._t = setTimeout(function () { keepScroll(function () { A.render(A.curPages); }); }, 250);
   });
+  // תפריט המחיקה: פתיחה וסגירה; בחירה בו סוגרת אותו
+  bar.addEventListener('click', function (ev) {
+    var t = ev.target.closest('[data-dm]'), m = bar.querySelector('.dmenu');
+    if (t) { ev.stopImmediatePropagation(); m.hidden = !m.hidden; t.setAttribute('aria-expanded', m.hidden ? 'false' : 'true'); return; }
+    if (ev.target.closest('.dmenu button')) { m.hidden = true; bar.querySelector('[data-dm]').setAttribute('aria-expanded', 'false'); }
+  }, true);
   bar.addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b || !curEl) return;
     var t = b.getAttribute('data-t'), el = curEl, sid = sidOf(el);
+    if (!t) return;   // כפתור בלי פעולה (למשל פתיחת תפריט המחיקה) — לא נוגעים בטקסט
     if (t === 'rowdel' || t === 'linedel') { if (el.classList.contains('bdt')) el.removeAttribute('data-o'); bdDelSel(t === 'linedel'); return; }
     if (t === 'rowadd') { if (el.classList.contains('bdt')) el.removeAttribute('data-o'); bdAddRow(); return; }
     if (/^al-[rcl]$/.test(t)) {   // יישור התא: לחיצה על היישור שכבר נבחר — חזרה לברירת המחדל

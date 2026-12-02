@@ -665,3 +665,14 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .etb .bclrb input{width:24px;height:20px}
 .etb .bclrb select{max-width:118px;font-size:13px;padding:2px 3px}
 @media (max-width:700px){.etb button,.etb .bclrb{min-width:36px;min-height:36px}}
+/* סמל ומילה קצרה בכל כפתור; תפריט המחיקה */
+.etb button,.etb .bclrb{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700}
+.etb .bi{font-size:16px;line-height:1}
+.etb .bw{font-size:12.5px;font-weight:700}
+.etb .bclrb .bw{order:-1}
+.etb .dmw{position:relative;display:inline-flex}
+.etb .dmenu{position:absolute;top:calc(100% + 4px);inset-inline-end:0;z-index:5;display:flex;flex-direction:column;align-items:stretch;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:4px;min-width:150px}
+.etb .dmenu[hidden]{display:none}
+.etb .dmenu button{justify-content:flex-start;width:100%}
+.etb .dmenu button[hidden]{display:none}
+@media (max-width:700px){.etb{overflow:visible}.etb .dmenu{position:fixed;top:auto;inset-inline-end:8px}}
