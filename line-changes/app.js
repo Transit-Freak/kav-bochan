@@ -639,6 +639,18 @@
     delete o.nf; delete o.raw; delete o.rawD;
     return o;
   }
+  /* גופן למה שסומן (שלמה 02.12 — "כמה סוגים של גופנים, על מה שמסמנים"): edits.ff — {'b:<מפתח בלוח>' | 'e:<מזהה טקסט>': גופן};
+     תיבת טקסט — ff בתיבה עצמה (editor.js) */
+  function fontOf(f) { return f ? "'" + f + "', Heebo, Assistant, sans-serif" : ''; }
+  function fontsOn(frame) {
+    if (!frame || !edits.ff) return;
+    var ks = Object.keys(edits.ff); if (!ks.length) return;
+    frame.querySelectorAll('[data-bk],[data-eid]').forEach(function (el) {
+      var k = el.hasAttribute('data-bk') ? 'b:' + el.getAttribute('data-bk') : 'e:' + el.getAttribute('data-eid');
+      if (edits.ff[k]) el.style.fontFamily = fontOf(edits.ff[k]);
+    });
+  }
+  A.fontOf = fontOf;
   function ttPick(mk) {
     return ttShard(mk).then(function (sh) {
       var e = sh && sh.lines[mk]; if (!e) return null;
@@ -1122,7 +1134,7 @@
   var editMode = false;
   function normEdits(e) {
     e = e && typeof e === 'object' ? e : {};
-    e.t = e.t || {}; e.add = e.add || {}; e.boxes = e.boxes || {}; e.xslides = e.xslides || []; e.off = e.off || {}; e.modes = e.modes || {}; e.hide = e.hide || {}; e.imgs = e.imgs || {}; e.inset = e.inset || {};
+    e.ff = e.ff || {}; e.t = e.t || {}; e.add = e.add || {}; e.boxes = e.boxes || {}; e.xslides = e.xslides || []; e.off = e.off || {}; e.modes = e.modes || {}; e.hide = e.hide || {}; e.imgs = e.imgs || {}; e.inset = e.inset || {};
     // "טבלה לפי יעד": טקסט שנערך בלוח, שורות וקווים שהוסרו (ראו bdT ב-deck.js)
     e.mv = e.mv && typeof e.mv === 'object' ? e.mv : {};   // התצוגה של כל מפה (מרכז וזום), לפי שקף — מהזזה והגדלה במצב עריכה
     e.bd = e.bd && typeof e.bd === 'object' ? e.bd : {}; e.bd.t = e.bd.t || {}; e.bd.offR = e.bd.offR || {}; e.bd.offL = e.bd.offL || {}; e.bd.al = e.bd.al || {};
@@ -1295,7 +1307,7 @@
       return '<label><input type="checkbox" value="' + E(s.id) + '"' + (edits.off[s.id] ? '' : ' checked') + '><span>' + E(s.label) + '</span></label>';
     }).join('');
     scale();
-    slides.forEach(function (s) { LCEdit.apply(frameOf(s.id), s.id, edits, blangOf()); drawImgs(s.id); });
+    slides.forEach(function (s) { LCEdit.apply(frameOf(s.id), s.id, edits, blangOf()); fontsOn(frameOf(s.id)); drawImgs(s.id); });
     if (editMode) $('deck').querySelectorAll('.bdt').forEach(function (el) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); });
     // המפות שכבר על המסך (או קרוב אליו) — מיד, כמו קודם; השאר — כשמגיעים אליהן
     var vh = window.innerHeight || 800, now = [];

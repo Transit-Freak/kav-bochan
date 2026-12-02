@@ -124,6 +124,7 @@ var LCEdit = (function () {
     // גודל התיבה והכתב (ועד הר יונה, 01.12 — "כמו ב-Word"): h — גובה מינימלי (הטקסט נשבר לפי הרוחב), fs — גודל הכתב
     if (b.h) d.style.minHeight = b.h + 'px';
     if (b.fs) d.style.fontSize = b.fs + 'px';
+    if (b.ff) d.style.fontFamily = "'" + b.ff + "', Heebo, Assistant, sans-serif";   // גופן שנבחר בסרגל
     d.innerHTML = '<span class="tbox-h noprint" aria-label="גרירה" title="גרירה">⠿</span><div class="tbox-t" data-boxt="' + b.id + '"></div>' +
       '<span class="tbox-r noprint" aria-label="שינוי גודל" title="שינוי גודל"></span>';
     d.querySelector('.tbox-t').innerText = b.text;
