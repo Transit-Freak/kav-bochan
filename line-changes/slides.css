@@ -247,6 +247,10 @@
 .tbox-r{position:absolute;bottom:-16px;right:-16px;width:32px;height:32px;border-radius:50%;background:#1f5fd1;border:3px solid #fff;cursor:nwse-resize;display:none;touch-action:none;transform:scale(var(--ik,1))}
 .tbox-r::after{content:'';position:absolute;inset:8px;border-right:3px solid #fff;border-bottom:3px solid #fff}
 .editing .tbox-r{display:block}
+/* התאריך בתוך התא (בחירת תאריכים, "התאריך בתוך התא"): "ב-5.12" — בצפוף בתחילת השורה, ברגיל בשורה משלו */
+.s-bd .t.dlb{color:#1f5fd1;font-weight:800}
+.s-bd .t.dlbl{display:block;width:100%;margin-top:4px}
+.s-bd .t.dlbl:first-child{margin-top:0}
 
 
 /* ---- תמונה על שקף: מיקום וגודל באחוזים מהשקף; הידיות רק במצב עריכה ---- */

@@ -207,6 +207,9 @@
     A.$('bsug').innerHTML = bsug.map(function (g, i) { return '<button type="button" data-bsg="' + i + '"><b>הצעה:</b>' + A.E(g.txt) + '</button>'; }).join('');
     A.$('bdgw').hidden = !ds.length;
     A.$('bdreset').hidden = !any;
+    // אותו יום בשבוע עם לו"ז שונה (שמואל 02.12): עמודה לכל תאריך (ברירת המחדל) או התאריך בתוך התא — רק כשיש בחירת תאריכים
+    A.$('bsamew').hidden = !any || !ds.length;
+    A.$('bsameseg').querySelectorAll('[data-bsame]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-bsame') === (A.edits.bsame === 'cell' ? 'cell' : 'col') ? 'true' : 'false'); });
     if (!ds.length) return;
     // השבועות (ראשון–שבת): התאריכים שיש להם לו"ז; "כל השבוע" לחוץ — כל התאריכים בשבוע בלוח וכל השאר בחוץ
     bdAll = ds.filter(function (x) { return !x.na; }).map(function (x) { return x.iso; });
@@ -431,7 +434,7 @@
       else { var g = bsug[+dd.getAttribute('data-bsg')]; if (!g) return; g.off.forEach(function (x) { setDay('off', x, true); setDay('sep', x, false); }); g.sep.forEach(function (x) { setDay('sep', x, true); setDay('off', x, false); }); }
       saveEdits(); A.keepScroll(function () { A.render(A.curPages); }); return;
     }
-    var bo = ev.target.closest('[data-bpg],[data-bdn],[data-bsp],[data-bor],[data-bsub],[data-bst],[data-btal],[data-bt1],[data-bclr],[data-bopn],[data-bend],[data-bx2],[data-bltr],[data-bwk],[data-nfs]');
+    var bo = ev.target.closest('[data-bpg],[data-bdn],[data-bsp],[data-bor],[data-bsub],[data-bst],[data-btal],[data-bt1],[data-bclr],[data-bopn],[data-bend],[data-bx2],[data-bltr],[data-bwk],[data-nfs],[data-bsame]');
     if (bo) {
       if (bo.hasAttribute('data-bor')) {
         var nb = bo.getAttribute('data-bor');
@@ -451,6 +454,7 @@
       else if (bo.hasAttribute('data-bend')) A.edits.bend = bo.getAttribute('data-bend') === '0' ? false : undefined;
       else if (bo.hasAttribute('data-bx2')) A.edits.bx2 = bo.getAttribute('data-bx2') === '0' ? false : undefined;
       else if (bo.hasAttribute('data-bwk')) { var wv = bo.getAttribute('data-bwk'); A.edits.bwk = wv === 'new' || wv === 'both' ? wv : undefined; }
+      else if (bo.hasAttribute('data-bsame')) A.edits.bsame = bo.getAttribute('data-bsame') === 'cell' ? 'cell' : undefined;
       else if (bo.hasAttribute('data-nfs')) A.edits.nfsrc = bo.getAttribute('data-nfs') === 'gtfs' ? 'gtfs' : undefined;
       else if (bo.hasAttribute('data-bltr')) A.edits.bltr = bo.getAttribute('data-bltr') === '1' || undefined;
       else A.edits.bsplit = bo.getAttribute('data-bsp') === 'no' ? false : undefined;
