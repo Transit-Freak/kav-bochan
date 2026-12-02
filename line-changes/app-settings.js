@@ -553,7 +553,7 @@
     A.$('deck').querySelectorAll('.ibox').forEach(function (el) { if (on) el.setAttribute('tabindex', '0'); else el.removeAttribute('tabindex'); });
     A.$('deck').querySelectorAll('.sitem.off').forEach(function (it) { it.hidden = !on; });
     A.maps.forEach(function (m) { A.mapEdit(m, on); });
-    if (!on) A.hideBar();
+    A.hideBar();   // במצב עריכה — סרגל העריכה מעל המצגת (הכל אפור עד שבוחרים משהו)
     A.bdColUi();
   }
   ['editbtn', 'editbtn2'].forEach(function (id) {

@@ -638,3 +638,20 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .prefbar span{flex:1;min-width:200px}
 .prefbar .btn,.prefbar .btn2{width:auto;min-height:44px;font-size:15px;padding:0 16px}
 @media (max-width:560px){.prefbar{padding:6px 12px;gap:6px 10px}.prefbar span,.prefbar a{display:none}.prefbar .btn{min-height:40px;font-size:14px}}
+
+/* ---- סרגל העריכה: קבוע מעל המצגת, בקבוצות כמו ב-Word (שלמה 02.12) — במקום הסרגל השחור שצף מעל הטבלה ---- */
+.etb{position:sticky;top:64px;left:auto!important;right:auto!important;z-index:640;display:flex;flex-wrap:nowrap;align-items:stretch;gap:0;max-width:none;
+  background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px 4px;margin:0 0 12px;flex-wrap:wrap;row-gap:6px}
+.etb .eg{display:flex;flex-direction:column;align-items:center;padding:0 6px;border-inline-start:1px solid var(--line);flex:none}
+.etb .eg:first-child{border-inline-start:0}
+.etb .egb{display:flex;align-items:center;gap:2px;flex-wrap:nowrap}
+.etb .egl{font-size:11.5px;color:var(--sub);margin-top:3px;font-weight:700}
+.etb button,.etb .bclrb{min-height:34px;color:var(--fg);background:transparent;font-weight:700;font-size:13.5px;padding:0 9px;border-radius:8px;white-space:nowrap}
+.etb button:hover:not(:disabled),.etb .bclrb:hover{background:var(--card2)}
+.etb button:disabled{color:var(--sub);opacity:.45;cursor:default}
+.etb button[aria-pressed="true"],.etb button[aria-pressed="true"].hal{background:color-mix(in srgb,#1f5fd1 14%,transparent);color:#1f5fd1}
+.etb button.dang:not(:disabled){color:#b42318}
+.etb button.rowdel,.etb button[data-t="rowadd"]{color:inherit}
+.etb .bclrb input{border:1px solid var(--line)}
+.etb .bclrb select{border:1px solid var(--line)}
+@media (max-width:700px){.etb{top:56px;border-radius:10px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.etb button,.etb .bclrb{font-size:13px;padding:0 7px}}

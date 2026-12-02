@@ -42,23 +42,43 @@
     m.classList.toggle('mkoff', !!A.edits.hide[id]);
     A.saveEdits();
   });
-  // סרגל קטן ליד הטקסט שעורכים
+  // סרגל העריכה (שלמה 02.12 — "כמו ב-Word, כרגע זה מסובך ומסתיר חצי מסך"): סרגל קבוע מעל המצגת, בקבוצות. מה שלא שייך למה
+  // שנבחר — אפור (CORE); מה ששייך רק לכותרת, לשורה או לתיבה — מופיע רק כשהיא נבחרה
   var bar = document.createElement('div');
   bar.id = 'etb'; bar.className = 'etb noprint'; bar.hidden = true;
-  bar.innerHTML = '<button type="button" data-t="fsdn" class="bfs" title="הקטנת הכתב" aria-label="הקטנת הכתב">A−</button><button type="button" data-t="fsup" class="bfs" title="הגדלת הכתב" aria-label="הגדלת הכתב">A+</button>' +
-    '<button type="button" data-t="del">מחיקה</button><button type="button" data-t="add">+ שורה אחרי</button><button type="button" data-t="reset">שחזור</button>' +
-    '<button type="button" data-t="mvup" class="mvb">העברה למעלה ↑</button><button type="button" data-t="mvdn" class="mvb">העברה למטה ↓</button>' +
-    '<button type="button" data-t="al-r" class="bal" title="יישור לימין" aria-label="יישור לימין">⇥ ימין</button><button type="button" data-t="al-c" class="bal" title="יישור למרכז" aria-label="יישור למרכז">↔ מרכז</button><button type="button" data-t="al-l" class="bal" title="יישור לשמאל" aria-label="יישור לשמאל">⇤ שמאל</button><button type="button" data-t="cellclr" class="rowdel">ריקון התא</button><button type="button" data-t="rowadd" class="rowdel">הוספת שורה מתחת</button><button type="button" data-t="pgbrk" class="rowdel" title="מכאן הלוח ממשיך בעמוד חדש">מעבר לעמוד הבא</button>' +
-    // הכותרת וכותרות העמודות (כמו בוורד, שמואל 22.11): יישור, "רק בעמוד הראשון", רקע וצבע טקסט
-    '<button type="button" data-t="hal-r" class="bhd hal">⇥ ימין</button><button type="button" data-t="hal-c" class="bhd hal">↔ מרכז</button><button type="button" data-t="hal-l" class="bhd hal">⇤ שמאל</button>' +
-    '<button type="button" data-t="h1st" class="bhd" title="הכותרת ושורת &quot;בתוקף&quot; — רק בעמוד הראשון של הלוח">רק בעמוד הראשון</button>' +
-    '<label class="bclrb bhd bth">רקע הכותרות <input type="color" data-c="hbg"></label><label class="bclrb bhd bth">טקסט הכותרות <input type="color" data-c="hfg"></label>' +
-    // צבעי כל הלוח (במקום הלשונית שבצד, שמואל 22.11): ערכה מוכנה, ורקע וטקסט של כל השעות
-    '<label class="bclrb bhd">ערכת צבעים <select data-c="preset"><option value="">—</option><option value="dflt">לפי העיצוב</option><option value="blue">כחול</option><option value="green">ירוק</option><option value="gray">אפור</option><option value="yellow">צהוב</option></select></label>' +
-    '<label class="bclrb bhd">רקע השעות <input type="color" data-c="call"></label><label class="bclrb bhd">טקסט השעות <input type="color" data-c="cfall"></label>' +
-    // שורה ותא בשעות: רקע לשורה, רקע לתא, ובלי רקע
-    '<label class="bclrb brow">רקע לשורה <input type="color" data-c="rbg"></label><label class="bclrb bcell">רקע לתא <input type="color" data-c="cbg"></label><button type="button" data-t="bgx" class="brow">בלי רקע</button><button type="button" data-t="rowdel" class="rowdel" title="מוחק רק את הכיוון הזה">מחיקת השורה</button><button type="button" data-t="linedel" class="rowdel" title="מוחק את הקו מכל הלוח">מחיקת הקו</button>';
-  document.body.appendChild(bar);
+  bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'סרגל העריכה');
+  var EG = function (lbl, html) { return '<div class="eg"><div class="egb">' + html + '</div><span class="egl">' + lbl + '</span></div>'; };
+  bar.innerHTML =
+    EG('טקסט', '<button type="button" data-t="al-r" class="bal" title="יישור לימין" aria-label="יישור לימין">⇥ ימין</button><button type="button" data-t="al-c" class="bal" title="יישור למרכז" aria-label="יישור למרכז">↔ מרכז</button><button type="button" data-t="al-l" class="bal" title="יישור לשמאל" aria-label="יישור לשמאל">⇤ שמאל</button>' +
+      // הכותרת וכותרות העמודות (כמו בוורד, שמואל 22.11): יישור, "רק בעמוד הראשון", רקע וצבע טקסט
+      '<button type="button" data-t="hal-r" class="bhd hal">⇥ ימין</button><button type="button" data-t="hal-c" class="bhd hal">↔ מרכז</button><button type="button" data-t="hal-l" class="bhd hal">⇤ שמאל</button>' +
+      '<button type="button" data-t="fsdn" class="bfs" title="הקטנת הכתב" aria-label="הקטנת הכתב">A−</button><button type="button" data-t="fsup" class="bfs" title="הגדלת הכתב" aria-label="הגדלת הכתב">A+</button>' +
+      '<button type="button" data-t="cellclr" class="rowdel">ריקון התא</button><button type="button" data-t="reset">↺ שחזור</button>') +
+    EG('שורה', '<button type="button" data-t="add">+ שורה אחרי</button><button type="button" data-t="rowadd">+ שורה מתחת</button>' +
+      '<button type="button" data-t="mvup" class="mvb">↑ למעלה</button><button type="button" data-t="mvdn" class="mvb">↓ למטה</button>' +
+      '<button type="button" data-t="pgbrk" title="מכאן הלוח ממשיך בעמוד חדש">מעבר לעמוד הבא</button>' +
+      '<button type="button" data-t="h1st" class="bhd" title="הכותרת ושורת &quot;בתוקף&quot; — רק בעמוד הראשון של הלוח">רק בעמוד הראשון</button>') +
+    EG('צבע', '<label class="bclrb brow">רקע לשורה <input type="color" data-c="rbg"></label><label class="bclrb bcell">רקע לתא <input type="color" data-c="cbg"></label><button type="button" data-t="bgx" class="brow">בלי רקע</button>' +
+      '<label class="bclrb bhd bth">רקע הכותרות <input type="color" data-c="hbg"></label><label class="bclrb bhd bth">טקסט הכותרות <input type="color" data-c="hfg"></label>' +
+      // צבעי כל הלוח (במקום הלשונית שבצד, שמואל 22.11): ערכה מוכנה, ורקע וטקסט של כל השעות
+      '<label class="bclrb bhd">ערכת צבעים <select data-c="preset"><option value="">—</option><option value="dflt">לפי העיצוב</option><option value="blue">כחול</option><option value="green">ירוק</option><option value="gray">אפור</option><option value="yellow">צהוב</option></select></label>' +
+      '<label class="bclrb bhd">רקע השעות <input type="color" data-c="call"></label><label class="bclrb bhd">טקסט השעות <input type="color" data-c="cfall"></label>') +
+    EG('מחיקה', '<button type="button" data-t="del" class="dang">מחיקה</button><button type="button" data-t="rowdel" class="dang" title="מוחק רק את הכיוון הזה">מחיקת השורה</button><button type="button" data-t="linedel" class="dang" title="מוחק את הקו מכל הלוח">מחיקת הקו</button>');
+  var CORE = ['al-r', 'al-c', 'al-l', 'cellclr', 'reset', 'add', 'rowadd', 'mvup', 'mvdn', 'pgbrk', 'del', 'rowdel', 'linedel'];
+  /* אחרי שנקבע מה מוצג: הכפתורים הקבועים — אפורים במקום להיעלם; קבוצה בלי שום דבר פעיל או מוצג — עדיין מוצגת (הכותרת שלה) */
+  function barFix(none) {
+    CORE.forEach(function (t) { var b = bar.querySelector('[data-t="' + t + '"]'); if (!b) return; var off = none || b.hidden; b.hidden = false; b.disabled = off; });
+    // יישור לכותרת — במקום היישור של התא (אותו מקום בסרגל)
+    var hd = bar.querySelector('[data-t="hal-r"]') && !bar.querySelector('[data-t="hal-r"]').hidden;
+    if (hd) bar.querySelectorAll('.bal').forEach(function (b) { b.hidden = true; });
+  }
+  function barIdle() {
+    bar.querySelectorAll('.bfs,.bhd,.brow,.bcell').forEach(function (x) { x.hidden = true; });
+    barFix(true);
+    bar.querySelector('[data-t="del"]').textContent = 'מחיקה';
+  }
+  // מעל המצגת (לא צף מעל הטבלה); עד שהדף נבנה — בגוף הדף
+  (function () { var dk = A.$('deck'); if (dk && dk.parentElement) dk.parentElement.insertBefore(bar, dk); else document.body.appendChild(bar); })();
   var curEl = null;
   function showBar(el) {
     curEl = el;
@@ -105,14 +125,11 @@
     // יישור הטקסט בתא שנבחר — ימין / מרכז / שמאל, כמו בוורד (שלמה 22.11); הכפתור של היישור שנבחר מסומן
     var alNow = cc ? (A.edits.bd.al || {})[bdSel.cell[0]] : null;
     bar.querySelectorAll('.bal').forEach(function (b) { b.hidden = !cc; b.setAttribute('aria-pressed', alNow && b.getAttribute('data-t') === 'al-' + alNow ? 'true' : 'false'); });
-    if (bdSel && el.closest('.slide')) r = bdSelRect(el.closest('.slide')) || r;
     bar.hidden = false;
-    var top = r.top - bar.offsetHeight - 6;
-    if (top < 60 && r.bottom + 6 + bar.offsetHeight < window.innerHeight) top = r.bottom + 6;
-    bar.style.top = Math.max(8, top) + 'px';
-    bar.style.left = Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, r.left + r.width / 2 - bar.offsetWidth / 2)) + 'px';
+    barFix(false);
   }
-  function hideBar() { bar.hidden = true; curEl = null; bdSelect(null); }
+  // בלי בחירה: במצב עריכה הסרגל נשאר (הכל אפור), אחרת מוסתר
+  function hideBar() { curEl = null; bdSelect(null); if (A.editMode) { bar.hidden = false; barIdle(); } else bar.hidden = true; }
   /* מעבר עמוד ידני בלוח (ED.bbrk): 'b:<פס>' · 'l:<מק"ט>' (הקו כולו) · 'r:<שורה>' — מתחילים בעמוד חדש */
   function bdBrkKey(sel) { return sel.band ? 'b:' + sel.band : sel.line ? 'l:' + sel.mk : sel.rk ? 'r:' + sel.rk : null; }
   function bdBrkToggle() {
