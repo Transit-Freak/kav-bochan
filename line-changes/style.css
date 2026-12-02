@@ -654,7 +654,7 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .etb button.rowdel,.etb button[data-t="rowadd"]{color:inherit}
 .etb .bclrb input{border:1px solid var(--line)}
 .etb .bclrb select{border:1px solid var(--line)}
-@media (max-width:700px){.etb{top:56px;border-radius:10px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.etb button,.etb .bclrb{font-size:13px;padding:0 7px}}
+@media (max-width:700px){.etb{top:56px;border-radius:10px;flex-wrap:wrap;justify-content:flex-start}.etb button,.etb .bclrb{font-size:13px;padding:0 7px}}
 /* קומפקטי: שורה אחת, סמלים בלבד, בלי כותרות לקבוצות — מפרידים דקים בין הקבוצות */
 .etb{padding:3px 4px;row-gap:2px;margin:0 0 10px;border-radius:10px}
 .etb .eg{flex-direction:row;padding:0 4px}
@@ -675,4 +675,5 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .etb .dmenu[hidden]{display:none}
 .etb .dmenu button{justify-content:flex-start;width:100%}
 .etb .dmenu button[hidden]{display:none}
-@media (max-width:700px){.etb{overflow:visible}.etb .dmenu{position:fixed;top:auto;inset-inline-end:8px}}
+/* בטלפון: הסרגל נשבר לשורות (לא יוצא מהמסך), והתפריט נפתח מתחת לכפתור */
+@media (max-width:700px){.etb{overflow:visible;max-width:100%}.etb .eg{padding:0 2px}.etb .bclrb select{max-width:96px}}
