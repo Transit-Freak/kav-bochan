@@ -50,6 +50,9 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
 .tools a{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;color:var(--sub);text-decoration:none;background:var(--bg)}
 .tools a.on{color:var(--ink);border-color:color-mix(in srgb,var(--green) 45%,var(--line));background:color-mix(in srgb,var(--green) 10%,var(--bg));font-weight:700}
 .tools a.on::before{content:"✓";color:var(--green);font-weight:900}
+.mute{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:16px;padding:12px 16px;margin:0 0 30px;cursor:pointer}
+.mute input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--green);flex:none}
+.mute b{display:block;font-family:Heebo;font-size:16px}.mute span{color:var(--sub);font-size:14.5px}
 .grp{font-family:Heebo;font-weight:800;font-size:15px;color:var(--sub);margin:22px 0 10px;display:flex;justify-content:space-between}
 .ms{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
 .m{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:16px;padding:10px 12px;background:var(--bg);transition:transform .18s ease,box-shadow .18s ease}
@@ -85,6 +88,7 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
 </div></div>
 
 <div class="band" style="padding-top:0"><div class="in">
+  <label class="mute"><input type="checkbox" id="mute"><span><b>להציג הודעות על משימות ודרגות</b>הודעה קטנה בתחתית המסך כשמשלימים משימה או עולים בדרגה. בלי הודעות — הנקודות ממשיכות להיספר כרגיל.</span></label>
   <h2>הכלים שניסית <small style="font:600 15px Assistant;color:var(--sub)">· 10 נקודות על הפעם הראשונה בכל כלי</small></h2>
   <div class="tools" id="tools"></div>
   <h2 style="margin-top:34px">משימות</h2>
@@ -132,6 +136,7 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
     R = window.KBRanks; S = R.state(); P = R.points(); CUR = R.rankOf(P);
     var RANKS = R.RANKS, nx = CUR < RANKS.length - 1;
     R.css();
+    document.getElementById('mute').checked = !S.mute;
     document.getElementById('curBadge').innerHTML = R.badge(CUR, 76, true);
     document.getElementById('ptsN').innerHTML = P + ' <small>נקודות</small>';
     document.getElementById('ptsNx').textContent = RANKS[CUR][0] + (nx ? ' · עוד ' + (RANKS[CUR + 1][1] - P) + ' ל' + RANKS[CUR + 1][0] : ' · הדרגה הגבוהה ביותר');
@@ -160,6 +165,8 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
     }).join('');
   }
 
+  var mu = document.getElementById('mute');
+  mu.addEventListener('change', function () { window.KBRanks.mute(!mu.checked); });
   var rb = document.getElementById('reset');
   rb.addEventListener('click', function () {
     if (!rb.classList.contains('sure')) { rb.classList.add('sure'); rb.textContent = 'בטוח? כל הנקודות יימחקו — ללחוץ שוב'; setTimeout(function () { rb.classList.remove('sure'); rb.textContent = 'לאפס את ההתקדמות'; }, 5000); return; }
@@ -167,7 +174,7 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
   });
 
   function boot() { render(); if (window.ResizeObserver) new ResizeObserver(function () { if (R) draw(); }).observe(fig); window.addEventListener('storage', function (e) { if (e.key === 'kb.ranks') location.reload(); }); }
-  var s = document.createElement('script'); s.src = '../ranks.js?v=20261202b'; s.onload = boot; document.head.appendChild(s);
+  var s = document.createElement('script'); s.src = '../ranks.js?v=20261202c'; s.onload = boot; document.head.appendChild(s);
 })();
 </script>
 <script src="../a11y.js?v=20261119" defer></script>

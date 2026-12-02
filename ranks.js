@@ -143,7 +143,7 @@
   function css() { if (document.getElementById('kbr-css')) return; var st = document.createElement('style'); st.id = 'kbr-css'; st.textContent = CSS; (document.head || document.documentElement).appendChild(st); }
 
   var Q = [], showing = false;
-  function toast(t, sub, svg) { Q.push([t, sub, svg]); if (!showing) next(); }
+  function toast(t, sub, svg) { if (S.mute) return; Q.push([t, sub, svg]); if (!showing) next(); }   // S.mute — הודעות מוסתרות (בדף הדרגות)
   function next() {
     var x = Q.shift(); if (!x || !document.body) { showing = false; return; }
     showing = true; css();
@@ -163,7 +163,7 @@
     M.forEach(function (m) { if (!S.done[m[0]] && m[7]()) { S.done[m[0]] = Date.now(); fresh.push([m[2], m[3], m[4], m]); } });
     var p = points(), r = rankOf(p), up = r > S.rank;
     S.rank = r; save();
-    if (quiet) { quiet = false; if (fresh.length) toast('ברוך הבא! צברת ' + p + ' נקודות', 'הדרגה והמשימות שלך — בראש דף הבית', badge(r, 50)); return; }
+    if (quiet) { quiet = false; if (fresh.length) toast('ברוך הבא! צברת ' + p + ' נקודות', 'הדרגה בראש דף הבית · שם אפשר גם להסתיר את ההודעות', badge(r, 50)); return; }
     if (up) toast('עלית לדרגת ' + RANKS[r][0] + '!', r < 5 ? 'עוד ' + (RANKS[r + 1][1] - p) + ' נקודות ל' + RANKS[r + 1][0] : 'הדרגה הגבוהה ביותר', badge(r, 50, true));
     else fresh.slice(0, 2).forEach(function (f) { toast('משימה: ' + f[0] + ' · +' + f[2], f[1], f[3] ? micon(f[3], true).replace('class="kbr-ico"', 'class="kbr-ico" width="44" height="44"') : badge(r, 44)); });
     chips();
@@ -212,7 +212,8 @@
     state: function () { return S; }, chips: chips, icon: ic, weekId: weekId, hanukkahSoon: function () { var d = new Date(), a = today(new Date(d - 14 * DAY)), b = today(new Date(+d + 14 * DAY)); return HANUKKAH.some(function (h) { return b >= h[0] && a <= h[1]; }); }, weekTool: weekTool, streak: streak,
     // פעולה בכלי: מונה (ובמצגת בימי חנוכה — גם משימת חנוכה)
     hit: function (k, n) { S.cnt[k] = (S.cnt[k] || 0) + (n || 1); if (k === 'lc-pdf' && inHanukkah(today())) S.cnt['lc-pdf-hanukkah'] = 1; save(); check(); },
-    reset: function () { S = { v: 1, done: {}, tools: {}, days: [], cnt: {}, seen: {}, wk: {}, first: today(), rank: 0 }; save(); }
+    mute: function (on) { if (on) S.mute = 1; else delete S.mute; save(); },
+    reset: function () { S = { v: 1, done: {}, tools: {}, days: [], cnt: {}, seen: {}, wk: {}, first: today(), rank: 0, mute: S.mute }; save(); }
   };
   function start() { hookNav(); visit(); chips(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

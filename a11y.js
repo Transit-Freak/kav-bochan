@@ -410,7 +410,7 @@
     var me = document.querySelector('script[src*="a11y.js"]');
     var base = me ? me.getAttribute("src").replace(/a11y\.js.*$/, "") : "/";
     var s = document.createElement("script");
-    s.src = base + "ranks.js?v=20261202b"; s.async = true;
+    s.src = base + "ranks.js?v=20261202c"; s.async = true;
     document.head.appendChild(s);
   }
   function start() { build(); copyright(); setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(ranks, { timeout: 3000 }); else ranks(); }, 800); }
