@@ -101,7 +101,14 @@
   function bdOnDate(p, d, iso) {
     if (!d.wd || !p.tv) return null;
     var k = LC.daysBetween(p.tv, iso), w = isoDow(iso);
-    if (k < 0 || iso > bdEnd(p) || (p.fromEff && iso < p.fromEff) || (p.wkUntil && iso > p.wkUntil)) return null;
+    if (k < 0 || iso > bdEnd(p) || (p.wkUntil && iso > p.wkUntil)) return null;
+    // קו שמשתנה השבוע (שמואל 01.12 — בחר שישי 4.12 ומוצ"ש 5.12, והתאריכים שלפני השינוי היו חסומים): לפני השינוי — הלו"ז
+    // הנוכחי (p.pre מ-ttPick, אותו כיוון), כולל החגים שלפני השינוי
+    if (p.fromEff && iso < p.fromEff) {
+      var pd0 = p.pre && (p.pre.dirs || []).filter(function (x) { return x.dir === d.dir; })[0];
+      if (!pd0 || !pd0.wd) return null;
+      d = pd0;
+    }
     if (d.D && d.D[iso]) return d.D[iso];
     if (k < 7) return d.x && d.x[iso] ? [d.x[iso], (d.xa || {})[iso] || 0, (d.xn || {})[iso] || 0] : d.wd[w];
     return d.wd1 ? d.wd1[w] : d.wd[w];
@@ -111,6 +118,31 @@
   /* שם היום בלוח השנה ובכותרת הטבלה — כל החגים והימים המסומנים (גם חנוכה וצומות) */
   function bdHlOf(p) { var h = {}; (p.hl || []).concat(p.tvh || p.hol || []).forEach(function (x) { if (!h[x[0]]) h[x[0]] = x[2]; }); return h; }
   /* העמוד עם הימים לפי הבחירה: כיוונים חדשים (days/da/dn מהתאריך שנבחר לכל יום, x — גם לתאריכים בעמודה נפרדת); _bw — הימים שיש להם תאריך */
+  function bdSameCell() { return D.ED.bsame === 'cell'; }
+  /* כמה תאריכים של אותו יום בשבוע שהלו"ז בהם שונה (שמואל 02.12: "יש נסיעות שהם רק בשבוע הראשון ולא בשני, וזה לא מצוין"):
+     התאריך הראשון של היום — בעמודה של היום, וכל תאריך שהשעות בו שונות (באחד הקווים) — בעמודה משלו, כמו "נפרד".
+     ב"התאריך בתוך התא" — רק בימי חול (בשישי ובמוצ"ש התאריכים בתוך התא, bdDatePage) */
+  // רק כשהבחירה מצומצמת (הוצאו תאריכים — "כל השבוע" או לחיצה על תאריך): בלי זה כל הטווח (חודש) "נבחר", ולא נוסיף עמודות לכולו
+  function bdNarrow(sel) { return !!(sel && Object.keys(sel.off || {}).length); }
+  function bdAutoSep(pages, sel) {
+    if (!bdNarrow(sel)) return sel;
+    var ps = pages.filter(function (p) { return p.tv && p.dirs.some(function (d) { return d.wd; }); });
+    if (!ps.length) return sel;
+    var ds = bdDateList(ps), hol = {}, add = {};
+    ps.forEach(function (p) { var h = bdHolOf(p); Object.keys(h).forEach(function (k) { hol[k] = 1; }); });
+    for (var w = 0; w < 7; w++) {
+      if (bdSameCell() && (w === 5 || w === 6)) continue;
+      var base = null;
+      ds.forEach(function (x) {
+        if (x.w !== w || sel.off[x.iso] || sel.sep[x.iso] || hol[x.iso]) return;
+        var any = false, sg = JSON.stringify(ps.map(function (p) { return p.dirs.map(function (d) { var t = bdOnDate(p, d, x.iso); if (t) any = true; return t; }); }));
+        if (!any) return;
+        if (base == null) base = sg; else if (sg !== base) add[x.iso] = 1;
+      });
+    }
+    if (!Object.keys(add).length) return sel;
+    return { off: sel.off, sep: Object.assign({}, sel.sep, add), auto: add };
+  }
   function bdDatePage(p, sel) {
     if (!p.tv || !p.dirs.some(function (d) { return d.wd; })) return p;
     var hol = bdHolOf(p), ds = bdDateList([p]), q = {}, bw = {}, bd = {};
@@ -124,6 +156,19 @@
         var ti = '';
         ds.some(function (x) { if (x.w !== w || sel.off[x.iso] || sel.sep[x.iso] || hol[x.iso]) return false; t = bdOnDate(p, d, x.iso); ti = x.iso; return !!t; });
         if (t) { bw[w] = 1; bd[w] = bd[w] || ti; }
+        // כמה תאריכים של אותו יום עם לו"ז שונה (שמואל 02.12 — שני מוצאי שבת): "התאריך בתוך התא" (ED.bsame = 'cell') — בשישי
+        // ובמוצ"ש, כל קבוצת תאריכים עם השעות שלה (parts); בשאר הימים ובברירת המחדל — עמודה לכל תאריך (bdAutoSep)
+        if (t && bdSameCell() && bdNarrow(sel) && (w === 5 || w === 6)) {
+          var gs = [], gi = {};
+          ds.forEach(function (x) {
+            if (x.w !== w || sel.off[x.iso] || sel.sep[x.iso] || hol[x.iso]) return;
+            var tx = bdOnDate(p, d, x.iso); if (!tx) return;
+            var sg = JSON.stringify(tx);
+            if (gi[sg] == null) { gi[sg] = gs.length; gs.push({ ds: [], t: tx }); }
+            gs[gi[sg]].ds.push(x.iso);
+          });
+          if (gs.length > 1) (o.parts = o.parts || {})[w] = gs;
+        }
         o.days.push(t ? t[0] : []); o.da.push(t ? t[1] || 0 : 0); o.dn.push(t ? t[2] || 0 : 0);
       }
       ds.forEach(function (x) {
@@ -134,6 +179,8 @@
       return o;
     });
     q._bw = bw; q._bd = bd;   // _bd — התאריך שממנו נלקח כל יום בשבוע (לשם החג בכותרת הטבלה)
+    // נבחר תאריך לפני השינוי בקו — הלוח כבר לא "החל מ-" (הכותרת), הוא לפי התאריכים שנבחרו
+    if (p.fromEff && (Object.keys(bd).some(function (w) { return bd[w] < p.fromEff; }) || Object.keys(sel.sep).some(function (iso) { return !sel.off[iso] && iso < p.fromEff; }))) q.fromEff = '';
     return q;
   }
   /* הודעה על שינוי (chgBdPages): אין לו"ז לכל תאריך — רק לחגים בשבוע הקרוב (hx מהבונה). תאריך חג בעמודה נפרדת — x מ-hx */
@@ -298,13 +345,14 @@
   /* מה שרואים ביום w בשורה (לפיצול ימי חול): היציאות, החלופות, התגבורים, וסימוני השינוי */
   function bdDaySig(d, w) {
     if (d.same && d.same[w]) return 's';
-    return (d.days[w] || []).join(',') + '/' + (d.da ? d.da[w] || '' : '') + '/' + (d.dn && bdX2On() ? JSON.stringify(d.dn[w] || '') : '') + '/' + (d.mk ? JSON.stringify(d.mk[w] || '') : '');
+    return (d.parts && d.parts[w] ? JSON.stringify(d.parts[w]) : '') + (d.days[w] || []).join(',') + '/' + (d.da ? d.da[w] || '' : '') + '/' + (d.dn && bdX2On() ? JSON.stringify(d.dn[w] || '') : '') + '/' + (d.mk ? JSON.stringify(d.mk[w] || '') : '');
   }
   /* הכיוונים שמוצגים בלוח לקו: יש בהם נסיעות, ובלוח של מקום — החלופה הראשית שלהם עוצרת במקום */
   /* כיוון עם נסיעות: ביום בשבוע, או בתאריך בעמודה נפרדת (בחירת תאריכים) — בלוח "עד 4.12" שבו כל שאר הימים הוצאו, יום שישי 4.12
      בעמודה נפרדת הוא כל הלוח, והקו נעלם ממנו (נחמיה, 30.11) */
+  var BD_SEL = null;   // הבחירה של הלוח שנבנה עכשיו, כולל העמודות הנפרדות האוטומטיות (bdAutoSep)
   function bdSepHas(d) {
-    var s = bdDaysSel();
+    var s = BD_SEL || bdDaysSel();
     return !!(s && d.x) && Object.keys(s.sep).some(function (iso) { return !s.off[iso] && d.x[iso] && d.x[iso].length; });
   }
   function bdDirs(p) { return p.dirs.filter(function (d) { return (d.days.some(function (x) { return x && x.length; }) || (d.same && d.same.some(Boolean)) || bdSepHas(d)) && bdServes(d, 0, p); }); }
@@ -454,7 +502,10 @@
     var keys = bdKeys(), man = !keys.length, k1 = keys[0] || '', flat = !!D.ED.bflat;
     BD_MISS = {}; BD_IX = bdEn() ? window.LCBoardEN.index(D.ED.en) : null;
     // בחירת תאריכים — לא בלוח של השבוע עד השינוי (curPre: שם כבר רק הימים עד השינוי)
-    var DSEL = bdDaysSel(), SEPD = DSEL ? Object.keys(DSEL.sep).filter(function (k) { return !DSEL.off[k]; }).sort() : [];
+    var DSEL = bdDaysSel();
+    if (DSEL) DSEL = bdAutoSep(pages, DSEL);
+    BD_SEL = DSEL;
+    var SEPD = DSEL ? Object.keys(DSEL.sep).filter(function (k) { return !DSEL.off[k]; }).sort() : [];
     if (DSEL) pages = pages.map(function (p) { return p.tv ? bdDatePage(p, DSEL) : bdHxPage(p, SEPD); });
     pages = bdLtrSplit(pages);
     // סדר ראשון, בלי סוג הקו והיעד (שעוד לא ידועים) — ממנו העיר "שלנו" כשיש תיקו
@@ -722,6 +773,17 @@
   }
   /* תא: היציאות של שורה אחת בקבוצת ימים; נסיעה שרק בחלק מהימים — part (למשל "ה׳"), חלופה — a, תגבור — n */
   function bdCell(r, c, i) {
+    // התאריך בתוך התא (bdDatePage — parts): כל קבוצת תאריכים עם כל השעות שלה ("ב-5.12: …", "ב-12.12: …")
+    var pw = !c.hol && !r.d.mk && c.days.length === 1 && r.d.parts && r.d.parts[c.days[0]];
+    if (pw) {
+      var secs = pw.map(function (g) {
+        var x0 = bdCell({ p: r.p, d: (function () { var o = {}; Object.keys(r.d).forEach(function (k) { o[k] = r.d[k]; }); o.parts = null; o.days = r.d.days.slice(); o.da = (r.d.da || []).slice(); o.dn = (r.d.dn || []).slice(); o.days[c.days[0]] = g.t[0]; o.da[c.days[0]] = g.t[1] || 0; o.dn[c.days[0]] = g.t[2] || 0; return o; })(), key: r.key }, c, i);
+        return { lbl: bdEn() ? 'On ' + g.ds.map(LC.dm).join(' & ') : 'ב-' + g.ds.map(LC.dm).join(' ו-'), ents: x0.ents, notes: x0.notes };
+      });
+      var all = [].concat.apply([], secs.map(function (s) { return s.ents; })), nts = [], seenA = {};
+      secs.forEach(function (s) { s.notes.forEach(function (nt) { if (nt.a && seenA[nt.a]) return; if (nt.a) seenA[nt.a] = 1; nts.push(nt); }); });
+      return { ents: all, secs: secs, notes: nts, rm: [], key: r.key + '|c' + i, nkey: r.key + '|n' + i, txt: bdT(r.key + '|c' + i, null), ntxt: bdT(r.key + '|n' + i, null) };
+    }
     var mg = cuMerge([{ p: r.p, d: r.d }], c.days, c.hol ? function (it, w) { var x = it.d.x && it.d.x[c.hol[0]]; return x ? [x, (it.d.xa || {})[c.hol[0]], (it.d.xn || {})[c.hol[0]]] : cuDay(it, w); } : null), alts = {};
     var ents = mg.ents.filter(function (e) { return !e.a || bdServes(r.d, e.a, r.p); }).map(function (e) {   // נסיעה של חלופה שלא עוצרת במקום — לא בלוח
       var part = '';
@@ -787,7 +849,16 @@
     // נסיעות שבוטלו: בשעה הקודמת שלהן, באדום מחוק (או בשורה מתחת לתא: "בוטלו: 07:35, 09:10")
     var toks = inl ? x.ents.concat(rms).sort(function (a, b) { return a.m - b.m || (a.rm ? 1 : 0) - (b.rm ? 1 : 0); }) : x.ents;
     var rmLine = !inl && rms.length ? '<span class="bdrm">' + bdX('cancelled', 'בוטלו: ') + rms.map(function (e) { return '<span class="t num" dir="ltr">' + e.t + (e.part ? '<sup dir="rtl">' + E(e.part) + '</sup>' : '') + '</span>'; }).join(', ') + '</span>' : '';
-    return '<td class="bt"><span' + bdK(x.key, 'tl') + '>' + toks.map(function (e) {
+    if (x.secs) {   // התאריך בתוך התא: בצפוף — בתחילת השורה ("ב-5.12: 18:30 …"); ברגיל — בשורה משלו, והשעות מתחתיו
+      var dn = !!D.ED.bdense;
+      return '<td class="bt"><span' + bdK(x.key, 'tl') + '>' + x.secs.map(function (s, si) {
+        return (si && dn ? '<br>' : '') + '<b class="t dlb' + (dn ? '' : ' dlbl') + '" dir="' + (bdEn() ? 'ltr' : 'rtl') + '">' + E(s.lbl) + (dn ? ':' : '') + '</b> ' + s.ents.map(bdTokHtml).join(' ');
+      }).join(' ') + '</span>' + nh + '</td>';
+    }
+    return '<td class="bt"><span' + bdK(x.key, 'tl') + '>' + toks.map(bdTokHtml).join(' ') + '</span>' + rmLine + nh + '</td>';
+  }
+  function bdTokHtml(e) {
+    return (function (e) {
       // כל שעה עם ×N והסימן שלה — יחידה אחת מבודדת (dir=ltr), כדי שהסימן בעברית לא יהפוך את סדר השעות בתא
       var k = e.rm ? ' rm' : e.k ? ' nw' : '', sr = e.rm ? bdX('srRm', 'בוטלה') : e.k === 'nw' ? bdX('srNew', 'חדשה') : '';
       var en = bdEn(), wd = en ? 'ltr' : 'rtl', ea = function () { return en ? (e.m < e.was ? bdX('earlier') : bdX('later')) + bdX('fromT') : (e.m < e.was ? 'הוקדם' : 'נדחה') + ' מ-'; };
@@ -799,7 +870,7 @@
       return '<span class="t num' + (e.a ? ' alt' : '') + k + '" dir="' + (D.ED.tord === 'rtl' ? 'rtl' : 'ltr') + '"' + (e.ac && !e.rm ? ' style="color:' + e.ac + '"' : '') + '>' + tm +
         (sr ? '<span class="vh"> (' + sr + ')</span>' : '') + (e.n > 1 ? '<bdi dir="ltr" class="xn">×' + e.n + '</bdi>' : '') +
         (e.part ? '<sup dir="rtl">' + E(e.part) + '</sup>' : '') + was + '</span>';
-    }).join(' ') + '</span>' + rmLine + nh + '</td>';
+    })(e);
   }
   var BD_RM = 'inline', BD_RM_MAX = 6;   // נסיעות שבוטלו: 'inline' — במקום שלהן, מחוקות (עד BD_RM_MAX בתא); 'note' — שורה מתחת לתא
   /* צבע מספר הקו: הצבע של החברה (כמו בפסים), כהה מספיק לטקסט לבן — ניגודיות 4.5 לפחות */

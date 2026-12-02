@@ -828,3 +828,20 @@ test('לו״ז מיוחד לחג: טווח התאריכים (בבידוד משמ
   assert.equal(tr('הלו״ז בפסח'), 'Passover timetable');
   assert.equal(tr('+ כל 4 הקווים עם לו״ז מיוחד לחג'), '+ All 4 lines with a special holiday timetable');
 });
+
+test('בחירת תאריכים: שני מוצאי שבת עם שעות שונות — עמודה לכל תאריך, או "התאריך בתוך התא" (שמואל, 02.12)', () => {
+  const T = ctx.LCDeck._test, p = datePage({ sat2: [1200, 1260, 1320] }), off = {};
+  for (let i = 0; i < 14; i++) { const iso = new Date(Date.UTC(2026, 10, 24 + i)).toISOString().slice(0, 10); if (iso !== '2026-11-28' && iso !== '2026-12-05') off[iso] = 1; }
+  const M = ctx.LCDeck.boardModel([p], { bsplit: false, bdays: { off } });
+  assert.deepEqual(J(M.cols.map((c) => c.label)), ['מוצאי שבת', 'מוצאי שבת 5.12'], 'ברירת המחדל: 5.12 בעמודה משלו');
+  assert.deepEqual(J(M.bands[0].rows[0].cells[1].ents.map((e) => e.t)), ['20:00', '21:00', '22:00']);
+  const C = ctx.LCDeck.boardModel([p], { bsplit: false, bsame: 'cell', bdays: { off } });
+  assert.deepEqual(J(C.cols.map((c) => c.label)), ['מוצאי שבת'], 'בתוך התא: עמודה אחת');
+  const x = C.bands[0].rows[0].cells[0];
+  assert.deepEqual(J(x.secs.map((s) => [s.lbl, s.ents.map((e) => e.t)])), [['ב-28.11', ['20:00', '21:00']], ['ב-5.12', ['20:00', '21:00', '22:00']]]);
+  // אותן שעות בשני התאריכים — שורה אחת, בלי תאריך
+  const same = ctx.LCDeck.boardModel([datePage()], { bsplit: false, bsame: 'cell', bdays: { off } });
+  assert.ok(!same.bands[0].rows[0].cells[0].secs);
+  assert.deepEqual(J(same.cols.map((c) => c.label)), ['מוצאי שבת']);
+  assert.ok(T);
+});
