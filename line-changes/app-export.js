@@ -242,10 +242,12 @@
       if (png) {
         if (pngs.length !== items.length) throw new Error('png count');
         showPngs(pngs);
+        if (window.KBRanks) { KBRanks.hit('lc-pdf'); KBRanks.hit('lc-png'); if (window.LCUI && LCUI.en) KBRanks.hit('lc-en'); }   // דרגות ומשימות (ranks.js)
         if (window.LCApp) window.LCApp.lastPdf = { pages: pngs.length, png: true, ms: Math.round(performance.now() - t0) };
         return;
       }
       save(pdf.output('blob'), pdfName(), tab);
+      if (window.KBRanks) { KBRanks.hit('lc-pdf'); if (form === 'sign') KBRanks.hit('lc-a4'); if (window.LCUI && LCUI.en) KBRanks.hit('lc-en'); }   // דרגות ומשימות (ranks.js)
       if (window.LCApp) window.LCApp.lastPdf = { pages: items.length, ms: Math.round(performance.now() - t0) };
     }).catch(function (e) {
       if (e && e.cancel) { if (tab) try { tab.close(); } catch (x) {} dlMsg('ההורדה בוטלה.'); return; }
@@ -362,6 +364,7 @@
         blob = LCXlsx.book(sheets);
       }
       save(blob, nm, tab);
+      if (window.KBRanks) KBRanks.hit('lc-xls');
       dlMsg('');
     }).catch(function () { if (tab) tab.close(); dlMsg('לא הצלחנו להכין את קובץ האקסל. נסו שוב.'); });
   }

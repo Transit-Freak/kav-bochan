@@ -53,7 +53,7 @@
     return K.client().then(function (c) {
       return upImgs(c, u.id, ids).then(function () {
         return id ? c.from('lc_boards').update(row).eq('id', id) : c.from('lc_boards').insert(row);
-      }).then(function (r) { if (r.error) throw r.error; });
+      }).then(function (r) { if (r.error) throw r.error; if (window.KBRanks) KBRanks.hit('lc-save'); });
     });
   }
   // תמונות שאין בדפדפן הזה — מהחשבון (תמונה שנמחקה — בלעדיה)

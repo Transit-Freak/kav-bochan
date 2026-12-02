@@ -167,6 +167,7 @@
       var b = { id: iid, img: iid, x: +(50 - w / 2).toFixed(2), y: +((100 - hP) / 2).toFixed(2), w: +w.toFixed(2), r: +r.r.toFixed(4) };
       (A.edits.imgs[sid] = A.edits.imgs[sid] || []).push(b);
       A.saveEdits();
+      if (window.KBRanks) KBRanks.hit('lc-img');
       if (!A.editMode) A.setEdit(true);
       drawImgs(sid);
       var el = A.frameOf(sid).querySelector('.ibox[data-ibox="' + CSS.escape(iid) + '"]');
