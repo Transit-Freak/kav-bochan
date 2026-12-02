@@ -101,7 +101,14 @@
   function bdOnDate(p, d, iso) {
     if (!d.wd || !p.tv) return null;
     var k = LC.daysBetween(p.tv, iso), w = isoDow(iso);
-    if (k < 0 || iso > bdEnd(p) || (p.fromEff && iso < p.fromEff) || (p.wkUntil && iso > p.wkUntil)) return null;
+    if (k < 0 || iso > bdEnd(p) || (p.wkUntil && iso > p.wkUntil)) return null;
+    // קו שמשתנה השבוע (שמואל 01.12 — בחר שישי 4.12 ומוצ"ש 5.12, והתאריכים שלפני השינוי היו חסומים): לפני השינוי — הלו"ז
+    // הנוכחי (p.pre מ-ttPick, אותו כיוון), כולל החגים שלפני השינוי
+    if (p.fromEff && iso < p.fromEff) {
+      var pd0 = p.pre && (p.pre.dirs || []).filter(function (x) { return x.dir === d.dir; })[0];
+      if (!pd0 || !pd0.wd) return null;
+      d = pd0;
+    }
     if (d.D && d.D[iso]) return d.D[iso];
     if (k < 7) return d.x && d.x[iso] ? [d.x[iso], (d.xa || {})[iso] || 0, (d.xn || {})[iso] || 0] : d.wd[w];
     return d.wd1 ? d.wd1[w] : d.wd[w];
@@ -134,6 +141,8 @@
       return o;
     });
     q._bw = bw; q._bd = bd;   // _bd — התאריך שממנו נלקח כל יום בשבוע (לשם החג בכותרת הטבלה)
+    // נבחר תאריך לפני השינוי בקו — הלוח כבר לא "החל מ-" (הכותרת), הוא לפי התאריכים שנבחרו
+    if (p.fromEff && (Object.keys(bd).some(function (w) { return bd[w] < p.fromEff; }) || Object.keys(sel.sep).some(function (iso) { return !sel.off[iso] && iso < p.fromEff; }))) q.fromEff = '';
     return q;
   }
   /* הודעה על שינוי (chgBdPages): אין לו"ז לכל תאריך — רק לחגים בשבוע הקרוב (hx מהבונה). תאריך חג בעמודה נפרדת — x מ-hx */
