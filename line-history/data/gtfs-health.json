@@ -1,5 +1,5 @@
 {
- "gen": "2026-12-02T03:26:33+00:00",
+ "gen": "2026-12-03T08:08:09+00:00",
  "days": [
   {
    "d": "2026-11-29",
@@ -1061,6 +1061,422 @@
        }
       ],
       "odd": true
+     },
+     "2026-12-17": {
+      "missing": 1,
+      "extra": 6,
+      "lines": 7,
+      "ex": [
+       {
+        "kind": "extra",
+        "line": "44080-2-0",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "11389-2-4",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "16589-2-4",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "43013-1-0",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "56014-1-0",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "59011-1-0",
+        "time": "00:00",
+        "n": 1
+       }
+      ],
+      "odd": false
+     },
+     "2026-12-19": {
+      "missing": 5,
+      "extra": 0,
+      "lines": 2,
+      "ex": [
+       {
+        "kind": "missing",
+        "line": "18138-1-3",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "18138-1-3",
+        "time": "01:15",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "18138-2-3",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "18138-2-3",
+        "time": "01:15",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "18138-2-3",
+        "time": "02:00",
+        "n": 1
+       }
+      ],
+      "odd": false
+     },
+     "2026-12-24": {
+      "missing": 4,
+      "extra": 5,
+      "lines": 3,
+      "ex": [
+       {
+        "kind": "missing",
+        "line": "12067-1-#",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "12067-1-#",
+        "time": "00:10",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "12067-2-#",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "12067-2-#",
+        "time": "00:10",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "44081-2-#",
+        "time": "00:10",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "44081-2-#",
+        "time": "00:20",
+        "n": 1
+       }
+      ],
+      "odd": false
+     }
+    }
+   }
+  },
+  {
+   "d": "2026-12-03",
+   "src": "https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive/2026/12/03/israel-public-transportation.zip",
+   "status": "ok",
+   "new": [],
+   "sigs": [],
+   "files": {},
+   "rows": {
+    "agency.txt": 36,
+    "calendar.txt": 51182,
+    "fare_attributes.txt": 15,
+    "fare_rules.txt": 961582,
+    "routes.txt": 7754,
+    "stops.txt": 35416,
+    "translations.txt": 102865,
+    "trips.txt": 464369
+   },
+   "cases": [],
+   "nights": {
+    "missing": 2542,
+    "extra": 419,
+    "base": 0,
+    "nights": {
+     "2026-12-03": {
+      "missing": 702,
+      "extra": 17,
+      "lines": 359,
+      "ex": [
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:15",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:30",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:45",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-2-0",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-2-0",
+        "time": "00:20",
+        "n": 1
+       }
+      ],
+      "odd": true
+     },
+     "2026-12-04": {
+      "missing": 18,
+      "extra": 0,
+      "lines": 2,
+      "ex": [
+       {
+        "kind": "missing",
+        "line": "83001-1-7",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "83001-1-7",
+        "time": "00:20",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "83001-1-7",
+        "time": "00:40",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "83001-1-7",
+        "time": "01:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "83001-1-7",
+        "time": "01:20",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "83001-1-7",
+        "time": "01:40",
+        "n": 1
+       }
+      ],
+      "odd": false
+     },
+     "2026-12-05": {
+      "missing": 1728,
+      "extra": 16,
+      "lines": 666,
+      "ex": [
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:30",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "00:45",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-1-0",
+        "time": "01:00",
+        "n": 2
+       },
+       {
+        "kind": "missing",
+        "line": "10422-2-0",
+        "time": "00:05",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10422-2-0",
+        "time": "00:15",
+        "n": 1
+       }
+      ],
+      "odd": true
+     },
+     "2026-12-10": {
+      "missing": 7,
+      "extra": 1,
+      "lines": 4,
+      "ex": [
+       {
+        "kind": "missing",
+        "line": "10624-2-#",
+        "time": "02:00",
+        "n": 2
+       },
+       {
+        "kind": "missing",
+        "line": "18019-1-0",
+        "time": "00:10",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "18019-1-0",
+        "time": "00:20",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10613-1-#",
+        "time": "00:00",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10613-2-#",
+        "time": "00:20",
+        "n": 1
+       },
+       {
+        "kind": "missing",
+        "line": "10613-2-#",
+        "time": "00:35",
+        "n": 1
+       }
+      ],
+      "odd": false
+     },
+     "2026-12-12": {
+      "missing": 77,
+      "extra": 365,
+      "lines": 155,
+      "ex": [
+       {
+        "kind": "extra",
+        "line": "10422-1-0",
+        "time": "00:30",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "10422-1-0",
+        "time": "00:45",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "10422-1-0",
+        "time": "01:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "10422-2-0",
+        "time": "00:05",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "12069-1-#",
+        "time": "00:20",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "12069-1-#",
+        "time": "00:40",
+        "n": 1
+       }
+      ],
+      "odd": true
+     },
+     "2026-12-13": {
+      "missing": 0,
+      "extra": 9,
+      "lines": 3,
+      "ex": [
+       {
+        "kind": "extra",
+        "line": "11280-2-0",
+        "time": "00:12",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "11280-2-0",
+        "time": "00:24",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "11280-2-0",
+        "time": "00:36",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "11280-2-0",
+        "time": "00:48",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "11280-2-0",
+        "time": "01:00",
+        "n": 1
+       },
+       {
+        "kind": "extra",
+        "line": "10277-2-0",
+        "time": "00:05",
+        "n": 1
+       }
+      ],
+      "odd": false
      },
      "2026-12-17": {
       "missing": 1,
