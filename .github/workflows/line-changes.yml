@@ -23,6 +23,11 @@ on:
   schedule:
     - cron: '23 20 * * *'   # 22:23/23:23 בישראל — רשת ביטחון בלבד
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'הריצה של line-history שממנה לקחת את ה-GTFS של היום (ריק = ממשרד התחבורה)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -66,7 +71,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
         run: |
           mkdir -p /tmp/gtfs-new /tmp/slices
           T=$(TZ=Asia/Jerusalem date +%F)

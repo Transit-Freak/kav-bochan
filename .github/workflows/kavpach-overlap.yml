@@ -4,6 +4,11 @@ on:
     workflows: [line-history]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'הריצה של line-history שממנה לקחת את ה-GTFS (ריק = הריצה המוצלחת האחרונה)'
+        required: false
+        default: ''
   push:
     branches: [main]
     paths:
@@ -36,7 +41,7 @@ jobs:
       - name: Reuse daily GTFS or fetch current source
         env:
           GH_TOKEN: ${{ github.token }}
-          GTFS_RUN_ID: ${{ github.event.workflow_run.id }}
+          GTFS_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/kavpach-gtfs

@@ -18,6 +18,10 @@ on:
     - cron: '40 21 * * *'
   workflow_dispatch:
     inputs:
+      chain:
+        description: 'הופעל מ-line-history (אחרי הפעלה אוטומטית) — אותן בדיקות כמו אחרי workflow_run'
+        required: false
+        default: ''
       date:
         description: 'תאריך השינויים (ברירת מחדל: היום)'
         required: false
@@ -70,8 +74,8 @@ jobs:
       - name: הסריקה של היום נשמרה, ועוד לא נשלח היום?
         id: g
         env:
-          EVENT: ${{ github.event_name }}
-          RUN_OK: ${{ github.event.workflow_run.conclusion }}
+          EVENT: ${{ github.event.inputs.chain == '1' && 'workflow_run' || github.event_name }}
+          RUN_OK: ${{ github.event.inputs.chain == '1' && 'success' || github.event.workflow_run.conclusion }}
         run: |
           today=$(date -u +%F)
           gen=$(python3 -c "import json; print(json.load(open('line-history/data/lines.json')).get('gen',''))" 2>/dev/null || echo "")
