@@ -442,3 +442,26 @@ jobs:
           # כל הניסיונות נדחו — הריצה נכשלת בגלוי (ולא "הצליחה" בלי לשמור את היום)
           git fetch -q origin "$BR"
           git merge-base --is-ancestor HEAD "origin/$BR" || { echo "::error::השינויים של היום לא נשמרו: הדחיפה נדחתה בכל הניסיונות"; exit 1; }
+
+  # ההמשך אחרי הפעלה אוטומטית (שלמה 03.12). כש-gtfs-gate מפעיל את line-history (github-actions[bot]), GitHub לא
+  # מפעיל את מה שמחכה לו ב-workflow_run — מצגת לשינוי בקו, ההתראות, החפיפה של קו פח ובדיקת הקובץ — ומ-23.11 הם רצו
+  # רק בשעות הגיבוי שלהם. כאן מפעילים אותם ישירות (workflow_dispatch כן עובד), עם מספר הריצה כדי שייקחו את
+  # ה-GTFS שהורד כאן. בהפעלה ידנית או ב-push — workflow_run עובד כרגיל, ולכן לא מפעילים פעמיים.
+  chain:
+    needs: run
+    if: success() && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: הפעלת ההמשך
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RID: ${{ github.run_id }}
+        run: |
+          gh workflow run line-changes.yml --repo "$REPO" --ref main -f run_id="$RID"
+          gh workflow run kavpach-overlap.yml --repo "$REPO" --ref main -f run_id="$RID"
+          gh workflow run gtfs-health.yml --repo "$REPO" --ref main
+          gh workflow run notify-push.yml --repo "$REPO" --ref main -f chain=1
