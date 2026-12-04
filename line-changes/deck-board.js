@@ -725,8 +725,10 @@
     var hp = ps.length && ps.every(function (p) { return p.holi; }) ? ps[0] : null;
     var hp1 = !hp && ps.filter(function (p) { return p.holi; })[0];   // חלק מהקווים בלו״ז לחג וחלק בלו״ז חדש קבוע
     var lnT = bdLinesT(vps.length ? vps : ps);
+    // חנוכה קודם (רוב הלוח), ואחריו הקווים שבהם הלו״ז החדש קבוע — כדי שלא ייראה שגם הם חוזרים ללו״ז הרגיל
+    var nwP = hp1 ? (vps.length ? vps : ps).filter(function (p, i, a) { return !p.holi && a.findIndex(function (q) { return !q.holi && q.line === p.line; }) === i; }) : [];
     var dflt = hp ? (bdEn() ? D.holN(hp) + ' timetable' : 'הלו״ז ב' + D.holN(hp)) + ' · ' + lnT
-      : hp1 ? (bdEn() ? 'New timetable and ' + D.holN(hp1) + ' timetable' : 'לוח הזמנים החדש והלו״ז ב' + D.holN(hp1)) + ' · ' + lnT
+      : hp1 ? (bdEn() ? D.holN(hp1) + ' timetable and a new timetable ' + (nwP.length <= 3 ? 'on ' + bdLinesT(nwP).replace(/^L/, 'l') : 'on some lines') : 'לוח הזמנים ב' + D.holN(hp1) + ' ולו״ז חדש ' + (nwP.length <= 3 ? 'ב' + bdLinesT(nwP) : 'בחלק מהקווים')) + ' · ' + lnT
       : chg ? bdX('titleNew', 'לוח הזמנים החדש') + ' · ' + lnT : bdX('title', 'זמני נסיעות') + ' · ' + (bplace || (ps.length <= 3 ? bdLinesT(ps) : cities.map(bdN).join(', ')) || bdLinesT(ps));
     var tLines = !((bdEn() ? D.ED.btitleEn : D.ED.btitle) || '').trim() && (hp || hp1 || chg);
     var alts = bands.some(function (b) { return b.rows.some(function (r) { return !r.off && r.cells.some(function (x) { return x.notes.length && x.ntxt == null && x.txt == null; }); }); });
