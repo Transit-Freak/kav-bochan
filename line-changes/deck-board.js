@@ -123,6 +123,14 @@
      התאריך הראשון של היום — בעמודה של היום, וכל תאריך שהשעות בו שונות (באחד הקווים) — בעמודה משלו, כמו "נפרד".
      ב"התאריך בתוך התא" — רק בימי חול (בשישי ובמוצ"ש התאריכים בתוך התא, bdDatePage) */
   // רק כשהבחירה מצומצמת (הוצאו תאריכים — "כל השבוע" או לחיצה על תאריך): בלי זה כל הטווח (חודש) "נבחר", ולא נוסיף עמודות לכולו
+  /* החתימה של לו"ז יום כפי שהוא מוצג בתא (כמו cuMerge): שתי נסיעות באותה דקה עם תגבור נראות כמו נסיעה אחת עם תגבור */
+  function bdShownSig(t) {
+    if (!t) return '';
+    var cnt = {}, tb = {}, tbk = {}, al = t[1] || '';
+    (t[2] || []).forEach(function (x) { tb[x[0]] = x[1]; });
+    (t[0] || []).forEach(function (m, i) { var k = m + ':' + (+al.charAt(i) || 0); cnt[k] = (cnt[k] || 0) + 1; tbk[k] = Math.max(tbk[k] || 0, tb[i] || 0); });
+    return Object.keys(cnt).sort().map(function (k) { return k + 'x' + (bdX2On() ? Math.max(cnt[k], tbk[k]) : 1); }).join(',');
+  }
   function bdNarrow(sel) { return !!(sel && Object.keys(sel.off || {}).length); }
   function bdAutoSep(pages, sel) {
     if (!bdNarrow(sel)) return sel;
@@ -135,7 +143,7 @@
       var base = null;
       ds.forEach(function (x) {
         if (x.w !== w || sel.off[x.iso] || sel.sep[x.iso] || hol[x.iso]) return;
-        var any = false, sg = JSON.stringify(ps.map(function (p) { return p.dirs.map(function (d) { var t = bdOnDate(p, d, x.iso); if (t) any = true; return t; }); }));
+        var any = false, sg = JSON.stringify(ps.map(function (p) { return p.dirs.map(function (d) { var t = bdOnDate(p, d, x.iso); if (t) any = true; return bdShownSig(t); }); }));
         if (!any) return;
         if (base == null) base = sg; else if (sg !== base) add[x.iso] = 1;
       });
@@ -163,7 +171,7 @@
           ds.forEach(function (x) {
             if (x.w !== w || sel.off[x.iso] || sel.sep[x.iso] || hol[x.iso]) return;
             var tx = bdOnDate(p, d, x.iso); if (!tx) return;
-            var sg = JSON.stringify(tx);
+            var sg = bdShownSig(tx);
             if (gi[sg] == null) { gi[sg] = gs.length; gs.push({ ds: [], t: tx }); }
             gs[gi[sg]].ds.push(x.iso);
           });
