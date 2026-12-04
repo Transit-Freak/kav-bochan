@@ -49,7 +49,8 @@ def load_route_cities():
 def city_months(lines_months, rc):
     """{קו: [מ, עד]} → {עיר: [מ, עד]} (מינימום/מקסימום על כל קווי העיר)."""
     out = {}
-    for ln, (a, b) in lines_months.items():
+    for ln, ent in lines_months.items():
+        a, b = ent[0], ent[1]
         for c in rc.get(str(ln), ()):
             e = out.get(c)
             if e is None:
