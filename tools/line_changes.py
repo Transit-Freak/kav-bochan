@@ -2321,11 +2321,14 @@ def lines_index(feed, variants, extra=None):
         makat, _, rest = rd.partition('-')
         if fd is not feed and (r['ag'], makat) in by and not by[(r['ag'], makat)].get('x'):
             continue
-        e = by.setdefault((r['ag'], makat), {'line': r['line'], 'ag': r['ag'], 'od': None, 'cities': {}, 'rds': set(), 'ty': r['ty'], 'sids': set(),
+        e = by.setdefault((r['ag'], makat), {'line': r['line'], 'ag': r['ag'], 'od': None, 'odw': None, 'cities': {}, 'rds': set(), 'ty': r['ty'], 'sids': set(),
                                              'opn': fd.agency.get(r['ag'], ''), 'x': fd is not feed})
         e['rds'].add(rest)
-        if e['od'] is None or rest.startswith('1-'):
-            e['od'] = od_of(r['long'])
+        # מוצא ויעד: החלופה של כיוון 1 עם הכי הרבה נסיעות (לא החלופה האחרונה שנקראה — אחרת המוצא מתחלף מיום ליום,
+        # למשל 356 "יסודות ↔ בני ברק" במקום "קרית מלאכי ↔ בני ברק")
+        w = (rest.startswith('1-'), sum(x['td'] for x in vs.values()), rest)
+        if e['odw'] is None or w[:2] > e['odw'][:2] or (w[:2] == e['odw'][:2] and w[2] < e['odw'][2]):
+            e['od'], e['odw'] = od_of(r['long']), w
         for (pid, _shp), x in vs.items():
             e['sids'].update(fd.pat_list[pid])
             for sid in fd.pat_list[pid]:

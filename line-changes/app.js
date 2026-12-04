@@ -744,7 +744,7 @@
   $('reshead').addEventListener('click', function (ev) {
     if (ev.target.id === 'plback') { placeSel = null; drawResults(); }
     if (ev.target.closest('#plstar') && placeSel && A.starPlace) A.starPlace(placeOf(placeSel)).then(function () { drawResults(); });
-    if (ev.target.id === 'plall') { if (mode === 'tt') addAllTT(PLROWS, ev.target); else addAll(PLROWS, ev.target); }
+    if (ev.target.id === 'plall') { A.deckPlace = placeSel ? (placeSel.kind === 'c' ? placeSel.name : placeSel.city || '') : ''; if (mode === 'tt') addAllTT(PLROWS, ev.target); else addAll(PLROWS, ev.target); }
   });
   $('kfil').addEventListener('click', function (ev) {
     var kf = ev.target.closest('[data-kf]'); if (!kf || kf.disabled) return;

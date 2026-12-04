@@ -280,12 +280,14 @@ var LCDeck = (function () {
 
   /* שער של יותר משלושה קווים: שורה קצרה לכל קו — מספר, סוג השינוי, ומאיפה לאן ומתי */
   var COVER_ROWS = 8;
+  /* לו״ז לחג (שינוי זמני — אחריו הקו חוזר ללו״ז הרגיל): תגית עם שם החג, ולא "שינוי בלו״ז" */
+  function holChip(p) { return '<span class="chip tt">' + E(EN() ? holN(p) + ' timetable' : 'לו״ז מיוחד ל' + holN(p)) + '</span>'; }
   function coverRows(pages) {
     var en = EN(), chips = en ? window.LCDeckEN.a_chips : LC.chips;
     var rows = pages.slice(0, COVER_ROWS).map(function (p) {
-      var when = p.kind === 'ended' ? tx('lastTripS', 'נסיעה אחרונה ') + LC.dm(lastOf(p)) : (p.past ? tx('started', 'היה ב-') : tx('from', 'מ-')) + LC.dm(start(p));
+      var when = p.holi ? holRng(p) : p.kind === 'ended' ? tx('lastTripS', 'נסיעה אחרונה ') + LC.dm(lastOf(p)) : (p.past ? tx('started', 'היה ב-') : tx('from', 'מ-')) + LC.dm(start(p));
       var o = en ? (p.od || [])[0] && p.od[0] === p.od[1] ? enN(p.od[0]) : enOd(p.od) : odTxt(p);
-      return '<li><span class="badge sm num">' + E(p.line) + '</span><span class="chips">' + chips(p.kind ? { kind: p.kind } : p.tot || {}) + '</span>' +
+      return '<li><span class="badge sm num">' + E(p.line) + '</span><span class="chips">' + (p.holi ? holChip(p) : chips(p.kind ? { kind: p.kind } : p.tot || {})) + '</span>' +
         '<span class="cs">' + E((o ? o + ' · ' : '') + when) + '</span></li>';
     });
     if (pages.length > COVER_ROWS) rows.push('<li class="more">' + (en ? E(tx('more1') + (pages.length - COVER_ROWS) + tx('more2')) : 'ועוד ' + (pages.length - COVER_ROWS) + ' קווים — בעמוד הבא') + '</li>');
@@ -297,7 +299,7 @@ var LCDeck = (function () {
       '<table><tr><th style="width:34%">' + tx('thLine', 'קו') + '</th><th style="width:44%">' + tx('thWhat', 'מה משתנה') + '</th><th style="width:22%">' + tx('thWhen', 'ממתי') + '</th></tr>' +
       pages.map(function (p) {
         return '<tr><td class="ln"><b class="num">' + E(p.line) + '</b>' + E(enOd(p.od)) + '</td><td><div class="chips">' +
-          chips(p.tot || {}) + '</div></td><td>' + E(p.kind === 'ended' ? tx('until', 'עד ') + enWd(lastOf(p)) + ' ' + LC.dm(lastOf(p)) : enWd(start(p)) + ' ' + LC.dm(start(p))) + '</td></tr>';
+          (p.holi ? holChip(p) : chips(p.tot || {})) + '</div></td><td>' + E(p.holi ? holRng(p) : p.kind === 'ended' ? tx('until', 'עד ') + enWd(lastOf(p)) + ' ' + LC.dm(lastOf(p)) : enWd(start(p)) + ' ' + LC.dm(start(p))) + '</td></tr>';
       }).join('') + '</table>' + foot() + '</div>';
   }
 

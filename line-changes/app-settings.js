@@ -509,8 +509,11 @@
   function deckCity(pages) {
     if (pages.length < 2) return '';
     var lists = pages.map(function (p) { var l = A.lineOf(p.makat, p.op); return (p.chcities && p.chcities.length ? p.chcities : []).concat(l ? l.cities : []); });
-    var common = lists[0].filter(function (c) { return lists.every(function (x) { return x.indexOf(c) >= 0; }); });
-    return common[0] || '';
+    var common = lists[0].filter(function (c, i) { return lists[0].indexOf(c) === i && lists.every(function (x) { return x.indexOf(c) >= 0; }); });
+    // העיר שבחרו בחיפוש; אחרת — העיר שהכי הרבה קווים מתחילים או מסתיימים בה (ולא מועצה אזורית שהקווים רק עוברים בה)
+    if (A.deckPlace && common.indexOf(A.deckPlace) >= 0) return A.deckPlace;
+    var ends = function (c) { return pages.filter(function (p) { return (p.od || []).indexOf(c) >= 0; }).length; };
+    return common.slice().sort(function (a, b) { return ends(b) - ends(a) || common.indexOf(a) - common.indexOf(b); })[0] || '';
   }
 
   A.$('toggles').addEventListener('change', function (ev) {
