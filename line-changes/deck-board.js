@@ -721,12 +721,17 @@
     })(D.ED.bplace) : D.ED.bplace;   // בלוח באנגלית — טקסט בעברית של העורך לא נכנס כמו שהוא
     // לו״ז מיוחד לחג (כל הקווים בלוח): "הלו״ז בחנוכה", ובשורת המשנה — התאריכים
     var hp = ps.length && ps.every(function (p) { return p.holi; }) ? ps[0] : null;
-    var dflt = hp ? (bdEn() ? D.holN(hp) + ' timetable' : 'הלו״ז ב' + D.holN(hp)) + ' · ' + bdLinesT(ps) : chg ? bdX('titleNew', 'לוח הזמנים החדש') + ' · ' + bdLinesT(ps) : bdX('title', 'זמני נסיעות') + ' · ' + (bplace || (ps.length <= 3 ? bdLinesT(ps) : cities.map(bdN).join(', ')) || bdLinesT(ps));
+    var hp1 = !hp && ps.filter(function (p) { return p.holi; })[0];   // חלק מהקווים בלו״ז לחג וחלק בלו״ז חדש קבוע
+    var lnT = bdLinesT(vps.length ? vps : ps);
+    var dflt = hp ? (bdEn() ? D.holN(hp) + ' timetable' : 'הלו״ז ב' + D.holN(hp)) + ' · ' + lnT
+      : hp1 ? (bdEn() ? 'New timetable and ' + D.holN(hp1) + ' timetable' : 'לוח הזמנים החדש והלו״ז ב' + D.holN(hp1)) + ' · ' + lnT
+      : chg ? bdX('titleNew', 'לוח הזמנים החדש') + ' · ' + lnT : bdX('title', 'זמני נסיעות') + ' · ' + (bplace || (ps.length <= 3 ? bdLinesT(ps) : cities.map(bdN).join(', ')) || bdLinesT(ps));
+    var tLines = !((bdEn() ? D.ED.btitleEn : D.ED.btitle) || '').trim() && (hp || hp1 || chg);
     var alts = bands.some(function (b) { return b.rows.some(function (r) { return !r.off && r.cells.some(function (x) { return x.notes.length && x.ntxt == null && x.txt == null; }); }); });
     // השבוע עד השינוי: "עד 28.11 · מ-29.11 — לוח זמנים חדש" (הלוח שאחריו — "החל מ-29.11")
-    var sub = bdEn() ? [WK ? bdX('fromD') + LC.dm(valid) + bdX('until') + LC.dm(WK) + ' · ' + bdX('from') + LC.dm(LC.addDays(WK, 1)) + ' — ' + bdX('newTt') : BD_FROM ? bdX('fromEach') : BD_FE ? bdX('fromD') + LC.dm(BD_FE) + (until ? bdX('until') + LC.dm(until) : '') : valid ? bdX('validFrom') + LC.dmy(valid) + (until ? bdX('until') + LC.dmy(until) : '') : '', vps.length ? bdLinesT(vps) : ''].filter(Boolean).join(' · ')
-      : [WK ? 'מ-' + LC.dm(valid) + ' עד ' + LC.dm(WK) + ' · מ-' + LC.dm(LC.addDays(WK, 1)) + ' — לוח זמנים חדש' : BD_FROM ? 'בתוקף מהתאריך שליד כל קו' : BD_FE ? 'החל מ-' + LC.dm(BD_FE) + (until ? ' עד ' + LC.dm(until) : '') : valid ? 'בתוקף מ-' + LC.dmy(valid) + (until ? ' עד ' + LC.dmy(until) : '') : '', vps.length ? linesTxt(vps) : ''].filter(Boolean).join(' · ');
-    if (hp) sub = [(bdEn() ? 'Dates: ' : 'בתאריכים ') + D.holRng(hp), vps.length ? bdLinesT(vps) : ''].filter(Boolean).join(' · ');
+    var sub = bdEn() ? [WK ? bdX('fromD') + LC.dm(valid) + bdX('until') + LC.dm(WK) + ' · ' + bdX('from') + LC.dm(LC.addDays(WK, 1)) + ' — ' + bdX('newTt') : BD_FROM ? bdX('fromEach') : BD_FE ? bdX('fromD') + LC.dm(BD_FE) + (until ? bdX('until') + LC.dm(until) : '') : valid ? bdX('validFrom') + LC.dmy(valid) + (until ? bdX('until') + LC.dmy(until) : '') : '', vps.length && !tLines ? bdLinesT(vps) : ''].filter(Boolean).join(' · ')
+      : [WK ? 'מ-' + LC.dm(valid) + ' עד ' + LC.dm(WK) + ' · מ-' + LC.dm(LC.addDays(WK, 1)) + ' — לוח זמנים חדש' : BD_FROM ? 'בתוקף מהתאריך שליד כל קו' : BD_FE ? 'החל מ-' + LC.dm(BD_FE) + (until ? ' עד ' + LC.dm(until) : '') : valid ? 'בתוקף מ-' + LC.dmy(valid) + (until ? ' עד ' + LC.dmy(until) : '') : '', vps.length && !tLines ? linesTxt(vps) : ''].filter(Boolean).join(' · ');
+    if (hp) sub = (bdEn() ? 'Dates: ' : 'בתאריכים ') + D.holRng(hp) + (bdEn() ? ', then back to the regular timetable' : ', ואחר כך חוזר ללו״ז הרגיל');
     var contacts = ops.map(function (o) { return [o, bdPhone(o)]; }).filter(function (x) { return x[1]; }).concat([['משרד התחבורה', MOT]])
       .map(function (c) { return [bdT('phn:' + c[0], bdOpN(c[0])), bdT('php:' + c[0], c[1]), c[0]]; }).filter(function (c) { return c[0] || c[1]; });
     var btitle = bdEn() ? D.ED.btitleEn : D.ED.btitle, bnote = bdEn() ? D.ED.bnoteEn : D.ED.bnote;
@@ -773,7 +778,7 @@
       // מתחת למוצא (ED.bstop): הכל — התחנה והכיוון; 'dir' — רק הכיוון; 'none' — כלום. towardAll — הכיוון גם כשהוא מוסתר (למקרא)
       stop: sm === 'all' ? bdT(k + '|s', inter ? stop : (d.fc ? bdX('stop', 'תחנה ') + d.fc : '')) : '', hideS: sm !== 'all',
       toward: sm === 'none' ? '' : tw, hideW: sm === 'none', towardAll: tw,
-      from: p.chg && BD_FROM ? bdT('fr:' + bdLk(p), bdX('fromD', 'מ-') + LC.dm(p.valid)) : p.fromEff && !BD_FE ? bdT('fr:' + bdLk(p), bdX('fromD', 'החל מ-') + LC.dm(p.fromEff)) : '',
+      from: p.chg && BD_FROM ? bdT('fr:' + bdLk(p), p.holi ? (en ? D.holN(p) + ' ' : 'ב' + D.holN(p) + ' ') + D.holRng(p) : bdX('fromD', 'מ-') + LC.dm(p.valid)) : p.fromEff && !BD_FE ? bdT('fr:' + bdLk(p), bdX('fromD', 'החל מ-') + LC.dm(p.fromEff)) : '',
       until: bdEndOn() && p.until || '', untilTxt: bdEndOn() && p.until ? bdT('un:' + bdLk(p), bdX('untilD', 'עד ') + LC.dm(p.until)) : '',
       comment: en ? (toE ? bdX('toward') + toE + ': ' : '') + bdN(d.f) + ' (' + [d.fc, bdN(city0)].filter(Boolean).join(' | ') + ')'
         : (to ? 'לכיוון ' + to + (cs.length && cs[cs.length - 1] !== to ? ', ' + cs[cs.length - 1] : '') + ': ' : '') +

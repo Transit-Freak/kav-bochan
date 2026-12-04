@@ -1132,3 +1132,22 @@ def test_night_fix_off_without_tripidtodate(tmp_path, monkeypatch):
     every = [D(2026, 11, 23) + datetime.timedelta(days=i) for i in range(28)]
     sh, r = run_tts(tmp_path, monkeypatch, {'day': (every, [600]), 'n2': ([D(2026, 12, 13)] * 1, [30, 30])}, D(2026, 12, 19))
     assert 'nf' not in r
+
+
+def test_lines_index_od_from_main_variant(tmp_path, monkeypatch):
+    """מוצא ויעד ברשימת הקווים — מהחלופה של כיוון 1 עם הכי הרבה נסיעות, בלי קשר לסדר הקריאה
+    (356: "קרית מלאכי ↔ בני ברק", ולא חלופה קטנה מיסודות)"""
+    monkeypatch.setenv('NBR_DIR', str(tmp_path / 'none'))
+    monkeypatch.setenv('LC_LINE_TYPES', str(tmp_path / 'none.json'))
+    f = type('F', (), dict(agency={'25': 'אלקטרה אפיקים'}, pat_list={'p1': ['1'], 'p2': ['2'], 'p3': ['3']},
+                           routes={'a': dict(line='356', ty='3', long='שדרות ירושלים-קרית מלאכי<->מגדל-בני ברק-1#', ag='25'),
+                                   'b': dict(line='356', ty='3', long='מזכירות-יסודות<->מגדל-בני ברק-1א', ag='25'),
+                                   'c': dict(line='356', ty='3', long='מגדל-בני ברק<->שדרות ירושלים-קרית מלאכי-2#', ag='25')},
+                           stops={k: dict(city=c, street='', ll=(31.7, 34.7), code=k) for k, c in
+                                  {'1': 'קרית מלאכי', '2': 'יסודות', '3': 'בני ברק'}.items()}))()
+    main = ('12356-1-#', {('p1', ''): dict(rid='a', td=60)})
+    alt = ('12356-1-1', {('p2', ''): dict(rid='b', td=4)})
+    back = ('12356-2-#', {('p3', ''): dict(rid='c', td=60)})
+    for order in ([main, alt, back], [alt, back, main], [back, alt, main]):
+        li = L.lines_index(f, dict(order))
+        assert li['lines'][0][3:5] == ['קרית מלאכי', 'בני ברק'], order
