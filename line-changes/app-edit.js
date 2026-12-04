@@ -61,6 +61,8 @@
       '<button type="button" data-t="mvup" class="mvb">↑ למעלה</button><button type="button" data-t="mvdn" class="mvb">↓ למטה</button>' +
       '<button type="button" data-t="pgbrk" title="מכאן הלוח ממשיך בעמוד חדש">מעבר לעמוד הבא</button>' +
       '<button type="button" data-t="h1st" class="bhd" title="הכותרת ושורת &quot;בתוקף&quot; — רק בעמוד הראשון של הלוח">רק בעמוד הראשון</button>') +
+    // מיזוג תאים בלוח (שלמה 04.12): התא שנבחר מתמזג עם התא הבא בשורה (לרוחב) או עם התא שמתחתיו (לגובה)
+    EG('מיזוג', '<button type="button" data-t="mgh">מיזוג לרוחב</button><button type="button" data-t="mgv">מיזוג לגובה</button><button type="button" data-t="mgx">ביטול המיזוג</button>') +
     EG('צבע', '<label class="bclrb brow">רקע לשורה <input type="color" data-c="rbg"></label><label class="bclrb bcell">רקע לתא <input type="color" data-c="cbg"></label><button type="button" data-t="bgx" class="brow">בלי רקע</button>' +
       '<label class="bclrb bhd bth">רקע הכותרות <input type="color" data-c="hbg"></label><label class="bclrb bhd bth">טקסט הכותרות <input type="color" data-c="hfg"></label>' +
       // צבעי כל הלוח (במקום הלשונית שבצד, שמואל 22.11): ערכה מוכנה, ורקע וטקסט של כל השעות
@@ -72,7 +74,7 @@
      ב-title (כשעוברים עם העכבר) וב-aria-label. טקסט שהקוד שם בכפתור (למשל "מחיקת התיבה") — עובר ל-title, והתווית נשארת */
   var LBL = { 'al-r': ['⇥', ''], 'al-c': ['↔', ''], 'al-l': ['⇤', ''], 'hal-r': ['⇥', ''], 'hal-c': ['↔', ''], 'hal-l': ['⇤', ''], fsdn: ['A−', ''], fsup: ['A+', ''],
     cellclr: ['⌫', 'ריקון'], reset: ['↺', 'שחזור'], add: ['＋', 'שורה'], rowadd: ['＋', 'שורה'], mvup: ['↑', 'למעלה'], mvdn: ['↓', 'למטה'],
-    pgbrk: ['⤓', 'עמוד חדש'], h1st: ['①', 'עמוד ראשון'], bgx: ['⊘', 'בלי רקע'], del: ['✕', 'הטקסט'], rowdel: ['✕', 'השורה'], linedel: ['✕', 'הקו'] };
+    pgbrk: ['⤓', 'עמוד חדש'], h1st: ['①', 'עמוד ראשון'], bgx: ['⊘', 'בלי רקע'], del: ['✕', 'הטקסט'], rowdel: ['✕', 'השורה'], linedel: ['✕', 'הקו'], mgh: ['⇔', 'לרוחב'], mgv: ['⇕', 'לגובה'], mgx: ['⊟', 'ביטול'] };
   var CLBL = { rbg: 'רקע שורה', cbg: 'רקע תא', hbg: 'רקע כותרות', hfg: 'טקסט כותרות', call: 'רקע שעות', cfall: 'טקסט שעות', preset: 'ערכת צבעים' };
   function iconize() {
     bar.querySelectorAll('button[data-t]').forEach(function (b) {
@@ -96,7 +98,7 @@
     var dm = bar.querySelector('.dmenu'), any = dm && Array.prototype.some.call(dm.querySelectorAll('button'), function (x) { return !x.hidden && !x.disabled; });
     var dt = bar.querySelector('[data-dm]'); if (dt) dt.disabled = !any;
   }
-  var CORE = ['al-r', 'al-c', 'al-l', 'cellclr', 'reset', 'rowadd', 'mvup', 'mvdn', 'pgbrk', 'del', 'rowdel', 'linedel'];
+  var CORE = ['al-r', 'al-c', 'al-l', 'cellclr', 'reset', 'rowadd', 'mvup', 'mvdn', 'pgbrk', 'del', 'rowdel', 'linedel', 'mgh', 'mgv', 'mgx'];
   /* אחרי שנקבע מה מוצג: הכפתורים הקבועים — אפורים במקום להיעלם; קבוצה בלי שום דבר פעיל או מוצג — עדיין מוצגת (הכותרת שלה) */
   function barFix(none) {
     iconize();
@@ -163,6 +165,11 @@
     if (cc) bar.querySelector('[data-t="cellclr"]').textContent = bdCellEmpty(bdSel.cell) ? 'שחזור התא' : 'ריקון התא';
     // יישור הטקסט בתא שנבחר — ימין / מרכז / שמאל, כמו בוורד (שלמה 22.11); הכפתור של היישור שנבחר מסומן
     var alNow = cc ? (A.edits.bd.al || {})[bdSel.cell[0]] : null;
+    // מיזוג: רק בתא של שעות; לרוחב — כשיש תא אחריו בשורה, לגובה — כשיש שורה מתחת באותו עמוד
+    var mc = cc && bdSel.mg;
+    bar.querySelector('[data-t="mgh"]').hidden = !(mc && mc.h);
+    bar.querySelector('[data-t="mgv"]').hidden = !(mc && mc.v);
+    bar.querySelector('[data-t="mgx"]').hidden = !(mc && (A.edits.bd.mg || {})[bdSel.cell[0]]);
     bar.querySelectorAll('.bal').forEach(function (b) { b.hidden = !cc; b.setAttribute('aria-pressed', alNow && b.getAttribute('data-t') === 'al-' + alNow ? 'true' : 'false'); });
     bar.hidden = false;
     barFix(false);
@@ -194,6 +201,23 @@
     if (!td.classList.contains('bt')) return null;
     var t = td.querySelector('[data-bk*="|c"]'), k = t && t.getAttribute('data-bk');
     return k ? [k, k.replace(/\|c(\d+)$/, '|n$1')] : null;
+  }
+  /* מיזוג (ED.bd.mg — המפתח של התא הראשון: [עמודות, שורות]): מה אפשר לעשות בתא שנבחר. מיזוג לגובה — רק כשהשורה הבאה
+     בעמוד היא שורה של הלוח (לא פס ולא שורה שהוסרה) */
+  function bdMgInfo(tr, td) {
+    if (!td || !td.classList.contains('bt')) return null;
+    var t = td.querySelector('[data-bk*="|c"]'); if (!t) return null;
+    var n = td.nextElementSibling, below = tr.nextElementSibling;
+    for (var k = 1; below && k < (td.rowSpan || 1); k++) below = below.nextElementSibling;
+    return { k: t.getAttribute('data-bk'), cs: td.colSpan || 1, rs: td.rowSpan || 1, h: !!(n && n.classList.contains('bt')), v: !!(below && below.classList.contains('br')) };
+  }
+  function bdMerge(t) {
+    var m = bdSel && bdSel.mg; if (!m) return;
+    var mg = A.edits.bd.mg = A.edits.bd.mg || {};
+    if (t === 'mgx') delete mg[m.k];
+    else mg[m.k] = t === 'mgh' ? [m.cs + 1, m.rs] : [m.cs, m.rs + 1];
+    if (!Object.keys(mg).length) delete A.edits.bd.mg;
+    A.saveEdits(); hideBar(); keepScroll(function () { A.render(A.curPages); });
   }
   function bdCellEmpty(keys) { return keys.every(function (k) { return A.edits.bd.t[k] === ''; }); }
   function bdCellClear() {
@@ -348,7 +372,7 @@
     var tr = ev.target.closest('.s-bd tr.br');
     if (!tr) return;
     var td = ev.target.closest('td');
-    bdSelect({ rk: tr.getAttribute('data-rk'), mk: tr.getAttribute('data-mk'), line: !!(td && td.classList.contains('bl')), cell: bdCellKeys(tr, td) });
+    bdSelect({ rk: tr.getAttribute('data-rk'), mk: tr.getAttribute('data-mk'), line: !!(td && td.classList.contains('bl')), cell: bdCellKeys(tr, td), mg: bdMgInfo(tr, td) });
   }, true);
   A.$('deck').addEventListener('click', function (ev) {
     if (!A.editMode || !bdSel || ev.target.closest('.bdt,[data-bdx]')) return;
@@ -468,6 +492,7 @@
       var g = A.edits.bd.bg || {}; if (bdSel) { delete g['r:' + bdSel.rk]; delete g['l:' + bdSel.mk]; if (bdSel.cell) delete g[bdSel.cell[0]]; }
       A.saveEdits(); hideBar(); keepScroll(function () { A.render(A.curPages); }); return; }
     if (t === 'pgbrk') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdBrkToggle(); return; }
+    if (t === 'mgh' || t === 'mgv' || t === 'mgx') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdMerge(t); return; }
     if (t === 'cellclr') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdCellClear(); return; }
     if (t === 'mvup' || t === 'mvdn') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdMove(t === 'mvup' ? -1 : 1); return; }
     if (el.classList.contains('bdt')) {   // טקסט בלוח: מחיקה — ריק, שחזור — הטקסט מהנתונים

@@ -845,3 +845,38 @@ test('בחירת תאריכים: שני מוצאי שבת עם שעות שונו
   assert.deepEqual(J(same.cols.map((c) => c.label)), ['מוצאי שבת']);
   assert.ok(T);
 });
+
+test('מיזוג תאים בעריכה (ED.bd.mg): לרוחב — התא הראשון על פני העמודות; לגובה — רק שורות רצופות באותו עמוד', async () => {
+  const ps = ['14384', '11464', '12509', '53009', '36011', '68005'].map(ttPage);
+  const M0 = ctx.LCDeck.boardModel(ps, { bord: 'add' });
+  const b = M0.bands.find((x) => x.rows.length >= 2 && x.rows[0].cells.length >= 2);
+  assert.ok(b, 'צריך פס עם שתי שורות ושתי עמודות');
+  const r0 = b.rows[0], n = r0.cells.length;
+  const k0 = r0.cells.find((x) => !x.skip).key;
+  // לרוחב על פני כל העמודות, ולגובה שתי שורות
+  const M = ctx.LCDeck.boardModel(ps, { bord: 'add', bd: { mg: { [k0]: [n, 2] } } });
+  const R = M.bands.find((x) => x.k === b.k).rows;
+  const a = R[0].cells.findIndex((x) => x.key === k0);
+  assert.equal(a, 0);
+  assert.equal(R[0].cells[0].span, n);
+  assert.ok(R[0].cells.slice(1).every((x) => x.skip));
+  // השורה שמתחת — כל התאים שלה בתוך המיזוג (כי הוא על כל הרוחב)
+  assert.ok(R[1].cells.filter((x) => !x.skip).every((x) => x.vby === k0));
+  const vs = ctx.LCDeck.boardVSpans([R[0], R[1]]);
+  assert.equal(vs[0].rs[0], 2);
+  assert.equal(vs[1].hide[0], 0);
+  // בלי מיזוג — אין כלום
+  assert.ok(ctx.LCDeck.boardModel(ps, { bord: 'add' }).bands.every((x) => x.rows.every((r) => r.cells.every((c) => !c.vby))));
+  // שורה שאינה שורה של הלוח (פס, עמוד חדש) באמצע — אין מיזוג לגובה, והשורה שמתחת מראה את התוכן שלה
+  const vs2 = ctx.LCDeck.boardVSpans([R[0], null, R[1]]);
+  assert.equal(vs2[0].rs[0], undefined);
+  assert.equal(Object.keys(vs2[2].hide).length, 0);
+  // באקסל: תא אחד על פני העמודות ושתי השורות
+  Object.assign(ctx, { TextEncoder, Blob });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'xlsx.js'), 'utf8') + ';this.LCXlsx = LCXlsx;', ctx);
+  const xml = Buffer.from(await ctx.LCXlsx.board(M).arrayBuffer()).toString('utf8');
+  const L = String.fromCharCode(68 + n - 1);
+  assert.match(xml, new RegExp('<mergeCell ref="D(\\d+):' + L + '(\\d+)"/>'));
+  const [, r1, r2] = xml.match(new RegExp('<mergeCell ref="D(\\d+):' + L + '(\\d+)"/>'));
+  assert.equal(+r2 - +r1, 1);
+});
