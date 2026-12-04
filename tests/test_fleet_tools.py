@@ -49,3 +49,73 @@ def test_build_keeps_only_movers():
     assert set(out['m']) == {'8130484'}                     # 111 שידר אצל חברה אחת בלי שינוי עיר
     assert out['m']['8130484']['18'] == [['פתח תקווה', 'תל אביב יפו'], None]
     assert out['m']['8130484']['15'] == [['אלעד', 'תל אביב יפו'], {'אלעד': [44, 80], 'תל אביב יפו': [44, 80]}]
+
+
+def _veh():
+    return ['2026-01-01', '2026-01-01', 0, 0, [], 0, {}, 0]
+
+
+def test_line_months_keep_holes():
+    """קו בינואר ושוב ביוני — פברואר עד מאי לא נרשמים כפעילות בקו."""
+    cur = _veh()
+    for mi in (72, 77):
+        fleet_scan.note_line(cur, 100, mi)
+    ent = cur[6]['100']
+    assert ent[:2] == [72, 77]
+    assert fleet_scan.line_bits(ent) == (1 << 72) | (1 << 77)
+    # חודשים רצופים — בלי מסיכה (לא מנפח את הקובץ)
+    cur = _veh()
+    for mi in (72, 73, 74, 73):
+        fleet_scan.note_line(cur, 200, mi)
+    assert cur[6]['200'] == [72, 74]
+    # רשומה ישנה בלי מסיכה — כל הטווח, וחודש חדש אחרי פער נשמר עם החור
+    cur = _veh()
+    cur[6]['300'] = [70, 72]
+    fleet_scan.note_line(cur, 300, 75)
+    assert fleet_scan.line_bits(cur[6]['300']) == sum(1 << m for m in (70, 71, 72, 75))
+    # מילוי לאחור: חודש מוקדם יותר
+    fleet_scan.note_line(cur, 300, 68)
+    assert cur[6]['300'][:2] == [68, 75]
+    assert fleet_scan.line_bits(cur[6]['300']) >> 68 & 0b11 == 0b01
+
+
+def test_full_line_lists_keep_new_lines():
+    """רכב עם הרבה קווים: קו חדש נכנס במקום הקו שלא שירת הכי הרבה זמן, והרשומה מסומנת כחלקית."""
+    cur = _veh()
+    for i in range(fleet_scan.LINES_MAX):
+        fleet_scan.note_line(cur, 1000 + i, 60 + i % 5)
+    assert len(cur[4]) == fleet_scan.LINES_MAX and cur[7] == 0
+    for i in range(fleet_scan.LINES_MAX, fleet_scan.LM_MAX):
+        fleet_scan.note_line(cur, 1000 + i, 60 + i % 5)
+    assert len(cur[6]) == fleet_scan.LM_MAX and len(cur[4]) == fleet_scan.LINES_MAX
+    fleet_scan.note_line(cur, 5000, 80)
+    assert '5000' in cur[6] and len(cur[6]) == fleet_scan.LM_MAX
+    assert 5000 in cur[4] and len(cur[4]) <= fleet_scan.LINES_MAX
+    assert cur[7] == 1
+    # מילוי לאחור של קו ישן מאוד לא דוחק קווים חדשים
+    fleet_scan.note_line(cur, 6000, 10)
+    assert '6000' not in cur[6] and 6000 not in cur[4]
+
+
+def test_old_state_flags_full_lists():
+    """רכב מהמצב הישן שהרשימה שלו כבר מלאה מסומן כחלקי בסריקה הבאה."""
+    st = {'5:123': ['2026-01-01', '2026-01-01', 0, 0, list(range(40)), 0, {}]}
+    fleet_scan.day_rides = lambda day, routes: [(5, 7, '123', '')]
+    fleet_scan.scan_day('2026-02-01', {}, st)
+    assert len(st['5:123']) == 8 and st['5:123'][7] == 1
+
+
+def test_city_masks_use_line_months():
+    import fleet_cities
+    vals = ['x', 'y', 0, 0, ['1', '2'], (1 << 72) | (1 << 74) | (1 << 77),
+            {'1': [72, 77, 0b100001], '2': [74, 74]}]
+    rc = {'1': {'אלעד'}, '2': {'בני ברק'}}
+    cov = (1 << 80) - 1
+    out = fleet_cities.city_masks(vals, rc, cov)
+    assert out['אלעד'] == (1 << 72) | (1 << 77)
+    assert out['בני ברק'] == 1 << 74
+
+
+def test_city_months_accepts_masked_entries():
+    rc = {'1': {'אלעד'}}
+    assert fleet_moves.city_months({'1': [72, 77, 0b100001]}, rc) == {'אלעד': [72, 77]}

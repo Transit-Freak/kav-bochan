@@ -18,6 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backfill_geo import central_dir, member_rows  # noqa: E402
+from fleet_scan import line_bits  # noqa: E402
 
 S3 = ('https://openbus-stride-public.s3.eu-west-1.amazonaws.com'
       '/gtfs_archive/{y}/{m}/{d}/israel-public-transportation.zip')
@@ -54,7 +55,7 @@ def lm_covered(root):
 def city_masks(vals, rc, covered):
     """לכל עיר: באילו חודשים הרכב פעל בה (מסיכה).
     שלמה 06.11: בחירת חודש הציגה בעיר רכבים שפעלו בה רק בחודש אחר.
-    בחודשים המכוסים (covered) — לפי החודשים שבהם הרכב שירת כל קו (vals[6]: קו → [ראשון, אחרון]).
+    בחודשים המכוסים (covered) — לפי החודשים שבהם הרכב שירת כל קו (vals[6], line_bits).
     בחודשים שלא נרשמו בהם קווים — כמו קודם: כל חודש שבו הרכב פעל נספר לכל הערים שלו."""
     mask = vals[5] if len(vals) > 5 else 0
     lm = vals[6] if len(vals) > 6 and isinstance(vals[6], dict) else {}
@@ -66,8 +67,7 @@ def city_masks(vals, rc, covered):
         ent = lm.get(ln)
         m = gap
         if ent:
-            a, b = ent
-            m |= (((1 << (b + 1)) - 1) ^ ((1 << a) - 1)) & covered
+            m |= line_bits(ent) & covered
         m &= mask
         if not m:
             continue

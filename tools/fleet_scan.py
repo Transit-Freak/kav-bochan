@@ -154,6 +154,58 @@ def day_rides(day, routes):
     return list(rides_api(day, routes) if SRC == 'api' else rides_s3(day))
 
 
+# כמה קווים נשמרים לכל רכב: רשימת הקווים (vals[4], לשיוך ערים) ורישום "קו → חודשים" (vals[6]).
+# כשהרשימה מלאה יוצא הקו שהרכב לא שירת הכי הרבה זמן, כדי שקו חדש (עיר חדשה) תמיד ייכנס;
+# vals[7] = 1 — קו כלשהו יצא או לא נכנס, כלומר הרשימה חלקית.
+LINES_MAX = 40
+LM_MAX = 60
+
+
+def line_bits(ent):
+    """מסיכת החודשים של רשומת "קו → חודשים": [ראשון, אחרון] — כל החודשים ביניהם (רשומה ישנה, או רצף בלי חורים);
+    [ראשון, אחרון, מסיכה] — רק החודשים שבמסיכה (ביט 0 = החודש הראשון)."""
+    a, b = ent[0], ent[1]
+    if len(ent) > 2:
+        return ent[2] << a
+    return ((1 << (b + 1)) - 1) ^ ((1 << a) - 1)
+
+
+def note_line(cur, line, mi):
+    """הרכב שירת את הקו בחודש mi: רשימת הקווים (cur[4]) ורישום החודשים של הקו (cur[6])."""
+    lm = cur[6]
+    k = str(line)
+    ent = lm.get(k)
+    if ent is None:
+        if len(lm) >= LM_MAX:
+            old = min(lm, key=lambda x: (lm[x][1], lm[x][0]))
+            if lm[old][1] >= mi:     # מילוי לאחור: הקו הישן לא דוחק קו שפעל מאוחר יותר
+                cur[7] = 1
+                ent = None
+            else:
+                del lm[old]
+                cur[7] = 1
+                ent = lm[k] = [mi, mi]
+        else:
+            ent = lm[k] = [mi, mi]
+    elif not (ent[0] <= mi <= ent[1] and (len(ent) == 2 or ent[2] >> (mi - ent[0]) & 1)):
+        a, b = min(ent[0], mi), max(ent[1], mi)
+        rel = (line_bits(ent) | 1 << mi) >> a
+        ent[:] = [a, b] if rel == (1 << (b - a + 1)) - 1 else [a, b, rel]
+    if line in cur[4]:
+        return
+    if len(cur[4]) >= LINES_MAX:
+        def last(x):
+            e = lm.get(str(x))
+            return e[1] if e else -1
+        old = min(cur[4], key=last)
+        if ent is None or last(old) >= mi:
+            cur[7] = 1
+            return
+        cur[4].remove(old)
+        cur[7] = 1
+    cur[4].append(line)
+
+
 def scan_day(day, routes, state):
     """כל נסיעות ה-SIRI של יום אחד → ראשון/אחרון + ספירת נסיעות לכל רכב."""
     n = 0
@@ -167,10 +219,12 @@ def scan_day(day, routes, state):
         key = f'{op}:{v}'
         cur = state.get(key)
         if cur is None:
-            cur = state[key] = [day, day, 0, 0, [], 0, {}]
+            cur = state[key] = [day, day, 0, 0, [], 0, {}, 0]
         else:
-            while len(cur) < 7:   # מצב ישן — הרחבה הדרגתית
-                cur.append([] if len(cur) == 4 else ({} if len(cur) == 6 else 0))
+            if len(cur) < 8:   # מצב ישן — הרחבה הדרגתית
+                while len(cur) < 7:
+                    cur.append([] if len(cur) == 4 else ({} if len(cur) == 6 else 0))
+                cur.append(1 if len(cur[4]) >= LINES_MAX or len(cur[6]) >= LM_MAX else 0)
             if day < cur[0]:
                 cur[0] = day
             if day > cur[1]:
@@ -178,23 +232,8 @@ def scan_day(day, routes, state):
         # באיזה חודש הרכב פעל — ביט במסיכה (לספירה חודשית בערים)
         mi = int(day[:4]) * 12 + int(day[5:7]) - 1 - MBASE
         cur[5] |= 1 << mi
-        # אילו קווים הרכב שירת (עד 40 — מספיק לשיוך ערים)
-        if line and line not in cur[4] and len(cur[4]) < 40:
-            cur[4].append(line)
-        # מתי (באילו חודשים) הרכב שירת כל קו: קו → [חודש ראשון, חודש אחרון]
-        # (מדד החודשים כמו במסיכה). זה מה שמאפשר לראות רכב שעבר מעיר
-        # לעיר בתוך אותה חברה — "מעברים" בצי הרכבים (שלמה 16.09). עד 60 קווים.
         if line:
-            lm = cur[6]
-            ent = lm.get(str(line))
-            if ent is None:
-                if len(lm) < 60:
-                    lm[str(line)] = [mi, mi]
-            else:
-                if mi < ent[0]:
-                    ent[0] = mi
-                if mi > ent[1]:
-                    ent[1] = mi
+            note_line(cur, line, mi)
         today[key] = today.get(key, 0) + 1
     if not MONTHS_ONLY:
         for key, cnt in today.items():   # צבירה: סך נסיעות + ימי פעילות שנמדדו
