@@ -1110,6 +1110,7 @@ body.editing .s-bd .bdt.bdel:focus{position:static;width:auto;height:auto;min-wi
 .s-bd .bd-t td.al-r,.s-bd .bd-t td.al-r .tl,.s-bd .bd-t td.al-r .bnote{text-align:right!important}
 .s-bd .bd-t td.al-c,.s-bd .bd-t td.al-c .tl,.s-bd .bd-t td.al-c .bnote{text-align:center!important}
 .s-bd .bd-t td.al-l,.s-bd .bd-t td.al-l .tl,.s-bd .bd-t td.al-l .bnote{text-align:left!important}
+.s-bd .bd-t td.bt.bmg{vertical-align:middle}
 
 /* מראה הלוח (שמואל 22.11): כותרת במרכז, וצבעים לכותרות ולשעות (--bdh-*, --bdc-* מהדף; הטקסט שחור או לבן לפי הרקע) */
 .s-bd.tal-c .bd-head > .t, .s-bd.tal-c .bd-head > .t > div{text-align:center;justify-content:center}

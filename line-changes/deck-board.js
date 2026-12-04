@@ -702,8 +702,10 @@
         a = z - 1;
       }
       r.cells = mcols.map(function (c, i) { if (c.skip) return { skip: true, ents: [], notes: [] }; var x = bdCellX(r, c, cols[i]._i != null ? cols[i]._i : i); if (c.span) x.span = c.span; return x; });
+      bdMergeH(r.cells);
       bdAltMarks(r);
     }); });
+    bands.forEach(function (b) { bdMergeV(b.rows.filter(vis)); });
     function bdCellX(r, c, i) {
       return r.add ? { ents: [], notes: [], key: r.key + '|c' + i, nkey: r.key + '|n' + i, txt: bdT(r.key + '|c' + i, ''), ntxt: bdT(r.key + '|n' + i, null), ph: 'שעות' } : bdCell(r, c, i);
     }
@@ -907,14 +909,64 @@
   /* רקע שהמשתמש בחר (ED.bd.bg, סרגל העריכה — שמואל 22.11): לתא, לשורה או לקו כולו. הטקסט — שחור או לבן לפי הרקע */
   function bdBgOf(k, r) { var g = (D.ED.bd && D.ED.bd.bg) || {}; return g[k] || g['r:' + r.key] || g['l:' + r.p.makat] || null; }
   function bdBgSt(c) { var f = c && bdInk(c); return f ? ' style="background:' + c + ';color:' + f + '"' : ''; }
-  function bdRowHtml(r, lineSpan) {
+  /* מיזוג תאים בעריכה (ED.bd.mg — המפתח של התא הראשון: [כמה עמודות, כמה שורות]). רואים רק את התוכן של התא הראשון.
+     לרוחב: התא מתרחב שמאלה (בסדר העמודות), כולל תא שכבר ממוזג (ימי חול זהים) שנכנס בחלקו */
+  function bdMg(k) { var m = D.ED.bd && D.ED.bd.mg && D.ED.bd.mg[k]; return m && m.length === 2 ? m : null; }
+  function bdMergeH(cells) {
+    for (var a = 0; a < cells.length; a++) {
+      var x = cells[a], m = !x.skip && bdMg(x.key); if (!m || m[0] < 2) continue;
+      var end = Math.min(cells.length, a + m[0]), z = a + 1;
+      while (z < end) { var y = cells[z]; if (!y.skip && y.span) end = Math.max(end, z + y.span); z++; }
+      if (end - a < 2) continue;
+      x.span = end - a; x.mg = 1;
+      for (var y2 = a + 1; y2 < end; y2++) cells[y2] = { skip: true, ents: [], notes: [] };
+      a = end - 1;
+    }
+  }
+  /* לגובה: השורות שמתחת (באותו פס), כל עוד באותן עמודות יש תאים שמתחילים ונגמרים באותו מקום. x.vby בתאים שמתחת — המפתח של התא הראשון */
+  function bdMergeV(rows) {
+    rows.forEach(function (r, j) {
+      r.cells.forEach(function (x, a) {
+        var m = !x.skip && !x.vby && bdMg(x.key); if (!m || m[1] < 2) return;
+        var w = x.span || 1;
+        for (var q = j + 1; q < Math.min(rows.length, j + m[1]); q++) {
+          var cs = rows[q].cells, ok = cs[a] && !cs[a].skip && (a + w >= cs.length || !cs[a + w].skip);
+          for (var t = a; ok && t < a + w; t++) if (cs[t].vby || (!cs[t].skip && t + (cs[t].span || 1) > a + w)) ok = false;
+          if (!ok) break;
+          for (t = a; t < a + w; t++) cs[t].vby = x.key;
+        }
+      });
+    });
+  }
+  /* בכל עמוד (ובקובץ): כמה שורות התא הראשון תופס בפועל — רק שורות רצופות אחריו (פס, עמוד חדש או שורה שהוסרה מפסיקים;
+     שם השורה שמתחת מראה את התוכן שלה). מחזיר לכל שורה {rs: {עמודה: שורות}, hide: {עמודה: 1}} */
+  function bdVSpans(rows) {
+    var out = rows.map(function () { return { rs: {}, hide: {} }; });
+    rows.forEach(function (r, i) {
+      if (!r) return;
+      r.cells.forEach(function (x, a) {
+        if (x.skip || !x.vby || !rows[i - 1]) return;
+        var p = rows[i - 1].cells[a]; if (!p) return;
+        var ph = out[i - 1].hide[a], top = ph != null ? (p.vby === x.vby ? ph : -1) : p.key === x.vby ? i - 1 : -1;
+        if (top < 0) return;
+        out[i].hide[a] = top; for (var t = a + 1; t < a + (rows[top].cells[a].span || 1); t++) out[i].hide[t] = top;
+        out[top].rs[a] = (out[top].rs[a] || 1) + 1;
+      });
+    });
+    return out;
+  }
+  function bdRowHtml(r, lineSpan, vs) {
     // data-rk / data-mk — במצב עריכה לוחצים על שורה כדי לבחור אותה (ועל מספר הקו — את כל השורות של הקו), ואז מוחקים מהסרגל
     return '<tr class="br' + (r.first ? ' lead' : '') + (r.add ? ' badd' : '') + '" data-rk="' + E(r.key) + '" data-mk="' + E(r.p.makat) + '" data-ln="' + E(r.line) + '">' + (lineSpan ? bdLineCell(r, lineSpan) : '') +
       '<td class="bo' + bdAlC(r.key + '|o') + '"' + bdBgSt(bdBgOf(r.key + '|o', r)) + '>' +
       // טקסט שנמחק — נשאר כשדה ריק (במצב עריכה אפשר ללחוץ עליו ולשחזר; בהדפסה הוא לא תופס מקום)
       '<b' + bdK(r.key + '|o', '', r.add ? 'מוצא' : '') + '>' + E(r.origin) + '</b>' + (r.hideS ? '' : '<small' + bdK(r.key + '|s', '', r.add ? 'תחנה' : '') + '>' + E(r.stop) + '</small>') +
       (r.hideW ? '' : '<small' + bdK(r.key + '|w', r.inter ? 'tw twi' : 'tw', r.add ? 'לכיוון' : '') + '>' + E(r.toward) + '</small>') + '</td>' +
-      r.cells.map(function (x) { if (x.skip) return ''; var h = bdCellHtml(x).replace('<td class="bt', '<td' + bdBgSt(bdBgOf(x.key, r)) + ' class="bt' + bdAlC(x.key)); return x.span ? h.replace('<td ', '<td colspan="' + x.span + '" ') : h; }).join('') + '</tr>';
+      r.cells.map(function (x, a) {
+        if (x.skip || (vs && vs.hide[a] != null)) return '';
+        var h = bdCellHtml(x).replace('<td class="bt', '<td' + bdBgSt(bdBgOf(x.key, r)) + ' class="bt' + bdAlC(x.key) + (x.mg || (vs && vs.rs[a]) ? ' bmg' : ''));
+        return h.replace('<td ', '<td ' + (x.span ? 'colspan="' + x.span + '" ' : '') + (vs && vs.rs[a] ? 'rowspan="' + vs.rs[a] + '" ' : ''));
+      }).join('') + '</tr>';
   }
   /* שורה או קו שהוסרו: במצב עריכה — שורה דקה ואפורה עם "להחזיר" (מחוץ לעריכה, בהדפסה ובקובץ — לא מופיעה) */
   function bdOffHtml(r, ncol, whole) {
@@ -1246,11 +1298,12 @@
       });
     });
     // למדידה — כמו בעמוד: תא אחד של מספר הקו לכל הכיוונים שלו (אחרת כל שורה נמדדת עם המספר, שם החברה וה"עד" שלה, וגבוהה מדי)
+    var vsAll = bdVSpans(items.map(function (it) { return it.r || null; }));
     items.forEach(function (it, i) {
       if (!it.r) return;
-      if (items[i - 1] && items[i - 1].r && items[i - 1].r.p === it.r.p) { it.html = bdRowHtml(it.r, 0); return; }
+      if (items[i - 1] && items[i - 1].r && items[i - 1].r.p === it.r.p) { it.html = bdRowHtml(it.r, 0, vsAll[i]); return; }
       var span = 1; while (items[i + span] && items[i + span].r && items[i + span].r.p === it.r.p) span++;
-      it.html = bdRowHtml(it.r, span);
+      it.html = bdRowHtml(it.r, span, vsAll[i]);
     });
     var ms = bdMeasure(M, form, sc, items), pgs = [], cur = [], used = 0, H = ms.avail;
     // שורה שהוסרה נראית רק במצב עריכה (שורה דקה) — שומרים לה מקום בתחתית העמוד, כדי שבעריכה הלוח לא יגלוש
@@ -1292,14 +1345,15 @@
     return pgs.length ? pgs : [[]];
   }
   function bdPageHtml(M, its) {
+    var vs = bdVSpans(its.map(function (it) { return it.r && !it.cont && !it.off ? it.r : null; }));
     return its.map(function (it, i) {
       if (it.cont) return it.cont.flat ? '' : bdBandHtml(it.cont, M.cols.length, true);
       if (it.band || it.off || it.sec) return it.html;
       // מספר הקו — תא אחד לכל הכיוונים של הקו באותו עמוד (שורה שהוסרה באמצע — מפרידה)
       var prev = its[i - 1];
-      if (prev && prev.r && prev.r.p === it.r.p) return bdRowHtml(it.r, 0);
+      if (prev && prev.r && prev.r.p === it.r.p) return bdRowHtml(it.r, 0, vs[i]);
       var span = 1; for (var k = i + 1; k < its.length && its[k].r && its[k].r.p === it.r.p; k++) span++;
-      return bdRowHtml(it.r, span);
+      return bdRowHtml(it.r, span, vs[i]);
     }).join('');
   }
   var BD_M = null;   // המודל של הלוח שנבנה עכשיו (לטקסטים הקבועים בתאים ובפסים)
@@ -1536,7 +1590,7 @@
   // לקבצים האחרים של המצגת, ולדף (LCDeck)
   D.bdSlides = bdSlides; D.chgBoardBuild = chgBoardBuild;
   LCDeck.boardFit = function () { return BOARD_FIT; }; LCDeck.boardInk = bdInk; LCDeck.chgBoardModel = chgBoardModel; LCDeck.boardModel = boardModel; LCDeck.chgModel = chgModel;
-  LCDeck.boardMove = bdMovePlan; LCDeck.boardWhere = bdWhereSel; LCDeck.boardDates = bdDates; LCDeck.boardSuggest = bdSuggest;
+  LCDeck.boardMove = bdMovePlan; LCDeck.boardVSpans = bdVSpans; LCDeck.boardWhere = bdWhereSel; LCDeck.boardDates = bdDates; LCDeck.boardSuggest = bdSuggest;
   LCDeck._test.bdDatePage = bdDatePage; LCDeck._test.bdOnDate = bdOnDate; LCDeck._test.bdLtrSplit = function (ps, ed) { var keep = D.ED; D.ED = ed || {}; try { return bdLtrSplit(ps); } finally { D.ED = keep; } };
   LCDeck._test.bdColOrder = bdColOrder; LCDeck._test.bdTable = bdTable; LCDeck.boardColId = bdColId; LCDeck._test.bdWkSplit = bdWkSplit; LCDeck._test.bdAutoW = bdAutoW; LCDeck._test.bdCost = bdCost; LCDeck._test.bdFracs = bdFracs;
   LCDeck.boardWidths = function () { var g = BD_CG[BD_GEO.form + '|' + BD_GEO.sc]; return g ? { tw: g.tw, cl: g.cl, co: g.co, ws: g.ws.slice(), man: g.man, mt: g.mt, cost: bdCost(g.mt, g.ws), rows: g.mt.rows.map(function (r) { return Math.max.apply(null, [r.fl].concat(r.cells.map(function (c) { var w = 0; for (var k = c.c; k < c.c + c.s; k++) w += g.ws[k]; return bdCellH(g.mt, c, w); }))); }) } : null; };
