@@ -107,9 +107,10 @@ var LCXlsx = (function () {
     // סדר השעות: משמאל לימין — תא בכיוון LTR, צמוד לשמאל
     var BG = LK.bg || {}, AL = LK.al || {}, HA = { r: 'right', c: 'center', l: 'left' };
     // תא שעות: רקע לתא / לשורה / לקו (BG), ובלי — רקע השעות של כל הלוח (CB); יישור שנבחר לתא (AL)
-    var tmS = function (key, r, off) {
-      var bg = BG[key] || BG['r:' + r.key] || BG['l:' + r.p.makat], fill = bg ? hexOf(bg) : CB, col = bg ? inkOf(bg) : CF, h = HA[AL[key]];
+    var tmS = function (key, r, off, mc) {
+      var bg = BG[key] || BG['r:' + r.key] || BG['l:' + r.p.makat], fill = bg ? hexOf(bg) : CB, col = bg ? inkOf(bg) : CF, h = HA[AL[key]] || (mc ? 'center' : undefined);
       var o = off ? { b: 1, sz: 10, color: col || '5B6B65', h: h || (M.tord === 'ltr' ? 'left' : 'right'), v: 'top' } : M.tord === 'ltr' ? { sz: 10, h: h || 'left', ltr: 1, v: 'top' } : { sz: 10, h: h, v: 'top' };
+      if (mc) o.v = 'center';
       if (fill) o.fill = fill; if (col && !off) o.color = col; return st.get(o);
     };
     var tmC = function (key, r) { var bg = BG[key] || BG['r:' + r.key] || BG['l:' + r.p.makat]; return bg ? inkOf(bg) : CF; };   // צבע השעות בתא (לטקסט העשיר)
@@ -139,11 +140,12 @@ var LCXlsx = (function () {
           var notes = [];
           r.cells.forEach(function (x, ci) {
             if (x.skip || vs.hide[ci] != null) return;   // חלק מתא ממוזג (ימי חול זהים בשורה הזו, או מיזוג בעריכה)
+            var mc = !!(x.mg || vs.rs[ci]);   // תא שמוזג בעריכה — במרכז (אם לא נבחר יישור אחר)
             if (x.span || vs.rs[ci]) merges.push(ref(3 + ci, rr) + ':' + ref(3 + ci + (x.span || 1) - 1, rr + (vs.rs[ci] || 1) - 1));
             var pre = M.cols.length > 1 ? (x.span ? M.cols.slice(ci, ci + x.span).map(function (c) { return c.label; }).join(' + ') : M.cols[ci].label) + ': ' : '';
             if (x.ntxt) notes.push(pre + x.ntxt);
-            if (x.txt != null) { cell(rr, 3 + ci, x.txt, tmS(x.key, r)); lines = Math.max(lines, Math.ceil(x.txt.length / W[3 + ci])); return; }   // טקסט מהעריכה במקום השעות
-            if (!x.ents.length && !(x.rm || []).length) { cell(rr, 3 + ci, LB.off != null ? LB.off : T('אינו פעיל', 'off'), tmS(x.key, r, true)); return; }
+            if (x.txt != null) { cell(rr, 3 + ci, x.txt, tmS(x.key, r, false, mc)); lines = Math.max(lines, Math.ceil(x.txt.length / W[3 + ci])); return; }   // טקסט מהעריכה במקום השעות
+            if (!x.ents.length && !(x.rm || []).length) { cell(rr, 3 + ci, LB.off != null ? LB.off : T('אינו פעיל', 'off'), tmS(x.key, r, true, mc)); return; }
             // השעות בתא אחד, מופרדות ברווח; נסיעה בדרך אחרת — באדום (rich text)
             // משמאל לימין: LRM לפני הסימן (שלפני השעה) ובסוף — כך הסימן לא הופך את סדר השעות ונשאר צמוד לשעה שלו
             // (סימני LRM — ולא LRE/PDF, ש-LibreOffice מציג לא נכון). מימין לשמאל — כמו קודם
@@ -164,7 +166,7 @@ var LCXlsx = (function () {
               else if (e.nwp) notes.push(pre + e.t + ' — ' + (e.was != null ? e.nwp + ': ' + ea() + hm(e.was) : T('חדש ב-', 'newOn') + e.nwp));
             });
             (x.notes || []).forEach(function (nt) { if (nt.plain && x.ntxt == null) notes.push(pre + nt.plain); });
-            cell(rr, 3 + ci, { runs: runs, dc: tmC(x.key, r) || '' }, tmS(x.key, r));
+            cell(rr, 3 + ci, { runs: runs, dc: tmC(x.key, r) || '' }, tmS(x.key, r, false, mc));
             var per = Math.max(1, Math.floor(W[3 + ci] / 6.6));
             lines = Math.max(lines, Math.ceil(runs.length / per));
             if (x.ntxt == null) x.notes.forEach(function (nt) { if (!nt.plain) notes.push({ t: pre + (nt.all ? (nt.L ? nt.L + ' ' : '') + T('כל הנסיעות', 'allTrips').trim() : nt.L ? LRM + nt.L : nt.times.map(function (t) { return LRM + t; }).join(' ')) + ' — ' + nt.txt + (XEN ? '' : ' (חלופה)'), c: nt.c ? hexOf(nt.c) : '' }); });
