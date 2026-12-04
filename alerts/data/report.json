@@ -2,33 +2,32 @@
  "causes": {
   "other": 14,
   "works": 131,
-  "relocate": 3,
-  "fault": 1,
   "weather": 1,
   "event": 6,
+  "relocate": 2,
   "stuck": 1
  },
  "route": {
   "ok": 110,
-  "no-text": 32,
+  "no-text": 31,
   "no-match": 10
  },
  "kinds": {
-  "route": 146,
-  "info": 10,
+  "route": 145,
+  "info": 9,
   "stops": 1
  },
  "merged": 6,
  "groups": 38,
- "gen": "2026-12-04T16:54+00:00",
- "n": 157,
+ "gen": "2026-12-04T23:48+00:00",
+ "n": 155,
  "tpl": {
   "junction": {
    "ok": 91,
    "no-match": 8
   },
   "stops": {
-   "no-text": 29
+   "no-text": 28
   },
   "turns": {
    "ok": 19,
