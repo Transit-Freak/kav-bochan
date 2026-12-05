@@ -482,3 +482,20 @@ table.isum tr.tot td{font-size:17px;border-top:2px solid var(--line2)}
 .paxcard{position:fixed;z-index:30;width:190px;background:#fff;border-radius:12px;padding:8px 10px;box-shadow:0 6px 24px rgba(0,0,0,.28);display:flex;flex-direction:column;gap:2px;font-size:13px;pointer-events:none}
 .paxcard[hidden]{display:none}
 .paxcard b{font-size:14px}
+
+/* מבט נהג בטלפון לרוחב (שלמה 05.12): המתגים בשתי עמודות בצדדים, והשמשה באמצע נשארת פתוחה; הדוושות נמוכות בפינות.
+   הסדר: הדלתות, הכריעה והאיתות בצד הגז (ימין), השאר בצד הבלם */
+@media (orientation:landscape) and (max-height:520px){
+  body.driving .bar{padding-block:4px}
+  .drvctl .dc-btns{inset-inline:8px;max-width:none;margin:0;grid-template-columns:112px 1fr 112px;grid-auto-flow:row dense;gap:4px;pointer-events:none}
+  .drvctl .dc-btns button{pointer-events:auto;min-height:30px;padding:4px 2px;font-size:11px}
+  .drvctl .dc-btns button:nth-child(-n+5){grid-column:1}
+  .drvctl .dc-btns button:nth-child(n+6){grid-column:3}
+  .drvctl .pedal{top:auto;bottom:calc(8px + env(safe-area-inset-bottom));width:64px;height:76px;font-size:17px}
+  .drvctl .pedal.brake{left:calc(8px + env(safe-area-inset-left))}
+  .drvctl .pedal.gas{right:calc(8px + env(safe-area-inset-right))}
+  .drvhud{max-width:min(520px,calc(100vw - 260px))}
+}
+/* מסך מלא בנהיגה (טלפון): מסתיר את סרגל הדפדפן, ובאנדרואיד גם נועל לרוחב */
+.drvhud .dh-fs{flex:none;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;font-size:15px;line-height:1;padding:5px 7px}
+.drvhud .dh-fs[hidden]{display:none}
