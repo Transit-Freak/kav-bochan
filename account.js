@@ -7,11 +7,10 @@
 (function (g) {
   var SB_URL = 'https://nisqpjkxrltodvuicieg.supabase.co';
   var SB_KEY = 'sb_publishable_XM85T3S1d5WOZrWd6go0hQ_k4R9kWoX';
-  /* Google — נעול (שלמה 30.11). מוגדר ב-Google Cloud (פרויקט "My First Project", לקוח kavbochan, מפורסם) וב-Supabase
-     (Authentication → Sign In / Providers → Google, Site URL ו-Redirect URLs של kavbochan.app). חסר: הסוד (Client Secret)
-     ששמור ב-Supabase לא תואם — הכניסה נכשלת ב-"Unable to exchange external code". כדי לפתוח: סוד חדש ב-Google Cloud
-     (Clients ← kavbochan ← Add secret) ← Supabase ← Google ← Client Secret ← Save, לבדוק כניסה, ואז GOOGLE = true. */
-  var GOOGLE = false || /[?&]google=1(&|$)/.test(location.search);   // ?google=1 — לבדיקה לפני הפתיחה לכולם
+  /* Google — פתוח (שלמה 05.12): סוד חדש ב-Google Cloud הודבק ב-Supabase, והכניסה נבדקה. מוגדר ב-Google Cloud (פרויקט
+     "My First Project", לקוח kavbochan) וב-Supabase (Authentication → Sign In / Providers → Google, Redirect URLs של kavbochan.app).
+     אם שוב "Unable to exchange external code" — הסוד ב-Supabase לא תואם: סוד חדש (Clients ← kavbochan ← Add secret) והדבקה ב-Supabase. */
+  var GOOGLE = true;
   var DOMAIN = 'players.kavbochan.app';
   var STORE = 'kb.auth';
   var SCRIPT = (function () {
