@@ -147,6 +147,8 @@
 .s-close .ph{background:var(--s-band2);border-radius:14px;padding:18px 22px;border-top:6px solid var(--s-brand);display:flex;flex-direction:column;gap:4px}
 .s-close .ph .l{font-size:19px;color:var(--s-band-sub);font-weight:600}
 .s-close .ph .v{font-family:'Heebo',Arial,sans-serif;font-size:40px;font-weight:900;color:var(--s-band-fg);direction:ltr;text-align:right}
+.s-close .ph .w{font-family:'Heebo',Arial,sans-serif;font-size:19px;font-weight:600;color:var(--s-band-fg);opacity:.85;text-decoration:none;direction:ltr;text-align:right;unicode-bidi:isolate}
+.s-close.en .ph .w{text-align:left}
 .s-close .src{font-size:17px;color:var(--s-band-sub)}
 
 
@@ -363,9 +365,10 @@ body.editing .slide .emark:hover{outline:2px dashed #2563eb;outline-offset:2px}
 .sg-near ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .sg-near li{display:flex;gap:10px;align-items:flex-start;font-size:22px;line-height:1.3}
 .sg-near .dot{margin-top:5px;width:18px;height:18px}
-.sg-contact{margin:16px 44px 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px;font-size:21px}
+.sg-contact{margin:10px 44px 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;font-size:21px;line-height:1.25}
 .sg-contact .l{font-weight:800}
 .sg-contact b{font-family:'Heebo',Arial,sans-serif;font-size:27px;font-weight:900}
+.sg-contact i{font-style:normal;font-family:'Heebo',Arial,sans-serif;font-size:16px;font-weight:600;opacity:.8}
 .s-sign .note{margin:14px 40px 0;font-size:17px;padding:9px 18px;font-weight:700;line-height:1.35}
 .sg-foot{margin-top:auto;padding:10px 44px 18px;display:flex;justify-content:space-between;gap:16px;font-size:12.5px;color:var(--s-sub)}
 .sg-foot .pg{white-space:nowrap}

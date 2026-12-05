@@ -726,7 +726,9 @@ test('LCDeckEN: ימים, משפטים על לוח הזמנים, משך, תדי�
   assert.equal(X.c_dayName(WK), 'Weekdays (Sun–Thu)');
   const s = (n, f, l, pk, op) => ({ n, f, l, pk, op });
   assert.equal(X.c_ttLine({ t: WK, so: s(36, 360, 1320, 20, 30), sn: s(42, 330, 1410, 15, 30) }),
-    '<b>On weekdays:</b> 42 trips a day instead of 36; every 15 min at peak times instead of every 20 min; first trip at 5:30 instead of 6:00; last trip at 23:30 instead of 22:00.');
+    '<b>On weekdays:</b> Every 15 min at peak times instead of every 20 min; first trip at 5:30 instead of 6:00; last trip at 23:30 instead of 22:00.');
+  // בלי "N trips a day instead of M"; רק כשאין שינוי אחר — more / fewer trips
+  assert.equal(X.c_ttLine({ t: WK, so: s(36, 360, 1320), sn: s(42, 360, 1320) }), '<b>On weekdays:</b> More trips.');
   assert.equal(X.c_ttLine({ t: ['d5'], so: s(3, 400, 600), sn: s(0) }), '<b>On Friday:</b> The line will no longer run (until now: 3 trips).');
   assert.equal(X.c_smallLine({ t: WK }, { ad: [450], rm: [460], sh: [[440, 435]] }), '<b>On weekdays:</b> the 7:20 trip will leave at 7:15, a trip is added at 7:30, and the 7:40 trip is cancelled.');
   assert.equal(X.c_smallLine({ t: ['d4'] }, { ad: [600], rm: [590], sh: [] }), '<b>On Thursday:</b> the 9:50 trip will leave at 10:00.');

@@ -335,3 +335,7 @@ html.kbh-js .kbh .rv:not(.in){opacity:0;transform:translateY(14px)}
 @media (max-width:720px){.kbh .rank-top{width:36px;padding:0;justify-content:center}.kbh .rank-top span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 .kbh .acct-top.on{border-color:var(--brand);color:var(--brand-ink)}
 .kbh .acct-top span{max-width:14ch;overflow:hidden;text-overflow:ellipsis}
+/* הפס העליון בטלפון ובמסך צר (שלמה 05.12): כל הכפתורים שנוספו (דרגה, חשבון, GitHub, ערכת צבעים) דחפו את כפתור הנגישות
+   אל מחוץ למסך. עד 1100px — בלי קישורי הניווט (הם רק קיצורים לחלקים בדף); בטלפון — בלי סימן הגרסה ו-GitHub (שניהם בתחתית הדף) */
+@media (max-width:1100px){.kbh .nav{display:none}.kbh .chip-ver{margin-inline-start:auto}}
+@media (max-width:480px){.kbh .top .wrap{gap:6px}.kbh .chip-ver,.kbh .gh{display:none}.kbh .brand{margin-inline-end:auto}}
