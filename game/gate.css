@@ -14,7 +14,7 @@
 .g-form{display:flex;flex-direction:column;gap:12px}
 .g-form[hidden]{display:none}
 .g-form label{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:600;color:#1e293b}
-.g-form input:not([type=checkbox]){font:16px Heebo,sans-serif;padding:10px 12px;border:1px solid rgba(15,23,42,.18);border-radius:10px;text-align:left;background:#fff;color:#0b1220}
+.g-form input:not([type=checkbox]){font:16px Heebo,sans-serif;padding:10px 12px;border:1px solid rgba(15,23,42,.18);border-radius:10px;text-align:start;background:#fff;color:#0b1220}
 .g-form input:focus{outline:2px solid #0ea5e9;outline-offset:1px;border-color:transparent}
 .g-form small{font-weight:400;color:#8a94a8;font-size:12.5px}
 .g-form .g-check{flex-direction:row;align-items:flex-start;gap:8px;font-weight:400;line-height:1.45}
@@ -40,3 +40,10 @@
 .g-full b{font-size:18px;font-weight:800}
 .g-full[hidden]{display:none}
 .g-tabs button[hidden]{display:none}
+
+/* כניסה עם Google וקישור לאזור האישי (חשבון אחד עם האתר) */
+.g-google{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.g-google[hidden]{display:none}
+.g-or{text-align:center;color:#8a94a8;font-size:13px}
+.g-gbtn{font:700 15px Heebo,sans-serif;padding:10px;border:1px solid rgba(15,23,42,.18);border-radius:11px;background:#fff;color:#0b1220;cursor:pointer}
+.g-gbtn:hover{background:#f8fafc}
