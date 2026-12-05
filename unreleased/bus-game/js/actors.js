@@ -827,7 +827,7 @@ export class PeopleLayer {
     this.tmpM = new THREE.Matrix4(); this.tmpQ = new THREE.Quaternion(); this.tmpC = new THREE.Color();
     this.layoutCache = new Map(); this.seats = new Map(); this.benches = new Map();
     // נוסעים בכיסא גלגלים (js/wheelchair.js)
-    try { this.wheel = new WheelLayer(this, { skinVerts, bake: bakeVariant }); } catch (e) { console.warn('wheelchairs failed', e); }
+    try { this.wheel = new WheelLayer(this, { skinVerts, bake: bakeVariant, material: gameMaterial, kneel: KNEEL }); } catch (e) { console.warn('wheelchairs failed', e); }
   }
 
   // יושבים במושב אוטובוס (מבט פקח): אותו חיפוש תנוחה של הספסל (sitting.js) — עם גובה המושב והעומק של מושב האוטובוס.
@@ -1279,7 +1279,7 @@ reachPreview(pid, hasCard = true) {
         n++;
       }
     }
-    this.wheel?.update(sim, busLayer);
+    this.wheel?.update(sim, busLayer, simDt);
     // נוסעים בתוך האוטובוס של הפקח (מבט פקח, js/inspfp.js): יושבים במושבים האמיתיים — הישבן על הכרית, הגב למשענת,
     // הרגליים על הרצפה (busSitters). מי שאין לו מושב עומד ליד הדלת האמצעית ומחזיק בעמוד
     this.onboardPos = new Map();

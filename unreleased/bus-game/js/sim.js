@@ -272,7 +272,7 @@ export class Sim {
   needStop(L, b, k) {
     if (k === 0 || k === L.stops.length - 1) return true;
     if (b.pax.some(p => p.to === k)) return true;
-    if (b.holdNext) return true;                       // הסדרן ביקש להחזיק בתחנה הבאה
+    if (b.holdNext || b.wcStop === k) return true;     // הסדרן ביקש להחזיק בתחנה הבאה; או שמחכה בה נוסע בכיסא גלגלים (wcboard.js)
     if (b.pax.length >= b.cap || b.express) return false;
     return L.queues[k].length > 0 || !!this.sameRider(L, b, k, false) || !!this.altRider(L, k, L.stops[k], false);
   }
@@ -283,8 +283,8 @@ export class Sim {
   // עולים רק בדלת הקדמית הפתוחה, יורדים בדלת פתוחה, ונוסעים רק כשהדלתות סגורות (אחרת — אזהרה)
   moveBus(L, b, ahead, h) {
     const c = b.ctl;
-    // כריעה: רק בעמידה; בנסיעה האוטובוס עולה
-    if (c || b.kneel) { const want = c?.kneel && b.v < 0.1 ? 1 : 0; b.kneel = Math.max(0, Math.min(1, (b.kneel || 0) + Math.sign(want - (b.kneel || 0)) * h / 1.5)); }
+    // כריעה: רק בעמידה; בנסיעה האוטובוס עולה. b.wc — נוסע בכיסא גלגלים עולה עכשיו (js/wcboard.js): כורעים, הדלת האמצעית פתוחה, ומחכים
+    if (c || b.kneel || b.wc) { const want = (c?.kneel || b.wc) && b.v < 0.1 ? 1 : 0; b.kneel = Math.max(0, Math.min(1, (b.kneel || 0) + Math.sign(want - (b.kneel || 0)) * h / 1.5)); }
     if (b.state === 'drive') {
       let target = L.stopS[b.next];
       // עוצרים רק כשצריך: מישהו יורד, או מישהו מחכה לקו ויש מקום. ההחלטה נקבעת כשמגיעים למרחק בלימה
@@ -330,7 +330,7 @@ export class Sim {
       const man = c?.manual;
       if (man) {        // הדלתות בידי הנהג: כל דלת לחוד
         const to = (v, open) => Math.max(0, Math.min(1, (v ?? b.door) + (open ? 1 : -1) * h / BUS.doorTime));
-        b.dF = to(b.dF, c.front); b.dM = to(b.dM, c.mid); b.door = Math.max(b.dF, b.dM);
+        b.dF = to(b.dF, c.front); b.dM = to(b.dM, c.mid || !!b.wc); b.door = Math.max(b.dF, b.dM);
         if (b.ph === 'open' || b.ph === 'close') b.ph = 'xchg';
       }
       if (b.ph === 'open') {
@@ -376,6 +376,7 @@ export class Sim {
         if (b.hold > this.time) busy = true;
         // מחכים שכל מי שהולך לדלת (או יוצא ממנה) יסיים, כדי שאף אחד לא יישאר באמצע הכביש
         if ((b.walking || 0) > 0 && b.dw < 90) busy = true;
+        if (b.wc && b.dw < 240) busy = true;
         if (!busy && !man && last && b.goOn && off < 0) {
           // קו מעגלי במסוף: כולם ירדו. יוצאים לנסיעה הבאה אם הגיע הזמן (או קצת לפני), ואם לא — מחכים עם דלתות פתוחות.
           // אוטובוס של הקו שמתקרב מאחור — יוצאים מיד, כדי לא לחסום אותו

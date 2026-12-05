@@ -10,6 +10,7 @@ import { buildSitter } from './sitting.js';
 import { aim, turn, twoBone } from './driver.js';
 import { handInfo, FINGERS } from './fingers.js';
 import { SIT_PRESETS } from './sitpresets.js';
+import { Boarding } from './wcboard.js';
 
 // המידות (מ'). fx — חצי הרוחב של השלדה, wx — מישור הגלגל האחורי, rimX — חישוק הדחיפה
 export const WC = {
@@ -137,9 +138,10 @@ const tanB = Math.tan(THREE.MathUtils.degToRad(WC.backLean));
 export const caneZ = y => -0.03 - (y - 0.46) * tanB;
 
 // ---------- הכיסא כולו: { metal, matte } — שתי גאומטריות ממוזגות
-let PARTS = null;
-export function wheelchairParts() {
-  if (PARTS) return PARTS;
+const PARTS = {};
+// wheels = false — בלי הגלגלים האחוריים (לכיסא שנוסע: שם הם מסתובבים בנפרד, wheelchairLive)
+export function wheelchairParts(wheels = true) {
+  if (PARTS[wheels]) return PARTS[wheels];
   const M = [], K = [], { fx, tube: T } = WC, railY = 0.468, lowY = 0.3, frontZ = WC.casterZ + WC.trail;
   const wheel = rearWheel(), cast = caster();
   const put = (part, m) => { M.push(part.metal.clone().applyMatrix4(m)); K.push(part.matte.clone().applyMatrix4(m)); };
@@ -148,7 +150,7 @@ export function wheelchairParts() {
     // הגלגל האחורי (נטוי מעט פנימה למעלה) והציר שלו
     const mw = new THREE.Matrix4().makeRotationZ(THREE.MathUtils.degToRad(s * WC.camber)).setPosition(s * WC.wx, WC.R, 0);
     if (s < 0) mw.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
-    put(wheel, mw);
+    if (wheels) put(wheel, mw);
     M.push(rod(V3(x, WC.R, 0), V3(s * (WC.wx - 0.03), WC.R, 0), 0.008, COL.hub, 6));
     // לוחית הציר על המוט האחורי
     M.push(box(0.006, 0.11, 0.05, COL.hub, V3(x + s * 0.012, WC.R + 0.005, -0.005)));
@@ -189,9 +191,9 @@ export function wheelchairParts() {
   K.push(sheet((u, v) => back(u, v, 0.001), 8, 2, COL.fabric), sheet((u, v) => back(1 - u, v, -0.0125 - 0.012 * Math.pow(Math.abs(u - 0.5) * 2, 6)), 8, 2, COL.fabric));
   K.push(sheet((u, v) => back(1 - u, 0.86 + v * 0.14, -0.0155 - 0.012 * Math.pow(Math.abs(u - 0.5) * 2, 6)), 8, 1, COL.seam));
   K.push(sheet((u, v) => { const a = back(u, 1, 0.001), b = back(u, 1, -0.0125 - 0.012 * Math.pow(Math.abs(u - 0.5) * 2, 6)); return a.lerp(b, v); }, 8, 1, COL.seam));
-  PARTS = { metal: mergeGeometries(M), matte: mergeGeometries(K) };
-  for (const g of Object.values(PARTS)) { g.computeBoundingSphere(); g.computeBoundingBox(); }
-  return PARTS;
+  const P = PARTS[wheels] = { metal: mergeGeometries(M), matte: mergeGeometries(K) };
+  for (const g of Object.values(P)) { g.computeBoundingSphere(); g.computeBoundingBox(); }
+  return P;
 }
 let MATS = null;
 export function wheelchairMaterials(envMap = null) {
@@ -207,6 +209,44 @@ export function wheelchairMaterials(envMap = null) {
 export function wheelchairObject(envMap = null) {
   const P = wheelchairParts(), m = wheelchairMaterials(envMap), g = new THREE.Group(); g.name = 'Wheelchair';
   for (const k of ['metal', 'matte']) { const o = new THREE.Mesh(P[k], m[k]); o.castShadow = true; o.receiveShadow = k === 'matte'; g.add(o); }
+  return g;
+}
+
+// כיסא שנוסע: הגוף כרשת אחת, ושני הגלגלים האחוריים בנפרד — spin(i, זווית) מסובב גלגל (0 — הצד של ‎+x, השמאלי של היושב)
+let WHEEL = null;
+export function wheelchairLive(envMap = null) {
+  const P = wheelchairParts(false), m = wheelchairMaterials(envMap), g = new THREE.Group(); g.name = 'WheelchairLive';
+  WHEEL = WHEEL || rearWheel();
+  const mesh = (geo, k) => { const o = new THREE.Mesh(geo, m[k]); o.castShadow = true; o.frustumCulled = false; return o; };
+  for (const k of ['metal', 'matte']) g.add(mesh(P[k], k));
+  const spins = [1, -1].map(s => {
+    const hub = new THREE.Group(), spin = new THREE.Group();
+    hub.position.set(s * WC.wx, WC.R, 0); hub.rotation.set(0, s < 0 ? Math.PI : 0, THREE.MathUtils.degToRad(s * WC.camber), 'ZYX');
+    for (const k of ['metal', 'matte']) spin.add(mesh(WHEEL[k], k));
+    hub.add(spin); g.add(hub); return [spin, s];
+  });
+  g.userData.spin = (i, a) => { spins[i][0].rotation.x = a * spins[i][1]; };
+  return g;
+}
+
+// ---------- הרמפה הידנית בדלת האמצעית: לוח אלומיניום על ציר בסף הדלת, מונח על הרצפה, והנהג הופך אותו החוצה אל המדרכה.
+// במערכת של הרמפה: הציר לאורך z בראשית, הלוח לאורך ‎+x (מקופל — שוכב על הרצפה). הרצועה האדומה — בצד הלוח, נראית משני הצדדים
+export const RAMP = { len: 1.2, w: 0.86, t: 0.012, x: -1.2, z: 0.17, strapR: 0.6, strapL: 0.45 };
+let RAMP_GEO = null;
+export function rampObject(envMap = null) {
+  const { len: L, w: W, t: T } = RAMP, m = wheelchairMaterials(envMap);
+  if (!RAMP_GEO) {
+    const M = [], K = [];
+    M.push(box(L, T, W, 0xaeb2b7, V3(L / 2, -T / 2, 0)));
+    M.push(disc(0.013, W, 0x6f747c, 10).rotateY(Math.PI / 2));                                   // הציר
+    for (const sz of [-1, 1]) K.push(box(L, T + 0.002, 0.045, 0xe0b21a, V3(L / 2, -T / 2, sz * (W / 2 - 0.0225))));      // פסי אזהרה צהובים בשוליים
+    K.push(box(0.055, T + 0.002, W - 0.09, 0xe0b21a, V3(L - 0.0275, -T / 2, 0)));
+    for (let x = 0.09; x < L - 0.1; x += 0.075) K.push(box(0.012, T + 0.0016, W - 0.12, 0x7c8087, V3(x, -T / 2, 0)));  // פסים נגד החלקה
+    K.push(box(0.11, T + 0.003, 0.03, 0x2a2c30, V3(L - 0.14, -T / 2, 0)));                         // חור אחיזה בקצה
+    RAMP_GEO = { metal: mergeGeometries(M), matte: mergeGeometries(K), strap: box(RAMP.strapL, 0.005, 0.032, 0xb3261e, V3(RAMP.strapR - RAMP.strapL / 2, -T / 2, W / 2 + 0.02)) };
+  }
+  const g = new THREE.Group(); g.name = 'WheelchairRamp'; g.position.set(RAMP.x, WC_BUS.y + T, RAMP.z);
+  for (const k of ['metal', 'matte', 'strap']) { const o = new THREE.Mesh(RAMP_GEO[k], k === 'metal' ? m.metal : m.matte); o.name = 'Ramp_' + k; g.add(o); }
   return g;
 }
 
@@ -299,6 +339,51 @@ export function buildRider(gltf, skinVerts, arms = 'rims') {
   return { root, origin: o.clone().sub(off), info, head: toC(W('Head')), hip: toC(W('Hips')) };
 }
 
+// היושב "החי" (לעלייה לאוטובוס): אותו שלד של buildRider, שהידיים שלו זזות בכל פריים — דוחפות את חישוקי הדחיפה.
+// root כבר במערכת הכיסא (אחרי שהוזז ב-origin). arms — התנוחה שבה נבנה ('rims' / 'rest'); restRoot — השלד של תנוחת 'rest'.
+// pose({ phi: [שמאל, ימין] — הזווית של כף היד על החישוק (מעלות, 0 למעלה, חיובי קדימה), lift: 0..1 — היד מורמת מהחישוק,
+//        lean — הגו קדימה (מעלות), rest: 0..1 — הידיים אל משענות היד })
+export function riderRig(root, arms, restRoot) {
+  const B = n => root.getObjectByName(n), W = n => B(n).getWorldPosition(V3()), base = [], rest = new Map(), X = V3(1, 0, 0);
+  root.updateMatrixWorld(true);
+  root.traverse(b => { if (b.isBone) base.push([b, b.quaternion.clone()]); });
+  restRoot.traverse(b => { if (b.isBone) rest.set(b.name, b.quaternion.clone()); });
+  const hipX = W('Hips').x, cam = THREE.MathUtils.degToRad(WC.camber);
+  // נקודת האחיזה וכיוון כף היד בזווית phi (כמו ב-buildRider)
+  const grip = (sx, deg) => { const phi = THREE.MathUtils.degToRad(deg), ry = WC.rimR * Math.cos(phi), tan = V3(0, -Math.sin(phi), Math.cos(phi));
+    const hh = V3(sx * 0.3, -1, 0); hh.addScaledVector(tan, -hh.dot(tan)).normalize();
+    const n = V3().crossVectors(tan, hh).normalize(); if (n.x * sx > 0) n.negate();
+    return { p: V3(sx * (WC.rimX - Math.sin(cam) * ry), WC.R + ry, WC.rimR * Math.sin(phi)), hh, n }; };
+  const frame = (hh, n) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(hh, n, V3().crossVectors(hh, n)));
+  const A = SIDES.map(s => {
+    const hd = B(s + 'Hand'), fb = B(s + 'FingerBase'), f1 = B(s + 'HandFinger1'), sx = Math.sign(W(s + 'Arm').x - hipX) || 1;
+    // הכיוונים של האצבעות ושל כף היד במערכת של עצם היד — לפי התנוחה שבה היד נבנתה
+    const g0 = arms === 'rims' ? grip(sx, 8) : { hh: V3(-sx * 0.1, -0.16, 1).normalize(), n: V3(0, -1, -0.16).normalize() };
+    g0.n.addScaledVector(g0.hh, -g0.n.dot(g0.hh)).normalize();
+    const local = hd.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(frame(g0.hh, g0.n));
+    return { s, sx, hd, fb, f1, arm: B(s + 'Arm'), fore: B(s + 'ForeArm'), local: local.invert(), Lw: W(s + 'Hand').distanceTo((f1 || fb).getWorldPosition(V3())),
+      chain: base.filter(([b]) => b.name.startsWith(s) && /Shoulder|Arm|Hand|Finger/.test(b.name) || b.name === (s === 'Left' ? 'LThumb' : 'RThumb')).map(([b]) => b) };
+  });
+  const lb = B('LowerBack'), nk = B('Neck') || B('Head'), Q = new THREE.Quaternion();
+  return { root, pose({ phi = [8, 8], lift = [0, 0], lean = 0, rest: rw = 0 } = {}) {
+    for (const [b, q] of base) b.quaternion.copy(q);
+    if (lean && lb) { turn(lb, X, lean); if (nk) turn(nk, X, -lean * 0.7); }
+    root.updateMatrixWorld(true);
+    A.forEach((a, i) => {
+      if (rw >= 1) return;
+      const g = grip(a.sx, phi[i]), up = lift[i] || 0;
+      const wrist = g.p.clone().addScaledVector(g.hh, -(a.Lw + 0.012)).addScaledVector(g.n, -(WC.rimT + 0.013)).add(V3(a.sx * 0.03 * up, 0.045 * up, 0));
+      twoBone(a.arm, a.fore, a.hd, wrist, V3(a.sx * 0.9, 0.1, -1));
+      a.hd.quaternion.copy(a.hd.parent.getWorldQuaternion(Q).invert()).multiply(frame(g.hh, g.n)).multiply(a.local); a.hd.updateWorldMatrix(false, true);
+      // האצבעות נסגרות מתחת לחישוק (נפתחות כשהיד מורמת)
+      const ax = V3().crossVectors(g.hh, g.n), c = arms === 'rims' ? 1 - up : 1 - up * 0.5;
+      if (a.fb) turn(a.fb, ax, (arms === 'rims' ? 10 : 22) * c); if (a.f1) turn(a.f1, ax, (arms === 'rims' ? 34 : 52) * c);
+    });
+    if (rw > 0) for (const a of A) for (const b of a.chain) { const q = rest.get(b.name); if (q) b.quaternion.slerp(q, rw); }
+    root.updateMatrixWorld(true);
+  } };
+}
+
 // ---------- השכבה: הכיסאות והיושבים בהם, בתחנות ובאוטובוסים
 // עדיין בלי עלייה וירידה: נוסע בכיסא מחכה בחלק מהתחנות (stopShare), ויושב במקום לכיסא גלגלים בחלק מהאוטובוסים (busShare).
 // tools — מ-actors.js: { skinVerts, bake } (אפיית התנוחה לרשת, כמו שאר היושבים)
@@ -316,6 +401,8 @@ export class WheelLayer {
     this.blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.98, 1.3).rotateX(-Math.PI / 2).translate(0, 0.012, 0.2), people.blobMat, MAXC);
     this.blobs.count = 0; this.blobs.frustumCulled = false; this.blobs.renderOrder = 1; this.blobs.name = 'wheelchair-shadows'; people.group.add(this.blobs);
     this.riders = new Map(); this.M = new THREE.Matrix4(); this.C = new THREE.Color(); this.Q = new THREE.Quaternion(); this.P = V3();
+    // העלייה לאוטובוס (wcboard.js). aboard: אוטובוס ← הנוסע שעלה אליו; taken: תחנה ← עד מתי אין בה כיסא (אחרי שהנוסע עלה); gen: כמה כבר עלו ממנה
+    this.aboard = new Map(); this.taken = new Map(); this.gen = new Map(); this.now = 0; this.board = new Boarding(this);
   }
   // היושב של דגם vi בתנוחה arms — נבנה ונאפה בפעם הראשונה שצריך אותו
   rider(vi, arms) {
@@ -327,12 +414,21 @@ export class WheelLayer {
       if (S && arms === 'rims' && Math.max(S.info.LeftReach, S.info.RightReach) > 0.965) { R = this.rider(vi, 'rest'); this.riders.set(key, R); return R; }
       if (S) { const groups = this.tools.bake(V.gltf, S, V.cache);
         const meshes = groups.map(gr => { const im = new THREE.InstancedMesh(gr.geo, gr.mat, MAXR); im.count = 0; im.frustumCulled = false; im.name = `crowd-${vi}-wheel-${arms}-${gr.kind}`; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); pl.group.add(im); return im; });
-        R = { S, groups, meshes, n: 0, acc: pl.accPose(V, 'wheel-' + arms, S.root, S.origin) }; }
+        R = { S, arms, groups, meshes, n: 0, acc: pl.accPose(V, 'wheel-' + arms, S.root, S.origin) }; }
     } catch (e) { console.warn('wheelchair rider failed', e); }
     this.riders.set(key, R); return R;
   }
   // יש כיסא באוטובוס הזה? (מבט הפקח: שם לא עומדים)
-  inBus(b) { return !!this.people.fromGlb && hs('b' + b.id) < this.busShare; }
+  inBus(b) { return !!this.people.fromGlb && (hs('b' + b.id) < this.busShare || this.aboard.has(b.id)); }
+  // הכיסא שמחכה בתחנה: { id, M — המטריצה שלו בעולם, f }, או null. פונה אל הכביש, מעט אל הכיוון שממנו האוטובוס מגיע
+  stopChair(s) {
+    if (hs('s' + s.id) >= this.stopShare || this.taken.get(s.id) > this.now) return null;
+    const f = this.people.stopFrame(s); if (f.depth < WC_STOP.d + 0.75) return null;
+    const M = new THREE.Matrix4().compose(frameP(f, WC_STOP.a, WC_STOP.d, V3()), new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), Math.atan2(-f.ux, f.uy) + WC_STOP.turn), V3(1, 1, 1));
+    return { id: -5000 - Math.floor(hs('p' + s.id + '/' + (this.gen.get(s.id) || 0)) * 4000), M, f };
+  }
+  // אפשר לעלות מהתחנה הזאת? צריך מדרכה עמוקה מספיק לרמפה ולכיסא שמולה
+  canBoard(s) { const c = this.stopChair(s); return !!c && c.f.depth >= 2.3; }
   // כיסא ויושב במקום M (מטריצת הכיסא בעולם). id — "מספר נוסע" קבוע (שלילי, לא מתנגש בנוסעים של הסימולציה): קובע דגם ובגדים
   put(M, id, arms) {
     const pl = this.people, R = this.rider(pl.variantOf(id), arms);
@@ -344,19 +440,19 @@ export class WheelLayer {
     R.n++; pl.emitAcc(id, R.acc, M, true);
   }
   // כל פריים, מתוך PeopleLayer.update (אחרי הממתינים, לפני שסוגרים את ספירת האביזרים)
-  update(sim, busLayer) {
-    const pl = this.people; this.n = 0; for (const R of this.riders.values()) if (R) R.n = 0;
+  update(sim, busLayer, simDt = 0) {
+    const pl = this.people; this.n = 0; this.now = sim.time;
+    try { this.board.update(sim, busLayer, simDt); } catch (e) { if (!this.boardErr) console.warn('wheelchair boarding failed', this.boardErr = e); } for (const R of this.riders.values()) if (R) R.n = 0;
     if (pl.fromGlb) {
       const seen = new Set(), up = V3(0, 1, 0), one = V3(1, 1, 1);
       for (const L of sim.lines) {
         if (L.visible === false) continue;
-        // בתחנה: פונה אל הכביש, מעט אל הכיוון שממנו האוטובוס מגיע
-        for (const s of L.stops) { if (seen.has(s)) continue; seen.add(s); if (hs('s' + s.id) >= this.stopShare) continue;
-          const f = pl.stopFrame(s); if (f.depth < WC_STOP.d + 0.75) continue;
-          this.put(this.M.compose(frameP(f, WC_STOP.a, WC_STOP.d, this.P), this.Q.setFromAxisAngle(up, Math.atan2(-f.ux, f.uy) + WC_STOP.turn), one), -5000 - Math.floor(hs('p' + s.id) * 4000), 'rims'); }
+        // בתחנה (מי שעולה עכשיו לאוטובוס מצויר ב-wcboard.js)
+        for (const s of L.stops) { if (seen.has(s)) continue; seen.add(s); if (this.board.seq?.stop === s) continue;
+          const c = this.stopChair(s); if (c) this.put(c.M, c.id, 'rims'); }
         // באוטובוס: במקום לכיסא גלגלים, פונה קדימה
         for (const b of L.buses) { if (!this.inBus(b)) continue; const o = busLayer?.objectOf(b); if (!o || !o.visible) continue;
-          o.updateMatrixWorld(true); this.put(this.M.makeTranslation(WC_BUS.x, WC_BUS.y, WC_BUS.z).premultiply(o.matrixWorld), -9000 - b.id, 'rest'); }
+          o.updateMatrixWorld(true); this.put(this.M.makeTranslation(WC_BUS.x, WC_BUS.y, WC_BUS.z).premultiply(o.matrixWorld), this.aboard.get(b.id) ?? -9000 - b.id, 'rest'); }
       }
     }
     for (const im of [...this.chairs, this.blobs]) { im.count = this.n; im.visible = this.n > 0; im.instanceMatrix.needsUpdate = true; }
