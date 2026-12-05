@@ -1319,18 +1319,18 @@ var LCDeck = (function () {
     return t + (h.length ? ' ' + cap(h.join(', ')) + '.' : '');
   }
   function cap(s) { return s; }
-  /* שינוי: רק מה שהשתנה — "בימי חול: 42 נסיעות במקום 36; כל 15 דק׳ בשעות השיא במקום 20; הנסיעה האחרונה ב-23:30 במקום 22:00" */
+  /* שינוי: רק מה שהשתנה — "בימי חול: כל 15 דק׳ בשעות השיא במקום 20; הנסיעה האחרונה ב-23:30 במקום 22:00" */
   function ttLine(e) {
     if (ENc()) return ENc().c_ttLine(e);
     var a = e.so, b = e.sn, w = dtIn(e.t), parts = [];
     if (!a.n) return '<b>' + E(w) + '</b> הקו יתחיל לנסוע: ' + trips(b.n) + (b.n > 1 ? ', מ-' + hm(b.f) + ' עד ' + hm(b.l) : ', ב-' + hm(b.f)) + '.';
     if (!b.n) return '<b>' + E(w) + '</b> הקו כבר לא ייסע (עד היום: ' + trips(a.n) + ').';
-    if (a.n !== b.n) parts.push(trips(b.n) + ' ביום במקום ' + a.n);
     if (a.pk && b.pk && Math.abs(a.pk - b.pk) >= 3) parts.push(every(b.pk) + ' בשעות השיא במקום ' + every(a.pk).replace(/^כל /, ''));
     if (a.op && b.op && Math.abs(a.op - b.op) >= 3) parts.push(every(b.op) + ' בשאר היום במקום ' + every(a.op).replace(/^כל /, ''));
     if (Math.abs(a.f - b.f) >= 10) parts.push('הנסיעה הראשונה ב-' + hm(b.f) + ' במקום ' + hm(a.f));
     if (Math.abs(a.l - b.l) >= 10) parts.push('הנסיעה האחרונה ב-' + hm(b.l) + ' במקום ' + hm(a.l));
-    if (!parts.length) parts.push('אותו מספר נסיעות, אבל חלק מהשעות משתנות');
+    // בלי "N נסיעות ביום במקום M" (שלמה 05.12): השעות עצמן בלוח; רק כשאין שום שינוי אחר — יותר / פחות נסיעות
+    if (!parts.length) parts.push(b.n > a.n ? 'יותר נסיעות' : b.n < a.n ? 'פחות נסיעות' : 'אותו מספר נסיעות, אבל חלק מהשעות משתנות');
     return '<b>' + E(w) + ':</b> ' + parts.join('; ') + '.';
   }
   function noRun(p, d) {   // סוגי ימים שהקו החדש לא נוסע בהם

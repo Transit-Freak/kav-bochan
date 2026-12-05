@@ -343,9 +343,19 @@
       });
       return n;
     };
+    // יום בלי אף נסיעה בכל הלוח לא נכנס לעמודה של ימים עם נסיעות (שלמה 05.12: "רק ביום ג׳ — למה ג׳–ה׳ ואז לסמן הכל ג׳"):
+    // הוא בעמודה משלו, עם "אינו פעיל"
+    var empty = {}; W.forEach(function (w) { empty[w] = rows.every(function (r) { return !(r.d.days[w] || []).length && !(r.d.same && r.d.same[w]); }); });
+    // ימים בלי נסיעות בקצה השבוע (למשל ד׳–ה׳) — עמודה משלהם, ושאר הימים מתחלקים לבד (בלי להיספר במגבלת שלוש העמודות)
+    var E = W.filter(function (w) { return empty[w]; }), R = W.filter(function (w) { return !empty[w]; });
+    if (E.length && R.length && (W.slice(0, E.length).join() === E.join() || W.slice(W.length - E.length).join() === E.join())) {
+      var sp = bdWkSplit(rows, R);
+      return W[0] === E[0] ? [E].concat(sp) : sp.concat([E]);
+    }
+    var mixed = function (g) { return g.some(function (w) { return empty[w]; }) && g.some(function (w) { return !empty[w]; }) ? 1000 : 0; };
     var best = null;
     cands.forEach(function (c) {
-      var sc = c.reduce(function (t, g) { return t + marks(g); }, 0) + (c.length - 1) * (1.5 + BD_SPLIT_COST * rows.length);
+      var sc = c.reduce(function (t, g) { return t + marks(g) + mixed(g); }, 0) + (c.length - 1) * (1.5 + BD_SPLIT_COST * rows.length);
       if (!best || sc < best.sc - 1e-9) best = { sc: sc, c: c };
     });
     return best.c;
@@ -661,8 +671,8 @@
     cgs.forEach(function (days, gi) {
       var any = false, eve = true;
       bands.forEach(function (b) { b.rows.filter(vis).forEach(function (r) { if (r.add) return; days.forEach(function (w) { var l = r.d.days[w] || []; if (l.length || (r.d.same && r.d.same[w])) any = true; if (r.d.same && r.d.same[w]) eve = false; l.forEach(function (m) { if (m < 16 * 60) eve = false; }); }); }); });
-      if (!any) return;
       var isWk = days[0] < 5, split = isWk && wk.length > 1;
+      if (!any && !split) return;   // ימי חול בלי נסיעות כשיש עמודות אחרות של ימי חול — עמודה עם "אינו פעיל", כדי שלא ייראה שהם חסרים
       cols.push({ days: days, wk: split, label: bdT('th:' + days.join(''), split ? (days.length === 1 ? (bdEn() ? '' : 'יום ') + bdDs(days) : bdDs(days)) : isWk ? bdX('days', 'ימים ') + bdDs(days) : days[0] === 5 ? bdX('friday', 'יום שישי') : eve ? bdX('satNight', 'מוצאי שבת') : bdX('saturday', 'שבת')) });
     });
     // ימים בעמודות של ימי חול שאין בהם נסיעות בכלל (למשל לוח בלי יום רביעי) — נכנסים לעמודה הסמוכה, כדי שלא יחסרו בכותרת
