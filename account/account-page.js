@@ -48,7 +48,7 @@
         (mode === 'up' ? '<span class="hint">לפחות 6 תווים. אין דרך לשחזר סיסמה שנשכחה — כדאי לשמור אותה בדפדפן</span>' : '') + '</label>' +
         (mode === 'up' ? '<label>הסיסמה שוב<input id="p2" name="password2" type="' + (showPw ? 'text' : 'password') + '" autocomplete="new-password" dir="ltr" required minlength="6"></label>' : '') +
         '<button type="submit" class="btn"' + (busy ? ' disabled' : '') + '>' + (mode === 'up' ? 'יצירת חשבון' : 'כניסה') + '</button></form>' +
-        (K.GOOGLE ? '<div class="or">או</div><button type="button" class="btn2" data-act="google"' + (busy ? ' disabled' : '') + '>כניסה עם Google</button>' : '') +
+        (K.GOOGLE ? '<div class="or">או</div><button type="button" class="btn2" data-act="google"' + (busy ? ' disabled' : '') + '>' + (mode === 'up' ? 'הרשמה עם Google' : 'כניסה עם Google') + '</button>' : '') +
         '<p class="muted">' + (mode === 'up' ? 'בהרשמה בשם משתמש לא נשמר מייל ולא פרטים אישיים.' : 'חשבון אחד לכל האתר — גם למשחק הקווים.') + '</p>' +
         '<p class="err" role="alert">' + E(msg) + '</p></section>';
     } else {
@@ -71,6 +71,9 @@
           '<span class="hint">לפחות 6 תווים</span></label>' +
           '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שינוי הסיסמה</button></form></section>';
       }
+      // משחק הקווים · בטא — אותו חשבון (game/gate.js)
+      h += '<section class="card"><h2>משחק הקווים · בטא</h2><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. בכל שבוע נפתחים 2 מקומות לבודקים.</p>' +
+        '<a class="btn2" href="../game/">למשחק הקווים</a></section>';
       h += '<section class="card"><h2>הלוחות שלי</h2>';
       if (boards === null) h += '<p class="muted">טוען…</p>';
       else if (!boards.length) h += '<p class="muted">עוד אין לוחות שמורים. בונים לוח ב"מצגת לשינוי בקו" ושומרים אותו בכפתור "הלוחות שלי".</p>';

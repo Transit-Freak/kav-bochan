@@ -31,9 +31,9 @@
   })();
 
   /* שם משתמש (שלמה 30.11: "גם בעברית, ולא כזה מסובך"): 2–16 תווים — אותיות בכל שפה, ספרות, רווח, נקודה, מקף, קו תחתון.
-     Supabase דורש מייל, ולכן השם הופך לכתובת פנימית: שם ישן באנגלית (כמו במשחק: a-z, 0-9, ._- , 3–24) — כמו שהוא;
+     Supabase דורש מייל, ולכן השם הופך לכתובת פנימית: שם ישן באנגלית (כמו במשחק: a-z, 0-9, ._- , 3–24, גם עם _ בהתחלה כמו בכניסה הישנה של המשחק) — כמו שהוא;
      כל שם אחר — "u+" ואחריו השם בקידוד base32hex של UTF-8 (רק אותיות קטנות וספרות, ו-"+" לא מותר בשם ישן — אין התנגשות) */
-  var OLD = /^[a-z0-9][a-z0-9_.-]{2,23}$/, B32 = '0123456789abcdefghijklmnopqrstuv';
+  var OLD = /^[a-z0-9_][a-z0-9_.-]{2,23}$/, B32 = '0123456789abcdefghijklmnopqrstuv';
   function norm(u) { return String(u || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); }
   function userOk(u) { u = norm(u); return OLD.test(u) || (/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,14}[\p{L}\p{N}]$/u.test(u) && [...u].length <= 16); }
   function b32(bytes) { var out = '', bits = 0, v = 0; bytes.forEach(function (b) { v = (v << 8) | b; bits += 8; while (bits >= 5) { out += B32[(v >>> (bits - 5)) & 31]; bits -= 5; } }); if (bits) out += B32[(v << (5 - bits)) & 31]; return out; }
