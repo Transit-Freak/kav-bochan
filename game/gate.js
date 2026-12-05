@@ -42,6 +42,7 @@
     var login = which === 'login';
     tLogin.setAttribute('aria-selected', login); tSignup.setAttribute('aria-selected', !login);
     fLogin.hidden = !login; fSignup.hidden = login; setErr('');
+    if (gBtn) gBtn.textContent = login ? 'כניסה עם Google' : 'הרשמה עם Google';
   }
   tLogin.addEventListener('click', function () { tab('login'); });
   tSignup.addEventListener('click', function () { tab('signup'); });
@@ -124,7 +125,11 @@
 
   if (gBtn) {
     if (!K.GOOGLE) gBtn.parentNode.hidden = true;
-    gBtn.addEventListener('click', function () { setErr(''); K.google().catch(function (x) { setErr(x && x.message || String(x)); }); });
+    gBtn.addEventListener('click', function () {
+      setErr('');
+      // הרשמה חדשה לבטא עם Google — גם כאן מאשרים את הודעת הפרטיות
+      if (!fSignup.hidden && !fSignup.ok.checked) return setErr('צריך לאשר את הודעת הפרטיות');
+      K.google().catch(function (x) { setErr(x && x.message || String(x)); }); });
   }
 
   /* מקומות השבוע מלאים — מסתירים את "הרשמה לבודקים" וכותבים את זה בבולט */
