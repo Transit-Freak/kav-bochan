@@ -32,7 +32,7 @@
 
   function draw() {
     // מה שכבר הוקלד נשאר גם כשהטופס מצויר מחדש (הודעת שגיאה, מעבר בין כניסה להרשמה)
-    var keep = {}; ['u', 'p', 'p2', 'c'].forEach(function (id) { var el = document.getElementById(id); if (el) keep[id] = el.value; });
+    var keep = {}; ['u', 'p', 'p2', 'c', 'nu', 'op', 'np'].forEach(function (id) { var el = document.getElementById(id); if (el) keep[id] = el.value; });
     var u = K.user(), h = '';
     if (!u) {
       h += '<section class="card">' +
@@ -55,6 +55,22 @@
       h += '<section class="card"><div class="who"><div><p class="muted">מחוברים בתור</p><b dir="auto">' + E(K.name()) + '</b></div>' +
         '<button type="button" class="btn2" data-act="out"' + (busy ? ' disabled' : '') + '>יציאה</button></div>' +
         '<p class="ok" role="status">' + E(ok) + '</p><p class="err" role="alert">' + E(msg) + '</p></section>';
+      // שינוי שם משתמש וסיסמה (שלמה 05.12) — רק בחשבון בשם משתמש; בחשבון Google נכנסים דרך Google
+      if (K.local()) {
+        var ty = showPw ? 'text' : 'password';
+        h += '<section class="card"><h2>שם המשתמש והסיסמה</h2>' +
+          '<form id="fn" method="post" action="#" autocomplete="on" novalidate>' +
+          '<label>שם משתמש חדש<input id="nu" name="username" autocomplete="username" dir="auto" required minlength="2" maxlength="16" spellcheck="false" autocapitalize="none">' +
+          '<span class="hint">2–16 תווים: אותיות בעברית או באנגלית, ספרות ורווח. מהכניסה הבאה נכנסים בשם החדש</span></label>' +
+          '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שינוי השם</button></form>' +
+          '<form id="fp" method="post" action="#" autocomplete="on" novalidate>' +
+          '<input type="text" name="username" autocomplete="username" value="' + E(K.name()) + '" hidden>' +
+          '<label>הסיסמה הנוכחית<span class="pw"><input id="op" name="current-password" type="' + ty + '" autocomplete="current-password" dir="ltr" required minlength="6">' +
+          '<button type="button" data-act="pw" aria-pressed="' + showPw + '">' + (showPw ? 'הסתרה' : 'הצגה') + '</button></span></label>' +
+          '<label>סיסמה חדשה<input id="np" name="new-password" type="' + ty + '" autocomplete="new-password" dir="ltr" required minlength="6">' +
+          '<span class="hint">לפחות 6 תווים</span></label>' +
+          '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שינוי הסיסמה</button></form></section>';
+      }
       h += '<section class="card"><h2>הלוחות שלי</h2>';
       if (boards === null) h += '<p class="muted">טוען…</p>';
       else if (!boards.length) h += '<p class="muted">עוד אין לוחות שמורים. בונים לוח ב"מצגת לשינוי בקו" ושומרים אותו בכפתור "הלוחות שלי".</p>';
@@ -112,6 +128,25 @@
   });
   app.addEventListener('submit', function (ev) {
     ev.preventDefault();
+    var clr = function (ids) { ids.forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ''; }); };
+    if (ev.target.id === 'fn') {
+      var nn = document.getElementById('nu').value.trim();
+      if (!K.userOk(nn)) { msg = 'שם משתמש: 2–16 תווים — אותיות בעברית או באנגלית, ספרות ורווח'; draw(); return; }
+      if (nn.normalize('NFC').toLowerCase().replace(/\s+/g, ' ') === K.name()) { msg = 'זה כבר שם המשתמש שלך'; draw(); return; }
+      run(function () { return K.rename(nn); }, function (r) {
+        clr(['nu']);
+        if (r === 'pending') { msg = 'השם עוד לא השתנה — צריך אישור בהגדרות של Supabase'; return; }
+        ok = 'שם המשתמש הוא עכשיו ' + K.name() + '. בכניסה הבאה נכנסים בשם החדש.';
+      });
+      return;
+    }
+    if (ev.target.id === 'fp') {
+      var op = document.getElementById('op').value, np = document.getElementById('np').value;
+      if (!op) { msg = 'צריך את הסיסמה הנוכחית'; draw(); return; }
+      if (np.length < 6) { msg = 'הסיסמה החדשה קצרה מדי — לפחות 6 תווים'; draw(); return; }
+      run(function () { return K.setPassword(op, np); }, function () { clr(['op', 'np']); ok = 'הסיסמה השתנתה.'; });
+      return;
+    }
     var un = document.getElementById('u').value.trim(), pw = document.getElementById('p').value, p2 = (document.getElementById('p2') || {}).value;
     if (!K.userOk(un)) { msg = 'שם משתמש: 2–16 תווים — אותיות בעברית או באנגלית, ספרות ורווח'; draw(); return; }
     if (pw.length < 6) { msg = 'הסיסמה קצרה מדי — לפחות 6 תווים'; draw(); return; }
