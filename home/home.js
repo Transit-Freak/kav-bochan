@@ -562,8 +562,8 @@ function card(t, V) {
   return `<a class="card${t.wide ? ' wide' : ''} rv" data-k="${t.k}" ${linkAttrs(t)} style="--acc:${t.a}"><span class="ver" data-ver="${t.vk}">${v.v}</span><div class="ico" data-icon="${t.k}"></div><h2>${esc(t.n)}</h2><p>${esc(t.d)}</p><div class="card-foot"><span class="upd" data-upd="${t.vk}"></span><span class="go"><span data-cta>כניסה</span>${arrow}</span></div></a>`;
 }
 const RAD = 40.5; // מרחק מרכז הסמל ממרכז העין, באחוזים מרוחב הבמה
-function orb(t, i) {
-  const th = -90 + i * 360 / ALL.length, c = Math.cos(th * Math.PI / 180), sn = Math.sin(th * Math.PI / 180);
+function orb(t, i, n) {
+  const th = -90 + i * 360 / (n || ALL.length), c = Math.cos(th * Math.PI / 180), sn = Math.sin(th * Math.PI / 180);
   const cls = 'orb' + (c < -.45 ? ' lb-l' : '') + (c > .45 ? ' lb-r' : '');
   return `<a class="${cls}" ${linkAttrs(t)} data-k="${t.k}" data-th="${f(th)}" aria-label="${esc(t.on || t.n)}" style="left:calc(${(50 + RAD * c).toFixed(3)}% - var(--s) / 2);top:calc(${(50 + RAD * sn).toFixed(3)}% - var(--s) / 2)"><span data-icon="${t.k}"></span><b>${esc(t.on || t.n)}</b></a>`;
 }
@@ -586,7 +586,7 @@ function html(V) {
 <p class="h1">${COUNT} כלים לניתוח התחבורה הציבורית — במה לבחור?</p>
 <div class="ctas"><a class="btn btn-p" href="#tools">לכל הכלים ${arrow}</a><button class="btn btn-s" type="button" data-about-btn aria-expanded="false" aria-controls="about">קצת עליי ${caret}</button></div>
 </div>
-<nav class="stage" aria-label="כל הכלים סביב העין הבוחנת"><div class="halo"></div><div class="oring"></div><div class="oring r2"></div><div class="beam"></div><div class="eye">${eye('stage', 1)}</div>${ALL.map(orb).join('')}</nav>
+<nav class="stage" aria-label="כל הכלים סביב העין הבוחנת"><div class="halo"></div><div class="oring"></div><div class="oring r2"></div><div class="beam"></div><div class="eye">${eye('stage', 1)}</div>${ALL.map((t, i) => orb(t, i)).join('')}</nav>
 </div></section>
 <div class="wrap"><div class="about" id="about" role="region" aria-label="קצת עליי"><div class="about-card">
 <figure class="about-photo"><img src="media/shlomi.jpg" width="640" height="965" alt="שלומי ליד שלט תחנה אישי שקיבל ליום הולדתו" loading="lazy" decoding="async"><figcaption>התחנה הפרטית שלי 🚏 מתנת יום הולדת 20 מההורים הכי נפלאים בעולם: מספר התחנה הוא תאריך הלידה שלי, והקווים על השלט — קווים ששיניתי.</figcaption></figure>
@@ -648,6 +648,38 @@ function adoptVer(root) {
 }
 function unmount(root) { const v = root.querySelector('#kb-ver'); if (v) document.body.appendChild(v); }
 
+/* הכלים המועדפים (שלמה 05.12): נבחרים באזור האישי (account/account-page.js). רק הם מסתובבים סביב העין,
+   והם מופיעים ראשונים ברשימת הכלים בקבוצה "המועדפים שלי". נשמרים בחשבון (user_metadata.fav, נקרא מ-kb.auth בלי
+   לטעון את הספרייה) או בדפדפן (kb.fav). בלי בחירה — הכל כרגיל */
+function favTools() {
+  let f = null;
+  try {
+    const ses = JSON.parse(W.localStorage.getItem('kb.auth') || 'null'), u = ses && (ses.user || (ses.currentSession && ses.currentSession.user));
+    if (u && u.user_metadata && Array.isArray(u.user_metadata.fav)) f = u.user_metadata.fav;
+    if (!f) f = JSON.parse(W.localStorage.getItem('kb.fav') || 'null');
+  } catch (e) { }
+  return Array.isArray(f) ? f.map(k => ALL.find(t => t.k === k)).filter(Boolean) : [];
+}
+function applyFav(root) {
+  const fav = favTools(), stage = root.querySelector('.stage');
+  if (!fav.length || !stage) return;
+  stage.querySelectorAll('.orb').forEach(o => { if (!fav.some(t => t.k === o.dataset.k)) o.remove(); });
+  const tmp = document.createElement('div');
+  fav.forEach((t, i) => {
+    const o = stage.querySelector('.orb[data-k="' + t.k + '"]'); if (!o) return;
+    tmp.innerHTML = orb(t, i, fav.length); const n = tmp.firstElementChild;
+    o.className = n.className; o.dataset.th = n.dataset.th; o.style.cssText = n.style.cssText; stage.appendChild(o);
+  });
+  stage.classList.add('fav'); stage.setAttribute('aria-label', 'הכלים המועדפים שלי סביב העין הבוחנת');
+  const wrap = root.querySelector('#tools .wrap'), first = wrap && wrap.querySelector('.group'); if (!first) return;
+  const g = document.createElement('div'); g.className = 'group'; g.id = 'g-fav';
+  g.innerHTML = '<div class="g-head"><h3>המועדפים שלי</h3><span class="rule"></span><a class="fav-edit" href="account/#fav">עריכה</a></div>' +
+    '<div class="grid" style="--cols:' + Math.min(4, fav.length) + '">' + fav.map(t => card(Object.assign({ a: '#0284c7', vk: t.k }, t, { wide: 0 }), null)).join('') + '</div>';
+  wrap.insertBefore(g, first);
+  const jump = wrap.querySelector('.jump');
+  if (jump) jump.insertAdjacentHTML('afterbegin', '<a href="#g-fav">המועדפים שלי</a>');
+}
+
 function mount(root, opts) {
   if (!root) return;
   ensureDefs();
@@ -656,6 +688,7 @@ function mount(root, opts) {
   adoptVer(root);
   if (root.__kbh) { if (root.__kbhTick) root.__kbhTick(); return; }   // חזרה לדף הבית — העין ממשיכה לעקוב אחרי שבת
   root.__kbh = 1;
+  try { applyFav(root); } catch (e) { }
   fillIcons(root);
   loadVersions().then(V => { if (V) applyVersions(root, V); });
   loadDates().then(D => applyDates(root, D));
