@@ -33,8 +33,8 @@ label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:15px}
 input{font:600 17px var(--f-body);min-height:48px;padding:0 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--fg);width:100%}
 input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--after);outline-offset:2px}
 .pw{position:relative}
-.pw input{padding-inline-end:84px}
-.pw button{position:absolute;inset-inline-end:6px;bottom:6px;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--fg);font:700 13px var(--f-head);cursor:pointer}
+.pw input{padding-left:84px;padding-right:12px}
+.pw button{position:absolute;left:6px;bottom:6px;min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--fg);font:700 13px var(--f-head);cursor:pointer}
 .hint{color:var(--sub);font-size:13.5px;font-weight:400}
 .btn,.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:12px;font:800 16px var(--f-head);cursor:pointer;text-decoration:none}
 .btn{border:none;background:var(--after);color:var(--on-after)}
