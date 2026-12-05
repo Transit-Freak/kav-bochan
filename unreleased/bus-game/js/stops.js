@@ -19,7 +19,6 @@ const DB = 3.5, DF = 1.7, H = 2.62;       // הקיר האחורי, קצה הג�
 const DP = 2.0;                           // קצה דופן הזכוכית מקדימה
 export const POLE = { a: 1.9, d: 0.9 };   // עמוד השלט — בראש התחנה, לפני חזית האוטובוס (בתחנה בלי סככה)
 const PAD = { a0: -12.5, a1: 3.4, d1: 4.3, y: 0.12 };
-const POST = { a: A1 + 0.16, d: DP + 0.027 };                  // בסככה: עמוד השלט צמוד לפינה הקדמית, ממש אחרי קצה הגג
 // תחנה חכמה: הקיר האחורי מחולק לשלושה — באמצע לוח שחור עם מסך לאורך (פונה לכביש), ומשני צדיו ספסל
 const PANEL = { w: 0.68, t: 0.12, d: DB - 0.02 };
 const SCR = { w: 0.5, h: 0.89, y: PAD.y + 1.38 };
@@ -29,6 +28,8 @@ const SMART_SEATS = [AC - 0.66, AC + 0.66, AC - 1.32];
 export const BENCH = { h: 0.43, y: PAD.y + 0.43, d0: 2.95, d1: DB - 0.05, wall: DB - 0.03, seats: [AC - 0.64, AC + 0.64, AC] };
 const BOARD = { a: -1.62, y: 1.55, w: 1.0, h: 1.25 };
 const SIGN = { w: 0.56, h: 0.665, y: 2.3 + 0.665 / 2 };   // שלט התחנה: 56×66 ס"מ, התחתית 2.3 מ' מעל הקרקע
+// בסככה: העמוד הקדמי של דופן הזכוכית (בצד הכביש) ממשיך למעלה דרך הגג, והשלט תלוי עליו ממש מעל הגג
+const POST = { a: A1 - 0.075, d: DP + 0.027, y: H + 0.14 + SIGN.h / 2 };
 const PLATE = { w: 0.25, h: 0.125, y0: 1.66, step: 0.137 };
 
 // ---------- מסגרת התחנה
@@ -74,10 +75,8 @@ export function stopFrame(stop, graph) {
   return (stop._frame = f);
 }
 function idHash(id) { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 10007) / 10007; }
-// אף אחד לא עומד בתוך עמוד השלט שעל הסככה, ובתחנה חכמה — לא ממש מול המסך (שיראו אותו)
+// בתחנה חכמה — אף אחד לא עומד ממש מול המסך (שיראו אותו)
 function slotClear(kind, a, d) {
-  if (kind === 'pole') return true;
-  if (Math.hypot(a - POST.a, d - POST.d) < 0.42) return false;
   if (kind === 'smart' && Math.abs(a - AC) < PANEL.w / 2 && d > DP) return false;
   return true;
 }
@@ -249,13 +248,13 @@ function shelterParts(smart = false) {
 // השלט (דו-צדדי, פונה לאורך הכביש), תלוי על עמוד ב-(a, d) ונמשך ממנו לכיוון הכביש
 const signD = at => at.d - 0.03 - SIGN.w / 2;
 function signFrame(P, at) {
-  const { steel, paint } = P, sd = signD(at), hh = SIGN.h * 88 / 304;
-  bevelBox(steel, 0.04, SIGN.h + 0.04, SIGN.w + 0.04, at.a, SIGN.y, sd, 0.008);
+  const { steel, paint } = P, sd = signD(at), hh = SIGN.h * 88 / 304, y = at.y ?? SIGN.y;
+  bevelBox(steel, 0.04, SIGN.h + 0.04, SIGN.w + 0.04, at.a, y, sd, 0.008);
   for (const [x, n] of [[at.a - 0.0205, '-x'], [at.a + 0.0205, '+x']]) {
-    quad(paint, SIGN.w, hh, x, SIGN.y + SIGN.h / 2 - hh / 2, sd, n, 0xffffff);
-    quad(paint, SIGN.w, SIGN.h - hh, x, SIGN.y - hh / 2, sd, n, 0xf2cd16);
+    quad(paint, SIGN.w, hh, x, y + SIGN.h / 2 - hh / 2, sd, n, 0xffffff);
+    quad(paint, SIGN.w, SIGN.h - hh, x, y - hh / 2, sd, n, 0xf2cd16);
   }
-  for (const k of [1, -1]) box(steel, 0.07, 0.05, 0.1, at.a, SIGN.y + k * SIGN.h * 0.3, at.d - 0.045);
+  for (const k of [1, -1]) box(steel, 0.07, 0.05, 0.1, at.a, y + k * SIGN.h * 0.3, at.d - 0.045);
 }
 // עמוד ושלט התחנה — בתחנה בלי סככה
 function poleParts() {
@@ -265,11 +264,11 @@ function poleParts() {
   signFrame(P, POLE);
   return P;
 }
-// בסככה: עמוד מרובע בפינה הקדמית, מחובר לתיבה העליונה של דופן הזכוכית, והשלט מעל פינת הגג
+// בסככה: ההמשך של העמוד הקדמי מעל הגג, והשלט עליו
 function postParts() {
-  const P = parts(), top = SIGN.y + SIGN.h / 2 + 0.06;
-  bevelBox(P.steel, 0.09, top - PAD.y, 0.09, POST.a, (top + PAD.y) / 2, POST.d, 0.01);
-  for (const y of [2.32, 1.1]) box(P.steel, POST.a - A1 + 0.03, 0.05, 0.04, (A1 + POST.a) / 2 - 0.03, y, POST.d);
+  const P = parts(), y0 = 2.15, top = POST.y + SIGN.h / 2 + 0.05;
+  box(P.steel, 0.055, top - y0, 0.055, POST.a, (top + y0) / 2, POST.d);
+  box(P.steel, 0.075, 0.03, 0.075, POST.a, top + 0.015, POST.d);
   signFrame(P, POST);
   return P;
 }
@@ -388,9 +387,9 @@ function drawPlates(g, rows) {
   g.textBaseline = 'alphabetic'; g.textAlign = 'left';
 }
 function signGeometry(nPlates, shelter) {
-  const L = [], at = shelter ? POST : POLE, sd = signD(at);
-  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, SIGN.y, sd), R_SIGN));
-  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, SIGN.y, sd), R_SIGN));
+  const L = [], at = shelter ? POST : POLE, sd = signD(at), y = at.y ?? SIGN.y;
+  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, y, sd), R_SIGN));
+  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, y, sd), R_SIGN));
   if (shelter) L.push(uvRegion(new THREE.PlaneGeometry(BOARD.w, BOARD.h).rotateY(Math.PI).translate(BOARD.a, BOARD.y, DB - 0.0815), R_BOARD));
   for (let k = 0; k < (shelter ? Math.min(6, nPlates) : 0); k++) {
     const r = [(k % 2) * 128 + 4, 320 + Math.floor(k / 2) * 64 + 3, 120, 58];
