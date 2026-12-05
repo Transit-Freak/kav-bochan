@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildSitter } from './sitting.js';
-import { aim, turn, twoBone } from './driver.js';
+import { aim, turn, twoBone, DRIVER_RIG } from './driver.js';
 import { handInfo, FINGERS } from './fingers.js';
 import { SIT_PRESETS } from './sitpresets.js';
 import { Boarding } from './wcboard.js';
@@ -391,7 +391,7 @@ const hs = v => { let h = 2166136261; for (const ch of String(v)) h = Math.imul(
 const MAXC = 48, MAXR = 12;
 // המקום בתחנה (a — לאורך השפה, d — מהשפה): על המדרכה מאחורי הסככה, מול הדלת האמצעית. המקום באוטובוס: מול הדלת האמצעית,
 // בין העמודים לדופן, הגב אל המשענת הכחולה (x, z של ציר הגלגלים; הרצפה 0.675)
-export const WC_STOP = { a: -7.5, d: 1.3, turn: -0.35 }, WC_BUS = { x: 0.82, y: 0.675, z: 0 };
+export const WC_STOP = { a: -7.5, d: 1.3, turn: -0.35 }, WC_BUS = { x: 0.77, y: 0.675, z: 0 };
 export class WheelLayer {
   constructor(people, tools) {
     this.people = people; this.tools = tools; this.stopShare = 0.1; this.busShare = 0.3;
@@ -425,8 +425,15 @@ export class WheelLayer {
     if (hs('s' + s.id) >= this.stopShare || this.taken.get(s.id) > this.now) return null;
     const f = this.people.stopFrame(s); if (f.depth < WC_STOP.d + 0.75) return null;
     const M = new THREE.Matrix4().compose(frameP(f, WC_STOP.a, WC_STOP.d, V3()), new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), Math.atan2(-f.ux, f.uy) + WC_STOP.turn), V3(1, 1, 1));
-    return { id: -5000 - Math.floor(hs('p' + s.id + '/' + (this.gen.get(s.id) || 0)) * 4000), M, f };
+    return { id: this.notDriver(-5000 - Math.floor(hs('p' + s.id + '/' + (this.gen.get(s.id) || 0)) * 4000)), M, f };
   }
+  // הנוסע בכיסא אף פעם לא אותו דגם של הנהג: אם יצא אותו דגם — "מספר הנוסע" הבא
+  notDriver(id) { const pl = this.people; for (let i = 0; i < 12 && DRIVER_RIG && pl.variants[pl.variantOf(id)]?.gltf === DRIVER_RIG.gltf; i++) id--; return id; }
+  // בזמן העלייה (עד שהכיסא בפנים): האזור בתחנה שצריך להישאר פנוי — מול הדלת האמצעית ובדרך של הכיסא אליה ([a, d] במסגרת התחנה)
+  clearZone() { const q = this.board.seq; if (!q || q.t >= q.tIn) return null; if (q.zone) return q.zone;
+    const pts = []; for (let t = 0; t <= q.tIn; t += 0.25) { const c = q.chair(t); pts.push([c.x, c.z]); }
+    const inv = new THREE.Matrix4().copy(q.obj.matrixWorld).invert(), v = new THREE.Vector3();
+    return q.zone = { stop: q.stop, in: (x, z) => { v.set(x, 0, z).applyMatrix4(inv); if (v.x > q.tipX - 0.45 && v.x < -1.1 && v.z > -0.85 && v.z < 1.15) return true; return pts.some(p => Math.hypot(p[0] - v.x, p[1] - v.z) < 1.0); } }; }
   // אפשר לעלות מהתחנה הזאת? צריך מדרכה עמוקה מספיק לרמפה ולכיסא שמולה
   canBoard(s) { const c = this.stopChair(s); return !!c && c.f.depth >= 2.3; }
   // כיסא ויושב במקום M (מטריצת הכיסא בעולם). id — "מספר נוסע" קבוע (שלילי, לא מתנגש בנוסעים של הסימולציה): קובע דגם ובגדים
@@ -452,7 +459,7 @@ export class WheelLayer {
           const c = this.stopChair(s); if (c) this.put(c.M, c.id, 'rims'); }
         // באוטובוס: במקום לכיסא גלגלים, פונה קדימה
         for (const b of L.buses) { if (!this.inBus(b)) continue; const o = busLayer?.objectOf(b); if (!o || !o.visible) continue;
-          o.updateMatrixWorld(true); this.put(this.M.makeTranslation(WC_BUS.x, WC_BUS.y, WC_BUS.z).premultiply(o.matrixWorld), this.aboard.get(b.id) ?? -9000 - b.id, 'rest'); }
+          o.updateMatrixWorld(true); this.put(this.M.makeTranslation(WC_BUS.x, WC_BUS.y, WC_BUS.z).premultiply(o.matrixWorld), this.aboard.get(b.id) ?? this.notDriver(-9000 - b.id * 16), 'rest'); }
       }
     }
     for (const im of [...this.chairs, this.blobs]) { im.count = this.n; im.visible = this.n > 0; im.instanceMatrix.needsUpdate = true; }

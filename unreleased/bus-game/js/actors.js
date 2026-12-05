@@ -1083,7 +1083,8 @@ reachPreview(pid, hasCard = true) {
       const at = new Map(); for (const [q, j] of m) at.set(j, q); const me = this.lookOf(pid);
       const twin = j => [j - 1, j + 1].some(k => at.has(k) && this.lookOf(at.get(k)) === me);
       const nS = this.stopFrame(stop).slots.length;
-      i = 0; while (i < nS && (at.has(i) || twin(i))) i++;
+      const cz = this.asideZone?.stop === stop ? this.asideZone : null, sl = this.stopFrame(stop).slots;
+      i = 0; while (i < nS && (at.has(i) || twin(i) || (cz && cz.in(this.slot(stop, i)[0], -this.slot(stop, i)[1])))) i++;
       if (i >= nS) { i = 0; while (at.has(i)) i++; }
       m.set(pid, i); }
     return i;
@@ -1177,18 +1178,21 @@ reachPreview(pid, hasCard = true) {
         const i = this.seatOf(ev.stop, ev.p.id), [x, y, , d, a] = this.slot(ev.stop, i);
         this.seats.get(ev.stop.id).delete(ev.p.id);
         const start = new THREE.Vector3(x, 0.12, -y);
+        // מי שבדיוק זז הצידה (כיסא גלגלים עולה) — ממשיך מהמקום שבו הוא נמצא
+        const aw = this.aside?.get(ev.p.id); if (aw && aw.pid === ev.p.id && aw.mode === 'aside' && this.walkers.includes(aw)) { start.copy(aw.obj.position); this.finish(aw, this.walkers.indexOf(aw)); }
         // מי שעומד בתוך הסככה או בצדדים — קודם יוצא קדימה, אל מול הסככה, ורק אז הולך לדלת (לא דרך הדופן או הספסל)
         const via = d > 1.8 ? [frameV(this.stopFrame(ev.stop), a, 1.15, 0.12)] : [];
         this.walk(ev.p.id, [start, ...via, ...path.toIn], 'board', ev.bus, this.personYaw(ev.stop, i, ev.p.id), undefined, path.door);
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
-        const path = this.doorPath(busLayer, ev.bus, insp && ev.p.door ? ev.p.door : 'mid'); if (!path) continue;
+        // כשכיסא גלגלים עולה בדלת האמצעית (ev.bus.wc) — יורדים בדלת הקדמית, והולכים קדימה, הרחק מהרמפה
+        const path = this.doorPath(busLayer, ev.bus, insp && ev.p.door ? ev.p.door : ev.bus.wc ? 'front' : 'mid'); if (!path) continue;
         // פקח שנסע בתוך האוטובוס (ride): יוצא מהמקום שבו עמד
         const rw = insp && this.walkers.find(x => x.mode === 'ride' && x.pid === ev.p.id);
         const pre = rw ? [rw.obj.getWorldPosition(new THREE.Vector3())] : [];
         if (rw) this.finish(rw, this.walkers.indexOf(rw));
         const f = this.stopFrame(ev.stop), side = (hash(ev.p.id) - 0.5) * 2;
-        const dir = side >= 0 ? 1 : -1, far = 12 + Math.abs(side) * 10;
+        const dir = side >= 0 || ev.bus.wc ? 1 : -1, far = 12 + Math.abs(side) * 10;
         // יורדים אל הרצועה שליד השפה, הולכים לאורכה עד קצה התחנה (לפני העמוד או אחרי הסככה), ומשם מתרחקים
         const toOut = path.toIn.slice().reverse(), o = toOut[toOut.length - 1], [ad] = frameAD(f, o.x, -o.z);
         const end = dir > 0 ? Math.max(ad + 0.8, 2.8) : Math.min(ad - 0.8, -7.9);
@@ -1238,6 +1242,14 @@ reachPreview(pid, hasCard = true) {
       const here = ids.get(sid);
       for (const pid of m.keys()) if (!here || !here.has(pid)) m.delete(pid);
     }
+    // כיסא גלגלים עולה (wcboard.js): מי שעומד מול הדלת האמצעית או בדרך של הכיסא זז הצידה — הולך אל המקום הפנוי הקרוב
+    const cz = this.asideZone = this.wheel?.clearZone() || null;
+    if (cz) { const list = per.get(cz.stop), m = this.seats.get(cz.stop.id), f = this.stopFrame(cz.stop), zc = new Map(), zin = j => { if (!zc.has(j)) { const [x, y] = this.slot(cz.stop, j); zc.set(j, cz.in(x, -y)); } return zc.get(j); };
+      if (list && m) for (const p of list) { const i = m.get(p.id); if (i === undefined || i >= f.slots.length || !zin(i)) continue;
+        const used = new Set(m.values()); let best = -1, bd = 1e9;
+        f.slots.forEach((sl, j) => { if (used.has(j) || zin(j)) return; const q = Math.hypot(sl[0] - f.slots[i][0], sl[1] - f.slots[i][1]); if (q < bd) { bd = q; best = j; } });
+        if (best < 0) continue; const [x0, y0] = this.slot(cz.stop, i), [x1, y1] = this.slot(cz.stop, best), yaw = this.personYaw(cz.stop, i, p.id); m.set(p.id, best);
+        const w = this.walk(p.id, [new THREE.Vector3(x0, 0.12, -y0), new THREE.Vector3(x1, 0.12, -y1)], 'aside', null, yaw); if (w) (this.aside = this.aside || new Map()).set(p.id, w); } }
     let n = 0;
     for (const V of this.variants) V.n = V.sn = 0;
     this.waitPos = new Map();                 // ממתינים: הראש בעולם (להקשה — כרטיס נוסע)
@@ -1262,6 +1274,7 @@ reachPreview(pid, hasCard = true) {
           n++; continue;
         }
         const i = this.seatOf(stop, p.id); if (i >= this.stopFrame(stop).slots.length) continue;
+        const aw = this.aside?.get(p.id); if (aw) { if (aw.pid === p.id && aw.mode === 'aside' && this.walkers.includes(aw)) continue; this.aside.delete(p.id); }
         const [x, y] = this.slot(stop, i);
         Q.setFromAxisAngle(up, this.personYaw(stop, i, p.id));
         P.set(x, 0.12, -y); S.setScalar(this.personScale(p.id));

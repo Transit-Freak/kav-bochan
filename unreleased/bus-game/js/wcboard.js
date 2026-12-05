@@ -29,7 +29,7 @@ function makePath(pts) {
 
 // ---------- הנהג ההולך: עותק עם שלד של הנהג היושב (DRIVER_RIG), בדיוק מאותה תנוחה
 const CAB = { out: [0.1, 4.62], yawOut: -Math.PI / 2, door: 1.57 };       // איפה הוא עומד כשיצא מהתא, ולאן הוא פונה; זווית הדלת הפתוחה
-const AISLE = [[0.1, 4.62], [0, 4.25], [0, 1.5], [-0.42, 1.08], [-0.78, 0.92]];   // מהתא אל ליד הרמפה (בין שני העמודים שליד הדלת)
+const AISLE = [[0.1, 4.62], [0, 4.25], [0, 0.35], [-0.85, 0.2], [-0.95, 0.95]];   // מהתא אל ליד הרמפה: דרך פתח הדלת (מעל הרמפה המקופלת), רחוק מהעמודים
 function makeDriver() {
   const rig = DRIVER_RIG; if (!rig) return null;
   const clipW = rig.gltf.animations.find(a => /walk/i.test(a.name)), clipI = rig.gltf.animations.find(a => /idle/i.test(a.name)); if (!clipW || !clipI) return null;
@@ -82,7 +82,7 @@ function makeDriver() {
     if (st.squat > 0.002) {
       // כריעה: האגן יורד, כפות הרגליים נשארות במקום ושטוחות
       const keep = legs.map(l => [W(l.foot), l.foot.getWorldQuaternion(new THREE.Quaternion())]);
-      body.position.y -= st.squat; body.position.addScaledVector(F, -st.squat * 0.35); holder.updateMatrixWorld(true);
+      body.position.y -= st.squat; body.position.addScaledVector(F, -st.squat * 0.2); holder.updateMatrixWorld(true);
       legs.forEach((l, i) => { twoBone(l.up, l.knee, l.foot, keep[i][0], F.clone().add(V3(0, 0.2, 0)));
         l.foot.quaternion.copy(l.foot.parent.getWorldQuaternion(Q).invert()).multiply(keep[i][1]); l.foot.updateWorldMatrix(false, true); });
     }
@@ -151,10 +151,14 @@ class Seq {
     add((x1 - cur.x) / c, 0, 0.36, 0.33, { surge: 0.8, gap: 0.5 });                               // במעלה הרמפה: דחיפות קצרות וחזקות
     this.tIn = tt;
     add((0 - cur.x) / c, 0, 0.6, 0.55);
-    add(0, Math.PI - cur.th, 0.36, 0.32);                                                  // מסתובב במעבר: הפנים אל הדלת
+    // מסתובב קצת יותר מחצי סיבוב, נוסע אחורה ומסיים בקשת רחבה — כך הגלגל האחורי לא נוגע בדופן
+    const rho = 0.2, xf = WC_BUS.x, fz = d => cur.z + Math.tan(d) * (xf - cur.x - rho * (1 + Math.sin(d))) - rho * Math.cos(d);
+    let d0 = 0, d1 = 0.35; for (let i = 0; i < 30; i++) { const m = (d0 + d1) / 2; if (fz(m) < 0) d0 = m; else d1 = m; }
+    const back = (xf - cur.x - rho * (1 + Math.sin(d0))) / Math.cos(d0);
+    add(0, Math.PI + d0 - cur.th, 0.36, 0.32);                                                  // מסתובב במעבר: הפנים אל הדלת
     D.fold = Math.max(tt + 0.2, D.down + 1.2);
-    add(-(WC_BUS.x - cur.z - cur.x), 0, 0.42, 0.4);                                               // אחורה אל המקום
-    add(-cur.z * Math.PI / 2, -Math.PI / 2, 0.3, 0.3);                                            // ואחורה בקשת — הגב אל המשענת
+    add(-back, 0, 0.42, 0.4);                                               // אחורה אל המקום
+    add(-rho * (Math.PI / 2 + d0), -(Math.PI / 2 + d0), 0.3, 0.3);                                            // ואחורה בקשת — הגב אל המשענת
     this.tPark = tt; this.tRest = tt + 0.9;
     D.walkB = D.fold + 4.0; D.TB = trap(0, pb.len, D.vWalk, 2)[1]; D.sit = D.walkB + D.TB + 0.15; D.yawIn = pb.yaw(pb.len);
     this.tEnd = Math.max(D.sit + D.riseDur + 0.9, this.tRest + 0.3);
@@ -295,7 +299,7 @@ export class Boarding {
     const tSit = t - D.sit;
     if (t < D.walkA) st.e = c01((t - D.rise) / D.riseDur);
     else if (t < D.unfold) { const [s, T] = trap(t - D.walkA, q.pathA.len, D.vWalk, 2), p = q.pathA.pos(s); st.x = p[0]; st.z = p[1]; st.s = s;
-      st.yaw = lerpA(lerpA(CAB.yawOut, q.pathA.yaw(s), ease(s / 0.45)), q.yawD, ease((s - q.pathA.len + 0.4) / 0.4)); st.walk = Math.min(1, (t - D.walkA) / 0.3, Math.max(0, (D.walkA + T - t) / 0.3)); }
+      st.yaw = lerpA(lerpA(CAB.yawOut, q.pathA.yaw(s), ease(s / 0.45)), q.yawD, ease((s - q.pathA.len + 0.8) / 0.8)); st.walk = Math.min(1, (t - D.walkA) / 0.3, Math.max(0, (D.walkA + T - t) / 0.3)); }
     else if (t < D.walkB) { st.x = q.Pd[0]; st.z = q.Pd[1]; st.yaw = q.yawD;
       if (acting) { st.squat = 0.3 * A.bend; st.lean = 46 * A.bend; st.reach = { side: 'Right', p: t - (fo ? D.fold : D.unfold) < 0.9 ? restEnd : hand, w: A.hold }; st.look = anchor; st.lookW = Math.min(1, A.hold * 2); }
       else { st.look = V3(c.x, FL + 1.1, c.z); st.lookW = ease((t - D.unfold - 3.9) / 0.5) * (fo ? 0 : 1); } }
