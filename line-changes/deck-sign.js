@@ -1,7 +1,7 @@
 /* מצגת לשינוי בקו — שלט להדפסה (A4 לאורך) ותמונה לסטטוס (9:16): לשינוי מסלול, לסוגים האחרים (קו חדש, קו מבוטל,
    שינוי בלו"ז) ולשלט של כמה קווים. חלק מ-LCDeck — נטען אחרי deck.js (ראו שם). */
 (function (D) {
-  var E = D.E, phoneOf = D.phoneOf, MOT = D.MOT, hebDate = D.hebDate, start = D.start, dist = D.dist, trip = D.trip, noNear = D.noNear,
+  var E = D.E, phoneOf = D.phoneOf, siteOf = D.siteOf, MOT = D.MOT, MOTW = D.MOTW, hebDate = D.hebDate, start = D.start, dist = D.dist, trip = D.trip, noNear = D.noNear,
       walkTxt = D.walkTxt, rerouted = D.rerouted, extOf = D.extOf, legendHtml = D.legendHtml, totLine = D.totLine, whatChanges = D.whatChanges,
       plain = D.plain, uniqDirs = D.uniqDirs, changeCenter = D.changeCenter, allStops = D.allStops, units = D.units, odTxt = D.odTxt,
       opsOf = D.opsOf, plu = D.plu, ttOpt = D.ttOpt, isKind = D.isKind, started = D.started, lastOf = D.lastOf, ttDirs = D.ttDirs,
@@ -42,8 +42,8 @@
   }
   function badgesHtml(lines) { return lines.map(function (l) { return '<span class="badge num">' + E(l) + '</span>'; }).join(''); }
   function contactHtml(ops) {
-    return ops.filter(function (o) { return phoneOf(o); }).slice(0, 3).map(function (o) { return '<span>' + E(OPN(o)) + ' <b class="ltr">' + E(phoneOf(o)) + '</b></span>'; }).join('') +
-      '<span>' + TX('משרד התחבורה') + ' <b class="ltr">' + MOT + '</b></span>';
+    return ops.filter(function (o) { return phoneOf(o) || siteOf(o); }).slice(0, 3).map(function (o) { return '<span>' + E(OPN(o)) + (phoneOf(o) ? ' <b class="ltr">' + E(phoneOf(o)) + '</b>' : '') + (siteOf(o) ? ' <i class="ltr">' + E(siteOf(o)) + '</i>' : '') + '</span>'; }).join('') +
+      '<span>' + TX('משרד התחבורה') + ' <b class="ltr">' + MOT + '</b> <i class="ltr">' + MOTW + '</i></span>';
   }
   /* "קו 29 משנה מסלול" / "קווים 54 ו-784 מבטלים תחנה" */
   function headline(u, dirs) {
@@ -114,8 +114,8 @@
       '</div>';
   }
   function contactEn(ops) {
-    return ops.filter(function (o) { return phoneOf(o); }).slice(0, 3).map(function (o) { return '<span>' + E(enOp(o)) + ' <b class="ltr">' + E(phoneOf(o)) + '</b></span>'; }).join('') +
-      '<span>' + dT().mot + ' <b class="ltr">' + MOT + '</b></span>';
+    return ops.filter(function (o) { return phoneOf(o) || siteOf(o); }).slice(0, 3).map(function (o) { return '<span>' + E(enOp(o)) + (phoneOf(o) ? ' <b class="ltr">' + E(phoneOf(o)) + '</b>' : '') + (siteOf(o) ? ' <i class="ltr">' + E(siteOf(o)) + '</i>' : '') + '</span>'; }).join('') +
+      '<span>' + dT().mot + ' <b class="ltr">' + MOT + '</b> <i class="ltr">' + MOTW + '</i></span>';
   }
   function odTxtEn(p) { var o = p.od || []; return o[0] && o[0] === o[1] ? D.enN(o[0]) : D.enOd(o); }
   function signHtml(u, g, gi, ng, feed, remS, many) {

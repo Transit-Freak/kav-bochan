@@ -26,6 +26,17 @@ var LCDeck = (function () {
     'מטרופולין': '5900', 'קווים': '2060', 'גלים': '0737968430', 'סופרבוס': '1-700-700-181', 'בית שמש אקספרס': '3343', 'אקסטרה': '6747',
     'אקסטרה ירושלים': '6747', 'תנופה': '8797', 'נתיב אקספרס': '3553', 'נסיעות ותיירות': '3553', 'ש.א.מ': '3553', 'גי.בי.טורס': '046036100',
     'מוניות מטרו קו': '0737801500', 'רכבת ישראל': '5770' };
+  /* אתרי החברות — לשקף "לפני הנסיעה בדקו" ולשלט (שלמה 05.12). מ-agency_url ב-GTFS (agency.txt מ-4.12.2026), רק כתובות שנבדקו:
+     כתובת ישנה או שבורה במשרד — תוקנה (אלקטרה אפיקים תחבורה, אבו תור-ענאתא, דן נתיבים, לפי שלמה ולפי האתר של החברה);
+     חברה בלי אתר שעובד (יונייטד טורס, אודליה, אלווסט, עיסאוויה, תבל) — בלי כתובת */
+  var SITES = { 'אגד': 'egged.co.il', 'דרך אגד עוטף ירושלים': 'egged.co.il', 'אלקטרה אפיקים': 'electra-afikim.co.il', 'אלקטרה אפיקים תחבורה': 'electra-afikim.co.il',
+    'דן': 'dan.co.il', 'דן בדרום': 'danbadarom.co.il', 'דן באר שבע': 'danbr7.co.il', 'דן נתיבים': '20fl.co.il', 'דן נתיבים בעמ': '20fl.co.il',
+    'מטרופולין': 'metropoline.com', 'קווים': 'kavim-t.co.il', 'גלים': 'galeem.co.il', 'סופרבוס': 'superbus.co.il', 'בית שמש אקספרס': 'bs-exp.co.il',
+    'אקסטרה': 'extrapt.co.il', 'אקסטרה ירושלים': 'extrapt.co.il', 'תנופה': 'tnufa-t.com', 'נתיב אקספרס': 'nateevexpress.com', 'נסיעות ותיירות': 'ntt-buses.com',
+    'ש.א.מ': 'nazareth-unbs.com', 'גי.בי.טורס': 'gb-tours.com', 'מוניות מטרו קו': 'metrokav.com', 'רכבת ישראל': 'rail.co.il', 'כפיר': 'cfir.co.il',
+    'כרמלית': 'carmelithaifa.co.il', 'כבל אקספרס': 'cableexpress.co', 'מועצה אזורית גולן': 'golan.org.il', 'מועצה אזורית אילות': 'eilot.org.il/bus',
+    'ירושלים-אבו-תור-ענאתא איחוד': 'atabuses.com', 'ירושלים-דרום איחוד': 'south-buses.com', 'ירושלים-צור באהר איחוד': 'surbaherbus.com' };
+  function siteOf(op) { return SITES[phKey(op)] || ''; }
   var OP_PH = {};
   function setPhones(ops, phones) { OP_PH = {}; (ops || []).forEach(function (o, i) { if (phones && phones[i]) OP_PH[phKey(o)] = String(phones[i]); }); }
   function phKey(op) { return String(op || '').replace(/''/g, '"').replace(/\s+/g, ' ').trim(); }
@@ -43,7 +54,7 @@ var LCDeck = (function () {
     var k = phKey(op), raw = OP_PH[k] || PHONES[k] || '';
     return String(raw).replace(/\D/g, '') === '8787' ? '' : fmtPhone(raw);
   }
-  var MOT = '*8787';
+  var MOT = '*8787', MOTW = 'bus.gov.il';
 
   /* תאריך עברי באותיות: "ז׳ בכסלו תשפ״ז" (Intl נותן רק ספרות: "7 בכסלו 5787") */
   function gem(n) {
@@ -652,14 +663,15 @@ var LCDeck = (function () {
   function closing(pages, feed) {
     var ops = []; pages.forEach(function (x) { if (ops.indexOf(x.op) < 0) ops.push(x.op); });
     var en = EN(), T = en ? window.LCDeckEN.a_T : null;
-    // כל החברות שבמצגת שיש להן מוקד (בלי חיתוך לשלוש)
-    var ph = ops.filter(function (o) { return phoneOf(o); }).map(function (o) {
-      var v = phoneOf(o);
-      return '<div class="ph"><span class="l">' + E(enOp(o)) + '</span><span class="v' + (v.length > 6 ? ' lg' : '') + '">' + E(v) + '</span></div>';
+    // כל חברה עם מוקד או עם אתר; האתר — קישור (גם ב-PDF)
+    var ph = ops.filter(function (o) { return phoneOf(o) || siteOf(o); }).map(function (o) {
+      var v = phoneOf(o), w = siteOf(o);
+      return '<div class="ph"><span class="l">' + E(enOp(o)) + '</span>' + (v ? '<span class="v' + (v.length > 6 ? ' lg' : '') + '">' + E(v) + '</span>' : '') +
+        (w ? '<a class="w" href="https://' + E(w) + '" dir="ltr">' + E(w) + '</a>' : '') + '</div>';
     }).join('');
     var cur = pages.every(isCur);
     return '<div class="' + enRoot('s-close') + '"><div class="seam"><i></i></div><h2 class="hd">' + tx('check', 'לפני הנסיעה בדקו') + '</h2>' +
-      '<div class="phones">' + ph + '<div class="ph"><span class="l">' + tx('mot', 'משרד התחבורה') + '</span><span class="v">' + MOT + '</span></div></div>' +
+      '<div class="phones">' + ph + '<div class="ph"><span class="l">' + tx('mot', 'משרד התחבורה') + '</span><span class="v">' + MOT + '</span><a class="w" href="https://' + MOTW + '" dir="ltr">' + MOTW + '</a></div></div>' +
       '<div class="note">' + (en ? E(T.closeA) + (ops.length === 1 ? E(enOp(ops[0])) : T.noteOps) + E(cur ? T.closeTt : T.closeCh)
         : 'המידע הוכן על ידי אדם פרטי, על סמך נתוני משרד התחבורה, ואינו פרסום רשמי של משרד התחבורה או של ' +
         (ops.length === 1 ? E(ops[0]) : 'חברות האוטובוסים') + '. ' + (cur ? 'לוח הזמנים' : 'השינוי') + ' עלול להשתנות בכל רגע. לפני הנסיעה בדקו במוקד או באפליקציה.') + '</div>' +
@@ -2648,7 +2660,7 @@ var LCDeck = (function () {
   function hasOld(pages) { return pages.some(function (p) { return p.kind === 'timetable' && ttCap(p); }); }
 
   // לקבצים האחרים של המצגת (deck-sign.js, deck-board.js, deck-maps.js)
-  D.E = E; D.phoneOf = phoneOf; D.MOT = MOT; D.hebDate = hebDate; D.start = start; D.dist = dist; D.trip = trip; D.endName = endName;
+  D.E = E; D.phoneOf = phoneOf; D.siteOf = siteOf; D.MOT = MOT; D.MOTW = MOTW; D.hebDate = hebDate; D.start = start; D.dist = dist; D.trip = trip; D.endName = endName;
       D.noNear = noNear; D.walkTxt = walkTxt; D.cover = cover; D.rerouted = rerouted; D.extOf = extOf; D.divergeAt = divergeAt;
       D.realRuns = realRuns; D.chgPts = chgPts; D.small = small; D.allGreen = allGreen; D.legendHtml = legendHtml; D.segNum = segNum;
       D.totLine = totLine; D.closing = closing; D.streetOf = streetOf; D.andList = andList; D.segments = segments; D.whatChanges = whatChanges;
