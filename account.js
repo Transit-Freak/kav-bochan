@@ -11,7 +11,7 @@
      (Authentication → Sign In / Providers → Google, Site URL ו-Redirect URLs של kavbochan.app). חסר: הסוד (Client Secret)
      ששמור ב-Supabase לא תואם — הכניסה נכשלת ב-"Unable to exchange external code". כדי לפתוח: סוד חדש ב-Google Cloud
      (Clients ← kavbochan ← Add secret) ← Supabase ← Google ← Client Secret ← Save, לבדוק כניסה, ואז GOOGLE = true. */
-  var GOOGLE = false;
+  var GOOGLE = false || /[?&]google=1(&|$)/.test(location.search);   // ?google=1 — לבדיקה לפני הפתיחה לכולם
   var DOMAIN = 'players.kavbochan.app';
   var STORE = 'kb.auth';
   var SCRIPT = (function () {
@@ -81,8 +81,9 @@
   function err(e) {
     var m = String(e && e.message || e || '');
     if (/Invalid login credentials/i.test(m)) return 'שם המשתמש או הסיסמה לא נכונים';
-    if (/already registered|already exists/i.test(m)) return 'שם המשתמש הזה כבר תפוס';
+    if (/already (been )?registered|already exists|email_exists/i.test(m)) return 'שם המשתמש הזה כבר תפוס';
     if (/Password should be/i.test(m)) return 'הסיסמה קצרה מדי — לפחות 6 תווים';
+    if (/different from the old|same.password/i.test(m)) return 'הסיסמה החדשה זהה לישנה';
     if (/load|fetch|network/i.test(m)) return 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב';
     return m || 'שגיאה';
   }
@@ -102,6 +103,24 @@
     // נתונים קטנים של המשתמש (user_metadata) — העדפות, בלי טבלה. ממזג במפתח העליון
     meta: function () { return (user && user.user_metadata) || {}; },
     setMeta: function (d) { return act(function (c) { return c.auth.updateUser({ data: d }); }).then(function (r) { if (r.data && r.data.user) { user = r.data.user; emit(); } }); },
+    // חשבון בשם משתמש (לא Google) — אפשר לשנות בו שם וסיסמה
+    local: function () { return !!(user && /@/.test(user.email || '') && user.email.slice(-DOMAIN.length - 1) === '@' + DOMAIN); },
+    /* שינוי שם משתמש (שלמה 05.12) = שינוי הכתובת הפנימית. האישור במייל כבוי בפרויקט, ולכן השינוי מיידי (כמו ב-game/js/cloud.js);
+       אם הכתובת לא השתנתה — Supabase מחכה לאישור, ומחזירים 'pending'. השם הישן מתפנה; שם תפוס — שגיאה "כבר תפוס" */
+    rename: function (u) {
+      var d = { name: norm(u) }; if (user && user.user_metadata && user.user_metadata.username) d.username = norm(u);
+      return act(function (c) { return c.auth.updateUser({ email: toEmail(u), data: d }); }).then(function (r) {
+        if (r.data && r.data.user) { user = r.data.user; emit(); }
+        return user && user.email === toEmail(u) ? true : 'pending';
+      });
+    },
+    // שינוי סיסמה: קודם בודקים את הסיסמה הנוכחית (כניסה מחדש), ורק אז קובעים חדשה
+    setPassword: function (old, pw) {
+      var em = user && user.email;
+      return act(function (c) { return c.auth.signInWithPassword({ email: em, password: old }); })
+        .catch(function (e) { throw /לא נכונים/.test(e.message) ? new Error('הסיסמה הנוכחית לא נכונה') : e; })
+        .then(function () { return act(function (c) { return c.auth.updateUser({ password: pw }); }); });
+    },
     signOut: function () { return act(function (c) { return c.auth.signOut(); }).then(function () { user = null; emit(); }); }
   };
 })(window);

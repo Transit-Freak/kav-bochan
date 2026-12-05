@@ -60,3 +60,4 @@ ul.boards .nm small{color:var(--sub);font-size:13px}
 .foot{padding-top:12px;padding-bottom:40px;font-size:14px}
 .foot a{color:var(--sub)}
 .news{display:block;margin-top:4px;padding:4px 8px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-weight:700;font-size:13px}
+#fp{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
