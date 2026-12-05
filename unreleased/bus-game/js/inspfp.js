@@ -109,7 +109,8 @@ export class InspectorFP {
       seat.set(id, best); return best; };
     const standOf = id => { if (!stand.has(id)) { const used = new Map(); for (const [q, j] of stand) used.set(j, q);
       // מקום עמידה פנוי, לא צמוד למי שנראה בדיוק כמוהו (המקומות באותו צד זה ליד זה)
-      const can = i => { const V = this.g.people.variants?.[this.g.people.variantOf(id)]; return !V?.stand || !!V.stand[STANDS[i][3]]; };   // מגיע לידית?
+      const can = i => { if (STANDS[i][0] > 0 && STANDS[i][2] > -0.4 && this.g.people.wheel?.inBus(bus)) return false;   // המקום לכיסא גלגלים תפוס (js/wheelchair.js)
+        const V = this.g.people.variants?.[this.g.people.variantOf(id)]; return !V?.stand || !!V.stand[STANDS[i][3]]; };   // מגיע לידית?
       let j = -1; for (const pass of [0, 1]) { for (let i = 0; i < STANDS.length && j < 0; i++) { if (used.has(i) || !can(i)) continue;
         if (!pass && [...used].some(([jj, q]) => look(q) === look(id) && Math.sign(STANDS[jj][0]) === Math.sign(STANDS[i][0]))) continue; j = i; } if (j >= 0) break; }
       stand.set(id, j); } return stand.get(id); };

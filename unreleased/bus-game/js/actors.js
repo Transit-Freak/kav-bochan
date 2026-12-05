@@ -15,6 +15,7 @@ import { buildSitter, PHONE } from './sitting.js';
 import { SIT_PRESETS } from './sitpresets.js';
 import { addStraps, swayStraps } from './straps.js';
 import { applyFingers, fingerPoint, fingerDirs, handInfo, FINGERS } from './fingers.js';
+import { WheelLayer } from './wheelchair.js';
 // כריעה: הצד של הדלתות יורד (סיבוב קטן סביב הציר האורכי, הצד השני ‎x = far‏ נשאר). bus.kneel — 0..1 (כפתור במבט נהג)
 export const KNEEL = { th: 0.0304, far: 1.25 };
 export const kneelDrop = (k, x) => k * KNEEL.th * (KNEEL.far - x);
@@ -825,6 +826,8 @@ export class PeopleLayer {
     this.walkers = []; this.pools = this.variants.map(() => []);
     this.tmpM = new THREE.Matrix4(); this.tmpQ = new THREE.Quaternion(); this.tmpC = new THREE.Color();
     this.layoutCache = new Map(); this.seats = new Map(); this.benches = new Map();
+    // נוסעים בכיסא גלגלים (js/wheelchair.js)
+    try { this.wheel = new WheelLayer(this, { skinVerts, bake: bakeVariant }); } catch (e) { console.warn('wheelchairs failed', e); }
   }
 
   // יושבים במושב אוטובוס (מבט פקח): אותו חיפוש תנוחה של הספסל (sitting.js) — עם גובה המושב והעומק של מושב האוטובוס.
@@ -1095,12 +1098,12 @@ reachPreview(pid, hasCard = true) {
     if (this.seats.get(stop.id)?.has(pid) || !this.stopFrame(stop).shelter) return -1;
     const V = this.variants[this.variantOf(pid)];
     if (!V.sit || V.sn >= SIT_MAX) return -1;
-    const used = new Set(b.values()), free = [0, 1, 2].filter(j => !used.has(j) && this.seatFits(stop, j, pid, b));
+    const used = new Set(b.values()), free = this.stopFrame(stop).seats.map((_, j) => j).filter(j => !used.has(j) && this.seatFits(stop, j, pid, b));
     if (!free.length || (V.age === 'young' && free.length < 2)) return -1;
     b.set(pid, free[0]); return free[0];
   }
   // המקום של היושב לאורך הספסל (a), והרוחב של הגוף שלו (מרפקים, ידיים) לכל צד — מהרשת האפויה, בגודל שלו
-  seatA(k, pid) { return BENCH.seats[k] + (hash(pid + 41) - 0.5) * 0.06; }
+  seatA(stop, k, pid) { return this.stopFrame(stop).seats[k] + (hash(pid + 41) - 0.5) * 0.06; }   // seats — לכל תחנה (בתחנה חכמה שני ספסלים)
   sitSpan(stop, pid) {
     const V = this.variants[this.variantOf(pid)], f = this.stopFrame(stop), yaw = Math.atan2(-f.ux, f.uy), s = this.personScale(pid);
     const [lo, hi] = V.sitExt, sg = Math.sign(Math.cos(yaw) * f.tx + Math.sin(yaw) * f.ty) || 1;
@@ -1108,9 +1111,9 @@ reachPreview(pid, hasCard = true) {
   }
   // יושב חדש רק במקום שבו הגוף שלו לא נוגע בשכנים (לפחות 1 ס"מ ביניהם); אחרת — עומד
   seatFits(stop, k, pid, b) {
-    const [lo, hi] = this.sitSpan(stop, pid), a = this.seatA(k, pid);
+    const [lo, hi] = this.sitSpan(stop, pid), a = this.seatA(stop, k, pid);
     for (const [q, j] of b) {
-      const aj = this.seatA(j, q), [ql, qh] = this.sitSpan(stop, q);
+      const aj = this.seatA(stop, j, q), [ql, qh] = this.sitSpan(stop, q);
       const gap = a < aj ? (aj + ql) - (a + hi) : (a + lo) - (aj + qh);
       if (gap < 0.01) return false;
     }
@@ -1119,7 +1122,7 @@ reachPreview(pid, hasCard = true) {
   // המיקום של היושב: הגב צמוד לקיר הרפפות, פונה לכביש. הגובה לא משתנה עם personScale (האגן על המושב, הרגליים על הקרקע)
   sitMatrix(stop, k, pid, out = new THREE.Matrix4()) {
     const f = this.stopFrame(stop), s = this.personScale(pid);
-    const p = frameV(f, BENCH.seats[k] + (hash(pid + 41) - 0.5) * 0.06, BENCH.wall - SIT_GAP, 0.12);
+    const p = frameV(f, f.seats[k] + (hash(pid + 41) - 0.5) * 0.06, BENCH.wall - SIT_GAP, 0.12);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-f.ux, f.uy));
     return out.compose(p, q, new THREE.Vector3(s, 1, s));
   }
@@ -1276,6 +1279,7 @@ reachPreview(pid, hasCard = true) {
         n++;
       }
     }
+    this.wheel?.update(sim, busLayer);
     // נוסעים בתוך האוטובוס של הפקח (מבט פקח, js/inspfp.js): יושבים במושבים האמיתיים — הישבן על הכרית, הגב למשענת,
     // הרגליים על הרצפה (busSitters). מי שאין לו מושב עומד ליד הדלת האמצעית ומחזיק בעמוד
     this.onboardPos = new Map();

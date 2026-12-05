@@ -2,6 +2,8 @@
 // סככה בפלדה כהה עם גג דק (לבן מלמטה), קיר אחורי של רפפות, דופן זכוכית כהה בכל צד, ספסל נירוסטה מחורר,
 // לוח מידע לבן על הרפפות ושלטי מספרי קווים צהובים על העמוד; עמוד עם שלט התחנה (כותרת לבנה, שורות צהובות לכל קו);
 // אבן שפה צבועה אדום-צהוב ומרצפות. בלי מדבקות ובלי פרסומות.
+// שלושה סוגים, כמו בתחנות החדשות בארץ: עמוד בלבד (מדרכה צרה), סככה שהשלט מותקן על העמוד הקדמי שלה (בלי עמוד נפרד),
+// וסככה "חכמה" — כמו הקודמת, ועוד עמוד מסך דיגיטלי עם הקווים והדקות עד שהם מגיעים. הסוג קבוע לכל תחנה (לפי המספר שלה).
 //
 // ביצועים: החלקים הקבועים — InstancedMesh אחד לכל חומר לכל 85 התחנות (4 קריאות ציור), המרצפות והשפה — רשת אחת כל אחת.
 // השלטים עם הטקסט (שם התחנה, הקווים) — רק לתחנות הקרובות למצלמה: קנבס אחד לכל תחנה (נבנה מחדש רק כשהקווים שלה משתנים).
@@ -15,12 +17,18 @@ export const KERB = 3.35;                 // שפת המדרכה בתחנה, מ�
 const A0 = -5.35, A1 = -0.95, AC = (A0 + A1) / 2, LEN = A1 - A0;   // הסככה: 4.4 מ', מאחורי הדלת הקדמית
 const DB = 3.5, DF = 1.7, H = 2.62;       // הקיר האחורי, קצה הגג מקדימה, גובה הגג
 const DP = 2.0;                           // קצה דופן הזכוכית מקדימה
-export const POLE = { a: 1.9, d: 0.9 };   // עמוד השלט — בראש התחנה, לפני חזית האוטובוס
+export const POLE = { a: 1.9, d: 0.9 };   // עמוד השלט — בראש התחנה, לפני חזית האוטובוס (בתחנה בלי סככה)
 const PAD = { a0: -12.5, a1: 3.4, d1: 4.3, y: 0.12 };
+const POST = { a: A1 + 0.16, d: DP + 0.027 };                  // בסככה: עמוד השלט צמוד לפינה הקדמית, ממש אחרי קצה הגג
+// תחנה חכמה: הקיר האחורי מחולק לשלושה — באמצע לוח שחור עם מסך לאורך (פונה לכביש), ומשני צדיו ספסל
+const PANEL = { w: 0.68, t: 0.12, d: DB - 0.02 };
+const SCR = { w: 0.5, h: 0.89, y: PAD.y + 1.38 };
+const SMART_BENCH = [[AC - 1.72, AC - PANEL.w / 2 - 0.02], [AC + PANEL.w / 2 + 0.02, AC + 1.72]];
+const SMART_SEATS = [AC - 0.66, AC + 0.66, AC - 1.32];
 // הספסל בסככה: המושב (גובה עליון y, מ-d0 מקדימה עד d1 ליד הקיר), חזית הרפפות (wall), ושלושה מקומות ישיבה לאורכו (seats, לפי a)
 export const BENCH = { h: 0.43, y: PAD.y + 0.43, d0: 2.95, d1: DB - 0.05, wall: DB - 0.03, seats: [AC - 0.64, AC + 0.64, AC] };
 const BOARD = { a: -1.62, y: 1.55, w: 1.0, h: 1.25 };
-const SIGN = { y: 3.0, w: 0.8, h: 0.95 };
+const SIGN = { w: 0.56, h: 0.665, y: 2.3 + 0.665 / 2 };   // שלט התחנה: 56×66 ס"מ, התחתית 2.3 מ' מעל הקרקע
 const PLATE = { w: 0.25, h: 0.125, y0: 1.66, step: 0.137 };
 
 // ---------- מסגרת התחנה
@@ -59,8 +67,19 @@ export function stopFrame(stop, graph) {
     if (near.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && inPoly(x, y, b.pts))) { free = d; break; }
   }
   f.free = free; f.shelter = free >= 3.95; f.depth = Math.min(PAD.d1, free);
-  f.slots = f.shelter ? SLOTS : SLOTS.filter(([, d]) => d < free - 0.35);
+  // סוג התחנה: 'pole' — עמוד בלבד, 'shelter' — סככה עם השלט על הפינה, 'smart' — ועוד מסך באמצע הקיר האחורי (כ-40% מהסככות)
+  f.kind = !f.shelter ? 'pole' : idHash(stop.id) < 0.4 ? 'smart' : 'shelter';
+  f.seats = f.kind === 'smart' ? SMART_SEATS : BENCH.seats;     // מקומות הישיבה על הספסל (לפי a)
+  f.slots = (f.shelter ? SLOTS : SLOTS.filter(([, d]) => d < free - 0.35)).filter(([a, d]) => slotClear(f.kind, a, d));
   return (stop._frame = f);
+}
+function idHash(id) { let h = 2166136261; for (const ch of String(id)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return ((h >>> 0) % 10007) / 10007; }
+// אף אחד לא עומד בתוך עמוד השלט שעל הסככה, ובתחנה חכמה — לא ממש מול המסך (שיראו אותו)
+function slotClear(kind, a, d) {
+  if (kind === 'pole') return true;
+  if (Math.hypot(a - POST.a, d - POST.d) < 0.42) return false;
+  if (kind === 'smart' && Math.abs(a - AC) < PANEL.w / 2 && d > DP) return false;
+  return true;
 }
 function inPoly(x, y, pts) {
   let c = false;
@@ -166,8 +185,8 @@ function concreteBench(list, a, d) {
   list.push(prep(colorize(g, 0xe2e0db)));
 }
 
-function shelterParts() {
-  const P = parts(), { steel, paint, glass, bench } = P;
+function shelterParts(smart = false) {
+  const P = { ...parts(), screen: [] }, { steel, paint, glass, bench } = P;
   // הגג (קורה עליונה, הגג עצמו, הצד התחתון, הצלעות והשפה) — בנפרד: הוא דוהה כשמסתכלים מלמעלה (roofFade)
   const R = { steel: [], paint: [] };
   // שני עמודים מרובעים בפינות האחוריות
@@ -182,10 +201,21 @@ function shelterParts() {
   // קיר הרפפות: מסגרת, שתי חלוקות אנכיות ופסים אופקיים מוטים
   const wa0 = A0 + 0.15, wa1 = A1 - 0.15, wl = wa1 - wa0, wc = (wa0 + wa1) / 2;
   box(steel, wl, 0.05, 0.06, wc, 0.24, DB); box(steel, wl, 0.05, 0.06, wc, 2.3, DB);
-  for (const k of [1, 2]) box(steel, 0.05, 2.06, 0.06, wa0 + wl * k / 3, 1.27, DB);
-  for (let y = 0.32; y < 2.27; y += 0.098) {
-    const g = new THREE.BoxGeometry(wl, 0.078, 0.016).rotateX(0.62).translate(wc, y, DB);
+  // בתחנה חכמה: הרפפות רק בשני הצדדים, ובאמצע לוח המסך
+  const pa0 = AC - PANEL.w / 2, pa1 = AC + PANEL.w / 2, runs = smart ? [[wa0, pa0], [pa1, wa1]] : [[wa0, wa1]];
+  if (!smart) for (const k of [1, 2]) box(steel, 0.05, 2.06, 0.06, wa0 + wl * k / 3, 1.27, DB);
+  for (const [r0, r1] of runs) for (let y = 0.32; y < 2.27; y += 0.098) {
+    const g = new THREE.BoxGeometry(r1 - r0, 0.078, 0.016).rotateX(0.62).translate((r0 + r1) / 2, y, DB);
     steel.push(prep(colorize(g)));
+  }
+  if (smart) {
+    const pz = PANEL.d, fz = pz - PANEL.t / 2, top = 2.3;
+    bevelBox(steel, PANEL.w, top - PAD.y, PANEL.t, AC, (top + PAD.y) / 2, pz, 0.015);
+    quad(paint, SCR.w + 0.05, SCR.h + 0.05, AC, SCR.y, fz - 0.002, '-z', 0x08090b);
+    quad(P.screen, SCR.w, SCR.h, AC, SCR.y, fz - 0.004, '-z');
+    quad(paint, 0.17, 0.08, AC, SCR.y + SCR.h / 2 + 0.16, fz - 0.002, '-z', 0x1d5ea8);
+    quad(paint, 0.12, 0.035, AC, SCR.y + SCR.h / 2 + 0.16, fz - 0.003, '-z', 0xffffff);
+    quad(paint, PANEL.w - 0.14, 0.02, AC, PAD.y + 0.5, fz - 0.002, '-z', 0x3a3f46);
   }
   // דופן זכוכית כהה בשני הקצוות, במסגרת פלדה, עם תיבה סגורה למעלה
   for (const a of [A0 + 0.075, A1 - 0.075]) {
@@ -196,14 +226,18 @@ function shelterParts() {
     box(glass, 0.014, 2.0, span - 0.02, a, 1.15, dc);
   }
   // ספסל נירוסטה מחורר, תלוי על הקיר, עם מסגרות צד משופעות. המושב 0.43 מ' מעל המרצפות (PAD.y)
-  const b0 = AC - 1.0, b1 = AC + 1.0, sd0 = BENCH.d0, sd1 = BENCH.d1, sy = BENCH.y - 0.009;
-  box(bench, b1 - b0, 0.018, sd1 - sd0, AC, sy, (sd0 + sd1) / 2);
-  box(bench, b1 - b0, 0.05, 0.018, AC, sy - 0.02, sd0);
-  for (const a of [b0, b1]) {
-    const pts = [[sd1, sy - 0.04], [sd0 - 0.02, sy - 0.04], [sd0 - 0.12, sy + 0.13], [sd0 - 0.02, sy + 0.28], [sd1, sy + 0.28]];
-    for (let k = 0; k + 1 < pts.length; k++) bar(bench, [a, pts[k][1], pts[k][0]], [a, pts[k + 1][1], pts[k + 1][0]], 0.034);
+  // בתחנה חכמה — שני ספסלים קצרים, משני צדי המסך
+  const sd0 = BENCH.d0, sd1 = BENCH.d1, sy = BENCH.y - 0.009;
+  for (const [b0, b1] of smart ? SMART_BENCH : [[AC - 1.0, AC + 1.0]]) {
+    const bc = (b0 + b1) / 2;
+    box(bench, b1 - b0, 0.018, sd1 - sd0, bc, sy, (sd0 + sd1) / 2);
+    box(bench, b1 - b0, 0.05, 0.018, bc, sy - 0.02, sd0);
+    for (const a of [b0, b1]) {
+      const pts = [[sd1, sy - 0.04], [sd0 - 0.02, sy - 0.04], [sd0 - 0.12, sy + 0.13], [sd0 - 0.02, sy + 0.28], [sd1, sy + 0.28]];
+      for (let k = 0; k + 1 < pts.length; k++) bar(bench, [a, pts[k][1], pts[k][0]], [a, pts[k + 1][1], pts[k + 1][0]], 0.034);
+    }
+    box(bench, 0.04, sy - PAD.y, 0.03, bc, (sy + PAD.y) / 2, DB - 0.04);
   }
-  box(bench, 0.04, sy - PAD.y, 0.03, AC, (sy + PAD.y) / 2, DB - 0.04);
   // לוח המידע על הרפפות: מסגרת ופנים לבנים (הטקסט — בשלט הקרוב)
   bevelBox(steel, BOARD.w + 0.07, BOARD.h + 0.07, 0.035, BOARD.a, BOARD.y, DB - 0.062, 0.008);
   quad(paint, BOARD.w, BOARD.h, BOARD.a, BOARD.y, DB - 0.0805, '-z', 0xf2f3f4);
@@ -212,19 +246,31 @@ function shelterParts() {
   P.roof = R;
   return P;
 }
-// עמוד ושלט התחנה (דו-צדדי, פונה לאורך הכביש) — בכל תחנה, גם בלי סככה
-function poleParts() {
-  const P = parts(), { steel, paint } = P;
-  const pole = new THREE.CylinderGeometry(0.042, 0.048, 3.55, 10).translate(POLE.a, 3.55 / 2, POLE.d);
-  steel.push(prep(colorize(pole)));
-  const sd = POLE.d - 0.03 - SIGN.w / 2;
-  bevelBox(steel, 0.04, SIGN.h + 0.04, SIGN.w + 0.04, POLE.a, SIGN.y, sd, 0.008);
-  for (const [x, n] of [[POLE.a - 0.0205, '-x'], [POLE.a + 0.0205, '+x']]) {
-    quad(paint, SIGN.w, 0.24, x, SIGN.y + SIGN.h / 2 - 0.12, sd, n, 0xffffff);
-    quad(paint, SIGN.w, SIGN.h - 0.24, x, SIGN.y - 0.12, sd, n, 0xf2cd16);
+// השלט (דו-צדדי, פונה לאורך הכביש), תלוי על עמוד ב-(a, d) ונמשך ממנו לכיוון הכביש
+const signD = at => at.d - 0.03 - SIGN.w / 2;
+function signFrame(P, at) {
+  const { steel, paint } = P, sd = signD(at), hh = SIGN.h * 88 / 304;
+  bevelBox(steel, 0.04, SIGN.h + 0.04, SIGN.w + 0.04, at.a, SIGN.y, sd, 0.008);
+  for (const [x, n] of [[at.a - 0.0205, '-x'], [at.a + 0.0205, '+x']]) {
+    quad(paint, SIGN.w, hh, x, SIGN.y + SIGN.h / 2 - hh / 2, sd, n, 0xffffff);
+    quad(paint, SIGN.w, SIGN.h - hh, x, SIGN.y - hh / 2, sd, n, 0xf2cd16);
   }
-  box(steel, 0.08, 0.06, 0.12, POLE.a, SIGN.y + 0.3, POLE.d - 0.05);
-  box(steel, 0.08, 0.06, 0.12, POLE.a, SIGN.y - 0.3, POLE.d - 0.05);
+  for (const k of [1, -1]) box(steel, 0.07, 0.05, 0.1, at.a, SIGN.y + k * SIGN.h * 0.3, at.d - 0.045);
+}
+// עמוד ושלט התחנה — בתחנה בלי סככה
+function poleParts() {
+  const P = parts();
+  const top = SIGN.y + SIGN.h / 2 + 0.06;
+  P.steel.push(prep(colorize(new THREE.CylinderGeometry(0.042, 0.048, top, 10).translate(POLE.a, top / 2, POLE.d))));
+  signFrame(P, POLE);
+  return P;
+}
+// בסככה: עמוד מרובע בפינה הקדמית, מחובר לתיבה העליונה של דופן הזכוכית, והשלט מעל פינת הגג
+function postParts() {
+  const P = parts(), top = SIGN.y + SIGN.h / 2 + 0.06;
+  bevelBox(P.steel, 0.09, top - PAD.y, 0.09, POST.a, (top + PAD.y) / 2, POST.d, 0.01);
+  for (const y of [2.32, 1.1]) box(P.steel, POST.a - A1 + 0.03, 0.05, 0.04, (A1 + POST.a) / 2 - 0.03, y, POST.d);
+  signFrame(P, POST);
   return P;
 }
 
@@ -342,16 +388,65 @@ function drawPlates(g, rows) {
   g.textBaseline = 'alphabetic'; g.textAlign = 'left';
 }
 function signGeometry(nPlates, shelter) {
-  const L = [];
-  const sd = POLE.d - 0.03 - SIGN.w / 2;
-  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(POLE.a - 0.0215, SIGN.y, sd), R_SIGN));
-  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(POLE.a + 0.0215, SIGN.y, sd), R_SIGN));
+  const L = [], at = shelter ? POST : POLE, sd = signD(at);
+  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, SIGN.y, sd), R_SIGN));
+  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, SIGN.y, sd), R_SIGN));
   if (shelter) L.push(uvRegion(new THREE.PlaneGeometry(BOARD.w, BOARD.h).rotateY(Math.PI).translate(BOARD.a, BOARD.y, DB - 0.0815), R_BOARD));
   for (let k = 0; k < (shelter ? Math.min(6, nPlates) : 0); k++) {
     const r = [(k % 2) * 128 + 4, 320 + Math.floor(k / 2) * 64 + 3, 120, 58];
     L.push(uvRegion(new THREE.PlaneGeometry(PLATE.w, PLATE.h).rotateY(-Math.PI / 2).translate(A0 - 0.004, PLATE.y0 - k * PLATE.step, DB), r));
   }
   return mergeGeometries(L.map(g => g.toNonIndexed()));
+}
+
+// המסך בתחנה חכמה (קנבס לאורך): כותרת עם שם ומספר התחנה, ושורה לכל נסיעה קרובה — מספר הקו, יעד ובעוד כמה דקות, לפי הקרוב.
+// כשיש מעט קווים — גם הנסיעה שאחריה (עד 45 דק')
+const SW = 360, SH = 640, SROWS = 7;
+function screenRows(stop, rows, min) {
+  const out = [];
+  for (const r of rows) {
+    const per = Math.max(4, Math.min(30, r.hw || 15)), m = per - ((min + Math.floor(idHash(stop.id + '/' + r.num) * per)) % per);
+    for (let k = 0; k < 3 && m + k * per <= 45; k++) out.push({ ...r, min: m + k * per, k });
+  }
+  out.sort((x, y) => x.k - y.k || x.min - y.min);
+  return out.slice(0, SROWS).sort((x, y) => x.min - y.min);
+}
+function drawScreen(g, stop, rows) {
+  const bg = g.createLinearGradient(0, 0, 0, SH); bg.addColorStop(0, '#0d2257'); bg.addColorStop(1, '#081538');
+  g.fillStyle = bg; g.fillRect(0, 0, SW, SH);
+  // כותרת: שם התחנה ומספרה
+  g.fillStyle = '#1b4fb4'; g.fillRect(0, 0, SW, 104);
+  busIcon(g, 14, 22, 58, 48);
+  g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
+  const nm = splitName(stop.name), fs = Math.min(...nm.map(t => fitFont(g, t, 700, nm.length > 1 ? 27 : 31, SW - 104, 14)));
+  g.font = `700 ${fs}px ${FONT}`;
+  nm.forEach((t, k) => g.fillText(t, SW - 14, nm.length > 1 ? 36 + k * 29 : 52));
+  g.font = `500 19px ${FONT}`; g.fillStyle = '#bcd3ff'; g.fillText('תחנה ' + (stop.code || stop.id), SW - 14, 94);
+  // כותרות העמודות
+  g.fillStyle = '#9fb6e6'; g.font = `500 20px ${FONT}`; g.fillText('קו', SW - 36, 136); g.fillText('יעד', SW - 102, 136);
+  g.textAlign = 'center'; g.fillText("דק'", 46, 136);
+  g.fillStyle = '#2d4a8c'; g.fillRect(12, 146, SW - 24, 2);
+  const top = 152, rh = 64, N = Math.min(SROWS, rows.length);
+  if (!N) { g.direction = 'rtl'; g.textAlign = 'center'; g.fillStyle = '#cfdcf7'; g.font = `500 24px ${FONT}`; g.fillText('אין נסיעות קרובות', SW / 2, top + 80); }
+  for (let k = 0; k < N; k++) {
+    const r = rows[k], y = top + k * rh, cy = y + rh / 2;
+    if (k % 2) { g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(6, y, SW - 12, rh); }
+    // מספר הקו בתיבה צהובה, מימין
+    g.fillStyle = '#f2cd16'; rr(g, SW - 86, cy - 22, 74, 44, 7); g.fill();
+    g.fillStyle = '#111'; g.textAlign = 'center'; g.direction = 'ltr'; g.textBaseline = 'middle';
+    g.font = `800 ${fitFont(g, r.num, 800, 30, 66)}px ${FONT}`; g.fillText(r.num, SW - 49, cy + 2);
+    // היעד
+    g.fillStyle = '#fff'; g.textAlign = 'right'; g.direction = 'rtl';
+    g.font = `700 ${fitFont(g, r.dest, 700, 25, SW - 200, 13)}px ${FONT}`; g.fillText(r.dest, SW - 100, cy + 2);
+    // הדקות, משמאל: "מגיע" כשנשארה דקה
+    g.textAlign = 'center'; g.direction = 'ltr';
+    if (r.min <= 1) { g.fillStyle = '#7ee08a'; g.font = `700 22px ${FONT}`; g.direction = 'rtl'; g.fillText('מגיע', 46, cy + 2); }
+    else { g.fillStyle = '#fff'; g.font = `800 34px ${FONT}`; g.fillText(String(r.min), 46, cy + 2); }
+    g.fillStyle = '#23407e'; g.fillRect(12, y + rh - 1, SW - 24, 1);
+  }
+  g.textBaseline = 'alphabetic'; g.direction = 'rtl'; g.textAlign = 'center'; g.fillStyle = '#7f95c4'; g.font = `400 16px ${FONT}`;
+  g.fillText('זמני ההגעה משוערים', SW / 2, SH - 16);
+  g.direction = 'ltr'; g.textAlign = 'left';
 }
 
 // ---------- המרצפות והשפה (בקואורדינטות העולם, רשת אחת לכל התחנות)
@@ -437,6 +532,7 @@ export class StopLayer {
       paint: new THREE.MeshStandardMaterial({ name: 'stop-paint', vertexColors: true, metalness: 0, roughness: 0.75, envMap: env, envMapIntensity: 0.25, emissive: 0x111111 }),
       glass: new THREE.MeshStandardMaterial({ name: 'stop-glass', color: 0x0b0e12, metalness: 0.1, roughness: 0.06, envMap: env, envMapIntensity: 0.9, transparent: true, opacity: 0.92 }),
       bench: new THREE.MeshStandardMaterial({ name: 'stop-bench', color: 0xe4e8ec, map: perforatedTexture(), metalness: 0.75, roughness: 0.38, envMap: env, envMapIntensity: 0.9 }),
+      screen: new THREE.MeshBasicMaterial({ name: 'stop-screen', color: 0x14306e }),      // מסך דולק: לא תלוי באור, זוהר גם בחושך
     };
     mats.bench.map.repeat.set(6, 6);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
@@ -458,7 +554,8 @@ export class StopLayer {
       im.name = `stop-roof-${k}`; im.computeBoundingSphere(); im.castShadow = true; im.renderOrder = 2;
       this.group.add(im); this.roofMeshes.push(im);
     }
-    for (const [name, P, list] of [['shelter', SP, withShelter], ['pole', poleParts(), this.matrices]]) {
+    const ofKind = k => this.matrices.filter((M, i) => frames[i].kind === k);
+    for (const [name, P, list] of [['shelter', SP, ofKind('shelter')], ['smart', shelterParts(true), ofKind('smart')], ['pole', poleParts(), ofKind('pole')], ['post', postParts(), withShelter]]) {
       for (const k of Object.keys(P)) {
         if (k === 'roof' || !P[k].length || !list.length) continue;
         const geo = mergeGeometries(P[k]);
@@ -479,7 +576,7 @@ export class StopLayer {
     // שלטים קרובים
     this.near = new Map();      // stopId -> {mesh, tex, canvas, key, n}
     this.t = 0; this.fontsOk = false;
-    if (document.fonts) document.fonts.load(`700 20px Heebo`).then(() => { this.fontsOk = true; for (const e of this.near.values()) e.key = ''; }).catch(() => { this.fontsOk = true; });
+    if (document.fonts) document.fonts.load(`700 20px Heebo`).then(() => { this.fontsOk = true; for (const e of this.near.values()) { e.key = ''; if (e.scr) e.scr.key = ''; } }).catch(() => { this.fontsOk = true; });
     this.v = new THREE.Vector3();
   }
   // הקווים שעוצרים בתחנה: מספר ויעד (התחנה האחרונה), לפי מספר הקו
@@ -489,7 +586,7 @@ export class StopLayer {
       if (L.visible === false) continue;
       const k = L.stops.indexOf(stop); if (k < 0) continue;
       const last = L.stops[L.stops.length - 1];
-      out.push({ num: String(L.def.number), dest: (last === stop ? L.stops[0] : last).name, n: L.stops.length, here: Math.min(18, k + 1) });
+      out.push({ num: String(L.def.number), dest: (last === stop ? L.stops[0] : last).name, n: L.stops.length, here: Math.min(18, k + 1), hw: L.def.headway });
     }
     return out.sort((a, b) => (parseInt(a.num) || 0) - (parseInt(b.num) || 0) || a.num.localeCompare(b.num));
   }
@@ -510,13 +607,13 @@ export class StopLayer {
     if (changed) for (const im of this.roofMeshes) im.geometry.attributes.aFade.needsUpdate = true;
   }
   // הקנבסים של השלטים עלולים להימחק כשהדף ברקע — מציירים אותם מחדש
-  refreshSigns() { for (const e of this.near.values()) e.key = null; }
+  refreshSigns() { for (const e of this.near.values()) { e.key = null; if (e.scr) e.scr.key = null; } }
   update(camera, lines, dt = 0) {
     this.fadeRoofs(camera, dt);
     this.t -= dt;
     // הקווים השתנו (קו חדש, מסלול שנערך, קו שנמחק או הוסתר) — כל השלטים הקרובים מתעדכנים מיד, לא אחרי חצי שנייה
     const sig = lines.map(L => L.id + ':' + L.def.number + ':' + (L.visible !== false) + ':' + L.stops.map(s => s.id).join(',')).join('|');
-    if (sig !== this.sig) { this.sig = sig; this.t = 0; for (const e of this.near.values()) e.key = null; }
+    if (sig !== this.sig) { this.sig = sig; this.t = 0; for (const e of this.near.values()) { e.key = null; if (e.scr) e.scr.key = null; } }
     const cam = camera.position, far = 85, maxN = 8;
     // קרובות: לפי מרחק מהמצלמה, עד 8
     const cand = [];
@@ -526,27 +623,46 @@ export class StopLayer {
     });
     cand.sort((a, b) => a[0] - b[0]); cand.length = Math.min(cand.length, maxN);
     const want = new Set(cand.map(c => c[1].id));
-    for (const [id, e] of this.near) if (!want.has(id)) { e.mesh.visible = false; e.idle = (e.idle || 0) + 1; }
+    for (const [id, e] of this.near) if (!want.has(id)) { e.mesh.visible = false; if (e.scr) e.scr.mesh.visible = false; e.idle = (e.idle || 0) + 1; }
+    const min = Math.floor(Date.now() / 60000);     // הדקות במסכים מתעדכנות פעם בדקה
     for (const [, s, i] of cand) {
       let e = this.near.get(s.id);
       if (!e) {
         if (this.near.size >= 14) {      // מפנים את השלט שלא נראה הכי הרבה זמן
           let worst = null; for (const [id, x] of this.near) if (!want.has(id) && (!worst || x.idle > worst[1].idle)) worst = [id, x];
-          if (worst) { worst[1].mesh.geometry.dispose(); worst[1].tex.dispose(); worst[1].mesh.material.dispose(); this.group.remove(worst[1].mesh); this.near.delete(worst[0]); }
+          if (worst) {
+            const [id, x] = worst;
+            for (const o of [x, x.scr]) if (o) { o.mesh.geometry.dispose(); o.tex.dispose(); o.mesh.material.dispose(); this.group.remove(o.mesh); }
+            this.near.delete(id);
+          }
         }
         const c = document.createElement('canvas'); c.width = c.height = CS;
         const tex = canvasTex(c, false, true);      // שלט שמצויר מחדש — נשאר על הקנבס (ומצויר מחדש בחזרה לדף, refreshSigns)
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
         mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.matrices[i]); mesh.name = 'stop-signs-' + s.id;
         this.group.add(mesh);
-        e = { mesh, tex, canvas: c, key: null, n: -1, idle: 0 };
+        e = { mesh, tex, canvas: c, key: null, n: -1, idle: 0, scr: null };
+        if (this.frameOf(s).kind === 'smart') {
+          const sc = document.createElement('canvas'); sc.width = SW; sc.height = SH;
+          const st = canvasTex(sc, false, true);
+          const sg = new THREE.PlaneGeometry(SCR.w, SCR.h).rotateY(Math.PI).translate(AC, SCR.y, PANEL.d - PANEL.t / 2 - 0.006);
+          const sm = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: st, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+          sm.matrixAutoUpdate = false; sm.matrix.copy(this.matrices[i]); sm.name = 'stop-screen-' + s.id;
+          this.group.add(sm);
+          e.scr = { mesh: sm, tex: st, canvas: sc, key: null };
+        }
         this.near.set(s.id, e);
       }
       // שלט שחוזר לתמונה אחרי שלא נראה — נבדק מיד (אולי הקווים שלו השתנו בינתיים)
       const back = e.idle > 0;
       e.mesh.visible = true; e.idle = 0;
-      if (e.key === null || this.t <= 0 || back) {
+      if (e.scr) e.scr.mesh.visible = true;
+      if (e.key === null || this.t <= 0 || back || (e.scr && e.scr.key === null)) {
         const rows = this.rowsOf(s, lines);
+        if (e.scr) {
+          const sr = screenRows(s, rows, min), sk = (this.fontsOk ? 'f' : 'x') + min + sr.map(r => r.num + '>' + r.dest + '>' + r.min).join('|');
+          if (sk !== e.scr.key) { e.scr.key = sk; drawScreen(e.scr.canvas.getContext('2d'), s, sr); e.scr.tex.needsUpdate = true; }
+        }
         const key = (this.fontsOk ? 'f' : 'x') + rows.map(r => r.num + '>' + r.dest).join('|');
         if (key !== e.key) {
           e.key = key;
