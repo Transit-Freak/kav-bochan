@@ -71,6 +71,9 @@
           '<span class="hint">לפחות 6 תווים</span></label>' +
           '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שינוי הסיסמה</button></form></section>';
       }
+      // משחק הקווים · בטא — אותו חשבון (game/gate.js)
+      h += '<section class="card"><h2>משחק הקווים · בטא</h2><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. בכל שבוע נפתחים 2 מקומות לבודקים.</p>' +
+        '<a class="btn2" href="../game/">למשחק הקווים</a></section>';
       h += '<section class="card"><h2>הלוחות שלי</h2>';
       if (boards === null) h += '<p class="muted">טוען…</p>';
       else if (!boards.length) h += '<p class="muted">עוד אין לוחות שמורים. בונים לוח ב"מצגת לשינוי בקו" ושומרים אותו בכפתור "הלוחות שלי".</p>';

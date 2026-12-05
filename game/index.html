@@ -7,7 +7,7 @@
 <!-- גרסת בטא קפואה של משחק הקווים (בטא 0.5), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
      הקבצים כאן לא משתנים — הפיתוח ממשיך בנפרד, והעותק הזה מתעדכן רק כששלמה מבקש. -->
 <title>משחק הקווים · גרסת בטא</title>
-<meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בקריית מלאכי בתלת־ממד. גרסת בטא לבודקים, בכניסה עם שם משתמש וסיסמה.">
+<meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בקריית מלאכי בתלת־ממד. גרסת בטא לבודקים, בכניסה עם החשבון של האתר.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="הקו הבוחן">
 <meta property="og:title" content="משחק הקווים · גרסת בטא — הקו הבוחן">
@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="game.css">
-<link rel="stylesheet" href="gate.css?v=1">
+<link rel="stylesheet" href="gate.css?v=2">
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
 </script>
@@ -364,19 +364,21 @@
         <button type="button" role="tab" id="tSignup" aria-selected="false" aria-controls="fSignup">הרשמה לבודקים</button>
       </div>
       <form id="fLogin" class="g-form" role="tabpanel" aria-labelledby="tLogin" novalidate>
-        <label>שם משתמש <input name="u" autocomplete="username" dir="ltr" autocapitalize="none" spellcheck="false" required></label>
+        <label>שם משתמש <input name="u" autocomplete="username" dir="auto" autocapitalize="none" spellcheck="false" maxlength="24" required></label>
         <label>סיסמה <input name="p" type="password" autocomplete="current-password" dir="ltr" required></label>
         <button type="submit" class="primary">כניסה</button>
       </form>
       <form id="fSignup" class="g-form" role="tabpanel" aria-labelledby="tSignup" novalidate hidden>
-        <label>שם משתמש <input name="u" autocomplete="username" dir="ltr" autocapitalize="none" spellcheck="false" maxlength="20" required>
-          <small>3–20 תווים: אותיות באנגלית, ספרות ו-_</small></label>
+        <label>שם משתמש <input name="u" autocomplete="username" dir="auto" autocapitalize="none" spellcheck="false" maxlength="16" required>
+          <small>2–16 תווים: אותיות בעברית או באנגלית, ספרות ורווח</small></label>
         <label>סיסמה <input name="p" type="password" autocomplete="new-password" dir="ltr" required>
-          <small>לפחות 8 תווים</small></label>
+          <small>לפחות 6 תווים</small></label>
         <label class="g-check"><input type="checkbox" name="ok" required> <span>קראתי את <a href="privacy.html" target="_blank" rel="noopener">הודעת הפרטיות</a> ומסכים/ה</span></label>
         <button type="submit" class="primary">הרשמה</button>
         <p class="g-note">בלי מייל — רק שם משתמש וסיסמה. שימו לב לשמור את הסיסמה: אין שחזור.</p>
       </form>
+      <div class="g-google"><div class="g-or">או</div><button type="button" id="gGoogle" class="g-gbtn">כניסה עם Google</button>
+        <p class="g-note">חשבון אחד עם <a href="../account/">האזור האישי</a> באתר: מי שמחובר שם — נכנס ישר.</p></div>
       <div class="g-err" id="gErr" role="alert" hidden></div>
     </div>
     <div class="g-msg" id="gMsg" hidden></div>
@@ -391,7 +393,8 @@
 </div>
 
 <script src="vendor/supabase/supabase.js?v=2.45.4"></script>
-<script src="gate.js?v=1"></script>
+<script src="../account.js?v=7"></script>
+<script src="gate.js?v=2"></script>
 <script src="../version.js" data-tool="game" defer></script>
 
 </body>
