@@ -17,7 +17,30 @@ import { addStraps, swayStraps } from './straps.js';
 import { applyFingers, fingerPoint, fingerDirs, handInfo, FINGERS } from './fingers.js';
 import { WheelLayer } from './wheelchair.js';
 // כריעה: הצד של הדלתות יורד (סיבוב קטן סביב הציר האורכי, הצד השני ‎x = far‏ נשאר). bus.kneel — 0..1 (כפתור במבט נהג)
-export const KNEEL = { th: 0.0304, far: 1.25 };
+export const KNEEL = { th: 0.0304, far: 1.25, drop: 0 };
+// רצפה נמוכה: בדגם (bus.glb) הרצפה 0.675 מ' מעל הכביש — כפול מאוטובוס עירוני אמיתי (כ-34 ס"מ), ולכן העלייה מהמדרכה הייתה גבוהה מדי.
+// מורידים את כל המרכב ב-BUS_DROP (האוטובוס כולו מוצב נמוך יותר, KNEEL.drop), הגלגלים נשארים על הכביש, והחלק שמתחת לרצפה (סף,
+// מדרגת הדלת, פגושים) נמעך ל-UNDER מגובהו. מערכת הצירים של האוטובוס לא משתנה: הרצפה נשארת 0.675 בה, ו-0.34 בעולם.
+const BUS_FLOOR = 0.675, BUS_DROP = 0.335, UNDER = 0.25, BUS_STEP = BUS_FLOOR - (BUS_FLOOR - 0.36) * UNDER;
+const WHEEL = { r: 0.53, z: [-2.6, 3.35], s: 0.906, top: 1.15 };     // הגלגלים בדגם; s — הקטנה לקוטר אמיתי (96 ס"מ); top — עד תקרת בית הגלגל
+function lowerFloor(root) {
+  root.updateMatrixWorld(true);
+  const done = new Set(), v = new THREE.Vector3(), body = /Trim|Silver|Vinyl|Panel|Seat|Glass|Floor/;
+  root.traverse(o => {
+    if (!o.isMesh || done.has(o.geometry)) return; done.add(o.geometry);
+    const e = o.matrixWorld.elements; if (Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) > 1e-4) return;   // רק רשתות בלי סיבוב
+    const pos = o.geometry.attributes.position, name = [].concat(o.material)[0]?.name || '', ty = e[13], tz = e[14], tx = e[12];
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i); const x = v.x + tx, y = v.y + ty, z = v.z + tz;
+      const zc = WHEEL.z.find(c => Math.hypot(y - WHEEL.r, z - c) < WHEEL.r + 0.006);
+      if (zc !== undefined && Math.abs(x) > 0.9 && Math.abs(x) < 1.335 && (name === 'M_Rubber' || !body.test(name))) {
+        pos.setY(i, Math.min(WHEEL.top, y * WHEEL.s + BUS_DROP) - ty); pos.setZ(i, zc + (z - zc) * WHEEL.s - tz);
+      } else if (y < BUS_FLOOR) pos.setY(i, BUS_FLOOR - (BUS_FLOOR - y) * UNDER - ty);
+    }
+    pos.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
+  });
+  KNEEL.drop = BUS_DROP;
+}
 export const kneelDrop = (k, x) => k * KNEEL.th * (KNEEL.far - x);
 
 export async function loadAssets(base) {
@@ -142,6 +165,7 @@ export class BusLayer {
     if (this.asset) {
       if (!this.tuned) {
         // תא הנהג והנהג היושב (js/driver.js) — פעם אחת לדגם, וכל השכפולים חולקים אותם
+        try { lowerFloor(this.asset.scene); } catch (e) { console.warn('floor failed', e); }
         try { addCab(this.asset.scene, this.people); } catch (e) { console.warn('cab failed', e); }
         // רצועות האחיזה (js/straps.js)
         try { addStraps(this.asset.scene); } catch (e) { console.warn('straps failed', e); }
@@ -186,7 +210,7 @@ export class BusLayer {
       const p = busPose(L.poly, b.s);
       // כריעה: הצד של הדלתות יורד, הצד השני נשאר
       const kn = b.kneel ? b.kneel * KNEEL.th : 0;
-      v.obj.position.set(p.x, -kn * KNEEL.far, -p.y); v.obj.rotation.set(0, p.yaw, kn);
+      v.obj.position.set(p.x, -kn * KNEEL.far - (this.isPlaceholder ? 0 : KNEEL.drop), -p.y); v.obj.rotation.set(0, p.yaw, kn);
       v.obj.visible = b.state !== 'done' || b.t < 1.2;
       if (v.action) { const [aF, aM] = v.action, d = aF.getClip().duration * 0.999; aF.time = (b.dF ?? b.door) * d; aM.time = (b.dM ?? b.door) * d; v.mixer.update(0); }
       else for (const d of v.doors) { // placeholder: יציאה החוצה והחלקה
@@ -1182,6 +1206,8 @@ reachPreview(pid, hasCard = true) {
         const aw = this.aside?.get(ev.p.id); if (aw && aw.pid === ev.p.id && aw.mode === 'aside' && this.walkers.includes(aw)) { start.copy(aw.obj.position); this.finish(aw, this.walkers.indexOf(aw)); }
         // מי שעומד בתוך הסככה או בצדדים — קודם יוצא קדימה, אל מול הסככה, ורק אז הולך לדלת (לא דרך הדופן או הספסל)
         const via = d > 1.8 ? [frameV(this.stopFrame(ev.stop), a, 1.15, 0.12)] : [];
+        // כיסא גלגלים עולה באוטובוס הזה: מי שבא מאחורי הדלת האמצעית עוקף את הרמפה (בין הקצה שלה לסככה)
+        if (ev.bus.wc && a < -4.3) via.push(frameV(this.stopFrame(ev.stop), Math.min(a, -6.2), 1.7, 0.12), frameV(this.stopFrame(ev.stop), -3.9, 1.7, 0.12));
         this.walk(ev.p.id, [start, ...via, ...path.toIn], 'board', ev.bus, this.personYaw(ev.stop, i, ev.p.id), undefined, path.door);
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
@@ -1242,12 +1268,13 @@ reachPreview(pid, hasCard = true) {
       const here = ids.get(sid);
       for (const pid of m.keys()) if (!here || !here.has(pid)) m.delete(pid);
     }
-    // כיסא גלגלים עולה (wcboard.js): מי שעומד מול הדלת האמצעית או בדרך של הכיסא זז הצידה — הולך אל המקום הפנוי הקרוב
+    // כיסא גלגלים עולה (wcboard.js): מי שעומד מול הדלת האמצעית או בדרך של הכיסא זז הצידה — הולך אל המקום הפנוי הקרוב,
+    // ואם אפשר — לצד של הדלת הקדמית (כדי שלא יצטרך לחצות את הרמפה כשיעלה)
     const cz = this.asideZone = this.wheel?.clearZone() || null;
     if (cz) { const list = per.get(cz.stop), m = this.seats.get(cz.stop.id), f = this.stopFrame(cz.stop), zc = new Map(), zin = j => { if (!zc.has(j)) { const [x, y] = this.slot(cz.stop, j); zc.set(j, cz.in(x, -y)); } return zc.get(j); };
       if (list && m) for (const p of list) { const i = m.get(p.id); if (i === undefined || i >= f.slots.length || !zin(i)) continue;
         const used = new Set(m.values()); let best = -1, bd = 1e9;
-        f.slots.forEach((sl, j) => { if (used.has(j) || zin(j)) return; const q = Math.hypot(sl[0] - f.slots[i][0], sl[1] - f.slots[i][1]); if (q < bd) { bd = q; best = j; } });
+        f.slots.forEach((sl, j) => { if (used.has(j) || zin(j)) return; const q = Math.hypot(sl[0] - f.slots[i][0], sl[1] - f.slots[i][1]) + (this.slot(cz.stop, j)[4] < -4.1 ? 50 : 0); if (q < bd) { bd = q; best = j; } });
         if (best < 0) continue; const [x0, y0] = this.slot(cz.stop, i), [x1, y1] = this.slot(cz.stop, best), yaw = this.personYaw(cz.stop, i, p.id); m.set(p.id, best);
         const w = this.walk(p.id, [new THREE.Vector3(x0, 0.12, -y0), new THREE.Vector3(x1, 0.12, -y1)], 'aside', null, yaw); if (w) (this.aside = this.aside || new Map()).set(p.id, w); } }
     let n = 0;
@@ -1455,7 +1482,7 @@ reachPreview(pid, hasCard = true) {
     v.obj.updateMatrixWorld(true);
     const at = (dx, y) => { const l = a.position.clone(); l.x += dx; return a.parent.localToWorld(l).setY(y); };
     // גובה הנקודות כמו במדרגות (stairs): מדרכה בחוץ, רצפת האוטובוס בפנים — כך מי שיורד מתחיל על הרצפה ולא בתוכה
-    const kn = bus.kneel || 0, fl = dx => 0.675 - kneelDrop(kn, dx - 1.875);
+    const kn = bus.kneel || 0, fl = dx => BUS_FLOOR - KNEEL.drop - kneelDrop(kn, dx - 1.875);
     const pts = [at(0, 0.12), at(0.7, fl(0.7)), at(1.4, fl(1.4))];
     // מסגרת הדלת: נקודת המוצא בחוץ, וכיוון פנימה — לחישוב הגובה מתחת לכל כף רגל
     const o = at(0, 0), u = at(1, 0).sub(o).normalize();
@@ -1560,12 +1587,12 @@ reachPreview(pid, hasCard = true) {
     }
     return w;
   }
-  // מדרגות בדלת: כל כף רגל נוחתת על הגובה שמתחתיה — כמו בדגם: מדרכה 0.12 עד הסף, מדרגה צרה 0.36 (‎x‏ ‎-1.275 עד ‎-1.2),
-  // ורצפה 0.675. העוגן של הדלת ב-x‏ ‎-1.875, ולכן dx = x + 1.875. כשהאוטובוס כורע — הרצפה והמדרגה נמוכות יותר.
+  // מדרגות בדלת: כל כף רגל נוחתת על הגובה שמתחתיה — כמו בדגם: מדרכה 0.12 עד הסף, מדרגה צרה (‎x‏ ‎-1.275 עד ‎-1.2),
+  // ורצפה — במערכת של האוטובוס 0.36 ו-0.675, ואחרי הנמכת הרצפה (lowerFloor) 0.26 ו-0.34 בעולם. העוגן של הדלת ב-x‏ ‎-1.875, ולכן dx = x + 1.875. כשהאוטובוס כורע — הרצפה והמדרגה נמוכות יותר.
   // הגוף בגובה הרגל הנמוכה, והרגל הגבוהה מתכופפת אליה (IK של ירך-שוק). כך אין רגל שנבלעת במדרגה
   stairs(w, dt) {
     const { o, u } = w.door, kn = w.bus?.kneel || 0;
-    const g = p => { const dx = (p.x - o.x) * u.x + (p.z - o.z) * u.z, x = dx - 1.875; return dx < 0.6 ? 0.12 : (dx < 0.675 ? 0.36 : 0.675) - kneelDrop(kn, x); };
+    const g = p => { const dx = (p.x - o.x) * u.x + (p.z - o.z) * u.z, x = dx - 1.875; return dx < 0.6 ? 0.12 : (dx < 0.675 ? (KNEEL.drop ? BUS_STEP : 0.36) : BUS_FLOOR) - KNEEL.drop - kneelDrop(kn, x); };
     const A = this.tmpA || (this.tmpA = new THREE.Vector3()), T = this.tmpT || (this.tmpT = new THREE.Vector3());
     w.obj.position.y = w.baseY; w.obj.updateMatrixWorld(true);
     // גם קצת לפני הבוהן: הרגל עולה לפני שפת המדרגה, כדי שהשוק לא תעבור דרך הפינה

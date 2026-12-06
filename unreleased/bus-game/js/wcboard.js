@@ -1,6 +1,6 @@
 // עלייה של נוסע בכיסא גלגלים לאוטובוס, בעזרת הנהג — כמו באוטובוס עירוני אמיתי:
-// האוטובוס כורע והדלת האמצעית נפתחת; הנהג קם, יוצא מהתא, הולך במעבר אל הדלת האמצעית, מתכופף ומושך ברצועה את הרמפה
-// (לוח על ציר בסף הדלת) — הלוח מתרומם, מתהפך ונופל אל המדרכה; הנוסע דוחף את עצמו במעלה הרמפה (הגלגלים מסתובבים לפי הדרך,
+// האוטובוס כורע והדלת האמצעית נפתחת; הנהג קם, יוצא מהתא, הולך במעבר אל הדלת האמצעית, מתכופף, תופס את הידית שבשפת הרמפה
+// (לוח על ציר בסף הדלת) ומסובב אותה ביד עד שהיא מונחת על המדרכה; הנוסע דוחף את עצמו במעלה הרמפה (הגלגלים מסתובבים לפי הדרך,
 // הידיים דוחפות את החישוקים), מסתובב במעבר ונכנס אחורה אל המקום לכיסא גלגלים; הנהג מקפל את הרמפה, חוזר לתא ומתיישב.
 // הכל במערכת הצירים של האוטובוס (‎+z קדימה, הדלתות ב-‎-x, הרצפה 0.675), וכפונקציה של הזמן שעבר (t) — כך זה נראה אותו דבר בכל מהירות משחק.
 // רצף אחד בכל פעם בכל העיר. sim.js: b.wc (האוטובוס כורע, הדלת האמצעית פתוחה והוא מחכה), b.wcStop (לעצור בתחנה שבה מחכה כיסא).
@@ -29,7 +29,7 @@ function makePath(pts) {
 
 // ---------- הנהג ההולך: עותק עם שלד של הנהג היושב (DRIVER_RIG), בדיוק מאותה תנוחה
 const CAB = { out: [0.1, 4.62], yawOut: -Math.PI / 2, door: 1.57 };       // איפה הוא עומד כשיצא מהתא, ולאן הוא פונה; זווית הדלת הפתוחה
-const AISLE = [[0.1, 4.62], [0, 4.25], [0, 0.35], [-0.85, 0.2], [-0.95, 0.95]];   // מהתא אל ליד הרמפה: דרך פתח הדלת (מעל הרמפה המקופלת), רחוק מהעמודים
+const AISLE = [[0.1, 4.62], [0, 4.25], [0, 0.35], [-0.85, 0.2], [-1.0, 0.97]];   // מהתא אל ליד הרמפה: דרך פתח הדלת (מעל הרמפה המקופלת), רחוק מהעמודים
 function makeDriver() {
   const rig = DRIVER_RIG; if (!rig) return null;
   const clipW = rig.gltf.animations.find(a => /walk/i.test(a.name)), clipI = rig.gltf.animations.find(a => /idle/i.test(a.name)); if (!clipW || !clipI) return null;
@@ -92,11 +92,11 @@ function makeDriver() {
       holder.updateMatrixWorld(true);
       const goal = W(a.hd).lerp(R.p, R.w);
       // הגו נוטה אל מה שהיד צריכה להגיע אליו, עד שהזרוע מגיעה בלי להתיישר לגמרי
-      for (let it = 0; it < 5; it++) { const sh = W(a.arm), d = sh.distanceTo(goal); if (d <= 0.9 * a.len) break;
+      for (let it = 0; it < 8; it++) { const sh = W(a.arm), d = sh.distanceTo(goal); if (d <= 0.9 * a.len) break;
         const dir = goal.clone().sub(sh); dir.y = 0; if (dir.lengthSq() < 1e-6) break; turn(lb, UP.clone().cross(dir.normalize()), Math.min(12, (d - 0.9 * a.len) * 80)); }
       const sx = R.side === 'Left' ? 1 : -1;
       twoBone(a.arm, a.fore, a.hd, goal, V3(0, -1, 0).addScaledVector(F, -0.6).addScaledVector(X, sx * 0.4));
-      // האצבעות נסגרות על הרצועה
+      // האצבעות נסגרות על הידית
       const P = a.palm.clone().applyQuaternion(a.hd.getWorldQuaternion(Q2));
       for (const [bn, deg] of [[a.fb, 30], [a.f1, 72]]) if (bn) turn(bn, V3(0, 1, 0).applyQuaternion(bn.getWorldQuaternion(Q)).cross(P), deg * R.w);
     }
@@ -108,6 +108,8 @@ function makeDriver() {
 }
 
 // ---------- רצף אחד: אוטובוס, תחנה ונוסע
+// הנהג והרמפה: grab — זמן ההתכופפות אל הידית, turn — זמן הסיבוב כשהיד על הידית, all — כל הפעולה
+const RAMP_T = { grab: 1.0, turn: 2.7, all: 4.5 };
 class Seq {
   // S0 — מטריצת הכיסא שמחכה בתחנה (בעולם); kn — זווית הכריעה המלאה (רדיאנים) ו-far (actors.js: KNEEL)
   constructor(bus, obj, stop, id, S0, KN) {
@@ -115,7 +117,7 @@ class Seq {
     const FL = WC_BUS.y, kn = KN.th, { len: RL, t: RT } = RAMP;
     obj.updateMatrixWorld(true);
     // המדרכה (0.12 בעולם) במערכת של האוטובוס הכורע — משופעת מעט
-    this.pavK = (x, a) => (0.12 + a * KN.far - x * Math.sin(a)) / Math.cos(a); const pav = x => this.pavK(x, kn);
+    this.pavK = (x, a) => (0.12 + (KN.drop || 0) + a * KN.far - x * Math.sin(a)) / Math.cos(a); const pav = x => this.pavK(x, kn);
     // זווית הרמפה הפתוחה: הקצה נוגע במדרכה
     let lo = Math.PI * 0.6, hi = Math.PI * 1.45; const hy = FL + RT;
     for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (hy + RL * Math.sin(m) > pav(RAMP.x + RL * Math.cos(m)) + RT + 0.002) lo = m; else hi = m; }
@@ -144,7 +146,7 @@ class Seq {
     // ----- הנהג
     const pa = this.pathA = makePath(AISLE), pb = this.pathB = makePath([...AISLE].reverse());
     const D = this.D = { rise: 0.5, riseDur: 1.7, vWalk: 1.25 };
-    D.walkA = D.rise + D.riseDur; D.TA = trap(0, pa.len, D.vWalk, 2)[1]; D.unfold = D.walkA + D.TA + 0.2; D.down = D.unfold + 3.25;
+    D.walkA = D.rise + D.riseDur; D.TA = trap(0, pa.len, D.vWalk, 2)[1]; D.unfold = D.walkA + D.TA + 0.2; D.down = D.unfold + RAMP_T.grab + RAMP_T.turn;
     // ----- העלייה: כשהרמפה מונחת
     tt = Math.max(tt, D.down + 0.45);
     const x1 = RAMP.x + 0.22, c = Math.cos(thC);
@@ -160,9 +162,9 @@ class Seq {
     add(-back, 0, 0.42, 0.4);                                               // אחורה אל המקום
     add(-rho * (Math.PI / 2 + d0), -(Math.PI / 2 + d0), 0.3, 0.3);                                            // ואחורה בקשת — הגב אל המשענת
     this.tPark = tt; this.tRest = tt + 0.9;
-    D.walkB = D.fold + 4.0; D.TB = trap(0, pb.len, D.vWalk, 2)[1]; D.sit = D.walkB + D.TB + 0.15; D.yawIn = pb.yaw(pb.len);
+    D.walkB = D.fold + RAMP_T.all; D.TB = trap(0, pb.len, D.vWalk, 2)[1]; D.sit = D.walkB + D.TB + 0.15; D.yawIn = pb.yaw(pb.len);
     this.tEnd = Math.max(D.sit + D.riseDur + 0.9, this.tRest + 0.3);
-    this.Pd = AISLE[AISLE.length - 1]; this.yawD = Math.atan2(-1.22 - this.Pd[0], 0.52 - this.Pd[1]);
+    this.Pd = AISLE[AISLE.length - 1]; this.yawD = Math.PI;       // עומד ליד שפת הרמפה, הפנים אליה
   }
   // מצב הכיסא בחלק k (0..1) של תנועה m
   at(m, k) {
@@ -199,16 +201,12 @@ class Seq {
     }
     return o;
   }
-  // הרמפה והרצועה בזמן u מתחילת הפעולה של הנהג (dir: 1 — פותח, ‎-1 — מקפל). מחזיר { th, hold: 0..1, hand, bend }
+  // הרמפה בזמן u מתחילת הפעולה של הנהג (dir: 1 — פותח, ‎-1 — מקפל). מחזיר { th, hold: 0..1 — היד על הידית }
   rampAct(u, dir) {
-    const thD = this.thD, top = dir > 0 ? 100 * D2R : 80 * D2R, from = dir > 0 ? 0 : thD, to = dir > 0 ? thD : 0, tP = 0.9, tD = dir > 0 ? 2.5 : 2.6, dD = dir > 0 ? 0.72 : 0.6;
-    let th = from;
-    if (u > tP) th = from + (top - from) * ease((u - tP) / (tD - tP));
-    if (u > tD) { const k = c01((u - tD) / dD); th = top + (to - top) * k * k; }
-    if (u > tD + dD) { const v = c01((u - tD - dD) / 0.5); th = to - dir * 2.6 * D2R * Math.abs(Math.sin(2 * Math.PI * v)) * (1 - v) * (1 - v); }
-    const bend = u < tP ? ease(u / tP) : u < tD ? 1 - 0.8 * ease((u - tP) / (tD - tP)) : 0.2 * (1 - ease((u - tD) / 0.7));
-    const hold = u < tP ? ease(u / (tP - 0.05)) : u < tD + 0.1 ? 1 : 1 - ease((u - tD - 0.1) / 0.5);
-    return { th, bend, hold, held: u > tP - 0.12 && u < tD + 0.1, fall: c01((u - tD - 0.1) / 0.35), pull: ease((u - tP) / 0.55) };
+    // מתכופף ותופס את הידית (עד tP), מסובב את הרמפה ביד עד שהיא מונחת (tE), ורק אז עוזב ומתיישר
+    const thD = this.thD, from = dir > 0 ? 0 : thD, to = dir > 0 ? thD : 0, tP = RAMP_T.grab, tE = RAMP_T.grab + RAMP_T.turn;
+    const th = from + (to - from) * ease((u - tP) / (tE - tP));
+    return { th, hold: u < tP ? ease(u / (tP - 0.05)) : u < tE + 0.15 ? 1 : 1 - ease((u - tE - 0.15) / 0.55) };
   }
 }
 
@@ -249,8 +247,7 @@ export class Boarding {
     const q = this.seq = new Seq(b, v.obj, s, c.id, c.M, Ly.tools.kneel);
     b.wc = true; q.fp = () => !!b.ctl;
     // הכיסא והיושב החיים
-    if (!this.live) { const h = new THREE.Group(); h.name = 'WheelchairBoarding'; h.matrixAutoUpdate = false; this.live = { h, chair: wheelchairLive(pl.scene.userData.envMap) }; h.add(this.live.chair);
-      this.strap = new THREE.Mesh(new THREE.BoxGeometry(1, 0.005, 0.03).translate(0.5, 0, 0), new THREE.MeshLambertMaterial({ color: 0xb3261e })); this.strap.frustumCulled = false; this.F.holder.add(this.strap); }
+    if (!this.live) { const h = new THREE.Group(); h.name = 'WheelchairBoarding'; h.matrixAutoUpdate = false; this.live = { h, chair: wheelchairLive(pl.scene.userData.envMap) }; h.add(this.live.chair); }
     const root = R.S.root; q.root = root; q.origin = R.S.origin.clone(); q.rootPos = root.position.clone(); root.position.sub(q.origin);
     if (!root.userData.wcMats) { const cache = new Map(), mats = root.userData.wcMats = [];
       root.traverse(o => { if (!o.isMesh) return; const kind = personPart(o.material.name + ' ' + o.name); let m = cache.get(o.material);
@@ -267,7 +264,7 @@ export class Boarding {
     if (q.t >= q.tIn) { Ly.aboard.set(b.id, q.id); Ly.taken.set(q.stop.id, sim.time + 1500); Ly.gen.set(q.stop.id, (Ly.gen.get(q.stop.id) || 0) + 1); }
     q.rig.pose(); this.live.h.remove(q.root); q.root.position.copy(q.rootPos);
     pl.group.remove(this.live.h); pl.group.remove(this.F.holder);
-    q.ramp.rotation.z = 0; q.ramp.getObjectByName('Ramp_strap').visible = true;
+    q.ramp.rotation.z = 0;
     if (q.cab) q.cab.rotation.y = 0; if (q.baked) q.baked.visible = true;
     this.seq = null;
   }
@@ -285,15 +282,12 @@ export class Boarding {
     q.rig.pose({ phi: c.phi, lift: c.lift, lean: lean + 5 * c.push, rest: Math.max(rest, ease((t - q.tPark) / 0.85)) });
     this.live.chair.userData.spin(0, c.wl / WC.R); this.live.chair.userData.spin(1, c.wr / WC.R);
     h.matrix.compose(pos, Qy, V3(1, 1, 1)).premultiply(MW); h.updateMatrixWorld(true);
-    // ----- הרמפה והרצועה
+    // ----- הרמפה
     const un = q.rampAct(t - D.unfold, 1), fo = t >= D.fold ? q.rampAct(t - D.fold, -1) : null, A = fo || un, th = A.th;
     q.ramp.rotation.z = th;
-    const anchor = V3(RAMP.x + RAMP.strapR * Math.cos(th), FL + RAMP.t / 2 + RAMP.strapR * Math.sin(th), RAMP.z + RAMP.w / 2 + 0.02), along = V3(-Math.cos(th), -Math.sin(th), 0);
-    const restEnd = anchor.clone().addScaledVector(along, RAMP.strapL), chest = V3(q.Pd[0] - 0.02, FL + 1.22, q.Pd[1] - 0.02);
-    const hand = anchor.clone().addScaledVector(along.clone().lerp(chest.clone().sub(anchor).normalize(), A.pull).normalize(), RAMP.strapL);
-    const acting = t >= D.unfold && (fo ? t < D.fold + 3.9 : t < D.unfold + 3.9), stH = this.strap, free = A.held ? hand : hand.clone().lerp(restEnd, A.fall);
-    stH.visible = acting && (A.held || A.fall < 1) && t - (fo ? D.fold : D.unfold) > 0.78; q.ramp.getObjectByName('Ramp_strap').visible = !stH.visible;
-    if (stH.visible) { stH.position.copy(anchor); stH.scale.set(Math.max(0.05, anchor.distanceTo(free)), 1, 1); stH.quaternion.setFromUnitVectors(V3(1, 0, 0), free.clone().sub(anchor).normalize()); }
+    // הידית בשפת הרמפה: היד של הנהג עליה כל זמן הסיבוב. כמה שהידית נמוכה יותר — הנהג מתכופף יותר
+    const grip = V3(RAMP.x + RAMP.grip * Math.cos(th), FL + RAMP.t / 2 + RAMP.grip * Math.sin(th) + 0.02, RAMP.z + RAMP.w / 2 + 0.03);
+    const acting = t >= D.unfold && t < (fo ? D.fold : D.unfold) + RAMP_T.all, bend = A.hold * (1 - 0.3 * c01(Math.sin(th))), wrist = grip.clone().add(V3(0, 0.075, 0.04));
     // ----- הנהג
     const st = { M: MW, x: CAB.out[0], z: CAB.out[1], yaw: CAB.yawOut, e: 1, walk: 0, s: 0 };
     const tSit = t - D.sit;
@@ -301,8 +295,8 @@ export class Boarding {
     else if (t < D.unfold) { const [s, T] = trap(t - D.walkA, q.pathA.len, D.vWalk, 2), p = q.pathA.pos(s); st.x = p[0]; st.z = p[1]; st.s = s;
       st.yaw = lerpA(lerpA(CAB.yawOut, q.pathA.yaw(s), ease(s / 0.45)), q.yawD, ease((s - q.pathA.len + 0.8) / 0.8)); st.walk = Math.min(1, (t - D.walkA) / 0.3, Math.max(0, (D.walkA + T - t) / 0.3)); }
     else if (t < D.walkB) { st.x = q.Pd[0]; st.z = q.Pd[1]; st.yaw = q.yawD;
-      if (acting) { st.squat = 0.3 * A.bend; st.lean = 46 * A.bend; st.reach = { side: 'Right', p: t - (fo ? D.fold : D.unfold) < 0.9 ? restEnd : hand, w: A.hold }; st.look = anchor; st.lookW = Math.min(1, A.hold * 2); }
-      else { st.look = V3(c.x, FL + 1.1, c.z); st.lookW = ease((t - D.unfold - 3.9) / 0.5) * (fo ? 0 : 1); } }
+      if (acting) { st.squat = 0.52 * bend; st.lean = 62 * bend; st.reach = { side: 'Left', p: wrist, w: A.hold }; st.look = grip; st.lookW = Math.min(1, A.hold * 2); }
+      else { st.look = V3(c.x, FL + 1.1, c.z); st.lookW = ease((t - D.unfold - RAMP_T.all) / 0.5) * (fo ? 0 : 1); } }
     else if (tSit < 0) { const [s, T] = trap(t - D.walkB, q.pathB.len, D.vWalk, 2), p = q.pathB.pos(s); st.x = p[0]; st.z = p[1]; st.s = s;
       st.yaw = lerpA(q.yawD, q.pathB.yaw(s), ease(s / 0.45)); st.walk = Math.min(1, (t - D.walkB) / 0.3, Math.max(0, (D.walkB + T - t) / 0.3)); }
     else { st.yaw = D.yawIn; st.e = 1 - c01(tSit / D.riseDur); }

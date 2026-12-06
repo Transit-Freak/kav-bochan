@@ -230,8 +230,8 @@ export function wheelchairLive(envMap = null) {
 }
 
 // ---------- הרמפה הידנית בדלת האמצעית: לוח אלומיניום על ציר בסף הדלת, מונח על הרצפה, והנהג הופך אותו החוצה אל המדרכה.
-// במערכת של הרמפה: הציר לאורך z בראשית, הלוח לאורך ‎+x (מקופל — שוכב על הרצפה). הרצועה האדומה — בצד הלוח, נראית משני הצדדים
-export const RAMP = { len: 1.2, w: 0.86, t: 0.012, x: -1.2, z: 0.17, strapR: 0.6, strapL: 0.45 };
+// במערכת של הרמפה: הציר לאורך z בראשית, הלוח לאורך ‎+x (מקופל — שוכב על הרצפה). הידית האדומה — בשפת הלוח שליד הנהג
+export const RAMP = { len: 1.2, w: 0.86, t: 0.012, x: -1.2, z: 0.17, grip: 0.3 };     // grip — ידית האחיזה בשפת הרמפה, המרחק מהציר
 let RAMP_GEO = null;
 export function rampObject(envMap = null) {
   const { len: L, w: W, t: T } = RAMP, m = wheelchairMaterials(envMap);
@@ -243,10 +243,10 @@ export function rampObject(envMap = null) {
     K.push(box(0.055, T + 0.002, W - 0.09, 0xe0b21a, V3(L - 0.0275, -T / 2, 0)));
     for (let x = 0.09; x < L - 0.1; x += 0.075) K.push(box(0.012, T + 0.0016, W - 0.12, 0x7c8087, V3(x, -T / 2, 0)));  // פסים נגד החלקה
     K.push(box(0.11, T + 0.003, 0.03, 0x2a2c30, V3(L - 0.14, -T / 2, 0)));                         // חור אחיזה בקצה
-    RAMP_GEO = { metal: mergeGeometries(M), matte: mergeGeometries(K), strap: box(RAMP.strapL, 0.005, 0.032, 0xb3261e, V3(RAMP.strapR - RAMP.strapL / 2, -T / 2, W / 2 + 0.02)) };
+    RAMP_GEO = { metal: mergeGeometries(M), matte: mergeGeometries(K), grip: box(0.2, 0.045, 0.05, 0xd42a1c, V3(RAMP.grip, -T / 2, W / 2 + 0.025)) };      // ידית אדומה בשפה שליד הנהג
   }
   const g = new THREE.Group(); g.name = 'WheelchairRamp'; g.position.set(RAMP.x, WC_BUS.y + T, RAMP.z);
-  for (const k of ['metal', 'matte', 'strap']) { const o = new THREE.Mesh(RAMP_GEO[k], k === 'metal' ? m.metal : m.matte); o.name = 'Ramp_' + k; g.add(o); }
+  for (const k of ['metal', 'matte', 'grip']) { const o = new THREE.Mesh(RAMP_GEO[k], k === 'metal' ? m.metal : m.matte); o.name = 'Ramp_' + k; g.add(o); }
   return g;
 }
 
