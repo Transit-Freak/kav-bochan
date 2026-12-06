@@ -61,3 +61,10 @@ ul.boards .nm small{color:var(--sub);font-size:13px}
 .foot a{color:var(--sub)}
 .news{display:block;margin-top:4px;padding:4px 8px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-weight:700;font-size:13px}
 #fp{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+
+/* הכלים המועדפים */
+.favs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0}
+.fv{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 10px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--fg);font:700 14px/1.2 var(--f-body);text-align:start;cursor:pointer}
+.fv .fi{flex:none;width:30px;height:30px}.fv .fi img{width:100%;height:100%;display:block}
+.fv[aria-pressed="true"]{border-color:var(--after);background:color-mix(in srgb,var(--after) 10%,var(--card))}
+.fv[aria-pressed="true"]::after{content:"★";margin-inline-start:auto;color:var(--after)}
