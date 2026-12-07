@@ -398,8 +398,14 @@ function renderRides() {
 let TRIDX = null, GMAP = null, gLine = '', gToken = 0;
 const sumCache = {};
 const stn = c => (ST[c] || [])[0] || c;
-function loadTraceIdx() { return TRIDX ? Promise.resolve(TRIDX) : load(T.data + 'trace/index.json').then(j => (TRIDX = j)).catch(() => (TRIDX = {days: []})); }
-function loadSum(d) { return sumCache[d] ? Promise.resolve(sumCache[d]) : load(`${T.data}trace/sum/${d}.json`).then(j => (sumCache[d] = j)).catch(() => null); }
+// היום עד עכשיו: הסיכום נבנה כל 10 דקות יחד עם המדד החלקי (trace-sum.json בענף rail-today)
+const withToday = j => (TODAY && !(j.days || []).includes(TODAY.d) ? Object.assign({}, j, {days: [...(j.days || []), TODAY.d]}) : j);
+function loadTraceIdx() { return TRIDX ? Promise.resolve(withToday(TRIDX)) : load(T.data + 'trace/index.json').then(j => withToday(TRIDX = j)).catch(() => withToday(TRIDX = {days: []})); }
+function loadSum(d) {
+  if (sumCache[d]) return Promise.resolve(sumCache[d]);
+  const url = TODAY && d === TODAY.d ? TODAY_URL + 'trace-sum.json' : `${T.data}trace/sum/${d}.json`;
+  return load(url).then(j => (sumCache[d] = j)).catch(() => null);
+}
 const gainCol = v => v == null ? C.none : v < 0.3 ? C.ok : v < 1 ? C.warn : v < 2 ? C.late : C.bad;
 const gainCls = v => v == null ? 'dn' : v < 0.3 ? 'd0' : v < 1 ? 'd1' : v < 2 ? 'd2' : 'd3';
 const plus = v => v == null ? '—' : (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + fmt1(Math.abs(v));
@@ -415,6 +421,7 @@ async function renderGain() {
   }
   const sums = (await Promise.all(ds.map(loadSum))).filter(Boolean);
   if (my !== gToken || !document.body.contains(box)) return;
+  if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד לא חושב ${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
   const seg = {}, origin = {}, cut = [], meet = [], hold = [], names = new Set();
   let meas = 0, plan = 0, gps = 0;
   for (const s of sums) {

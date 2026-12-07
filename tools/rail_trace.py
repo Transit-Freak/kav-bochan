@@ -82,50 +82,100 @@ def walk(o):
             yield from walk(v)
 
 
-def collect(day):
-    """כל שידורי הרכבות של יום נסיעה אחד: {מספר רכבת: [(דקה, תחנה, מרחק מצטבר, מהירות, lat, lon)]}."""
+def minute_rows(doc, day):
+    """שידורי הרכבות בקובץ דקה אחד: [(מספר רכבת, RecordedAtTime, תחנה, מרחק, מהירות, lat, lon)]."""
+    out = []
+    for v in walk(doc):
+        j = v.get('MonitoredVehicleJourney') or {}
+        if str(j.get('OperatorRef')) != '2':
+            continue
+        fr = j.get('FramedVehicleJourneyRef') or {}
+        if fr.get('DataFrameRef') != day:
+            continue
+        tn, ts = str(j.get('VehicleRef') or fr.get('DatedVehicleJourneyRef') or ''), v.get('RecordedAtTime') or ''
+        if not tn or len(ts) < 19:
+            continue
+        mc, loc = j.get('MonitoredCall') or {}, j.get('VehicleLocation') or {}
+        try:
+            la, lo = float(loc.get('Latitude') or 0), float(loc.get('Longitude') or 0)
+        except ValueError:
+            la = lo = 0.0
+        try:
+            dist = float(mc.get('DistanceFromStop') or 0)
+            vel = float(j.get('Velocity') or 0)
+        except ValueError:
+            dist, vel = 0.0, 0.0
+        out.append((tn, ts, str(mc.get('StopPointRef') or ''), dist, vel, la, lo))
+    return out
+
+
+def cached_minute(cache, key, day, old):
+    """"היום עד עכשיו": שורות הדקה מהמטמון המקומי (json.gz), ואם אין — הורדה ושמירה. דקה שחסרה ב-S3
+    ושעברה עליה שעה מסומנת ‎.none ולא נבדקת שוב. None כשאין שורות."""
+    import gzip
+    p = os.path.join(cache, key[:-3] + '.json.gz')
+    if os.path.exists(p + '.none'):
+        return None
+    try:
+        with gzip.open(p, 'rt', encoding='utf-8') as f:
+            return [tuple(x) for x in json.load(f)]
+    except (OSError, ValueError):
+        pass
+    raw = fetch(key)
+    if not raw:
+        if key[:-3] < old:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p + '.none', 'w').close()
+        return None
+    try:
+        rows = minute_rows(json.loads(raw), day)
+    except ValueError:
+        return None
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with gzip.open(p + '.tmp', 'wt', encoding='utf-8') as f:
+        json.dump(rows, f, separators=(',', ':'))
+    os.replace(p + '.tmp', p)
+    return rows
+
+
+def collect(day, upto=None, cache=None):
+    """כל שידורי הרכבות של יום נסיעה אחד: {מספר רכבת: [(דקה, תחנה, מרחק מצטבר, מהירות, lat, lon)]}.
+    upto (UTC) — רק עד הרגע הזה, ו-cache — תיקיית מטמון לקובצי הדקה ("היום עד עכשיו", כל 10 דקות)."""
     d0 = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(0, 0), TZ)
     start = d0.astimezone(dt.timezone.utc)
     end = (d0 + dt.timedelta(hours=27)).astimezone(dt.timezone.utc)   # עד 03:00 למחרת
+    if upto is not None:
+        end = min(end, upto.astimezone(dt.timezone.utc) + dt.timedelta(minutes=1))
     keys = []
     t = start
     while t < end:
         keys.append(t.strftime('%Y/%m/%d/%H/%M') + '.br')
         t += dt.timedelta(minutes=1)
+    if cache:
+        old = (end - dt.timedelta(minutes=60)).strftime('%Y/%m/%d/%H/%M')
+        get = lambda k: cached_minute(cache, k, day, old)  # noqa: E731
+    else:
+        def get(k):
+            raw = fetch(k)
+            if not raw:
+                return None
+            try:
+                return minute_rows(json.loads(raw), day)
+            except ValueError:
+                return None
     T, seen, last_any, got = {}, set(), 0, 0
     with cf.ThreadPoolExecutor(24) as ex:
-        for raw in ex.map(fetch, keys):
-            if not raw:
+        for rows in ex.map(get, keys):
+            if rows is None:
                 continue
             got += 1
-            try:
-                doc = json.loads(raw)
-            except ValueError:
-                continue
-            for v in walk(doc):
-                j = v.get('MonitoredVehicleJourney') or {}
-                if str(j.get('OperatorRef')) != '2':
-                    continue
-                fr = j.get('FramedVehicleJourneyRef') or {}
-                if fr.get('DataFrameRef') != day:
-                    continue
-                tn, ts = str(j.get('VehicleRef') or fr.get('DatedVehicleJourneyRef') or ''), v.get('RecordedAtTime') or ''
-                if not tn or len(ts) < 19 or (tn, ts) in seen:
+            for tn, ts, stp, dist, vel, la, lo in rows:
+                if (tn, ts) in seen:
                     continue
                 seen.add((tn, ts))
                 lt = dt.datetime.fromisoformat(ts).astimezone(TZ)
                 m = (lt - d0).total_seconds() / 60
-                mc, loc = j.get('MonitoredCall') or {}, j.get('VehicleLocation') or {}
-                try:
-                    la, lo = float(loc.get('Latitude') or 0), float(loc.get('Longitude') or 0)
-                except ValueError:
-                    la = lo = 0.0
-                try:
-                    dist = float(mc.get('DistanceFromStop') or 0)
-                    vel = float(j.get('Velocity') or 0)
-                except ValueError:
-                    dist, vel = 0.0, 0.0
-                T.setdefault(tn, []).append((round(m, 2), str(mc.get('StopPointRef') or ''), dist, vel, la, lo))
+                T.setdefault(tn, []).append((round(m, 2), stp, dist, vel, la, lo))
                 last_any = max(last_any, m)
     for tn in T:
         T[tn].sort()
@@ -324,14 +374,18 @@ def gains(rows):
     return out
 
 
-def build_day(day, ST):
-    p = os.path.join(DATA, 'days', f'{day}.json')
+def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
+    """sched/upto/mcache/sum_path — "היום עד עכשיו": הלו"ז של הנסיעות שהסתיימו (day.json של המדד החלקי),
+    שידורים עד upto ממטמון הדקות, והסיכום בלבד נכתב ל-sum_path (בלי הקובץ המפורט ובלי index.json)."""
+    p = sched or os.path.join(DATA, 'days', f'{day}.json')
     if not os.path.exists(p):
         log(f'  {day}: אין לו"ז (days/{day}.json) — מדלג')
         return None
     D = json.load(open(p, encoding='utf-8'))
     cache = os.environ.get('TRACE_CACHE')     # לפיתוח: שמירת השידורים שנאספו, בלי להוריד שוב
-    if cache and os.path.exists(f'{cache}/{day}.json'):
+    if mcache:
+        T, last_any, cover = collect(day, upto, mcache)
+    elif cache and os.path.exists(f'{cache}/{day}.json'):
         T, last_any, cover = json.load(open(f'{cache}/{day}.json'))
         T = {k: [tuple(x) for x in v] for k, v in T.items()}
     else:
@@ -376,6 +430,10 @@ def build_day(day, ST):
         rides[tn] = rec
     built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
     det = {'d': day, 'fmt': 1, 'built': built, 'cover': round(cover, 3), 'rides': rides}
+    if sum_path:
+        summ = summarize(det, sum_path)
+        log(f'  {day} עד עכשיו: נמדדו {summ["meas"]}/{summ["plan"]} הגעות · {len(summ["seg"])} קטעים · {len(summ["cut"])} בוטלו באמצע')
+        return summ
     json.dump(det, open(os.path.join(OUT, f'{day}.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     summ = summarize(det)
     log(f'  {day}: נמדדו {summ["meas"]}/{summ["plan"]} הגעות לתחנות ({summ["gps"]} לפי GPS, '
@@ -462,7 +520,7 @@ def continuation(rides, c):
     return {'tn': best[0], 'dep': round(best[1], 1), 'nm': best[2], 'wait': round(best[1] - c['m'], 1)}
 
 
-def summarize(det):
+def summarize(det, path=None):
     """הסיכום הקטן של יום לתצוגת התקופה — מחושב מקובץ המעקב המפורט, כך שאפשר לבנות אותו מחדש
     בלי להוריד שוב את השידורים (SUMMARIZE=1)."""
     day, rides = det['d'], det['rides']
@@ -523,8 +581,9 @@ def summarize(det):
             'holds': sorted([{'tn': tn, 'nm': rec['nm'], 'lat': h[0], 'lon': h[1], 'm': h[2], 'dur': h[3], 'a': h[4], 'b': h[5],
                               'with': [[w, rides.get(w, {}).get('nm', '')] for w in (h[6] if len(h) > 6 else [])]}
                              for tn, rec in rides.items() for h in rec.get('hold', [])], key=lambda x: x['m'])}
-    os.makedirs(os.path.join(OUT, 'sum'), exist_ok=True)
-    json.dump(summ, open(os.path.join(OUT, 'sum', f'{day}.json'), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    path = path or os.path.join(OUT, 'sum', f'{day}.json')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(summ, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     return summ
 
 
@@ -567,5 +626,28 @@ def main():
     return 0
 
 
+def partial_main(argv):
+    """"היום עד עכשיו" (tools/rail_today_loop.sh, כל 10 דקות): הלו"ז — day.json שהמדד החלקי כתב
+    (רק נסיעות שהסתיימו), השידורים — עד now, ממטמון דקות מקומי שמוריד רק את החסרות."""
+    import argparse
+    ap = argparse.ArgumentParser(description='איפה נצבר איחור — היום עד עכשיו')
+    ap.add_argument('--partial', action='store_true')
+    ap.add_argument('--day', required=True)
+    ap.add_argument('--now', required=True, help='ISO עם אזור זמן')
+    ap.add_argument('--sched', required=True, help='day.json של המדד החלקי')
+    ap.add_argument('--cache', required=True, help='מטמון קובצי הדקה')
+    ap.add_argument('--summary', default='', help='summary.json של המדד החלקי (התחנות של היום)')
+    ap.add_argument('--out', required=True, help='קובץ הסיכום (trace-sum.json)')
+    a = ap.parse_args(argv)
+    now = dt.datetime.fromisoformat(a.now.replace('Z', '+00:00'))
+    sp = os.path.join(DATA, 'stations.json')
+    ST = json.load(open(sp, encoding='utf-8')) if os.path.exists(sp) else {}
+    if a.summary and os.path.exists(a.summary):     # התחנות של היום, מהלו"ז (גם תחנה חדשה שעוד אין במאגר)
+        for k, v in (json.load(open(a.summary, encoding='utf-8')).get('st') or {}).items():
+            ST.setdefault(str(k), v)
+    build_day(a.day, ST, sched=a.sched, upto=now, mcache=a.cache, sum_path=a.out)
+    return 0
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(partial_main(sys.argv[1:]) if '--partial' in sys.argv[1:] else main())

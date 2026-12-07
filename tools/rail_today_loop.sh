@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # מדד אמינות הרכבת — "היום עד עכשיו" בלולאה (.github/workflows/rail-today.yml): כל 10 דקות (לפי השעון,
-# ‎:00, :10, …) עד STOP — הורדת הדקות החסרות, חישוב (tools/rail_reliability.py --partial) ופרסום בענף
+# ‎:00, :10, …) עד STOP — הורדת הדקות החסרות, חישוב (tools/rail_reliability.py --partial, ואחריו איפה נצבר
+# איחור — tools/rail_trace.py --partial) ופרסום בענף
 # rail-today. הלולאה לא נשענת על ה-cron של GitHub, שלא מופעל כל 10 דקות במאגר הזה.
 #
 #   tools/rail_today_loop.sh STOP_EPOCH
 #
-# המטמון: cache/<התאריך בישראל>/{siri/, sched.json.gz}. במעבר חצות נוצרת תיקייה של היום החדש
+# המטמון: cache/<התאריך בישראל>/{siri/, trace/, sched.json.gz}. במעבר חצות נוצרת תיקייה של היום החדש
 # והישנה נמחקת. בסוף נכתב d=<התאריך> ל-GITHUB_OUTPUT (למפתח של actions/cache).
 # משתנים לבדיקה מקומית: RT_EVERY (שניות בין סבבים, ברירת מחדל 600), RT_SHIFT (שניות שמוסיפים לשעון —
 # למשל כדי לעבור חצות), RT_DRY=1 (בלי דחיפה; הפלט נשאר ב-pub/), RT_MAX (מספר סבבים מרבי).
@@ -21,7 +22,7 @@ n=0
 publish() {
   if [ "${RT_DRY:-}" = 1 ]; then echo "  (בדיקה: בלי דחיפה) $(ls pub | tr '\n' ' ')"; return 0; fi
   (
-    cd pub && rm -rf .git && git init -q -b rail-today && git add summary.json day.json &&
+    cd pub && rm -rf .git && git init -q -b rail-today && git add summary.json day.json && { [ ! -s trace-sum.json ] || git add trace-sum.json; } &&
     git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
       commit -q -m "data: rail — היום עד עכשיו" &&
     git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" rail-today
@@ -46,6 +47,11 @@ once() {
   if ! python3 "$TOOLS/rail_reliability.py" --partial --day "$D" --now "$now" --siri "cache/$D/siri" \
        --sched-cache "cache/$D/sched.json.gz" --out pub; then
     echo "  החישוב נכשל — ננסה שוב בסבב הבא"; return 0
+  fi
+  # איפה נצבר איחור — מעקב דקה-אחר-דקה על אותן נסיעות (tools/rail_trace.py); כישלון לא עוצר את הפרסום
+  if [ -s pub/day.json ]; then
+    python3 "$TOOLS/rail_trace.py" --partial --day "$D" --now "$now" --sched pub/day.json --summary pub/summary.json \
+      --cache "cache/$D/trace" --out pub/trace-sum.json || { echo "  המעקב נכשל — מפרסמים בלעדיו"; rm -f pub/trace-sum.json; }
   fi
   [ -s pub/summary.json ] && [ -s pub/day.json ] && publish
   return 0
