@@ -83,6 +83,32 @@
     ['all', 'התמדה', 'סייר', 'כל 16 הכלים באתר', 50, 'compass', '#1f9152', function () { return TOOLS.every(function (t) { return S.tools[t[0]]; }); }, ['#tools', 16]],
     ['hanukkah', 'משימות מתחלפות', 'משימת חנוכה', 'מצגת בימי חנוכה', 25, 'flag-1', '#1d4db5', function () { return c('lc-pdf-hanukkah') > 0; }]
   ];
+  // ההודעות בדף באנגלית (המצגת לשינוי בקו, "עברית | English") — אותן הודעות באנגלית
+  function isEn() { return !!((g.LCUI && g.LCUI.en) || document.documentElement.lang === 'en'); }
+  var EN = {
+    ranks: ['Occasional rider', 'Regular rider', 'Driver in training', 'Dispatcher', 'Route planner', 'Chief inspector'],
+    tools: { pach: 'Kav Pach (line review)', gold: 'The Golden Line', bug: 'Kav Bug', next: 'Next Station', skip: 'The Skipping Line', hist: 'Line Through Time',
+      lc: 'Line change slides', bus: 'Bus punctuality index', speed: 'Where the bus gets stuck', alerts: 'The Announcing Line', fleet: 'The bus fleet',
+      rail: 'Rail reliability index', recep: 'Reception on the train', feeder: 'The Feeder Line', fares: 'The fare table', ratzif: 'Double platform' },
+    m: {
+      welcome: ['Welcome', 'First visit to the site'], signup: ['Registered rider', 'You signed up'], dark: ['Good night', 'You switched to dark mode'],
+      english: ['Hello', 'You used the site in English'], lc1: ['Designer', 'First slides downloaded'], lcimg: ['Photographer', 'You added an image to the slides'],
+      lcbox: ['Writer', 'You added a text box'], lchol: ['Holiday timetable', 'You chose holiday dates'], lcsave: ['Keeper', 'You saved a board to your account'],
+      lcxls: ['Spreadsheet pro', 'Exported to Excel'], lcfont: ['Another font', 'You chose a font for the text'], lca4: ['Signs', 'You made an A4 sign'],
+      lcen: ['In English', 'A board in English'], lcpng: ['For WhatsApp', 'You downloaded the slides as images'], lc5: ['Producer', '5 slide decks'],
+      lc20: ['Studio', '20 slide decks'], lcsave5: ['Archive', '5 saved boards'], pach1: ['Line hunter', 'You opened a line in Kav Pach'],
+      pach5: ['Researcher', '5 lines in Kav Pach'], gold1: ['Gold mine', 'Visit to the Golden Line'], hist1: ['Line detective', 'You checked a line in Line Through Time'],
+      hist5: ['Archaeologist', '5 lines in Line Through Time'], bus1: ['On time', 'Punctuality index of a line'], bus3: ['Inspector', 'Punctuality of 3 lines'],
+      bug: ['Bugs', 'Visit to Kav Bug'], rail3: ['Train rider', '3 stations in the reliability index'], recep: ['Reception', 'Reception on the train'],
+      feeder: ['Feeder', 'The Feeder Line'], ratzif: ['Platform', 'Double platform'], speed: ['Traffic hunter', 'Where the bus gets stuck'],
+      fleet: ['Fleet manager', 'The bus fleet'], fleet3: ['License plate', '3 searches in the bus fleet'], fares: ['Ticket clerk', 'The fare table'],
+      fares3: ['Accountant', '3 calculations in the fare table'], alerts: ['Hears it all', 'The Announcing Line'], skip: ['Skipper', 'The Skipping Line'],
+      next3: ['Next stop', '3 searches in Next Station'], st3: ['On a roll', '3 days in a row'], st7: ['Full week', '7 days in a row'],
+      month10: ['Active month', '10 days in one month'], veteran: ['Veteran', 'Half a year since your first visit'], owl: ['Night owl', 'Visit after midnight'],
+      all: ['Explorer', 'All 16 tools on the site'], hanukkah: ['Hanukkah mission', 'Slides during Hanukkah']
+    }
+  };
+  function rankName(i) { return isEn() ? EN.ranks[i] : RANKS[i][0]; }
   function prog(m) {
     var p = m[8]; if (!p) return null;
     var v = p[0] === '#streak' ? streak() : p[0] === '#month' ? bestMonth() : p[0] === '#tools' ? Object.keys(S.tools).length : p[0].charAt(0) === '@' ? seen(p[0].slice(1)) : c(p[0]);
@@ -149,14 +175,16 @@
     var x = Q.shift(); if (!x || !document.body) { showing = false; return; }
     showing = true; css();
     // ההודעה עצמה לא תופסת לחיצות (pointer-events:none), כדי שלא תסתיר כפתור שמתחתיה — רק הכפתור "להסתיר הודעות"
-    var a = document.createElement('div'); a.className = 'kbr-toast out'; a.setAttribute('role', 'status');
-    a.innerHTML = x[2] + '<div><b></b><span></span></div><button type="button" class="kbr-mute">להסתיר הודעות</button>';
+    var en = isEn(), a = document.createElement('div'); a.className = 'kbr-toast out'; a.setAttribute('role', 'status');
+    if (en) { a.dir = 'ltr'; a.style.direction = 'ltr'; a.style.padding = '9px 10px 9px 16px'; }
+    a.innerHTML = x[2] + '<div><b></b><span></span></div><button type="button" class="kbr-mute">' + (en ? 'Hide messages' : 'להסתיר הודעות') + '</button>';
     a.querySelector('b').textContent = x[0]; a.querySelector('span').textContent = x[1];
     document.body.appendChild(a);
     var tm, gone = function (ms) { clearTimeout(tm); tm = setTimeout(function () { a.classList.add('out'); setTimeout(function () { a.remove(); next(); }, 400); }, ms); };
     a.querySelector('.kbr-mute').addEventListener('click', function () {
       S.mute = 1; save(); Q.length = 0;
-      a.querySelector('b').textContent = 'ההודעות הוסתרו'; a.querySelector('span').textContent = 'הנקודות ממשיכות להיספר. להחזיר: בדף הדרגות';
+      a.querySelector('b').textContent = en ? 'Messages hidden' : 'ההודעות הוסתרו';
+      a.querySelector('span').textContent = en ? 'Points are still counted. To bring them back: the ranks page' : 'הנקודות ממשיכות להיספר. להחזיר: בדף הדרגות';
       this.remove(); gone(2600);
     });
     requestAnimationFrame(function () { requestAnimationFrame(function () { a.classList.remove('out'); }); });
@@ -168,13 +196,15 @@
   function check() {
     var fresh = [];
     var wt = weekTool(), wid = weekId();
-    if (S.tools[wt[0]] && S.lastSeen && S.lastSeen[wt[0]] && S.lastSeen[wt[0]] >= wid && !S.wk[wid]) { S.wk[wid] = 1; fresh.push(['משימת השבוע', wt[1], 20]); }
-    M.forEach(function (m) { if (!S.done[m[0]] && m[7]()) { S.done[m[0]] = Date.now(); fresh.push([m[2], m[3], m[4], m]); } });
+    var en = isEn();
+    if (S.tools[wt[0]] && S.lastSeen && S.lastSeen[wt[0]] && S.lastSeen[wt[0]] >= wid && !S.wk[wid]) { S.wk[wid] = 1; fresh.push(en ? ['Mission of the week', EN.tools[wt[0]] || wt[1], 20] : ['משימת השבוע', wt[1], 20]); }
+    M.forEach(function (m) { if (!S.done[m[0]] && m[7]()) { S.done[m[0]] = Date.now(); var t = en && EN.m[m[0]] || [m[2], m[3]]; fresh.push([t[0], t[1], m[4], m]); } });
     var p = points(), r = rankOf(p), up = r > S.rank;
     S.rank = r; save();
-    if (quiet) { quiet = false; if (fresh.length) toast('ברוך הבא! צברת ' + p + ' נקודות', 'הדרגה שלך מופיעה בראש דף הבית', badge(r, 50)); return; }
-    if (up) toast('עלית לדרגת ' + RANKS[r][0] + '!', r < 5 ? 'עוד ' + (RANKS[r + 1][1] - p) + ' נקודות ל' + RANKS[r + 1][0] : 'הדרגה הגבוהה ביותר', badge(r, 50, true));
-    else fresh.slice(0, 2).forEach(function (f) { toast('משימה: ' + f[0] + ' · +' + f[2], f[1], f[3] ? micon(f[3], true).replace('class="kbr-ico"', 'class="kbr-ico" width="44" height="44"') : badge(r, 44)); });
+    if (quiet) { quiet = false; if (fresh.length) toast(en ? 'Welcome! You have ' + p + ' points' : 'ברוך הבא! צברת ' + p + ' נקודות', en ? 'Your rank appears at the top of the home page' : 'הדרגה שלך מופיעה בראש דף הבית', badge(r, 50)); return; }
+    if (up) toast(en ? 'You reached the rank of ' + rankName(r) + '!' : 'עלית לדרגת ' + RANKS[r][0] + '!',
+      r < 5 ? (en ? (RANKS[r + 1][1] - p) + ' more points to ' + rankName(r + 1) : 'עוד ' + (RANKS[r + 1][1] - p) + ' נקודות ל' + RANKS[r + 1][0]) : (en ? 'The highest rank' : 'הדרגה הגבוהה ביותר'), badge(r, 50, true));
+    else fresh.slice(0, 2).forEach(function (f) { toast((en ? 'Mission: ' : 'משימה: ') + f[0] + ' · +' + f[2], f[1], f[3] ? micon(f[3], true).replace('class="kbr-ico"', 'class="kbr-ico" width="44" height="44"') : badge(r, 44)); });
     chips();
   }
   function chips() {   // תג הדרגה בדף הבית (ובכל מקום עם data-kbr-chip)
