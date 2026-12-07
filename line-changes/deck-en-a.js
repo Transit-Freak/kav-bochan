@@ -102,6 +102,8 @@
     if (c.mv) h += '<span class="chip mv">' + stopsWord(c.mv, 'mv') + '</span>';
     return h;
   }
+  /* אותו שינוי בכמה קווים — איפה (deck.js — spanTxt): בין התחנה שלפני הקטע לזו שאחריו */
+  function span(a, b) { return a && b ? 'Between ' + a + ' and ' + b : a ? 'After ' + a : b ? 'Before ' + b : ''; }
   g.LCDeckEN = g.LCDeckEN || {};
-  Object.assign(g.LCDeckEN, { a_T: T, a_wd: wd, a_dl: dl, a_dy: dy, a_MON: MON, a_heb: heb, a_pl: pl, a_ln: ln, a_list: list, a_nm: nm, a_op: op, a_od: od, a_miss: miss, a_chips: chips });
+  Object.assign(g.LCDeckEN, { a_T: T, a_wd: wd, a_dl: dl, a_dy: dy, a_MON: MON, a_heb: heb, a_pl: pl, a_ln: ln, a_list: list, a_nm: nm, a_op: op, a_od: od, a_miss: miss, a_chips: chips, a_span: span });
 })(typeof window !== 'undefined' ? window : this);

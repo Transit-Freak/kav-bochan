@@ -376,8 +376,12 @@ def arr(code, la, lo):
     return [code, 'תחנה ' + code, la, lo, 'בני ברק']
 
 
-def walk_rec(news, removed=('r',)):
-    return {'old': {'stops': [arr('r', 32.0, 34.8)]}, 'new': {'stops': news}, 'removed': list(removed)}
+def walk_rec(news, removed=('r',), np=None):
+    """התחנה האחרונה של המסלול החדש לא מוצעת כחלופה — לכן בסוף תמיד תחנה אחרונה רחוקה"""
+    new = {'stops': news + [arr('end', 32.5, 34.8)]}
+    if np:
+        new['np'] = list(np)
+    return {'old': {'stops': [arr('r', 32.0, 34.8)]}, 'new': new, 'removed': list(removed)}
 
 
 @pytest.fixture
@@ -453,6 +457,32 @@ def test_walk_service_down_leaves_no_walk(walk_env):
     f['walk'] = {'old': 1}
     L.add_walks([f], data)
     assert 'walk' not in f
+
+
+def test_walk_skips_last_stop_and_no_pickup(walk_env):
+    """התחנה האחרונה של המסלול החדש ותחנה בלי העלאת נוסעים (np) — לא תחנה חלופית, גם כשהן הכי קרובות"""
+    calls, answer, data = walk_env
+    answer.update({'t': 100, 'd': 120, 'a': 400})
+    f = walk_rec([north('a', 350), north('d', 90)], np=['d'])
+    f['new']['stops'].append(north('t', 80))
+    L.add_walks([f], data)
+    assert calls == [['a']]
+    assert f['walk'] == {'r': {'to': 'a', 'm': 400}}
+
+
+def test_stop_times_no_pickup_per_pattern(monkeypatch):
+    """pickup_type=1 בכל הנסיעות של הרצף — np של הרצף (לרשומת הכיוון: np_kw); תחנה שבחלק מהנסיעות כן מעלים בה — לא"""
+    st = ('trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n'
+          't1,08:00:00,08:00:00,1,1,0\nt1,08:05:00,08:05:00,2,2,1\nt1,08:09:00,08:09:00,3,3,1\n'
+          't2,09:00:00,09:00:00,1,1,0\nt2,09:05:00,09:05:00,2,2,1\nt2,09:09:00,09:09:00,3,3,0\n')
+    monkeypatch.setattr(L.gtfs_zip, 'stream_member', lambda url, members, name, cb: cb(st.encode()))
+    f = L.Feed.__new__(L.Feed)
+    f.url, f.members, f.trips = '', {}, {'t1': None, 't2': None}
+    f._read_stop_times()
+    pid = f.trip_pat['t1']
+    assert f.trip_pat['t2'] == pid and f.pat_np[pid] == {'2'}
+    f.stops = {s: {'code': 'c' + s} for s in '123'}
+    assert L.np_kw(f, pid) == {'np': ['c2']} and L.np_kw(f, 99) == {}
 
 
 def test_walk_disabled(walk_env, monkeypatch):

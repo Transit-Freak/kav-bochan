@@ -48,6 +48,28 @@ test('קטע קצר עם תחנה שבוטלה — תמיד שינוי', () => {
   assert.equal(T.realRuns(d0, 'old').length, 0, 'בלי התחנה — רעש');
 });
 
+test('עיקוף הלוך וחזור באותו רחוב: הקטע בכיוון ההפוך הוא שינוי (קו 4 באשדוד, אלטלנה); מסלול הפוך כולו — השוואה רגילה', () => {
+  // החדש: צפונה 60 נקודות. הישן: צפונה עד 40, חזרה דרומה עד 20 (על אותו רחוב), ואז מזרחה 300 מ' — עיקוף שהחדש לא עושה
+  const n = straight(60);
+  const back = Array.from({ length: 20 }, (_, i) => [LAT0 + (39 - i) * DLAT, LON0]);
+  const east = Array.from({ length: 14 }, (_, i) => [LAT0 + 20 * DLAT, LON0 + (i + 1) * 22 / M_PER_DEG_LON]);
+  const o = straight(41).concat(back, east);
+  const run = T.offRuns(o, n).find((r) => r.some((p) => p[1] === LON0 && p[0] < LAT0 + 39 * DLAT && p[0] > LAT0 + 21 * DLAT));
+  assert.ok(run, 'הקטע שחוזר דרומה על אותו רחוב — מסומן');
+  const rev = straight(60).reverse();
+  assert.equal(T.offRuns(rev, n).length, 0, 'אותה דרך בכיוון ההפוך כולה (כיוונים שהתחלפו) — לא שינוי');
+});
+
+test('תחנה חלופית: לא התחנה האחרונה של המסלול החדש ולא תחנה בלי העלאת נוסעים (np)', () => {
+  const st = (code, m) => ({ code, name: 'תחנה ' + code, ll: [LAT0 + m / 110540, LON0] });
+  const d = { old: { stops: [st('x', 0)] }, new: { stops: [st('a', -400), st('p', -60), st('t', 50)], np: ['p'] }, removed: ['x'] };
+  assert.equal(T.nearest(st('x', 0), d).name, 'תחנה a');
+  d.walk = { x: { to: 't', m: 70 } };   // נתונים ישנים מהבונה: ההליכה אל התחנה האחרונה — הערכה בקו אווירי לתחנה אחרת
+  assert.equal(T.nearest(st('x', 0), d).name, 'תחנה a');
+  d.new.stops = [st('t', 50)];
+  assert.ok(!T.nearest(st('x', 0), d) || T.nearest(st('x', 0), d).none, 'אין אחרת — "לא נמצאה תחנה חלופית"');
+});
+
 test('חלופה חדשה / שבוטלה — בלי סינון', () => {
   const o = straight(80), n = bend(80, 20, 30, 40 / M_PER_DEG_LON);
   assert.equal(T.realRuns(dir(o, n, { var: 'new' }), 'new').length, 1);
