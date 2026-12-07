@@ -308,7 +308,7 @@ function App() {
                     </span>
                   ))}
                   <span className="ldest">{taxiName(l) || (lite ? (routeTitle(l.dest, l) || l.dest) : destShow(l.dest))}{ad ? <small className="altdesc">{ad}</small> : taxiName(l) && <small className="taxidest">{destShow(l.dest)}</small>}</span>
-                  <span className="lmeta">{l.op}{mkTag(l.rd)} · {l.v > 1 ? (l.v - 1) + " שינויים" : "ללא שינויים עדיין"}
+                  <span className="lmeta">{l.op}{mkTag(l.rd)} · {verCount(l.v)}
                     {l.historicalOnly && !goneStale(l) && <> · תיעוד היסטורי בלבד; מצב נוכחי לא נקבע</>}
                     {lineGoneAt(l) && <> · {goneStale(l) ? <>מבוטל (לא נצפה מאז {fmtD(l.ld)})</> : <>מבוטל מאז {fmtD(l.ld)}</>}</>}</span>
                 </a>);

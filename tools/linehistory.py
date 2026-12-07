@@ -21,6 +21,7 @@ import sys, os as _os
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 from compact_lines import materialize, compact
 import gtfs_zip
+from endpoint_kind import endpoint_kind
 
 STOPS=os.environ.get('STOPS','stops.txt')
 STOP_TIMES=os.environ.get('STOP_TIMES','stop_times.txt')
@@ -175,6 +176,7 @@ _hs={}          # route_id -> תחנת היעד לפרסום (trip_headsign)
 _cnt={}         # route_id -> {shape_id: כמה נסיעות}
 _first={}       # (route_id, shape_id) -> מזהה הנסיעה הקטן ביותר
 _ntr={}         # rd -> מספר הנסיעות שבתוקף היום
+_ns={}          # route_id -> (מזהה הנסיעה הקטן ביותר, נגישות, יעד לפרסום) — נסיעות שבתוקף בלי shape_id
 registered=set()   # וריאנטים שקיימים ברישום (יש להם נסיעות בקובץ, גם אם לא בתוקף היום)
 _fcnt={}; _ffirst={}; _fstart={}   # תבניות עתידיות: route_id -> {shape: נסיעות}, נציג, תאריך התחלה מוקדם ביותר
 for r in gtfs_zip.dict_rows(open(TRIPS,encoding='utf-8-sig'),'trips.txt'):
@@ -207,9 +209,22 @@ for r in gtfs_zip.dict_rows(open(TRIPS,encoding='utf-8-sig'),'trips.txt'):
             _hh=(r.get('trip_headsign') or '').strip()
             if _hh: _hs[rid]=_hh
         elif wa not in ('','0'): unk.note('wheelchair_accessible',wa,TODAY,rid)
+    elif rid in routes:
+        t=r['trip_id']
+        if rid not in _ns or t<_ns[rid][0]:
+            _ns[rid]=(t,(r.get('wheelchair_accessible') or '').strip(),(r.get('trip_headsign') or '').strip())
 for rid,shapes in _cnt.items():
     sh=min(shapes,key=lambda x:(-shapes[x],x))
     rep[rid]=(_first[(rid,sh)],sh)
+# חלופה שכל הנסיעות שלה היום בלי שרטוט (shape_id ריק) — רצף התחנות ידוע, ולכן
+# היא פעילה. בלי זה היא לא נכנסה למצב בכלל, וחלופה שחזרה אחרי שנים נשארה
+# "מבוטלת" באתר (52004-2-3, 12.2026). השרטוט יגיע כשיתפרסם. רכבת (מק"ט בלי
+# כיוון-חלופה) נשארת בחוץ: אין לה שרטוטים בפיד בכלל, והיא נבנית בצינור אחר.
+for rid,(t,_w,_h) in _ns.items():
+    if rid in rep or routes[rid]['rd'].count('-')<2 or routes[rid].get('tt')=='rail': continue
+    rep[rid]=(t,'')
+    if _w in ('1','2'): _wa.setdefault(rid,_w)
+    if _h: _hs.setdefault(rid,_h)
 rep_trips={t:(rid,sh) for rid,(t,sh) in rep.items()}
 # נציג לכל תבנית עתידית — אותו כלל בחירה (התבנית שרוב הנסיעות רצות בה)
 frep={}
@@ -275,7 +290,7 @@ with open(STOP_TIMES,encoding='utf-8-sig') as f:
 print('רצפים שנקראו:',len(seqs))
 
 # ---- shapes: רק של הנציגים, בדיוק מלא ----
-need={sh for _,sh in rep.values()}|{sh for _,sh in frep.values()}   # גם התבניות העתידיות
+need={sh for _,sh in rep.values() if sh}|{sh for _,sh in frep.values()}   # גם התבניות העתידיות
 shp_pts=defaultdict(list)
 with open(SHAPES,encoding='utf-8-sig') as f:
     rd_=csv.reader(f); hdr=next(rd_); hi={h:i for i,h in enumerate(hdr)}
@@ -293,8 +308,8 @@ def h12(s): return hashlib.sha1(s.encode()).hexdigest()[:12]
 cur={}
 for rid,(t,sh) in rep.items():
     info=routes[rid]
-    pts=shapes.get(sh)
-    if not pts or len(pts)<2: continue
+    pts=shapes.get(sh) if sh else []
+    if sh and (not pts or len(pts)<2): continue
     _rows=sorted(seqs.get(t,[]))
     sq=[x[1] for x in _rows]
     pdm={x[1]:(x[2] if len(x)>2 else 0) for x in _rows}
@@ -310,7 +325,7 @@ for rid,(t,sh) in rep.items():
                      'stopinfo':[[stops[s]['c'],stops[s]['n'],stops[s]['la'],stops[s]['lo']]
                                  + ([pdm.get(s,0)] if pdm.get(s,0) else [])
                                  for s in sq if s in stops],
-                     'sh_h':h12(json.dumps(pts)),'st_h':h12('|'.join(codes)),
+                     'sh_h':h12(json.dumps(pts)),'st_h':h12('|'.join(codes)),'nsh':not sh,
                      'pd_h':h12('|'.join(f"{stops[s]['c']}:{pdm.get(s,0)}" for s in sq
                                         if s in stops and pdm.get(s,0))),
                      # המגבלות עצמן (רק תחנות מוגבלות, "מק"ט:ערך") — כדי שניסוח
@@ -391,6 +406,8 @@ def write_line_version(rdesc,c,kind,note='',extra=None):
     if c.get('tt'): lf['tt']=c['tt']      # אוטובוס נשאר בלי סימון
     # נגישות היא תכונה של הקו ולא של הגרסה, ולכן היא יושבת על הקובץ עצמו
     if c.get('wa'): lf['wa']=c['wa']
+    # הסריקה היומית ראתה את החלופה בפיד: היא כבר לא "תיעוד היסטורי בלבד"
+    lf.pop('historicalOnly',None)
     lf['versions']=[v for v in lf['versions'] if v.get('d')!=TODAY]
     v={'d':TODAY,'k':kind,'shp':encode_shape(c['pts']),'stops':c['stopinfo']}
     if note: v['note']=note
@@ -414,10 +431,7 @@ def classify(old_codes,new_codes,geo,stp,nm=None):
         return bool(na) and na==nb
     term=bool(old_codes and new_codes and
               not (same(old_codes[0],new_codes[0]) and same(old_codes[-1],new_codes[-1])))
-    d=len(new_codes)-len(old_codes)
-    if term and d>=3: return 'extend'
-    if term and d<=-3: return 'shorten'
-    if term: return 'terminal'
+    if term: return endpoint_kind(old_codes,new_codes,same)
     if add and rem: return 'route' if geo else 'stops'
     if add: return 'stops-add'
     if rem: return 'stops-del'
@@ -458,10 +472,16 @@ def shapes_overlap(sa,sb):
     return True
 
 PAUSE_MAX_D=35   # ביטול שחזר תוך עד ~חודש = הפסקת חג/פגרה, לא מעניין (בקשת המשתמש)
+def _fmtd(d): return f'{d[8:10]}.{d[5:7]}.{d[:4]}' if d and len(d)==10 else (d or '')
+def last_seen(lf):
+    """התאריך האחרון שבו החלופה תועדה נוסעת (גם צילומים מוסתרים), או None."""
+    ds=[v.get('d') for v in (lf or {}).get('versions') or []
+        if v.get('k') not in ('removed','planned-dropped') and not v.get('syn') and v.get('d')]
+    return max(ds) if ds else None
 def days_between(a,b):
     return (datetime.date.fromisoformat(b)-datetime.date.fromisoformat(a)).days
 
-n_new=n_changed=n_gone=n_resumed=0
+n_new=n_changed=n_gone=n_resumed=n_returned=0
 kinds_count={}
 for rdesc,c in cur.items():
     pv=prev.get(rdesc)
@@ -484,23 +504,33 @@ for rdesc,c in cur.items():
                        if v.get('stops') or v.get('shp')),None)
             if base is not None:
                 old_codes=[s[0] for s in base.get('stops',[])]
-                geo=base.get('shp')!=encode_shape(c['pts']); stp=old_codes!=c['codes']
+                stp=old_codes!=c['codes']
+                geo=stp if c.get('nsh') else base.get('shp')!=encode_shape(c['pts'])
                 if not geo and not stp:
                     continue   # חזר בדיוק כמו שהיה — אין אירוע
                 pv={'codes':old_codes,'op':lf.get('op',''),'_resumed':True,'geo':geo,'stp':stp}
             else:
                 continue
         else:
-            write_line_version(rdesc,c,'baseline' if first_run else 'new',
-                               '' if first_run else 'וריאנט חדש ברישום')
+            # חלופה שיש לה תיעוד (בוטלה מזמן, או מוכרת רק מהארכיון) וחזרה לפיד
+            # אחרי יותר מהפסקה קצרה — "החלופה חזרה", לא "וריאנט חדש"
+            seen=last_seen(lf)
+            ret=bool(seen) and not first_run and days_between(seen,TODAY)>PAUSE_MAX_D
+            note='' if first_run else (f'החלופה חזרה (לא נצפתה מאז {_fmtd(seen)})' if ret else 'וריאנט חדש ברישום')
+            write_line_version(rdesc,c,'baseline' if first_run else 'new',note,{'ret':1} if ret else None)
             if not first_run:
-                chm['changes'].append({'d':TODAY,'rd':rdesc,'line':c['line'],'op':c['op'],'k':'new'})
+                _row={'d':TODAY,'rd':rdesc,'line':c['line'],'op':c['op'],'k':'new'}
+                if ret: _row['ret']=1; _row['sd']=seen
+                chm['changes'].append(_row)
             n_new+=1
+            if ret: n_returned+=1
             continue
     if pv.get('_resumed'):
         geo,stp=pv['geo'],pv['stp']
     else:
-        geo=pv['sh_h']!=c['sh_h']; stp=pv['st_h']!=c['st_h']
+        stp=pv['st_h']!=c['st_h']
+        # כשבאחד הצדדים אין שרטוט אי אפשר להשוות גאומטריה: המסלול "השתנה" רק אם התחנות השתנו
+        geo=stp if (pv.get('nsh') or c.get('nsh')) else pv['sh_h']!=c['sh_h']
     op_changed=pv.get('op') is not None and pv.get('op')!=c['op']
     if op_changed:
         # הרישום "חזר" עם תווית מפעיל ישנה ותוקן בחזרה — לא החלפה: אם
@@ -551,6 +581,13 @@ for rdesc,c in cur.items():
             lf['ty']=c.get('ty','')
             json.dump(lf,open(p,'w',encoding='utf-8'),ensure_ascii=False,separators=(',',':'))
             n_tyfix+=1
+        if pv.get('nsh') and not c.get('nsh'):
+            # השרטוט פורסם לחלופה שנרשמה בלעדיו — משלימים אותו בשקט בגרסה האחרונה
+            lf=materialize(jload(p,None))
+            tgt=next((v for v in reversed((lf or {}).get('versions') or []) if v.get('stops')),None)
+            if tgt is not None and not tgt.get('shp'):
+                tgt['shp']=encode_shape(c['pts'])
+                json.dump(lf,open(p,'w',encoding='utf-8'),ensure_ascii=False,separators=(',',':'))
         continue
     old_codes=pv['codes']; add=[x for x in c['codes'] if x not in old_codes]
     rem=[x for x in old_codes if x not in c['codes']]
@@ -615,7 +652,8 @@ for rdesc,c in cur.items():
             lf['versions']=[v for v in lf['versions'] if v.get('d')!=TODAY or v.get('k')=='removed']
             tgt=next((v for v in reversed(lf['versions']) if v.get('shp')),None)
             if tgt is not None:
-                tgt['shp']=encode_shape(c['pts']); tgt['stops']=c['stopinfo']
+                if not c.get('nsh'): tgt['shp']=encode_shape(c['pts'])
+                tgt['stops']=c['stopinfo']
                 tgt.pop('add',None); tgt.pop('rem',None)
                 lf['line'],lf['dest'],lf['op'],lf['ty']=c['line'],c['long'],c['op'],c['ty']
                 if c.get('tt'): lf['tt']=c['tt']
@@ -681,8 +719,12 @@ for rdesc,c in cur.items():
         else:
             was=prev_pd_of(rdesc)
         groups={}
+        # רק תחנות שהיו גם במסלול הקודם: תחנה חדשה אין לה מצב קודם להשוות אליו
+        # (בלי זה תחנת קצה חדשה "השתנתה מאיסוף והורדה להורדה בלבד")
+        _eff=dict(zip(c['codes'],codes_eff)); _old=set(old_codes)
         for k,v in sorted(now.items()):
-            o=was.get(k,0)
+            if _eff.get(k,k) not in _old: continue
+            o=was.get(_eff.get(k,k),0)
             if o!=v:
                 groups.setdefault((o,v),[]).append(name.get(k,k))
         for k,v in sorted(was.items()):
@@ -708,6 +750,10 @@ for rdesc,c in cur.items():
         parts=[(f"עוצר מעכשיו ברציף {_new} בתחנה {_nm}" if not _old else f"בתחנה {_nm} עבר מרציף {_old} לרציף {_new}")
                for _code,_nm,_old,_new in plat_changes[:8]]
         t='שינוי רציף: '+' · '.join(parts)
+        note=(note+' · '+t) if note else t
+    if kind=='route' and old_codes and codes_eff and (old_codes[0],old_codes[-1])!=(codes_eff[0],codes_eff[-1]):
+        # מסלול שהוחלף — המוצא והיעד החדשים, לצד הקודמים
+        t=f"מסלול חדש: {name.get(c['codes'][0],c['codes'][0])} – {name.get(c['codes'][-1],c['codes'][-1])} (קודם: {oldname(old_codes[0])} – {oldname(old_codes[-1])})"
         note=(note+' · '+t) if note else t
     ch={'d':TODAY,'rd':rdesc,'line':c['line'],'op':c['op'],'k':kind}
     if plat_changes: ch['pl']=plat_changes[:15]
@@ -796,7 +842,7 @@ for rdesc in registered:
         codes=[s0[0] for s0 in base.get('stops',[])]
         carry[rdesc]={'sh_h':h12(json.dumps(dec_shape(base['shp']))),'st_h':h12('|'.join(codes)),
                       'codes':codes,'line':lf.get('line',''),'op':lf.get('op','')}
-print(f'קווים: חדשים {n_new} | שינויים {n_changed} {kinds_count} | הוסרו {n_gone} | חזרו מהפסקה {n_resumed} | רשומים בהמתנה {n_carry} | רופאו {n_heal} | סיווג רוענן {n_tyfix}')
+print(f'קווים: חדשים {n_new} (מהם חזרו אחרי ביטול {n_returned}) | שינויים {n_changed} {kinds_count} | הוסרו {n_gone} | חזרו מהפסקה {n_resumed} | רשומים בהמתנה {n_carry} | רופאו {n_heal} | סיווג רוענן {n_tyfix}')
 
 # ---- שינויים מתוכננים (שלמה 03.09) ----
 # הפיד מפרסם מראש נסיעות עם תאריך התחלה עתידי: וריאנט חדש שטרם התחיל, או
@@ -827,7 +873,6 @@ for rid,(t,sh) in frep.items():
                         'stopinfo':[[stops[s]['c'],stops[s]['n'],stops[s]['la'],stops[s]['lo']] for s in sq if s in stops],
                         'shp':encode_shape(pts) if len(pts)>1 else '','line':info['line'],'long':info['long'],
                         'op':agencies.get(info['ag'],''),'ty':linetype.get(rdesc.split('-')[0].lstrip('0'),''),'tt':info.get('tt')}
-def _fmtd(d): return f'{d[8:10]}.{d[5:7]}.{d[:4]}' if d and len(d)==10 else (d or '')
 def _pfile(rdesc,P):
     p=f'{OUTDIR}/lines/{fsafe(rdesc)}.json'
     lf=materialize(jload(p,None))
@@ -1118,7 +1163,7 @@ json.dump(shist,open(f'{OUTDIR}/stops-hist.json','w',encoding='utf-8'),ensure_as
 # הוא פשוט חסר, ולכן ההשוואה מדלגת בשקט בריצה הראשונה ולא ממציאה אירוע.
 state_out={rdesc:{'sh_h':c['sh_h'],'st_h':c['st_h'],'codes':c['codes'],'line':c['line'],
                   'op':c['op'],'tt':c.get('tt'),'ty':c.get('ty',''),'wa':c.get('wa',''),'pd_h':c.get('pd_h',''),'pd':c.get('pd',''),
-                  'hs':c.get('hs',''),'ct':c.get('ct','')}
+                  'hs':c.get('hs',''),'ct':c.get('ct',''),**({'nsh':1} if c.get('nsh') else {})}
            for rdesc,c in cur.items()}
 state_out.update(carry)   # רשומים ללא נסיעות פעילות — נגררים קדימה
 json.dump(state_out,

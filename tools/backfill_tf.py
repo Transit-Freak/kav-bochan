@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backfill_geo import (central_dir, enc_polyline, fsafe, http,  # noqa: E402
                           member_rows, stream_member, thin)
 from compact_lines import compact, materialize  # noqa: E402
+from endpoint_kind import endpoint_kind  # noqa: E402
 import unknown_values as unk  # noqa: E402
 
 BASE = ('https://openmobilitydata-data.s3-us-west-1.amazonaws.com'
@@ -205,13 +206,8 @@ def classify(old, new, old_shp, new_shp):
     add = [s[1] for s in new if s[0] not in so]
     rem = [s[1] for s in old if s[0] not in sn]
     term = bool(oc and nc and (oc[0] != nc[0] or oc[-1] != nc[-1]))
-    d = len(nc) - len(oc)
-    if term and d >= 3:
-        return 'extend', add, rem
-    if term and d <= -3:
-        return 'shorten', add, rem
     if term:
-        return 'terminal', add, rem
+        return endpoint_kind(oc, nc), add, rem
     if add and rem:
         return ('route' if geo else 'stops'), add, rem
     if add:

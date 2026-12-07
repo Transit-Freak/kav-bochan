@@ -65,8 +65,12 @@ for fn in os.listdir(f'{OUTDIR}/lines'):
         e['line'] = lf.get('line', e.get('line', ''))
         e['dest'] = (lf.get('dest') or e.get('dest', ''))[:80]
         e['op'] = lf.get('op', e.get('op', ''))
+    # גם למחוק: חלופה מהארכיון שחזרה לפיד היומי מאבדת את הסימון בקובץ, ובלי
+    # המחיקה האינדקס המשיך להציג אותה "מבוטלת (לא נצפה מאז 2017)"
     if lf.get('historicalOnly'):
         e['historicalOnly'] = True
+    else:
+        e.pop('historicalOnly', None)
     # ישובים בדרך לקווי הארכיון (אין להם מק"טים בחיפוש לפי עיר)
     if lf.get('towns'):
         e['tw'] = ' '.join(lf['towns'])
@@ -138,7 +142,10 @@ for fn in os.listdir(f'{OUTDIR}/lines'):
         e.pop('ks', None)
     # הסטטוס נגזר מהרשומה האחרונה שאינה "תוכנן ולא נכנס לתוקף" — תוכנית שלא
     # התממשה אינה משנה אם הקו פעיל או מבוטל
-    real = [v for v in vs if v.get('k') != 'planned-dropped'] or vs
+    # מכל הגרסאות, גם המוסתרות (צילום "ללא שינוי" הוא תצפית) — כמו עמוד הקו
+    # ו-linehistory.py; אחרת החיפוש הראה "לא נצפה מאז" מוקדם מהעמוד
+    allv = lf.get('versions', [])
+    real = [v for v in allv if v.get('k') != 'planned-dropped'] or allv
     if real:
         e['lk'] = real[-1]['k']
         e['ld'] = real[-1]['d']

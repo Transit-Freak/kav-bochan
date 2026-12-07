@@ -801,7 +801,7 @@ function LinePage({ rd, lineGone, sibs, onSwitch, onBack, initDate, initCats, ba
             <span title="מספר הנסיעות המתוכננות לחלופה הזו בפיד של היום, לפי לוחות הזמנים שבתוקף">
               {" · "}{ntr === 1 ? "נסיעה אחת ביום" : `${ntr.toLocaleString()} נסיעות ביום`}</span>
           )}
-          {!lf.observationOnly && mkTag(lf.rd)} · {vs.length} גרסאות מתועדות</div>
+          {!lf.observationOnly && mkTag(lf.rd)} · {verCount(vs.filter((v) => !v.hid).length)}</div>
         <SuccBox rd={rd} />
         {lf.foiNext && <div className="succbox">➡️ הקו המשיך במק״ט אחר: <a href={lineHref(lf.foiNext.rd)}>קו {lf.foiNext.line}</a> (מונית שירות), מ-{fmtD(lf.foiNext.d)}.</div>}
         {/* תקופות שבהן הקו לא היה ברישום וחזר — כרטיס "בוטל וחזר" בציר הזמן
