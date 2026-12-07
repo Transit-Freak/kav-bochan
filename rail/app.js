@@ -268,7 +268,7 @@ function stationsTable(stations) {
 // קטגוריות (שלמה 17.09: "העמוד עמוס, במיוחד בטלפון"): הסיכום הגדול תמיד למעלה, מתחתיו רק הקטגוריה שנבחרה.
 // "לוח הנסיעות" קיים רק ביום בודד. במחשב הקטגוריות בתפריט צד, בטלפון בשורה שנגללת (CSS).
 // "איפה נצבר איחור" נבנה ממעקב נפרד של רכבת ישראל (rail-trace) — אין כזה לרכבת הקלה
-const TABS = [['overview', 'מבט כללי'], ['rides', 'לוח הנסיעות'], ['lines', 'לפי קו'], ['stations', 'לפי תחנה'], ['gain', 'איפה נצבר איחור']].filter(([k]) => !(T.light && k === 'gain'));
+const TABS = [['overview', 'מבט כללי'], ['rides', 'לוח הנסיעות'], ['lines', 'לפי קו'], ['stations', 'לפי תחנה'], ['gain', 'איפה נצבר איחור'], ['gps', 'תקלות GPS']].filter(([k]) => !(T.light && (k === 'gain' || k === 'gps')));
 let tab = 'overview';
 function tabBadge(k, A, days) {
   switch (k) {
@@ -299,6 +299,7 @@ function showTab(k) {
   const h = (period === 'day' && dayD ? dayD : '') + (k !== 'overview' ? '/' + k : '');
   history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
   if (k === 'gain') renderGain();
+  if (k === 'gps') renderGps();
 }
 function render() {
   renderPeriods();
@@ -330,6 +331,7 @@ function render() {
   html += `<div class="panel"><p class="ptitle">בזמן לפי שעת היציאה <small>אחוז הרכבות שנמדדו באיחור של עד 5 דק׳</small></p><div class="chart" id="c-hours"></div><div class="legend"><span><i style="background:${C.ok}"></i>90% ומעלה</span><span><i style="background:${C.warn}"></i>75–90%</span><span><i style="background:${C.bad}"></i>מתחת ל-75%</span></div></div></div>`;
   if (period === 'day') html += `<div class="tabsec" data-tab="rides"><div class="panel" id="rides-panel"><p class="ptitle">לוח הנסיעות של היום <small id="rides-n"></small></p><div class="filters"><input id="rq" placeholder="חיפוש: קו, תחנה, מספר רכבת" value="${esc(rq)}">${[['all', 'הכול'], ['late', 'איחור מעל 5 דק׳'], ['bad', 'מעל 20 דק׳'], ['none', 'ללא שידור']].map(([k, t]) => `<button class="fchip${rfilter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}</div><p class="pdesc">איחור קל — 5 עד 10 דק׳. איחור — 10 עד 20 דק׳. איחור חמור — מעל 20 דק׳. "לא נמדד" — היה שידור, אבל לא ליד התחנות.</p><div id="rides"><div class="empty">טוען…</div></div></div></div>`;
   html += `<div class="tabsec" data-tab="lines"><div class="panel"><p class="ptitle">לפי קו <small>${Object.keys(A.lines).length} קווים</small></p><p class="pdesc">"נמדדו" — נסיעות שהיה בהן שידור מיקום. לחיצה על כותרת ממיינת.</p>${linesTable(A.lines)}</div></div>`;
+  html += `<div class="tabsec" data-tab="gps"><div id="gpsbox"><div class="panel"><div class="empty">טוען…</div></div></div></div>`;
   html += `<div class="tabsec" data-tab="gain"><div id="gainbox"><div class="panel"><div class="empty">טוען…</div></div></div></div>`;
   html += `<div class="tabsec" data-tab="stations"><div class="panel"><p class="ptitle">לפי תחנה <small>איחור ההגעה לתחנה, בנסיעות שנמדדו בה</small></p><p class="pdesc">"נמדדו" — נסיעות שהיה בהן שידור מיקום. לחיצה על כותרת ממיינת.</p>${stationsTable(A.stations)}</div></div>`;
   app.innerHTML = html;
@@ -409,6 +411,50 @@ function loadSum(d) {
 const gainCol = v => v == null ? C.none : v < 0.3 ? C.ok : v < 1 ? C.warn : v < 2 ? C.late : C.bad;
 const gainCls = v => v == null ? 'dn' : v < 0.3 ? 'd0' : v < 1 ? 'd1' : v < 2 ? 'd2' : 'd3';
 const plus = v => v == null ? '—' : (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + fmt1(Math.abs(v));
+// תקלות GPS (שלמה 07.12): רכבות שמשדרות מיקום תקוע בזמן שהן נוסעות — מתוך סיכום המעקב (gf ב-trace/sum,
+// ולהיום ב-trace-sum.json שמתעדכן כל 10 דקות). כל רכבת נספרת פעם אחת, בתקלה החמורה שלה.
+const GPS_CATS = [['ok', 'שידור תקין', '#10B981'], ['ghost', 'תקועה, ליד רכבת אמיתית', '#EF4444'], ['frozen', 'מיקום תקוע', '#F97316'],
+  ['hop', 'מיקום בתחנת היעד', '#7C3AED'], ['none', 'ללא שידור', '#94A3B8']];
+const GPS_DESC = {ghost: 'רכבת אחרת עברה עד 500 מ׳ ממנה', frozen: 'אותה נקודה 20 דקות ומעלה', hop: 'המיקום קופץ לתחנה שאליה היא נוסעת', none: 'ביטול או תקלת שידור'};
+let gpsToken = 0;
+const hmm = m => { m = Math.round(m) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const pctOf = (v, n) => { if (!n) return '0%'; const x = v / n * 100; return x > 0 && x < 1 ? x.toFixed(1) + '%' : Math.round(x) + '%'; };
+async function renderGps() {
+  const box = $('#gpsbox'); if (!box) return;
+  const my = ++gpsToken;
+  const idx = await loadTraceIdx();
+  const have = new Set(idx.days || []);
+  const ds = selectedDays().map(d => d.d).filter(d => have.has(d));
+  const sums = (await Promise.all(ds.map(loadSum))).filter(s => s && s.gf);
+  if (my !== gpsToken || !document.body.contains(box)) return;
+  if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד אין נתוני תקלות GPS ${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
+  const c = {}, runs = [];
+  let n = 0;
+  for (const s of sums) {
+    n += s.gf.n || 0;
+    for (const [k, v] of Object.entries(s.gf.c || {})) c[k] = (c[k] || 0) + v;
+    for (const r of s.gf.runs || []) runs.push([s.d, ...r]);
+  }
+  runs.sort((a, b) => b[5] - a[5]);
+  const bad = (c.ghost || 0) + (c.frozen || 0) + (c.hop || 0);
+  const r0 = 54, circ = 2 * Math.PI * r0;
+  let off = 0, arcs = '';
+  for (const [k, , col] of GPS_CATS) { const f = n ? (c[k] || 0) / n : 0; if (f > 0) arcs += `<circle r="${r0}" cx="70" cy="70" fill="none" stroke="${col}" stroke-width="14" stroke-dasharray="${(f * circ).toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-off * circ).toFixed(1)}" transform="rotate(-90 70 70)"/>`; off += f; }
+  const single = sums.length === 1, today = single && TODAY && sums[0].d === TODAY.d;
+  const cap = single ? heDate(sums[0].d) : `${sums.length} ימים`;
+  const longest = runs[0];
+  const stat = k => { const v = c[k] || 0; const extra = k === 'ghost' && longest ? ` · ההקפאה הארוכה ${hmm(longest[5]).replace(/^0/, '')} שע׳` : (GPS_DESC[k] ? ' · ' + GPS_DESC[k] : ''); return `<div><b>${pctOf(v, n)}</b><span>${GPS_CATS.find(x => x[0] === k)[1]}</span><small>${num(v)} רכבות${extra}</small></div>`; };
+  const nowLine = today ? `<div class="stopsline"><b>${num(sums[0].gf.now || 0)}</b> רכבות משדרות עכשיו מיקום תקוע <small>· עודכן ${esc(TODAY.now || '')} · מתעדכן כל 10 דקות</small></div>`
+    : `<div class="stopsline"><b>${num(bad)}</b> רכבות עם תקלת GPS <small>· ${pctOf(bad, n)} מ-${num(n)} רכבות בלו״ז</small></div>`;
+  const missing = ds.length > sums.length ? `<p class="note">${num(ds.length - sums.length)} מהימים בתקופה עוד בלי נתוני תקלות GPS.</p>` : '';
+  box.innerHTML = `<div class="ringwrap"><div class="ring"><svg viewBox="0 0 140 140"><circle r="${r0}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${pctOf(c.ok || 0, n)}</b><span>שידור תקין</span></div></div>
+    <div class="rtext"><h2>${pctOf(c.ok || 0, n)} מהרכבות שידרו מיקום תקין</h2><p>${esc(cap)} · ${num(n)} רכבות בלו״ז</p><div class="rstats gpsst">${['ghost', 'frozen', 'hop', 'none'].map(stat).join('')}</div>${nowLine}${missing}</div></div>
+    <div class="panel"><p class="ptitle">ההקפאות הארוכות <small>${num(Math.min(runs.length, 30))} הארוכות</small></p><p class="pdesc">רכבת שמשדרת את אותו מיקום 20 דקות ומעלה, בזמן שהתחנה שלה ממשיכה להתקדם. באפליקציות היא נראית עומדת, ולפעמים ליד רכבת אחרת שבאמת נוסעת.</p>` +
+    (runs.length ? `<div class="tblbox"><table><thead><tr><th>רכבת</th>${single ? '' : '<th>יום</th>'}<th>קפואה</th><th>משך</th><th>איפה נתקעה</th><th>התחנה האחרונה שמשדרת</th><th>עברה לידה</th></tr></thead><tbody>` +
+      runs.slice(0, 30).map(r => `<tr><td class="nm"><b>${esc(r[1])}</b> ${esc(r[2])}</td>${single ? '' : `<td>${esc(heDate(r[0]))}</td>`}<td>${hmm(r[3])}–${hmm(r[4])}</td><td class="${r[5] >= 60 ? 'd3' : 'd2'}">${hmm(r[5]).replace(/^0/, '')} שע׳</td><td>${r[6] == null ? '—' : r[7] < 700 ? `בתחנת ${esc(stn(r[6]))}` : `${fmt1(r[7] / 1000)} ק״מ מ${esc(stn(r[6]))}`}</td><td>${r[9] ? esc(stn(r[9])) : '—'}</td><td>${r[10] ? 'רכבת ' + esc(r[10]) : '—'}</td></tr>`).join('') + '</tbody></table></div>'
+      : '<div class="empty">אין הקפאות</div>') +
+    `<p class="note">לא נספרות עמידה בתחנה והקפאות קצרות בתחנות מקורות ותת-קרקעיות, שבהן ה-GPS לא קולט.</p></div>`;
+}
 async function renderGain() {
   const box = $('#gainbox'); if (!box) return;
   const my = ++gToken;

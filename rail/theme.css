@@ -278,3 +278,9 @@ details.how p b{color:var(--ink)}
 .todaybtn small{color:var(--mut);font-weight:500;font-size:12.5px}
 .todaybtn .tdot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 25%,transparent)}
 .todaybtn .tgo{margin-inline-start:auto;font-size:20px;color:var(--brand-ink)}
+
+/* תקלות GPS: הפס של כל כרטיס בצבע התקלה בטבעת */
+.rstats.gpsst div:nth-child(1)::before{background:#EF4444}
+.rstats.gpsst div:nth-child(2)::before{background:#F97316}
+.rstats.gpsst div:nth-child(3)::before{background:#7C3AED}
+.rstats.gpsst div:nth-child(4)::before{background:#94A3B8}

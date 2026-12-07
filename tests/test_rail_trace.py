@@ -72,6 +72,39 @@ class RailTraceTests(unittest.TestCase):
         }
         self.assertEqual([], t.meetings(rides))
 
+class GpsFaultTests(unittest.TestCase):
+    """תקלות GPS: מיקום תקוע בזמן נסיעה, רכבת אמיתית שעברה לידו, קפיצה לתחנת היעד, ללא שידור."""
+    SCHED = [{'tn': '22', 'nm': 'A ← D', 's': [[1, 600], [2, 610], [3, 620], [4, 630]]},
+             {'tn': '24', 'nm': 'D ← A', 's': [[4, 600], [3, 610], [2, 620], [1, 630]]},
+             {'tn': '30', 'nm': 'A ← D', 's': [[1, 700], [2, 710], [3, 720], [4, 730]]},
+             {'tn': '40', 'nm': 'A ← D', 's': [[1, 800], [2, 810], [3, 820], [4, 830]]}]
+
+    def test_categories(self):
+        # 22: תקוע ב-32.05 עם מהירות 120 בזמן שהתחנה מתקדמת, ו-24 עוברת לידו
+        frozen = [rec(m, s, 0, 120, 32.05, 34.8) for m, s in ((600, 1), (605, 2), (615, 3), (625, 4))]
+        moving = [rec(600 + i, 4, 0, 100, 32.30 - i * 0.01, 34.8) for i in range(31)]
+        # 30: שידור תקין, זז כל הזמן
+        ok = [rec(700 + i, 1, 0, 100, 32.0 + i * 0.01, 34.8) for i in range(31)]
+        T = {'22': frozen, '24': moving, '30': ok}
+        g = t.gps_faults(T, self.SCHED, ST, 626)
+        self.assertEqual({'ghost': 1, 'ok': 2, 'none': 1}, g['c'])
+        self.assertEqual(4, g['n'])
+        self.assertEqual(['22', 600, 625, 25], [g['runs'][0][0]] + g['runs'][0][2:5])
+        self.assertEqual('24', g['runs'][0][9])
+        self.assertEqual(1, g['now'])      # 22 עדיין תקוע בשידור האחרון
+
+    def test_standing_in_station_is_not_a_fault(self):
+        T = {'30': [rec(700 + i, 1, 0, 0, 32.0, 34.8) for i in range(40)]}
+        g = t.gps_faults(T, self.SCHED[2:3], ST, 740)
+        self.assertEqual({'ok': 1}, g['c'])
+        self.assertEqual([], g['runs'])
+
+    def test_position_jumps_to_destination(self):
+        # 30 (A ← D, כ-33 ק"מ): בתחילת הדרך המיקום קופץ ל-D, ובין לבין מופיע ב-A
+        seq = [rec(700, 1, 0, 0, 32.0, 34.8)] + [rec(701 + i, 1, 0, 0, 32.3, 34.8) for i in range(4)] + [rec(706, 2, 0, 90, 32.08, 34.8)]
+        g = t.gps_faults({'30': seq}, self.SCHED[2:3], ST, 706)
+        self.assertEqual({'hop': 1}, g['c'])
+
 
 if __name__ == '__main__':
     unittest.main()

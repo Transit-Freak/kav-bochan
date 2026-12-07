@@ -374,6 +374,97 @@ def gains(rows):
     return out
 
 
+# תקלות GPS (שלמה 07.12): רכבת שמשדרת את אותו מיקום 20 דקות ומעלה, בזמן שהיא "נוסעת" (מהירות משודרת,
+# או "התחנה הנוכחית" מתחלפת). באפליקציות היא נראית עומדת, ולפעמים ליד רכבת אחרת שבאמת זזה (רכבת 22,
+# 29.10: קפואה ליד קריית מלאכי, רכבת 24 עברה 32 מ' ממנה). עמידה בתחנה (מהירות 0) לא נספרת.
+FREEZE_MIN = 20
+GHOST_M = 500         # רכבת אחרת שזזה עד המרחק הזה מהנקודה הקפואה — "רכבת רפאים"
+HOP_M = 1000          # מיקום עד המרחק הזה מתחנת היעד, כשהרכבת עוד בחצי הראשון של המסלול
+
+
+def frozen_runs(seq):
+    """קטעי שידור קפואים ברצף אחד של רכבת: [(התחלה, סוף, lat, lon, מהירות, תחנות שהתחלפו, אינדקס אחרון)]."""
+    out, i = [], 0
+    while i < len(seq):
+        j = i
+        if seq[i][4]:
+            while j + 1 < len(seq) and seq[j + 1][4:] == seq[i][4:]:
+                j += 1
+        if j > i and seq[j][0] - seq[i][0] >= FREEZE_MIN:
+            stops = {x[1] for x in seq[i:j + 1]}
+            out.append((seq[i][0], seq[j][0], seq[i][4], seq[i][5], seq[i][3], stops, j))
+        i = j + 1
+    return out
+
+
+def nearest_station(la, lo, ST):
+    best = None
+    for c, v in ST.items():
+        if len(v) > 2 and v[1] is not None:
+            d = hav(la, lo, v[1], v[2])
+            if best is None or d < best[1]:
+                best = (c, d)
+    return best or (None, None)
+
+
+def gps_faults(T, sched, ST, last_any):
+    """סיכום תקלות ה-GPS של יום: לכל רכבת בלו"ז קטגוריה אחת (החמורה), ורשימת ההקפאות."""
+    by_min = {}
+    for tn, seq in T.items():
+        prev = None
+        for x in seq:
+            if x[4]:
+                moving = prev is not None and (x[4], x[5]) != prev
+                if moving:
+                    by_min.setdefault(int(x[0]), []).append((tn, x[4], x[5]))
+                prev = (x[4], x[5])
+    cat, runs, now = {}, [], 0
+    for r in sched:
+        tn = str(r.get('tn') or '')
+        if not tn or not r.get('s') or tn in cat:
+            continue
+        seq = T.get(tn)
+        if not seq:
+            cat[tn] = 'none'
+            continue
+        k = 'ok'
+        codes = [str(x[0]) for x in r['s']]
+        o, d = ST.get(codes[0]), ST.get(codes[-1])
+        if o and d and len(o) > 2 and len(d) > 2 and o[1] is not None and d[1] is not None and hav(o[1], o[2], d[1], d[2]) > 20000:
+            early = set(codes[:max(1, len(codes) // 2)])
+            at_dest = [x for x in seq if x[4] and x[1] in early and hav(x[4], x[5], d[1], d[2]) < HOP_M]
+            away = [x for x in seq if x[4] and hav(x[4], x[5], d[1], d[2]) > 20000]
+            if len(at_dest) >= 3 and away:
+                k = 'hop'
+        for a, b, la, lo, vel, stops, j in frozen_runs(seq):
+            c, dist = nearest_station(la, lo, ST)
+            if vel <= 0 and len(stops) < 3:
+                continue          # עומדת: תחנה, חניה או המתנה
+            near = None
+            for m in range(int(a), int(b) + 1):
+                for tn2, la2, lo2 in by_min.get(m, ()):
+                    if tn2 != tn and hav(la, lo, la2, lo2) <= GHOST_M:
+                        near = tn2
+                        break
+                if near:
+                    break
+            if k != 'hop':
+                k = 'ghost' if near or k == 'ghost' else 'frozen'
+            runs.append([tn, r.get('nm') or '', round(a), round(b), round(b - a), c, round(dist) if dist is not None else None,
+                         round(vel), seq[j][1], near])
+        cat[tn] = k
+    for seq in T.values():       # עכשיו: כל הרכבות שמשדרות, גם אלה שהנסיעה שלהן עוד לא הסתיימה
+        fr = frozen_runs(seq)
+        if fr and fr[-1][6] == len(seq) - 1 and last_any - fr[-1][1] <= 3 and (fr[-1][4] > 0 or len(fr[-1][5]) >= 3):
+            now += 1
+    cnt = {}
+    for v in cat.values():
+        cnt[v] = cnt.get(v, 0) + 1
+    runs.sort(key=lambda x: -x[4])
+    return {'n': len(cat), 'c': cnt, 'runs': runs[:40], 'now': now, 'at': round(last_any)}
+
+
+
 def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
     """sched/upto/mcache/sum_path — "היום עד עכשיו": הלו"ז של הנסיעות שהסתיימו (day.json של המדד החלקי),
     שידורים עד upto ממטמון הדקות, והסיכום בלבד נכתב ל-sum_path (בלי הקובץ המפורט ובלי index.json)."""
@@ -430,6 +521,7 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
         rides[tn] = rec
     built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
     det = {'d': day, 'fmt': 1, 'built': built, 'cover': round(cover, 3), 'rides': rides}
+    det['gf'] = gps_faults(T, D.get('rides', []), ST, last_any)
     if sum_path:
         summ = summarize(det, sum_path)
         log(f'  {day} עד עכשיו: נמדדו {summ["meas"]}/{summ["plan"]} הגעות · {len(summ["seg"])} קטעים · {len(summ["cut"])} בוטלו באמצע')
@@ -578,6 +670,7 @@ def summarize(det, path=None):
             'lord': lord,
             'cut': sorted([dict(c, nx=continuation(rides, c)) for c in cut], key=lambda c: c['m']),
             'meet': meetings(rides),
+            'gf': det.get('gf'),
             'holds': sorted([{'tn': tn, 'nm': rec['nm'], 'lat': h[0], 'lon': h[1], 'm': h[2], 'dur': h[3], 'a': h[4], 'b': h[5],
                               'with': [[w, rides.get(w, {}).get('nm', '')] for w in (h[6] if len(h) > 6 else [])]}
                              for tn, rec in rides.items() for h in rec.get('hold', [])], key=lambda x: x['m'])}
