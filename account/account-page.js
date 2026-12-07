@@ -30,6 +30,31 @@
     return '<small class="news">🔔 ' + E(t) + (n.length > 2 ? ' · ועוד ' + (n.length - 2) : '') + '</small>';
   }
 
+  /* הכלים המועדפים (שלמה 05.12): רק הם מסתובבים סביב העין בדף הבית, והם ראשונים ברשימת הכלים (home/home.js, applyFav).
+     נשמרים בדפדפן (kb.fav), ובחשבון כשמחוברים (user_metadata.fav) — כדי שיופיעו גם במכשיר אחר */
+  var H = window.KBH, favMsg = '';
+  function favs() {
+    var m = K.user() && K.meta().fav; if (Array.isArray(m)) return m.slice();
+    try { var f = JSON.parse(localStorage.getItem('kb.fav') || 'null'); return Array.isArray(f) ? f : []; } catch (e) { return []; }
+  }
+  function setFavs(f) {
+    try { localStorage.setItem('kb.fav', JSON.stringify(f)); } catch (e) { }
+    favMsg = f.length ? 'נשמר. בדף הבית יופיעו ' + (f.length === 1 ? 'הכלי שבחרת' : f.length + ' הכלים שבחרת') : 'נוקה. בדף הבית יופיעו כל הכלים';
+    if (K.user()) K.setMeta({ fav: f }).catch(function () { favMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); });
+    draw();
+  }
+  function favHtml() {
+    if (!H || !H.ALL) return '';
+    var f = favs();
+    return '<section class="card" id="fav"><h2>הכלים המועדפים שלי</h2>' +
+      '<p class="muted">הכלים שבוחרים כאן מסתובבים סביב העין בדף הבית ומופיעים ראשונים ברשימת הכלים. בלי בחירה — כל הכלים.</p>' +
+      '<div class="favs">' + H.ALL.map(function (t) {
+        var on = f.indexOf(t.k) >= 0;
+        return '<button type="button" class="fv" data-act="fav" data-k="' + E(t.k) + '" aria-pressed="' + on + '"><span class="fi" data-icon="' + E(t.k) + '"></span><span>' + E(t.n.replace(/^🔒\s*/, '')) + '</span></button>';
+      }).join('') + '</div>' +
+      (f.length ? '<button type="button" class="lnk" data-act="favclr">ניקוי הבחירה</button>' : '') +
+      '<p class="ok" role="status">' + E(favMsg) + '</p></section>';
+  }
   function draw() {
     // מה שכבר הוקלד נשאר גם כשהטופס מצויר מחדש (הודעת שגיאה, מעבר בין כניסה להרשמה)
     var keep = {}; ['u', 'p', 'p2', 'c', 'nu', 'op', 'np'].forEach(function (id) { var el = document.getElementById(id); if (el) keep[id] = el.value; });
@@ -93,7 +118,9 @@
         '<p>⚙️ <b>העדפות הלוח:</b> ' + (hasEd ? 'נשמרו' : 'לא נבחרו') + (hasEd ? ' <button type="button" class="lnk" data-act="edclr">ניקוי</button>' : '') + '</p>' +
         '<p class="muted">עותק של הכל: כל האפשרויות של הלוח, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן. שומרים במצגת: בונים לוח כמו שרוצים ← "הלוחות שלי" ← "ההעדפות שלי" ← "שמירת הלוח הזה כהעדפה".</p></section>';
     }
+    h += favHtml();
     app.innerHTML = h;
+    if (H && H.fillIcons) { H.fillIcons(app); var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
     Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
     var f = document.getElementById(u ? 'c' : 'u'); if (f && !u && !document.activeElement.closest('#app')) f.focus({ preventScroll: true });
   }
@@ -116,6 +143,8 @@
     if (b.hasAttribute('data-mode')) { mode = b.getAttribute('data-mode'); msg = ''; draw(); return; }
     var a = b.getAttribute('data-act');
     if (a === 'pw') { showPw = !showPw; draw(); return; }
+    if (a === 'fav') { var f = favs(), k = b.getAttribute('data-k'), i = f.indexOf(k); if (i >= 0) f.splice(i, 1); else f.push(k); setFavs(f); return; }
+    if (a === 'favclr') { setFavs([]); return; }
     if (a === 'google') run(function () { return K.google(); });
     if (a === 'plclr' || a === 'edclr') {
       var pf = K.meta().lc || {}, o = {}; Object.keys(pf).forEach(function (k) { o[k] = pf[k]; });

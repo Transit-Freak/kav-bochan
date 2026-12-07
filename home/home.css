@@ -339,3 +339,7 @@ html.kbh-js .kbh .rv:not(.in){opacity:0;transform:translateY(14px)}
    אל מחוץ למסך. עד 1100px — בלי קישורי הניווט (הם רק קיצורים לחלקים בדף); בטלפון — בלי סימן הגרסה ו-GitHub (שניהם בתחתית הדף) */
 @media (max-width:1100px){.kbh .nav{display:none}.kbh .chip-ver{margin-inline-start:auto}}
 @media (max-width:480px){.kbh .top .wrap{gap:6px}.kbh .chip-ver,.kbh .gh{display:none}.kbh .brand{margin-inline-end:auto}}
+
+/* הכלים המועדפים (האזור האישי): פחות סמלים סביב העין — גדולים יותר; "עריכה" בכותרת הקבוצה */
+.kbh .stage.fav{--s:16%}
+.kbh .fav-edit{flex:none;font:600 13px/1 'IBM Plex Sans Hebrew',sans-serif;color:var(--brand);text-decoration:underline;text-underline-offset:3px;margin-inline-start:10px}
