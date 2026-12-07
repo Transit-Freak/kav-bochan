@@ -1181,3 +1181,34 @@ def test_lines_index_od_from_main_variant(tmp_path, monkeypatch):
     for order in ([main, alt, back], [alt, back, main], [back, alt, main]):
         li = L.lines_index(f, dict(order))
         assert li['lines'][0][3:5] == ['קרית מלאכי', 'בני ברק'], order
+
+
+def test_chain_hits_second_change_compared_to_first():
+    """קו 4 בבאר שבע (52004-2-3): תחנה אחת מבוטלת ב-7.12, ומסלול אחר לגמרי ב-20.12 — שני שינויים, והשני מול הראשון"""
+    base = line_stops([str(i) for i in range(10)])
+    first = [s for s in base if s['code'] != '5']
+    second = line_stops(['3', '4'] + ['n%d' % i for i in range(9)], lat0=32.2)
+    pats = {D(2026, 12, 7): ('p1', first), D(2026, 12, 20): ('p2', second)}
+
+    def pick(d):
+        nm, cs = pats[d]
+        return nm, cs, {s['code']: s for s in cs}, []
+    hits, minor = L.chain_hits(sorted(pats), pick, (base, {s['code']: s for s in base}, []))
+    assert [h[1] for h in hits] == ['p1', 'p2']
+    assert [s['code'] for s in hits[0][4]['removed']] == ['5']
+    assert hits[1][5][0] == first, 'השינוי השני מושווה למצב שאחרי הראשון'
+    assert len(hits[1][4]['added']) == 9 and len(hits[1][4]['removed']) == 7
+    # אותו דפוס פעמיים — שינוי אחד
+    pats[D(2026, 12, 20)] = ('p1', first)
+    assert len(L.chain_hits(sorted(pats), pick, (base, {s['code']: s for s in base}, []))[0]) == 1
+
+
+def test_od_by_stops_when_long_name_is_stale():
+    long = 'שדרות אורי צבי גרינברג/יעקב מרש-באר שבע<->ת.מרכזית/עירוניים לצפון-באר שבע-23'
+    same = [stop('1', 31.2, 34.8, 'באר שבע', 'שדרות אורי צבי גרינברג/יעקב מרש'), stop('2', 31.25, 34.79, 'באר שבע', 'ת.מרכזית/עירוניים לצפון')]
+    assert L.od_by_stops(long, same) == ['באר שבע', 'באר שבע']
+    # שם הקו לא עודכן, והנסיעות עכשיו מעיר אחרת לעיר אחרת — לפי התחנות
+    other = [stop('3', 31.3, 34.7, 'אופקים', 'מסוף אופקים'), stop('4', 31.25, 34.79, 'עומר', 'מסוף עומר')]
+    assert L.od_by_stops(long, other) == ['אופקים', 'עומר']
+    # התחנה בשם הקו היא התחנה הראשונה — שם הקו קובע (גם אם העיר בתיאור התחנה כתובה אחרת)
+    assert L.od_by_stops('מסוף-תל אביב יפו<->מסוף-רמת גן-1', [stop('5', 32, 34.7, 'תל אביב-יפו', 'מסוף'), stop('6', 32.1, 34.8, 'רמת גן', 'מסוף')]) == ['תל אביב יפו', 'רמת גן']

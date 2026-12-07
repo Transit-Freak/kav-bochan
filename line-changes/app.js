@@ -944,6 +944,8 @@
       ['old', 'new'].forEach(function (k) {
         d[k].stops = d[k].stops.map(function (s) { var raw = Array.isArray(s) ? s[1] : null, o = stopObj(s); if (!o.en && raw && en[raw]) o.en = en[raw]; return o; });
         if (!d[k].shape) d[k].shape = LC.decodePoly(d[k].shp);
+        // בלי שרטוט ב-GTFS (נסיעות בלי shape_id) — קו ישר בין התחנות, כדי שהמסלול לא ייעלם מהמפה
+        if (d[k].shape.length < 2 && d[k].stops.length > 1) { d[k].shape = d[k].stops.map(function (s) { return s.ll; }); d[k].noShp = 1; }
       });
     });
     return p;

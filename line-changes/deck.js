@@ -164,11 +164,16 @@ var LCDeck = (function () {
 
   /* התחנה הקרובה במסלול החדש לכל תחנה שמבוטלת. המרחק בקו אווירי × 1.25 (הערכה להליכה), מעוגל ל-50 מ' */
   var NEAR_MAX = 600;
-  function nearest(s, d) {
-    // אי אפשר לעלות לקו בתחנה האחרונה של המסלול החדש, ובתחנה בלי העלאת נוסעים (new.np מהבונה) — הן לא תחנה חלופית
+  // אי אפשר לעלות לקו בתחנה האחרונה של המסלול החדש, ובתחנה בלי העלאת נוסעים (new.np מהבונה) — הן לא תחנה חלופית
+  function noBoard(d) {
     var ns = d.new.stops, no = {};
     (d.new.np || []).forEach(function (c) { no[c] = 1; });
     if (ns.length) no[ns[ns.length - 1].code] = 1;
+    return no;
+  }
+  function boardOk(arr, d) { var no = noBoard(d); return arr.filter(function (x) { return !no[x.code]; }); }
+  function nearest(s, d) {
+    var ns = d.new.stops, no = noBoard(d);
     var w = d.walk && d.walk[s.code];
     if (w) {
       if (w.none) return { none: true };
@@ -353,13 +358,16 @@ var LCDeck = (function () {
     if (EN()) return window.LCDeckEN.a_span(A && nm(A), B && nm(B));
     return A && B ? 'בקטע מ' + nm(A) + ' עד ' + nm(B) : A ? 'אחרי ' + nm(A) : B ? 'לפני ' + nm(B) : '';
   }
+  /* שם הנסיעה בכותרת או בשם השקף: בכמה קווים — איפה השינוי (הנסיעה של הקו הראשון לא נכונה לאחרים) */
+  function tripOf(d, multi) { return multi ? spanTxt(d) : trip(d); }
   function mapSlide(p, d, part, nparts, others) {
     var r = d.removed.length, a = d.added.length, ar = areaOf(d, part, nparts), multi = !!(others && others.length);
     var near = (d._rem || []).some(function (s) { return s._near && !s._near.none; });
     var en = EN();
     var when = start(d) !== start(p) ? '<p class="lead">' + tx('starting', 'החל מ') + E(en ? window.LCDeckEN.a_dl(start(d)) : enWd(start(d), en) + ' ' + LC.dmy(start(d))) + '.</p>' : '';
-    var where = en ? enToward(d) : toward(d).replace(/^בנסיעה ל/, 'לכיוון ');
-    return '<div class="' + enRoot('s-map') + '"><div class="smap"></div><div class="inset"></div><div class="side">' +
+    var where = multi ? '' : en ? enToward(d) : toward(d).replace(/^בנסיעה ל/, 'לכיוון ');
+    // בכמה קווים — בלי מפת ההתמצאות: היא מראה את כל המסלול של הקו הראשון בלבד
+    return '<div class="' + enRoot('s-map') + '"><div class="smap"></div>' + (multi ? '' : '<div class="inset"></div>') + '<div class="side">' +
       (multi ? multiHead(p, d, others) : '<div class="row"><span class="badge sm num">' + E(p.line) + '</span><span style="font-size:18px;color:var(--s-sub);font-weight:700">' + E(enOp(p.op)) + '</span></div>' +
       '<h2 class="hd">' + E(trip(d)) + E(en ? (altTxt(d) ? tx('someTrips') : '') : altTxt(d)) + '</h2>') +
       (nparts > 1 ? '<p class="part">' + (en ? E((where ? where + ' · ' : '') + part.name) + ' <small style="font-weight:600;color:var(--s-sub)">· ' + tx('mapOf') + (part.i + 1) + tx('of') + nparts + '</small>'
@@ -425,8 +433,11 @@ var LCDeck = (function () {
   var NOISE_DEV = 80, NOISE_LEN = 300, STOP_NEAR = 60, PAIR_M = 250, SAME_MAX = 150;   // PAIR_M — קצוות של קטע ישן וחדש שהם אותו שינוי
   function realRuns(d, side) {
     if (!d._rr) {
-      var raw = { old: offRuns(d.old.shape, d.new.shape), 'new': offRuns(d.new.shape, d.old.shape) };
-      // חלופה חדשה / שבוטלה: הדרך של החלופה היא השינוי עצמו — כמו קודם, בלי סינון
+      // חלופה חדשה / שבוטלה: הדרך של החלופה היא השינוי עצמו — כמו קודם, בלי סינון. ובלי השוואה לפי כיוון: החלופה מושווית
+      // רק למסלול הראשי של אותו כיוון, ודרך החזור שלה (למשל בלולאה) היא לרוב הדרך של הכיוון השני של הקו — לא דרך חדשה
+      var raw = { old: offRuns(d.old.shape, d.new.shape, !!d.var), 'new': offRuns(d.new.shape, d.old.shape, !!d.var) };
+      // צד בלי שרטוט (קו ישר בין התחנות, noShp): השוואת הדרכים לא אמינה. מסלול שהוחלף כמעט כולו — כולו שינוי; אחרת — רק התחנות
+      if (d.old.noShp || d.new.noShp) raw = replaced(d) ? { old: [d.old.shape], 'new': [d.new.shape] } : { old: [], 'new': [] };
       if (d.var) d._rr = raw;
       else {
         var way = sameWay(d.old.shape, d.new.shape);
@@ -479,9 +490,9 @@ var LCDeck = (function () {
   function chgPts(d) { var o = []; realRuns(d, 'old').concat(realRuns(d, 'new')).forEach(function (r) { o = o.concat(r); }); return o; }
   function runLen(r) { var m = 0; for (var i = 1; i < r.length; i++) m += dist(r[i - 1], r[i]); return m; }
   /* קטעים במסלול a שרחוקים מ-b יותר מ-35 מ' (עם הנקודה שלפני ואחרי, כדי שהקטע יתחבר לקו) */
-  function offRuns(a, b) {
+  function offRuns(a, b, flat) {
     if (a.length < 2 || b.length < 2) return a.length > 1 && b.length < 2 ? [a] : [];
-    var lat0 = a[0][0], bxy = b.map(function (p) { return xy(p, lat0); }), axy = a.map(function (p) { return xy(p, lat0); }), way = sameWay(a, b);
+    var lat0 = a[0][0], bxy = b.map(function (p) { return xy(p, lat0); }), axy = a.map(function (p) { return xy(p, lat0); }), way = !flat && sameWay(a, b);
     var far = axy.map(function (P, i) { return (way ? distToLineDir(P, headAt(axy, i), bxy) : distToLine(P, bxy)) > 35; });
     var runs = [], cur = null;
     a.forEach(function (p, i) {
@@ -636,7 +647,7 @@ var LCDeck = (function () {
           ' באותו מקום ובאותו שם, ורק המספר שלהן השתנה.</p>';
       }
       out.push({
-        label: 'תחנות · ' + trip(d) + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
+        label: 'תחנות' + (tripOf(d, all.length > 1) ? ' · ' + tripOf(d, all.length > 1) : '') + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
         html: '<div class="s-stops"><div class="head">' + bdg + '<h2 class="hd">' +
           E(all.length > 1 ? 'אותו שינוי ב-' + all.length + ' קווים' + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : trip(d) + altTxt(d)) + (i ? ' (המשך)' : '') + '</h2></div>' +
           '<div class="cols">' +
@@ -662,7 +673,7 @@ var LCDeck = (function () {
         if (d.swaps && d.swaps.length) extra += '<p class="extra">' + X.swaps(d.swaps.length) + '</p>';
       }
       out.push({
-        label: X.label + trip(d) + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
+        label: (all.length > 1 ? X.label.replace(/ · $/, '') + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : X.label + trip(d)) + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
         html: '<div class="s-stops" dir="ltr" lang="en"><div class="head">' + bdg + '<h2 class="hd">' +
           E(all.length > 1 ? XB.d_same(all.length) + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : trip(d) + altTxt(d)) + (i ? X.cont : '') + '</h2></div>' +
           '<div class="cols">' +
@@ -770,8 +781,14 @@ var LCDeck = (function () {
       else { seg = { A: A, B: null, oldS: O.slice(i), newS: N.slice(j) }; i = O.length; j = N.length; }
       if (seg.oldS.length || seg.newS.length) segs.push(seg);
     }
+    // המסלול הוחלף כמעט כולו — משפט אחד ("מסלול חדש: מX עד Y") במקום רשימה של שינויים קטנים בין התחנות המשותפות
+    if (replaced(d)) {
+      var inO = {}, inN = {};
+      kO.forEach(function (c) { inO[c] = 1; }); kN.forEach(function (c) { inN[c] = 1; });
+      segs = [{ A: null, B: null, whole: true, oldS: O.filter(function (x, k) { return !inN[kO[k]]; }), newS: N.filter(function (x, k) { return !inO[kN[k]]; }) }];
+    }
     // חלופה שבוטלה / חדשה: רק הקטעים שבהם יש תחנות שבוטלו (או נוספו) לקו — הדרך הראשית לא משתנה
-    if (d.var) segs = segs.filter(function (g) {
+    else if (d.var) segs = segs.filter(function (g) {
       var list = d.var === 'end' ? d.removed : d.added;
       return (d.var === 'end' ? g.oldS : g.newS).some(function (x) { return list.indexOf(x.code) >= 0; });
     });
@@ -784,9 +801,31 @@ var LCDeck = (function () {
     return (d[ck] = segs);
   }
 
+  /* רוב התחנות השתנו: לכל היותר רבע מהתחנות של המסלול הקצר מבין השניים משותפות לשניהם (קו 4 בבאר שבע, 20.12.2026: 3 מ-41) */
+  function replaced(d) {
+    var O = d.old.stops, N = d.new.stops, n = Math.min(O.length, N.length), inO = {};
+    if (n < 6) return false;
+    O.forEach(function (s) { inO[s.code] = 1; });
+    return N.filter(function (s) { return inO[s.code]; }).length * 4 <= n;
+  }
+  /* משפט למסלול שהוחלף כמעט כולו: מאיפה לאיפה, לפי התחנות של כל תקופה (לא לפי שם הקו ב-GTFS, שלפעמים לא מתעדכן) */
+  function wholeText(g, d, b) {
+    var O = d.old.stops, N = d.new.stops, keep = N.length - g.newS.length;
+    g.oS = []; g.nS = [];   // בלי g.kind — מקטע של דרך (routeSeg), עם מספר במפה
+    var n0 = N.length ? b(N[0]) : '', nL = N.length ? b(N[N.length - 1]) : '', o0 = O.length ? b(O[0]) : '', oL = O.length ? b(O[O.length - 1]) : '';
+    var fq = d.freq ? (ENb() ? XB.b_freq(d.freq) : d.freq) : '';
+    var last = d.last ? (ENb() ? window.LCBoardEN.DOW[new Date(d.last + 'T12:00:00').getDay()] + ' ' + LC.dm(d.last) : LC.wd(d.last) + ' ' + LC.dm(d.last)) : '';
+    if (ENb()) return d.var ? XB.b_varWhole(d.var === 'end', d.var === 'end' ? o0 : n0, d.var === 'end' ? oL : nL, E(last), E(fq)) : XB.b_seg.whole(n0, nL, o0, oL, keep);
+    if (d.var === 'end') return 'הנסיעות במסלול האחר, מ' + o0 + ' עד ' + oL + ', מבוטלות.' + (last ? ' הנסיעה האחרונה בדרך הזו: ' + E(last) + '.' : '');
+    if (d.var) return 'חלק מהאוטובוסים ייסעו במסלול אחר לגמרי: מ' + n0 + ' עד ' + nL + '.' + (fq ? ' ' + E(fq) + '.' : '');
+    return 'המסלול משתנה כמעט לגמרי. המסלול החדש: מ' + n0 + ' עד ' + nL + (o0 ? ', במקום מ' + o0 + ' עד ' + oL : '') + '.' +
+      (keep ? ' ' + (keep === 1 ? 'רק תחנה אחת מהמסלול הקודם נשארת.' : 'רק ' + keep + ' תחנות מהמסלול הקודם נשארות.') : '');
+  }
+
   /* משפט למקטע. מחזיר HTML (שמות תחנות מודגשים); g.route = הקו נוסע בדרך אחרת */
   function segText(g, d) {
     var A = g.A, B = g.B, o = g.oldS, n = g.newS, b = function (s) { return '<b>' + Eb(q(s)) + '</b>'; };
+    if (g.whole) return wholeText(g, d, b);
     var keep = streets([A, B].filter(Boolean));
     if (d.var) return varText(g, d, keep, b);
     var oS = streets(o, streets(n).concat(keep)), nS = streets(n, streets(o).concat(keep));
@@ -815,17 +854,18 @@ var LCDeck = (function () {
       return 'הקו יסיים את הנסיעה ב' + b(n[n.length - 1]) + ' במקום ב' + b(o[o.length - 1]) + '.';
     }
     var sameRoadOld = nearLine(o, d.new.shape), sameRoadNew = nearLine(n, d.old.shape);
+    var rem = function () {
+      g.kind = 'rem'; g.names = o.map(function (x) { return skey(x.name); }).sort();
+      var nr = o.length <= 2 ? o.map(function (x) {
+        var t = nearest(x, d);
+        return !t || t.none ? 'ליד ' + E(x.name) + ' ' + noNear(d) + '.' : (o.length > 1 ? 'במקום ' + E(x.name) + ': ' : 'התחנה הקרובה: ') + '<b>' + E(t.name) + '</b>, ' + walkTxt(t) + '.';
+      }).join(' ') : '';
+      g.plain = 'הקו לא יעצור יותר ב' + (o.length === 1 ? 'תחנה ' : 'תחנות ') + names(o) + '.';
+      g.loc = locOf(o, A, B, d.old.shape); g.locN = LOCN;
+      return 'הקו לא יעצור יותר ב' + (o.length === 1 ? 'תחנה ' : 'תחנות ') + names(o) + ' (' + g.loc + ').' + (nr ? ' ' + nr : '');
+    };
     if (o.length && !n.length) {
-      if (sameRoadOld || !oS.length) {
-        g.kind = 'rem'; g.names = o.map(function (x) { return skey(x.name); }).sort();
-        var nr = o.length <= 2 ? o.map(function (x) {
-          var t = nearest(x, d);
-          return !t || t.none ? 'ליד ' + E(x.name) + ' ' + noNear(d) + '.' : (o.length > 1 ? 'במקום ' + E(x.name) + ': ' : 'התחנה הקרובה: ') + '<b>' + E(t.name) + '</b>, ' + walkTxt(t) + '.';
-        }).join(' ') : '';
-        g.plain = 'הקו לא יעצור יותר ב' + (o.length === 1 ? 'תחנה ' : 'תחנות ') + names(o) + '.';
-        g.loc = locOf(o, A, B, d.old.shape); g.locN = LOCN;
-        return 'הקו לא יעצור יותר ב' + (o.length === 1 ? 'תחנה ' : 'תחנות ') + names(o) + ' (' + g.loc + ').' + (nr ? ' ' + nr : '');
-      }
+      if (sameRoadOld || !oS.length) return rem();
       g.route = true;
       return 'אחרי ' + b(A) + ' הקו כבר לא ייסע ' + E(via(oS)) + '. הוא ייסע בדרך אחרת ויגיע ל' + b(B) + '.';
     }
@@ -841,12 +881,14 @@ var LCDeck = (function () {
     }
     // הדרך לא משתנה (לפי הבונה), רק תחנה מתחלפת בתחנה אחרת — לא "הקו ייסע דרך..."
     if (!d.geo && o.length && n.length && nearLine(o, d.new.shape) && nearLine(n, d.old.shape)) {
+      var nv = boardOk(n, d);
+      if (!nv.length) return rem();
       g.kind = 'swap'; g.names = o.concat(n).map(function (x) { return skey(x.name); }).sort();
-      if (o.length === 1 && n.length === 1) {
-        var m = Math.max(50, Math.round(dist(o[0].ll, n[0].ll) / 50) * 50);
-        return 'המסלול לא משתנה. במקום התחנה ' + b(o[0]) + ' הקו יעצור בתחנה חדשה, ' + b(n[0]) + ', כ-' + m + ' מ׳ ממנה.';
+      if (o.length === 1 && nv.length === 1) {
+        var m = Math.max(50, Math.round(dist(o[0].ll, nv[0].ll) / 50) * 50);
+        return 'המסלול לא משתנה. במקום התחנה ' + b(o[0]) + ' הקו יעצור בתחנה חדשה, ' + b(nv[0]) + ', כ-' + m + ' מ׳ ממנה.';
       }
-      return 'המסלול לא משתנה. בין ' + b(A) + ' ל' + b(B) + ' הקו יעצור בתחנות ' + names(n) + ' במקום ' + names(o) + '.';
+      return 'המסלול לא משתנה. בין ' + b(A) + ' ל' + b(B) + ' הקו יעצור בתחנות ' + names(nv) + ' במקום ' + names(o) + '.';
     }
     if (oS.length || nS.length) {
       g.route = true;
@@ -878,17 +920,18 @@ var LCDeck = (function () {
       return T.endNew(b(n[n.length - 1]), b(o[o.length - 1]));
     }
     var sameRoadOld = nearLine(o, d.new.shape), sameRoadNew = nearLine(n, d.old.shape);
+    var rem = function () {
+      g.kind = 'rem'; g.names = o.map(function (x) { return skey(x.name); }).sort();
+      var nr = o.length <= 2 ? o.map(function (x) {
+        var t = nearest(x, d);
+        return !t || t.none ? T.remNone(Eb(q(x)), noNear(d)) : T.remNear(o.length > 1, Eb(q(x)), '<b>' + Eb(nE(t.name)) + '</b>', t);
+      }).join(' ') : '';
+      g.plain = T.rem(o.length, names(o));
+      g.loc = locOf(o, A, B, d.old.shape); g.locN = LOCN;
+      return T.rem(o.length, names(o), g.loc) + (nr ? ' ' + nr : '');
+    };
     if (o.length && !n.length) {
-      if (sameRoadOld || !oS.length) {
-        g.kind = 'rem'; g.names = o.map(function (x) { return skey(x.name); }).sort();
-        var nr = o.length <= 2 ? o.map(function (x) {
-          var t = nearest(x, d);
-          return !t || t.none ? T.remNone(Eb(q(x)), noNear(d)) : T.remNear(o.length > 1, Eb(q(x)), '<b>' + Eb(nE(t.name)) + '</b>', t);
-        }).join(' ') : '';
-        g.plain = T.rem(o.length, names(o));
-        g.loc = locOf(o, A, B, d.old.shape); g.locN = LOCN;
-        return T.rem(o.length, names(o), g.loc) + (nr ? ' ' + nr : '');
-      }
+      if (sameRoadOld || !oS.length) return rem();
       g.route = true;
       return T.offRoute(b(A), E(via(oS)), b(B));
     }
@@ -903,9 +946,11 @@ var LCDeck = (function () {
       return T.newRoute(b(A), E(via(nS)), b(B));
     }
     if (!d.geo && o.length && n.length && nearLine(o, d.new.shape) && nearLine(n, d.old.shape)) {
+      var nv = boardOk(n, d);
+      if (!nv.length) return rem();
       g.kind = 'swap'; g.names = o.concat(n).map(function (x) { return skey(x.name); }).sort();
-      if (o.length === 1 && n.length === 1) return T.swap1(b(o[0]), b(n[0]), Math.max(50, Math.round(dist(o[0].ll, n[0].ll) / 50) * 50));
-      return T.swapN(b(A), b(B), names(n), names(o));
+      if (o.length === 1 && nv.length === 1) return T.swap1(b(o[0]), b(nv[0]), Math.max(50, Math.round(dist(o[0].ll, nv[0].ll) / 50) * 50));
+      return T.swapN(b(A), b(B), names(nv), names(o));
     }
     if (oS.length || nS.length) { g.route = true; return T.route(b(A), oS.length ? E(via(oS)) : '', nS.length ? E(via(nS)) : '', b(B)); }
     return T.sameSt(b(A), b(B), names(n), names(o));
@@ -1186,9 +1231,10 @@ var LCDeck = (function () {
       if (g || groups.length >= 2) (g || groups[groups.length - 1]).dirs.push(d);
       else groups.push({ c: c, dirs: [d] });
     });
+    var multi = !!(others && others.length);
     return groups.map(function (g, gi) {
       var main = g.dirs.slice().sort(function (a, b) { return (b.added.length + b.removed.length + b.moved.length) - (a.added.length + a.removed.length + a.moved.length); })[0];
-      return { id: p.id + '-one' + (gi ? '-' + gi : ''), label: (pre || '') + (groups.length > 1 ? 'עמוד ' + (gi + 1) + ' · ' + trip(main) : 'עמוד אחד'),
+      return { id: p.id + '-one' + (gi ? '-' + gi : ''), label: (pre || '') + (groups.length > 1 ? 'עמוד ' + (gi + 1) + (tripOf(main, multi) ? ' · ' + tripOf(main, multi) : '') : 'עמוד אחד'),
         html: oneHtml(p, g.dirs, main, gi, groups.length, feed, others), map: { d: main, remS: allStops(g.dirs, '_rem'), addS: allStops(g.dirs, '_add'), show: null, one: true } };
     });
   }
@@ -1207,7 +1253,7 @@ var LCDeck = (function () {
         : '<div class="ohead"><span class="badge num">' + E(p.line) + '</span><div class="t"><h1 class="hd">' + T.chg + '</h1>' +
         '<p class="sub">' + E(enOd(p.od) || enN((p.od || [])[0])) + ' · ' + E(enOp(p.op)) + '</p></div></div>') +
       '<p class="owhen"><b>' + E(X.d_when(p.past, s0)) + '</b> · ' + E(X.a_heb(s0)) + E(firstTrip) + '</p>' +
-      (ng > 1 ? '<p class="part">' + E(X.d_part(gi + 1, ng)) + ' · ' + E(trip(main)) + '</p>' : '') +
+      (ng > 1 ? '<p class="part">' + E(X.d_part(gi + 1, ng)) + (tripOf(main, multi) ? ' · ' + E(tripOf(main, multi)) : '') + '</p>' : '') +
       '<div class="owhat"><h3 class="hd">' + T.what + '</h3><ul>' + items.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></div>' +
       legendHtml(main) +
       '<div class="ocontact">' + ops.filter(function (o) { return phoneOf(o); }).slice(0, 3).map(function (o) { return '<span>' + E(enOp(o)) + ' <b class="ltr">' + E(phoneOf(o)) + '</b></span>'; }).join('') +
@@ -1232,7 +1278,7 @@ var LCDeck = (function () {
         : '<div class="ohead"><span class="badge num">' + E(p.line) + '</span><div class="t"><h1 class="hd">שינוי</h1>' +
         '<p class="sub">' + E(LC.od(p.od)) + ' · ' + E(p.op) + '</p></div></div>') +
       '<p class="owhen"><b>' + (p.past ? 'מ' : 'החל מ') + E(LC.wd(s0) + ' ' + LC.dmy(s0)) + '</b> · ' + E(hebDate(s0)) + E(firstTrip) + '</p>' +
-      (ng > 1 ? '<p class="part">עמוד ' + (gi + 1) + ' מתוך ' + ng + ' · ' + E(trip(main)) + '</p>' : '') +
+      (ng > 1 ? '<p class="part">עמוד ' + (gi + 1) + ' מתוך ' + ng + (tripOf(main, multi) ? ' · ' + E(tripOf(main, multi)) : '') + '</p>' : '') +
       '<div class="owhat"><h3 class="hd">מה משתנה?</h3><ul>' + items.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul></div>' +
       legendHtml(main) +
       '<div class="ocontact">' + ops.filter(function (o) { return phoneOf(o); }).slice(0, 3).map(function (o) { return '<span>' + E(o) + ' <b class="ltr">' + E(phoneOf(o)) + '</b></span>'; }).join('') +
@@ -1250,7 +1296,8 @@ var LCDeck = (function () {
       var remS = d._rem, addS = d._add;
       var parts = D.splitParts(remS, addS);
       parts.forEach(function (pt, k) {
-        out.push({ id: p.id + '-m' + di + (k ? '-' + k : ''), label: pre + 'מפה · ' + trip(d) + (parts.length > 1 ? ' (' + pt.name + ')' : ''),
+        var t = tripOf(d, !!(others && others.length));
+        out.push({ id: p.id + '-m' + di + (k ? '-' + k : ''), label: pre + 'מפה' + (t ? ' · ' + t : '') + (parts.length > 1 ? ' (' + pt.name + ')' : ''),
           html: mapSlide(p, d, pt, parts.length, others), map: { d: d, remS: remS, addS: addS, show: pt.show } });
       });
       if (!small(d) || parts.length > 1) stopsSlides(p, d, remS, addS, others).forEach(function (s, k) {
@@ -2715,7 +2762,7 @@ var LCDeck = (function () {
 
   // לקבצים האחרים של המצגת (deck-sign.js, deck-board.js, deck-maps.js)
   D.E = E; D.phoneOf = phoneOf; D.siteOf = siteOf; D.MOT = MOT; D.MOTW = MOTW; D.hebDate = hebDate; D.start = start; D.dist = dist; D.trip = trip; D.endName = endName;
-      D.noNear = noNear; D.walkTxt = walkTxt; D.cover = cover; D.rerouted = rerouted; D.extOf = extOf; D.divergeAt = divergeAt;
+      D.tripOf = tripOf; D.noNear = noNear; D.walkTxt = walkTxt; D.cover = cover; D.rerouted = rerouted; D.extOf = extOf; D.divergeAt = divergeAt;
       D.realRuns = realRuns; D.chgPts = chgPts; D.small = small; D.allGreen = allGreen; D.legendHtml = legendHtml; D.segNum = segNum;
       D.totLine = totLine; D.closing = closing; D.streetOf = streetOf; D.andList = andList; D.segments = segments; D.whatChanges = whatChanges;
       D.plain = plain; D.uniqDirs = uniqDirs; D.changeCenter = changeCenter; D.allStops = allStops; D.onePages = onePages; D.fullSlides = fullSlides;
