@@ -604,14 +604,25 @@
     } catch (e) { /* ignore */ }
   }
 
+  var GREET_EN = {
+    rosh: "Shana Tova — a sweet new year from HaKav HaBochen", sukkot: "Happy Sukkot", hanukkah: "Happy Hanukkah", tubishvat: "Happy Tu BiShvat",
+    purim: "Happy Purim", pesach: "Happy Passover", atzmaut: "Happy Independence Day", lagbaomer: "Happy Lag BaOmer", shavuot: "Happy Shavuot",
+    yerushalayim: "Happy Jerusalem Day", gedaliah: "An easy fast — Fast of Gedaliah", kippur: "G'mar chatima tova", tevet10: "An easy fast — Tenth of Tevet",
+    esther: "An easy fast — Fast of Esther", shoah: "Holocaust Remembrance Day — Yizkor",
+    zikaron: "Memorial Day for Israel's fallen soldiers and victims of terror — Yizkor", tammuz17: "An easy fast — 17th of Tammuz", av9: "An easy fast — Tisha B'Av"
+  };
   function pill() {
     var key = "kb-hag-" + active.id + "-" + gy;
     try { if (!preview && localStorage.getItem(key)) return; } catch (e) { /* ignore */ }
-    var greet = H.greet;
-    if (alsoQuiet && N[alsoQuiet.id]) greet = N[alsoQuiet.id].greet + " · " + greet;   // "צום קל — תענית אסתר · פורים שמח"
+    // בדף באנגלית (המצגת לשינוי בקו, "עברית | English") — הברכה באנגלית
+    var en = !!((window.LCUI && window.LCUI.en) || document.documentElement.lang === "en");
+    var gr = function (id) { return en && GREET_EN[id] || N[id].greet; };
+    var greet = gr(active.id);
+    if (alsoQuiet && N[alsoQuiet.id]) greet = gr(alsoQuiet.id) + " · " + greet;   // "צום קל — תענית אסתר · פורים שמח"
     var p = el("div", { id: "hag-pill", role: "status" }, "<span>" + H.ico + "</span><span>" + greet + "</span>");
     if (H.quiet) p.className = "quiet";
-    var x = el("button", { type: "button", "aria-label": "סגירה" }, "×");
+    if (en) { p.dir = "ltr"; p.style.direction = "ltr"; p.style.padding = "6px 10px 6px 14px"; }
+    var x = el("button", { type: "button", "aria-label": en ? "Close" : "סגירה" }, "×");
     x.addEventListener("click", function () { p.remove(); try { localStorage.setItem(key, "1"); } catch (e) { /* ignore */ } });
     p.appendChild(x);
     document.body.appendChild(p);
