@@ -22,7 +22,7 @@ const NOW = '2026-11-22T10:00:00+02:00';
 const WAIT = 15000;
 
 // מה שמצפים לו בנתונים הקבועים (make_fixtures.py). אחרי בנייה מחדש של הנתונים — לעדכן כאן
-const LINE = { rd: '13146-1-0', back: '13146-2-0', num: '146', op: 'סופרבוס', mkt: '13146-0-1', to: 'קניון איילון-בני ברק',
+const LINE = { rd: '13146-1-0', back: '13146-2-0', num: '146', op: 'סופרבוס', mkt: '13146-1-0', to: 'קניון איילון-בני ברק',
   last: '10.11.2026', lastKind: 'שינוי מסלול', added: "שד' ירושלים/הלהב (36356)", prev: '05.07.2026', firstTime: '05:30', month: '03.2026' };
 const OTHER = { rd: '15145-1-0', num: '145', q: '145 סופרבוס' };
 const STOP = { code: '36356', name: "שד' ירושלים/הלהב", type: 'תחנה רגילה', row: '3 קווים התחילו לעצור בתחנה: 172, 146, 141' };
@@ -127,7 +127,7 @@ async function main() {
     same(got, want, 'החלופות בקבוצה של קו ' + LINE.num);
     const row = clean(await $('.llist a.lrow[href="#' + LINE.rd + '"]').innerText());
     ok(row.includes(LINE.op) && row.includes('מק״ט ' + LINE.mkt), 'בשורת החלופה חסרים המפעיל או המק״ט: ' + row);
-    ok(/\d+ שינויים/.test(row), 'בשורת החלופה חסר מספר השינויים: ' + row);
+    ok(/\d+ גרסאות מתועדות/.test(row), 'בשורת החלופה חסר מספר הגרסאות: ' + row);
     ok(await $('.llist .lrow .k', { hasText: 'חלופה בוטלה' }).count() > 0, 'אין תג "חלופה בוטלה" לחלופות הישנות של הקו');
     // שתי מילים: מספר ומפעיל
     await $('input.search').fill(OTHER.q);

@@ -111,6 +111,8 @@ const kTip = (k) => (KINDS[k] || {}).tip;
 // הגדרת המשתמש: "שינוי מספר הרכבים" = רק תגבור (שני רכבים באותה דקה
 // שהשתנו). כל שאר שינויי הכמות/שעות — תחת שינוי לו"ז.
 function evKind(v) {
+  // חלופה שחזרה לפיד אחרי ביטול או אחרי שנים בלי תיעוד (tools/linehistory.py, ret)
+  if (v.k === "new" && v.ret) return "returned";
   if (v.k === "freq" && !/תגבור/.test(v.note || "")) return "sched";
   return v.k;
 }
@@ -422,7 +424,7 @@ function materializeLf(lf) {
     for (let i = 0; i < real.length; i++) {
       if (real[i].k !== "removed") continue;
       const nx = real[i + 1];
-      if (!nx || nx.k === "removed") continue;
+      if (!nx || nx.k === "removed" || nx.ret) continue;
       const days = gapDays(real[i].d, nx.d);
       const span = days >= 60 ? Math.round(days / 30.44) + " חודשים" : days + " ימים";
       evs.push({ d: nx.d, k: "returned", syn: true, stops: [], shp: "", src: nx.src,
