@@ -188,9 +188,9 @@
   $('rno').addEventListener('click', function () { $('rconfirm').hidden = true; $('reset').focus(); });
   $('ryes').addEventListener('click', function () {
     $('rconfirm').hidden = true;
-    try { if (edSig) localStorage.removeItem('lc-ed2:' + edSig); localStorage.removeItem('lc-kind'); } catch (e) {}
+    try { if (edSig) localStorage.removeItem('lc-ed2:' + edSig); localStorage.removeItem('lc-kind'); localStorage.removeItem('lc-when'); } catch (e) {}
     try { sessionStorage.removeItem('lc-picks'); } catch (e) {}
-    picks = []; picksBy = { chg: [], tt: [] }; cur = null; pkOpen = false; placeSel = null; q = ''; $('q').value = ''; kindF = 'all';
+    picks = []; picksBy = { chg: [], tt: [] }; cur = null; pkOpen = false; placeSel = null; q = ''; $('q').value = ''; kindF = 'all'; whenF = 'all';
     mode = 'chg'; modeUi();
     edSig = ''; edits = normEdits(null); editMode = false; document.body.classList.remove('editing');
     clearImgs();
@@ -227,29 +227,42 @@
   /* לו״ז מיוחד לחג — רק כשאין לקו שינוי אחר */
   function upNext(l) { var u = l.up.filter(function (c) { return c.kind !== 'holiday'; }); return upNextOf(u.length ? u : l.up); }
   /* ---------- סינון לפי סוג השינוי — בכל שלב 1: רשימה, חיפוש, מקום, "כל הקווים", קבוצות ---------- */
-  var KF = [['all', 'הכול'], ['route', 'שינוי מסלול'], ['new', 'קו חדש'], ['ended', 'קו מבוטל'], ['timetable', 'שינוי בלו״ז'], ['holiday', 'לו״ז לחג'], ['past', 'כבר התחילו']];
-  var KF_URL = { route: 'route', 'new': 'new', ended: 'ended', timetable: 'tt', holiday: 'hol', past: 'past' };
-  var KF_ALL = { route: 'הקווים עם שינוי מסלול', 'new': 'הקווים החדשים', ended: 'הקווים שמבוטלים', timetable: 'הקווים עם שינוי בלו״ז', holiday: 'הקווים עם לו״ז מיוחד לחג', past: 'הקווים עם שינוי שכבר התחיל' };
+  /* חלופה חדשה (var=new — נסיעות בדרך חדשה בקו שכבר קיים) — סוג משלה, לא "שינוי מסלול" ולא "קו חדש" */
+  var KF = [['all', 'הכול'], ['route', 'שינוי מסלול'], ['varnew', 'חלופה חדשה'], ['new', 'קו חדש'], ['ended', 'קו מבוטל'], ['timetable', 'שינוי בלו״ז'], ['holiday', 'לו״ז לחג']];
+  var KF_URL = { route: 'route', varnew: 'var', 'new': 'new', ended: 'ended', timetable: 'tt', holiday: 'hol' };
+  var KF_ALL = { route: 'הקווים עם שינוי מסלול', varnew: 'הקווים עם חלופה חדשה', 'new': 'הקווים החדשים', ended: 'הקווים שמבוטלים', timetable: 'הקווים עם שינוי בלו״ז', holiday: 'הקווים עם לו״ז מיוחד לחג' };
+  /* מתי: הכול · ייכנסו בקרוב (עוד לא התחילו) · כבר נכנסו (התחילו בשבועיים האחרונים) — בנוסף לסוג השינוי. ?w=soon|in (k=past הישן — כבר נכנסו) */
+  var WF = [['all', 'הכול'], ['soon', 'ייכנסו בקרוב'], ['in', 'כבר נכנסו']];
+  var kfUrl = new URLSearchParams(location.search).get('k');
   var kindF = (function () {
-    var k = new URLSearchParams(location.search).get('k'), v = null;
-    Object.keys(KF_URL).forEach(function (x) { if (KF_URL[x] === k) v = x; });
-    if (!v) try { v = localStorage.getItem('lc-kind'); } catch (e) {}
+    var v = null;
+    Object.keys(KF_URL).forEach(function (x) { if (KF_URL[x] === kfUrl) v = x; });
+    if (!v && kfUrl !== 'past') try { v = localStorage.getItem('lc-kind'); } catch (e) {}
     return KF_URL[v] ? v : 'all';
   })();
-  function kindOf(c) { return c.kind || 'route'; }
+  var whenF = (function () {
+    var w = new URLSearchParams(location.search).get('w') || (kfUrl === 'past' ? 'in' : null);
+    if (!w) try { w = localStorage.getItem('lc-when'); } catch (e) {}
+    return w === 'soon' || w === 'in' ? w : 'all';
+  })();
+  function kindOf(c) { return c.kind || (c.var === 'new' ? 'varnew' : 'route'); }
+  function whenOk(c) { return whenF === 'all' || (whenF === 'in') === begun(c); }
+  /* השינויים מהשבועיים האחרונים שזוהו רק בארכיון ("הקו בזמן") — כבר נכנסו */
+  function pastOk(l) { return whenF !== 'soon' && recentPast(l).length > 0; }
   function kindsOf(l) {
     var o = {};
-    l.up.forEach(function (c) { o[kindOf(c)] = 1; if (begun(c)) o.past = 1; });
-    if (recentPast(l).length) o.route = o.past = 1;
+    l.up.forEach(function (c) { if (whenOk(c)) o[kindOf(c)] = 1; });
+    if (pastOk(l)) o.route = 1;
     return o;
   }
-  function matchK(l) { return kindF === 'all' ? hasCh(l) : !!kindsOf(l)[kindF]; }
-  /* השינוי שמוצג לקו (בתגית, ובבחירה): לפי הסינון */
+  function matchK(l) { return kindF === 'all' ? l.up.some(whenOk) || pastOk(l) : !!kindsOf(l)[kindF]; }
+  /* השינוי שמוצג לקו (בתגית, ובבחירה): לפי הסינון. "כבר נכנסו" — האחרון שהתחיל */
   function upK(l) {
-    if (kindF === 'all') return upNext(l);
-    if (kindF === 'past') { var b = l.up.filter(begun).sort(function (x, y) { return (x.formal || x.eff) < (y.formal || y.eff) ? 1 : -1; }); return b[0] || null; }
-    var u = l.up.filter(function (c) { return kindOf(c) === kindF; });
-    return u.length ? upNextOf(u) : null;
+    var u = l.up.filter(function (c) { return whenOk(c) && (kindF === 'all' || kindOf(c) === kindF); });
+    if (!u.length) return null;
+    if (whenF === 'in') return u.sort(function (x, y) { return (x.formal || x.eff) < (y.formal || y.eff) ? 1 : -1; })[0];
+    if (kindF === 'all') { var nh = u.filter(function (c) { return c.kind !== 'holiday'; }); return upNextOf(nh.length ? nh : u); }
+    return upNextOf(u);
   }
   /* הכתובת לפי המסך: שלב 3 — c=<הקווים>, שלב 2 — l=<מק"ט>, שלב 1 — רק הסינון. הבחירות נשמרות גם ב-sessionStorage */
   function setUrl(how) {
@@ -259,6 +272,7 @@
     if (no.length) sp.push('s=' + no.map(function (p) { return shortId(p.id); }).join(','));
     if (step === 2 && cur) sp.push('l=' + cur.makat);
     if (kindF !== 'all' && mode !== 'tt') sp.push('k=' + KF_URL[kindF]);
+    if (whenF !== 'all' && mode !== 'tt') sp.push('w=' + whenF);
     if (mode === 'tt') sp.unshift('m=tt');
     var url = sp.length ? '?' + sp.join('&') : location.pathname;
     var st = { s: step, l: cur && cur.makat, op: cur && cur.op }, w = function () { try { history[how === 'push' ? 'pushState' : 'replaceState'](st, '', url); } catch (e) {} };
@@ -322,12 +336,13 @@
   }
   /* כפתורי הסינון, עם מספר הקווים מכל סוג בתצוגה הנוכחית (החיפוש או המקום) */
   function drawKfil(ls) {
-    var kc = { all: 0 };
-    ls.forEach(function (l) { if (!hasCh(l)) return; kc.all++; var o = kindsOf(l); Object.keys(o).forEach(function (k) { kc[k] = (kc[k] || 0) + 1; }); });
-    $('kfil').innerHTML = KF.map(function (k) {
-      var n = kc[k[0]] || 0;
-      return '<button type="button" data-kf="' + k[0] + '" aria-pressed="' + (kindF === k[0]) + '"' + (!n && kindF !== k[0] ? ' disabled' : '') + '>' + k[1] + ' <span>' + n + '</span></button>';
-    }).join('');
+    var kc = { all: 0 }, wc = {}, w0 = whenF;
+    ls.forEach(function (l) { var o = kindsOf(l), ks = Object.keys(o); if (!ks.length) return; kc.all++; ks.forEach(function (k) { kc[k] = (kc[k] || 0) + 1; }); });
+    WF.forEach(function (w) { whenF = w[0]; wc[w[0]] = ls.filter(matchK).length; });
+    whenF = w0;
+    var btn = function (at, k, on, n) { return '<button type="button" ' + at + '="' + k[0] + '" aria-pressed="' + on + '"' + (!n && !on ? ' disabled' : '') + '>' + k[1] + ' <span>' + n + '</span></button>'; };
+    $('wfil').innerHTML = WF.map(function (w) { return btn('data-wf', w, whenF === w[0], wc[w[0]] || 0); }).join('');
+    $('kfil').innerHTML = KF.map(function (k) { return btn('data-kf', k, kindF === k[0], kc[k[0]] || 0); }).join('');
   }
   /* התגית בתוצאות: לכל סוג שינוי — מילים משלו */
   function tagOf(c) {
@@ -423,6 +438,18 @@
       return sa - sb || b.lines.length - a.lines.length;
     };
   }
+  /* קווים עם בדיוק אותו שינוי (sig מהבונה: אותן תחנות, אותו יום — גם שינוי בדרך) — שורה אחת, ובחירה בה מכינה מצגת אחת לכולם
+     (רק שינויי מסלול) */
+  function groupRows(ls) {
+    var bySig = {}, done = {}, out = [];
+    ls.forEach(function (l) { var c = upK(l); if (c && c.sig && !c.kind) (bySig[c.sig] = bySig[c.sig] || []).push(l); });
+    ls.forEach(function (l) {
+      var c = upK(l), g = c && c.sig && !c.kind && bySig[c.sig];
+      if (g && g.length > 1) { if (!done[c.sig]) { done[c.sig] = 1; out.push(groupRow(c.sig, g)); } }
+      else out.push(lineRow(l));
+    });
+    return out;
+  }
   var lastGroups = {};
   function drawResults() {
     if (mode === 'tt') return drawResultsTT();
@@ -438,33 +465,25 @@
         '</b>' + starBtn() + ' · ' + E(what) + ' (מתוך ' + all.length + ' שעוצרים כאן)' +
         (rows.length > 1 ? ' <button type="button" class="btn sm" id="plall">+ כל ' + rows.length + ' ' + (kindF === 'all' ? 'הקווים למצגת אחת' : KF_ALL[kindF]) + '</button>' : '');
       PLROWS = rows;
-      $('results').innerHTML = rows.length ? rows.map(lineRow).join('') : '<div class="none">' + (kindF === 'all' ? 'אין שינויים קרובים בקווים שעוצרים כאן.' : 'אין כאן ' + E(KF_ALL[kindF].replace(/^הקווים/, 'קווים')) + '. אפשר לבחור "הכול".') + '</div>';
+      $('results').innerHTML = rows.length ? groupRows(rows).join('') : '<div class="none">' + (kindF === 'all' ? 'אין שינויים קרובים בקווים שעוצרים כאן.' : 'אין כאן ' + E(KF_ALL[kindF].replace(/^הקווים/, 'קווים')) + '. אפשר לבחור "הכול".') + '</div>';
       $('results').scrollTop = 0;
       return;
     }
     if (!nq) {
       var up = LINES.filter(hasCh);
       drawKfil(up);
-      up = up.filter(function (l) { return kindF === 'past' ? matchK(l) : upK(l); });
+      up = up.filter(function (l) { return matchK(l) && (upK(l) || whenF === 'in'); });
       // קודם מה שעוד לא התחיל (הקרוב ראשון), ואחריו מה שכבר התחיל (האחרון ראשון)
       up.sort(function (a, b) {
         var x = whenOf(a), y = whenOf(b), px = x <= idx.gen, py = y <= idx.gen;
         if (px !== py) return px ? 1 : -1;
         return x === y ? 0 : (x < y) === !px ? -1 : 1;
       });
-      $('reshead').textContent = kindF === 'all' ? 'קווים שמשתנים בשבועיים הקרובים או השתנו בשבועיים האחרונים'
-        : kindF === 'past' ? 'קווים שהשתנו בשבועיים האחרונים (' + up.length + ')'
-        : KF_ALL[kindF].replace(/^הקווים/, 'קווים') + ' — בשבועיים הקרובים או בשבועיים האחרונים (' + up.length + ')';
-      // קווים עם בדיוק אותו שינוי (אותן תחנות, אותו יום) — קבוצה אחת, ובחירה בה מכינה מצגת אחת לכולם (רק שינויי מסלול)
-      var bySig = {};
-      up.forEach(function (l) { var c = upK(l); if (c && c.sig && !c.kind) (bySig[c.sig] = bySig[c.sig] || []).push(l); });
-      var done = {}, rowsH = [];
-      up.forEach(function (l) {
-        var c = upK(l), g = c && c.sig && !c.kind && bySig[c.sig];
-        if (g && g.length > 1) { if (!done[c.sig]) { done[c.sig] = 1; rowsH.push(groupRow(c.sig, g)); } }
-        else rowsH.push(lineRow(l));
-      });
-      $('results').innerHTML = rowsH.slice(0, 80).join('');
+      var span = whenF === 'soon' ? 'בשבועיים הקרובים' : whenF === 'in' ? 'בשבועיים האחרונים' : 'בשבועיים הקרובים או בשבועיים האחרונים';
+      $('reshead').textContent = kindF === 'all' ? (whenF === 'soon' ? 'קווים שמשתנים בשבועיים הקרובים (' + up.length + ')'
+        : whenF === 'in' ? 'קווים שהשתנו בשבועיים האחרונים (' + up.length + ')' : 'קווים שמשתנים בשבועיים הקרובים או השתנו בשבועיים האחרונים')
+        : KF_ALL[kindF].replace(/^הקווים/, 'קווים') + ' — ' + span + ' (' + up.length + ')';
+      $('results').innerHTML = groupRows(up).slice(0, 80).join('');
       return;
     }
     var digits = /^\d+$/.test(nq), words = nq.split(' ');
@@ -476,7 +495,7 @@
         words.some(function (w) { return !/^\d+$/.test(w) ? hay.indexOf(w) >= 0 || l.cities.some(function (c) { return LC.norm(c).indexOf(w) >= 0; }) : l.line.indexOf(w) === 0; });
     });
     drawKfil(lines);
-    if (kindF !== 'all') lines = lines.filter(matchK);
+    if (kindF !== 'all' || whenF !== 'all') lines = lines.filter(matchK);
     lines.sort(function (a, b) { var ea = a.line === nq ? 0 : 1, eb = b.line === nq ? 0 : 1; return ea - eb || lineSort(a, b); });
     var groups = [];
     if (lines.length) groups.push(['קווים', lines.slice(0, digits ? 80 : 6).map(lineRow).join(''), lines.length]);
@@ -509,7 +528,7 @@
     document.body.setAttribute('data-mode', mode);
     $('qhead').textContent = tt ? 'איזה קווים?' : 'איזה קו?';
     $('qhint').textContent = tt ? 'מספר קו, רחוב, שכונה, עיר או חברה. ברחוב או בשכונה — כל הקווים שעוצרים שם.' : 'מספר קו, רחוב, שכונה, עיר או חברה.';
-    $('chiprow').style.display = tt ? 'none' : ''; $('kfil').style.display = tt ? 'none' : '';
+    $('chiprow').style.display = tt ? 'none' : ''; $('kfil').style.display = tt ? 'none' : ''; $('wfil').style.display = tt ? 'none' : '';
     $('q').placeholder = tt ? 'למשל 494, גני איילון, אופקים ירושלים' : 'למשל 988, הרצל, קרית חב"ד';
   }
   $('modes').addEventListener('click', function (ev) {
@@ -752,6 +771,12 @@
     try { localStorage.setItem('lc-kind', kindF); } catch (e) {}
     setUrl('replace'); drawResults();
   });
+  $('wfil').addEventListener('click', function (ev) {
+    var wf = ev.target.closest('[data-wf]'); if (!wf || wf.disabled) return;
+    whenF = wf.getAttribute('data-wf');
+    try { localStorage.setItem('lc-when', whenF); } catch (e) {}
+    setUrl('replace'); drawResults();
+  });
   /* כל הקווים שמשתנים במקום (עיר, רחוב או שכונה) — מצגת אחת; בשלב 3 אפשר להוציא קו עם × */
   var PLROWS = [];
   /* התאריך של השינוי שמוצג לקו: מהרשימה, או (שינוי שהיה רק בארכיון) מ"הקו בזמן" */
@@ -764,7 +789,7 @@
   function pickKey(l) {
     var u = upK(l);
     if (u) return u.id;
-    if (kindF !== 'all' && kindF !== 'route' && kindF !== 'past') return null;
+    if ((kindF !== 'all' && kindF !== 'route') || whenF === 'soon') return null;
     var g = clusterPast(recentPast(l))[0];
     return g ? 'p-' + l.makat + '-' + g.d : null;
   }
@@ -794,7 +819,8 @@
   function drawChanges() {
     var l = cur;
     $('linehead').innerHTML = '<span class="badge">' + E(l.line) + '</span><div class="t"><b>' + E(enN(l.from)) + ' ↔ ' + E(enN(l.to)) + '</b><span>' + E(enOp(l.op)) + '</span></div>';
-    var KO = { route: 0, 'new': 1, ended: 1, timetable: 2, holiday: 3 }, many = Object.keys(kindsOf(l)).filter(function (k) { return k !== 'past'; }).length > 1;
+    var ks = {}; l.up.forEach(function (c) { ks[kindOf(c)] = 1; }); if (recentPast(l).length) ks.route = 1;
+    var KO = { route: 0, varnew: 0, 'new': 1, ended: 1, timetable: 2, holiday: 3 }, many = Object.keys(ks).length > 1;
     var up = l.up.slice().sort(function (a, b) { return KO[kindOf(a)] - KO[kindOf(b)] || ((a.formal || a.eff) < (b.formal || b.eff) ? -1 : 1); });
     var html = up.map(function (c) {
       var t = c.tot || {}, sm = (c.dev || 0) < 1000 && (t.add || 0) + (t.rem || 0) + (t.mv || 0) <= 3;
@@ -918,6 +944,8 @@
       ['old', 'new'].forEach(function (k) {
         d[k].stops = d[k].stops.map(function (s) { var raw = Array.isArray(s) ? s[1] : null, o = stopObj(s); if (!o.en && raw && en[raw]) o.en = en[raw]; return o; });
         if (!d[k].shape) d[k].shape = LC.decodePoly(d[k].shp);
+        // בלי שרטוט ב-GTFS (נסיעות בלי shape_id) — קו ישר בין התחנות, כדי שהמסלול לא ייעלם מהמפה
+        if (d[k].shape.length < 2 && d[k].stops.length > 1) { d[k].shape = d[k].stops.map(function (s) { return s.ll; }); d[k].noShp = 1; }
       });
     });
     return p;
@@ -1412,7 +1440,7 @@
   A.getImg = getImg; A.putImg = P_images.putImg;
 
   /* "הלוחות שלי" — מה שהחשבון צריך מכאן: השינויים הקרובים בקווים של לוח (לפי הכתובת שלו), שמות הערים, ועיר מראש בשלב 1 */
-  var KF_TXT = { route: 'שינוי מסלול', 'new': 'קו חדש', ended: 'קו מבוטל', timetable: 'שינוי בלו״ז', holiday: 'לו״ז לחג' };
+  var KF_TXT = { route: 'שינוי מסלול', varnew: 'חלופה חדשה', 'new': 'קו חדש', ended: 'קו מבוטל', timetable: 'שינוי בלו״ז', holiday: 'לו״ז לחג' };
   A.boardNews = function (qs) {
     if (!LINES.length) return null;
     var ids = (new URLSearchParams(qs || '').get('c') || '').split(',').filter(Boolean), mks = {}, own = {}, out = [];

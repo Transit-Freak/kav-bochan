@@ -304,7 +304,13 @@ class Feed:
         self.trip_pat = {}
         self.trip_dep = {}   # נסיעה → שעת היציאה מהתחנה הראשונה (דקות מחצות; אחרי חצות — 1440 ומעלה)
         self.trip_end = {}   # נסיעה → השעה בתחנה האחרונה (למשך הנסיעה בלו"ז העדכני)
+        # רצף → התחנות שבהן אין העלאת נוסעים (pickup_type=1) בכל הנסיעות שלו — לא מוצעות כתחנה חלופית
+        self.pat_np = {}
         partial = defaultdict(list)
+
+        def note_np(pid, buf):
+            np = frozenset(x[1] for x in buf if x[3] == b'1')
+            self.pat_np[pid] = np if pid not in self.pat_np else self.pat_np[pid] & np
         st = {'rest': b'', 'hdr': None, 'cur': None, 'buf': []}
 
         def close():
@@ -323,6 +329,7 @@ class Feed:
                     pid = pats[p] = len(self.pat_list)
                     self.pat_list.append(p)
                 self.trip_pat[tid] = pid
+                note_np(pid, buf)
                 self.trip_dep[tid] = hm(buf[0][2])
                 self.trip_end[tid] = hm(buf[-1][2])
                 # שומרים גם את הרשימה הגולמית לנסיעה שאולי תופיע שוב (נדיר) — רק כמזהה
@@ -336,7 +343,8 @@ class Feed:
             for ln in lines:
                 if hdr is None:
                     cols = ln.decode('utf-8-sig').strip().split(',')
-                    hdr = st['hdr'] = (cols.index('trip_id'), cols.index('stop_id'), cols.index('stop_sequence'), cols.index('departure_time'))
+                    hdr = st['hdr'] = (cols.index('trip_id'), cols.index('stop_id'), cols.index('stop_sequence'), cols.index('departure_time'),
+                                       cols.index('pickup_type') if 'pickup_type' in cols else -1)
                     continue
                 f = ln.rstrip(b'\r').split(b',')
                 t = f[hdr[0]]
@@ -348,7 +356,7 @@ class Feed:
                     st['cur'] = t
                 elif st['cur'] is None:
                     continue
-                st['buf'].append((int(f[hdr[2]]), f[hdr[1]].decode(), f[hdr[3]]))
+                st['buf'].append((int(f[hdr[2]]), f[hdr[1]].decode(), f[hdr[3]], f[hdr[4]].strip() if 0 <= hdr[4] < len(f) else b''))
 
         gtfs_zip.stream_member(self.url, self.members, 'stop_times.txt', cb)
         if st['rest'].strip():
@@ -364,6 +372,7 @@ class Feed:
                 pid = pats[p] = len(self.pat_list)
                 self.pat_list.append(p)
             self.trip_pat[tid] = pid
+            note_np(pid, buf)
         print(f'  {len(self.trip_pat)} נסיעות עם תחנות · {len(self.pat_list)} רצפים שונים', flush=True)
 
     def load_shapes(self, ids):
@@ -786,6 +795,40 @@ def od_of(long):
     return (parts + ['', ''])[:2]
 
 
+def chain_hits(firsts, pick, base):
+    """כמה שינויים באותו כיוון-חלופה בתוך התקופה (למשל קו 4 בבאר שבע, 52004-2-3: תחנה אחת מבוטלת ב-7.12, ומסלול אחר
+    לגמרי ב-20.12): כל שינוי מושווה למצב שלפניו — הראשון ל-base (השבוע שעבר), והבא אחריו לדפוס של השינוי הקודם.
+    pick(D) → (דפוס, תחנות, {מק"ט: תחנה}, שרטוט) או None. מחזיר ([(D, דפוס, תחנות, שרטוט, res, המצב שלפני)], minor)"""
+    hits, last_minor, prev = [], None, base
+    for D in firsts:
+        got = pick(D)
+        if got is None or (hits and got[0] == hits[-1][1]):
+            continue
+        nm, n_codes, n_stops, n_shape = got
+        res, minor = compare(prev[0], n_codes, prev[1], n_stops, prev[2], n_shape)
+        if res['added'] or res['removed'] or res['moved'] or res['geo']:
+            hits.append((D, nm, n_codes, n_shape, res, prev))
+            prev = (n_codes, n_stops, n_shape)
+        elif not hits:
+            last_minor = minor
+    return hits, last_minor
+
+
+def od_by_stops(long, codes):
+    """מוצא ויעד של התקופה: לפי route_long_name, אבל צד שבו התחנה בשם הקו היא לא התחנה הראשונה (או האחרונה) של
+    הנסיעות בתקופה — שם הקו לא עודכן (קו 4 בבאר שבע מ-20.12.2026) — העיר לפי התחנה עצמה"""
+    od = list(od_of(long))
+    ends = []
+    for side in (long or '').split('<->')[:2]:
+        side = re.sub(r'(-\d+[א-ת]?#?\s*)+$', '', side).strip()
+        ends.append(side.rsplit('-', 1)[0].strip() if '-' in side else side)
+    for i, st in ((0, codes[0] if codes else None), (1, codes[-1] if codes else None)):
+        if st and i < len(ends) and st.get('city') and norm_name(ends[i]) != norm_name(st['name']) \
+                and norm_city(st['city']) != norm_city(od[i]):
+            od[i] = st['city']
+    return od
+
+
 # ---------------------------------------------------------------- לוח זמנים, קו חדש, קו מבוטל
 
 # ימים בשבוע: d0 = ראשון ... d6 = שבת (כולל מוצאי שבת — אותו יום שירות). ימים עם בדיוק אותו לוח זמנים
@@ -975,6 +1018,12 @@ def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
     return (eff, groups, changed), ''
 
 
+def np_kw(feed, pid):
+    """np: התחנות ברצף שאין בהן העלאת נוסעים (pickup_type=1) — לשדה new של כיוון. בלי כאלה — בלי השדה"""
+    np = sorted({feed.stops[s]['code'] for s in getattr(feed, 'pat_np', {}).get(pid, ()) if s in feed.stops})
+    return {'np': np} if np else {}
+
+
 def stops_of(feed, pid):
     return [feed.stops[s] for s in feed.pat_list[pid] if s in feed.stops]
 
@@ -1095,14 +1144,14 @@ def rename_records(renamed, old_v, new_v, old, new, shp_old, shp_new, t0, stats)
         found.append(dict(
             rd=k, makat=k.split('-')[0], dir=(k.split('-') + ['', ''])[1], alt=(k.split('-') + ['', '', ''])[2],
             line=r_new['line'], op=new.agency.get(r_new['ag'], ''), ag=r_new['ag'], ty=r_new['ty'],
-            long=r_new['long'], od=od_of(r_new['long']),
+            long=r_new['long'], od=od_by_stops(r_new['long'], n_codes),
             eff=F.isoformat(), formal=None, found=t0.isoformat(), was=ko,
             was_last=max(d for x in ov.values() for d in x['dates']).isoformat(),
             # ההתאמה בין החלופות היא הסקה — כתובה בכרטיס ובמצגת
             basis=f'ההשוואה היא בין חלופה {ltr(ko)} (עד {fmt_d(max(d for x in ov.values() for d in x["dates"]).isoformat())}) '
                   f'לחלופה {ltr(k)} (מ-{fmt_d(F.isoformat())}) של אותו קו ובאותו כיוון, שהחליפה אותה.',
             old=dict(stops=[stop_arr(s) for s in o_codes], shp=encode_shape(simplify(shp_old.get(om[1], [])))),
-            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], [])))),
+            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], []))), **np_kw(new, nm[0])),
             added=[s['code'] for s in res['added']], removed=[s['code'] for s in res['removed']],
             moved=res['moved'], geo=res['geo'], dev=res['dev'], swaps=res['swaps'], ext=res['ext'],
         ))
@@ -1213,9 +1262,9 @@ def variant_records(varis, old, new, shp_old, shp_new, t0, stats):
         rec = dict(
             rd=k, makat=k.split('-')[0], dir=(k.split('-') + ['', ''])[1], alt=(k.split('-') + ['', '', ''])[2],
             line=r['line'], op=(old if v['var'] == 'end' else new).agency.get(r['ag'], ''), ag=r['ag'], ty=r['ty'],
-            long=r['long'], od=od_of(r['long']), eff=v['eff'].isoformat(), formal=None, found=t0.isoformat(), var=v['var'],
+            long=r['long'], od=od_by_stops(r['long'], o_codes if v['var'] == 'end' else n_codes), eff=v['eff'].isoformat(), formal=None, found=t0.isoformat(), var=v['var'],
             old=dict(stops=[stop_arr(s) for s in o_codes], shp=encode_shape(simplify(shp_old.get(om[1], [])))),
-            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], [])))),
+            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], []))), **np_kw(new, nm[0])),
             added=added, removed=removed, moved=[], geo=res['geo'], dev=res['dev'], swaps=[], ext='')
         if v.get('split_of'):
             rec['split_of'] = v['split_of']
@@ -1394,48 +1443,46 @@ def run():
         o_codes = [old.stops[s] for s in old.pat_list[om[0]] if s in old.stops]
         o_stops = {s['code']: s for s in o_codes}
         o_shape = shp_old.get(om[1], [])
-        hit = None
-        last_minor = None
-        for D in firsts:
+        # כמה שינויים באותו כיוון-חלופה בתוך התקופה (למשל קו 4 בבאר שבע, 52004-2-3: תחנה אחת מבוטלת ב-7.12, ומסלול אחר
+        # לגמרי ב-20.12): כל שינוי מושווה למצב שלפניו — הראשון לשבוע שעבר, והבא אחריו למה שנמצא בשינוי הקודם
+        def pick(D):
             win = {v: x for v, x in new_v[k].items() if any(D <= d < D + datetime.timedelta(days=7) for d in x['dates'])}
             win = {v: dict(x, td=sum(1 for d in x['dates'] if D <= d < D + datetime.timedelta(days=7)) * 1) for v, x in win.items()}
             nm = main_variant(win)
             if nm is None:
-                continue
+                return None
             n_codes = [new.stops[s] for s in new.pat_list[nm[0]] if s in new.stops]
-            n_stops = {s['code']: s for s in n_codes}
-            n_shape = shp_new.get(nm[1], [])
-            res, minor = compare(o_codes, n_codes, o_stops, n_stops, o_shape, n_shape)
-            if res['added'] or res['removed'] or res['moved'] or res['geo']:
-                eff = min(d for d in new_v[k][nm]['dates'] if d >= D)
-                starts = [new.svc_start[s] for s in new_v[k][nm]['svc'] if new.svc_start[s] > new.day]
-                formal = min(starts) if starts else None
-                if formal and formal > eff:
-                    formal = None
-                hit = (D, eff, formal, nm, n_codes, n_shape, res)
-                break
-            last_minor = minor
-        if hit is None:
+            return nm, n_codes, {s['code']: s for s in n_codes}, shp_new.get(nm[1], [])
+
+        chain, last_minor = chain_hits(firsts, pick, (o_codes, o_stops, o_shape))
+        hits = []
+        for D, nm, n_codes, n_shape, res, prev in chain:
+            eff = min(d for d in new_v[k][nm]['dates'] if d >= D)
+            starts = [new.svc_start[s] for s in new_v[k][nm]['svc'] if new.svc_start[s] > new.day]
+            formal = min(starts) if starts else None
+            if formal and formal > eff:
+                formal = None
+            hits.append((D, eff, formal, nm, n_codes, n_shape, res, prev))
+        if not hits:
             stats['minor'] += 1
             for m, c in (last_minor or {'timetable': 1}).items():
                 filtered[m] += 1
             if not last_minor:
                 filtered['timetable'] += 0
             continue
-        D, eff, formal, nm, n_codes, n_shape, res = hit
-        r_new = new.routes[new_v[k][nm]['rid']]
-        r_old = old.routes[ov[om]['rid']]
-        found.append(dict(
-            rd=k, makat=k.split('-')[0], dir=(k.split('-') + ['', ''])[1], alt=(k.split('-') + ['', '', ''])[2],
-            line=r_new['line'], op=new.agency.get(r_new['ag'], ''), ag=r_new['ag'], ty=r_new['ty'],
-            long=r_new['long'], od=od_of(r_new['long']),
-            eff=eff.isoformat(), formal=formal.isoformat() if formal else None,
-            found=t0.isoformat(),
-            old=dict(stops=[stop_arr(s) for s in o_codes], shp=encode_shape(simplify(o_shape))),
-            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(n_shape))),
-            added=[s['code'] for s in res['added']], removed=[s['code'] for s in res['removed']],
-            moved=res['moved'], geo=res['geo'], dev=res['dev'], swaps=res['swaps'], ext=res['ext'],
-        ))
+        for D, eff, formal, nm, n_codes, n_shape, res, (p_codes, _p_stops, p_shape) in hits:
+            r_new = new.routes[new_v[k][nm]['rid']]
+            found.append(dict(
+                rd=k, makat=k.split('-')[0], dir=(k.split('-') + ['', ''])[1], alt=(k.split('-') + ['', '', ''])[2],
+                line=r_new['line'], op=new.agency.get(r_new['ag'], ''), ag=r_new['ag'], ty=r_new['ty'],
+                long=r_new['long'], od=od_by_stops(r_new['long'], n_codes),
+                eff=eff.isoformat(), formal=formal.isoformat() if formal else None,
+                found=t0.isoformat(),
+                old=dict(stops=[stop_arr(s) for s in p_codes], shp=encode_shape(simplify(p_shape))),
+                new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(n_shape)), **np_kw(new, nm[0])),
+                added=[s['code'] for s in res['added']], removed=[s['code'] for s in res['removed']],
+                moved=res['moved'], geo=res['geo'], dev=res['dev'], swaps=res['swaps'], ext=res['ext'],
+            ))
     found += rename_records(renamed, old_v, new_v, old, new, shp_old, shp_new, t0, stats)
     found += variant_records(varis, old, new, shp_old, shp_new, t0, stats)
     found += variant_records(split, old, new, shp_old, shp_new, t0, defaultdict(int))
@@ -2468,15 +2515,39 @@ def totals(dirs):
 
 
 def same_sig(dirs, day):
-    """חתימה לשינוי קטן בלי שינוי בדרך (עד 3 תחנות): קווים עם אותה חתימה — אותו שינוי בדיוק. אחרת ''"""
+    """חתימה לשינוי קטן בלי שינוי בדרך (עד 3 תחנות): קווים עם אותה חתימה — אותו שינוי בדיוק. אחרת ''.
+    שינוי בדרך — geo_sig"""
     if any(x['geo'] for x in dirs):
-        return ''
+        return geo_sig(dirs, day)
     add = sorted({c for x in dirs for c in x['added']})
     rem = sorted({c for x in dirs for c in x['removed']})
     mv = sorted({m['code'] for x in dirs for m in x['moved']})
     if not add + rem + mv or len(add) + len(rem) + len(mv) > 3:
         return ''
     return f"{day}|{','.join(add)}|{','.join(rem)}|{','.join(mv)}"
+
+
+def geo_sig(dirs, day):
+    """אותו שינוי בדרך בכמה קווים (למשל רחוב שנסגר): באותו יום, ובכל כיוון שמשתנה — אותן תחנות שבוטלו, נוספו ועברו,
+    ואותה תחנה לפני הקטע ואחריו (במסלול הישן ובחדש). כיוון שהדרך שלו משתנה בלי שינוי בתחנות, חלופה, או השוואה משוערת — ''"""
+    per = []
+    for x in dirs:
+        if x.get('var') or x.get('was'):
+            return ''
+        add, rem = x['added'], x['removed']
+        mv = sorted(m['code'] for m in x['moved'])
+        if not add + rem + mv:
+            if x['geo']:
+                return ''
+            continue
+        ends = []
+        for side, ch in (('old', set(rem)), ('new', set(add))):
+            codes = [s[0] for s in x[side]['stops']]
+            idx = [i for i, c in enumerate(codes) if c in ch]
+            ends.append(f"{codes[idx[0] - 1] if idx and idx[0] else '^'}~{codes[idx[-1] + 1] if idx and idx[-1] + 1 < len(codes) else '$'}"
+                        if idx else '')
+        per.append(f"{','.join(sorted(add))}/{','.join(sorted(rem))}/{','.join(mv)}/{'/'.join(ends)}")
+    return f"{day}|g|{';'.join(sorted(per))}" if per else ''
 
 
 def ext_all(dirs):
@@ -2565,7 +2636,9 @@ def add_walks(found, data):
     used, t_end, calls, fails = {}, time.time() + WALK_BUDGET, 0, 0
     for f in found:
         old = {s[0]: s for s in f['old']['stops']}
-        news = f['new']['stops']
+        # התחנה האחרונה של המסלול החדש, ותחנות בלי העלאת נוסעים (np) — אי אפשר לעלות בהן לקו בכיוון הזה, ולכן לא תחנה חלופית
+        no_board = set(f['new'].get('np', [])) | {f['new']['stops'][-1][0]} if f['new']['stops'] else set()
+        news = [n for n in f['new']['stops'] if n[0] not in no_board]
         walk = {}
         for code in f['removed']:
             s = old.get(code)

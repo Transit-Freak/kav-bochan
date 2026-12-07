@@ -1,7 +1,7 @@
 /* מצגת לשינוי בקו — שלט להדפסה (A4 לאורך) ותמונה לסטטוס (9:16): לשינוי מסלול, לסוגים האחרים (קו חדש, קו מבוטל,
    שינוי בלו"ז) ולשלט של כמה קווים. חלק מ-LCDeck — נטען אחרי deck.js (ראו שם). */
 (function (D) {
-  var E = D.E, phoneOf = D.phoneOf, siteOf = D.siteOf, MOT = D.MOT, MOTW = D.MOTW, hebDate = D.hebDate, start = D.start, dist = D.dist, trip = D.trip, noNear = D.noNear,
+  var E = D.E, phoneOf = D.phoneOf, siteOf = D.siteOf, MOT = D.MOT, MOTW = D.MOTW, hebDate = D.hebDate, start = D.start, dist = D.dist, trip = D.trip, tripOf = D.tripOf, noNear = D.noNear,
       walkTxt = D.walkTxt, rerouted = D.rerouted, extOf = D.extOf, legendHtml = D.legendHtml, totLine = D.totLine, whatChanges = D.whatChanges,
       plain = D.plain, uniqDirs = D.uniqDirs, changeCenter = D.changeCenter, allStops = D.allStops, units = D.units, odTxt = D.odTxt,
       opsOf = D.opsOf, plu = D.plu, ttOpt = D.ttOpt, isKind = D.isKind, started = D.started, lastOf = D.lastOf, ttDirs = D.ttDirs,
@@ -81,7 +81,7 @@
         var id = 'sg-' + u.p.id + (gi ? '-' + gi : '');
         var remS = allStops(g.dirs, '_rem'), addS = allStops(g.dirs, '_add');
         var many = remS.length + addS.length > 4;
-        var lbl = pre + 'שלט' + (gs.length > 1 ? ' ' + (gi + 1) + ' · ' + trip(g.main) : '');
+        var tg = tripOf(g.main, u.all.length > 1), lbl = pre + 'שלט' + (gs.length > 1 ? ' ' + (gi + 1) + (tg ? ' · ' + tg : '') : '');
         out.push({ id: id, label: lbl, html: signHtml(u, g, gi, gs.length, feed, remS, many),
           map: { d: g.main, remS: remS, addS: addS, show: null, one: !many } });
         if (many) signStops(u, g, remS, addS).forEach(function (h, k, a) {
@@ -101,7 +101,7 @@
         '<p class="sub">' + E(multi ? ops.map(enOp).join(' · ') : [odTxtEn(p), enOp(p.op)].filter(Boolean).join(' · ')) + '</p></div></div>' +
         '<div class="seam"><i></i></div></div>' +
       '<div class="sg-when"><b>' + E(whenEn(p, s0)) + '</b><span class="vh"> · </span><span>' + E(X.a_heb(s0)) + '</span></div>' +
-      (ng > 1 ? '<p class="sg-part">' + E(trip(g.main)) + ' (' + (gi + 1) + ' of ' + ng + ')</p>' : '') +
+      (ng > 1 ? '<p class="sg-part">' + E(tripOf(g.main, multi)) + ' (' + (gi + 1) + ' of ' + ng + ')</p>' : '') +
       '<div class="sg-mapw"><div class="smap"></div><div class="inset"></div></div>' +
       legendHtml(g.main) +
       '<div class="sg-what"><h2 class="hd">' + T.what + '</h2><ul>' + items.map(function (t) { return '<li>' + t + '</li>'; }).join('') +
@@ -129,7 +129,7 @@
         '<p class="sub">' + E(multi ? ops.join(' · ') : [odTxt(p), p.op].filter(Boolean).join(' · ')) + '</p></div></div>' +
         '<div class="seam"><i></i></div></div>' +
       '<div class="sg-when"><b>' + (p.past ? 'מ' : 'החל מ') + E(LC.wd(s0) + ' ' + LC.dmy(s0)) + '</b><span>' + E(hebDate(s0)) + '</span></div>' +
-      (ng > 1 ? '<p class="sg-part">' + E(trip(g.main)) + ' (' + (gi + 1) + ' מתוך ' + ng + ')</p>' : '') +
+      (ng > 1 ? '<p class="sg-part">' + E(tripOf(g.main, multi)) + ' (' + (gi + 1) + ' מתוך ' + ng + ')</p>' : '') +
       '<div class="sg-mapw"><div class="smap"></div><div class="inset"></div></div>' +
       legendHtml(g.main) +
       '<div class="sg-what"><h2 class="hd">מה משתנה?</h2><ul>' + items.map(function (t) { return '<li>' + t + '</li>'; }).join('') +
@@ -190,7 +190,7 @@
       if (X) {
         var T = dT();
         out.push('<div class="s-signstops" dir="ltr" lang="en"><div class="sg-shead"><div class="badges">' + badgesHtml(lines2).replace(/class="badge num"/g, 'class="badge sm num"') + '</div>' +
-          '<div class="t"><h2 class="hd">' + T.stopsHead + (i ? T.cont : '') + '</h2><p class="sub">' + E(trip(g.main)) + ' · ' + E(whenEn(u.p, start(u.p))) + '</p></div></div>' +
+          '<div class="t"><h2 class="hd">' + T.stopsHead + (i ? T.cont : '') + '</h2><p class="sub">' + E([tripOf(g.main, u.all.length > 1), whenEn(u.p, start(u.p))].filter(Boolean).join(' · ')) + '</p></div></div>' +
           '<div class="seam"><i></i></div>' +
           '<div class="sg-cols' + (cols.every(function (c) { return hOf(c.parts) < H * 0.72; }) ? ' roomy' : '') + '">' + colHtml(cols[i]) + (cols[i + 1] ? colHtml(cols[i + 1]) : '<div class="col"></div>') + '</div>' +
           '<div class="sg-foot"><span>' + T.nums + ' · ' + (remS.some(function (x) { return x._near && x._near.path; }) ? T.walkPath : T.walkEst) +
@@ -198,7 +198,7 @@
         continue;
       }
       out.push('<div class="s-signstops"><div class="sg-shead"><div class="badges">' + badgesHtml(lines2).replace(/class="badge num"/g, 'class="badge sm num"') + '</div>' +
-        '<div class="t"><h2 class="hd">התחנות שמשתנות' + (i ? ' (המשך)' : '') + '</h2><p class="sub">' + E(trip(g.main)) + ' · ' + (u.p.past ? 'מ' : 'החל מ') + E(LC.wd(start(u.p)) + ' ' + LC.dmy(start(u.p))) + '</p></div></div>' +
+        '<div class="t"><h2 class="hd">התחנות שמשתנות' + (i ? ' (המשך)' : '') + '</h2><p class="sub">' + (tripOf(g.main, u.all.length > 1) ? E(tripOf(g.main, u.all.length > 1)) + ' · ' : '') + (u.p.past ? 'מ' : 'החל מ') + E(LC.wd(start(u.p)) + ' ' + LC.dmy(start(u.p))) + '</p></div></div>' +
         '<div class="seam"><i></i></div>' +
         '<div class="sg-cols' + (cols.every(function (c) { return hOf(c.parts) < H * 0.72; }) ? ' roomy' : '') + '">' + colHtml(cols[i]) + (cols[i + 1] ? colHtml(cols[i + 1]) : '<div class="col"></div>') + '</div>' +
         '<div class="sg-foot"><span>המספרים כמו במפה · ' + (remS.some(function (x) { return x._near && x._near.path; }) ? 'זמן ההליכה לפי מפת הרחובות' : 'המרחק לתחנה הקרובה הוא הערכה') +
@@ -213,7 +213,7 @@
       var gs = dirGroups(u.p), pre = pages.length > 1 ? u.all.map(function (x) { return x.line; }).join(', ') + ' · ' : '';
       gs.forEach(function (g, gi) {
         var remS = allStops(g.dirs, '_rem'), addS = allStops(g.dirs, '_add');
-        out.push({ id: 'st-' + u.p.id + (gi ? '-' + gi : ''), label: pre + 'תמונה לסטטוס' + (gs.length > 1 ? ' ' + (gi + 1) + ' · ' + trip(g.main) : ''),
+        out.push({ id: 'st-' + u.p.id + (gi ? '-' + gi : ''), label: pre + 'תמונה לסטטוס' + (gs.length > 1 ? ' ' + (gi + 1) + (tripOf(g.main, u.all.length > 1) ? ' · ' + tripOf(g.main, u.all.length > 1) : '') : ''),
           html: statusHtml(u, g, gi, gs.length), map: { d: g.main, remS: remS, addS: addS, show: null, one: remS.length + addS.length <= 4 } });
       });
     });

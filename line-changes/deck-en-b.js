@@ -90,6 +90,10 @@
     /* משפט לכל מקטע (segText): כל הפרמטרים — HTML מוכן */
     b_seg: {
       other: function () { return 'The line takes a completely different route.'; },
+      whole: function (n0, nL, o0, oL, keep) {
+        return 'The route will change almost completely. New route: from ' + n0 + ' to ' + nL + (o0 ? ', instead of from ' + o0 + ' to ' + oL : '') + '.' +
+          (keep ? ' Only ' + (keep === 1 ? 'one stop' : keep + ' stops') + ' of the previous route ' + (keep === 1 ? 'remains' : 'remain') + '.' : '');
+      },
       startCut: function (o0, B) { return 'The line will no longer start at ' + o0 + '. The first stop will be ' + B + '.'; },
       startExt: function (n, n0, B) {
         return (n === 1 ? 'The line will start at a new stop: ' + n0 : 'The line will start ' + n + ' stops earlier, at ' + n0) +
@@ -124,6 +128,11 @@
       var st = names, at = A ? 'After ' + A + ', ' : '';
       if (end) return at + (A ? 'buses' : 'Buses') + ' will no longer ' + (where ? 'go ' + where : 'take this route') + ' or stop at ' + st + '.' + (last ? ' Last trip on this route: ' + last + '.' : '');
       return at + (A ? 'some' : 'Some') + ' buses will ' + (where ? 'go ' + where : 'take a new route') + ' and stop at ' + st + '.' + (freq ? ' ' + freq + '.' : '');
+    },
+    /* חלופה במסלול אחר לגמרי (wholeText ב-deck.js) */
+    b_varWhole: function (end, X, Y, last, freq) {
+      if (end) return 'Trips on the other route, from ' + X + ' to ' + Y + ', are cancelled.' + (last ? ' Last trip on this route: ' + last + '.' : '');
+      return 'Some buses will take a completely different route: from ' + X + ' to ' + Y + '.' + (freq ? ' ' + freq + '.' : '');
     },
     /* "N נסיעות ביום, א׳–ה׳" (d.freq מהבונה) → "3 trips a day, Sun–Thu"; לא מזוהה — '' */
     b_freq: function (t) {

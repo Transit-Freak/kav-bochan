@@ -48,6 +48,42 @@ test('קטע קצר עם תחנה שבוטלה — תמיד שינוי', () => {
   assert.equal(T.realRuns(d0, 'old').length, 0, 'בלי התחנה — רעש');
 });
 
+test('עיקוף הלוך וחזור באותו רחוב: הקטע בכיוון ההפוך הוא שינוי (קו 4 באשדוד, אלטלנה); מסלול הפוך כולו — השוואה רגילה', () => {
+  // החדש: צפונה 60 נקודות. הישן: צפונה עד 40, חזרה דרומה עד 20 (על אותו רחוב), ואז מזרחה 300 מ' — עיקוף שהחדש לא עושה
+  const n = straight(60);
+  const back = Array.from({ length: 20 }, (_, i) => [LAT0 + (39 - i) * DLAT, LON0]);
+  const east = Array.from({ length: 14 }, (_, i) => [LAT0 + 20 * DLAT, LON0 + (i + 1) * 22 / M_PER_DEG_LON]);
+  const o = straight(41).concat(back, east);
+  const run = T.offRuns(o, n).find((r) => r.some((p) => p[1] === LON0 && p[0] < LAT0 + 39 * DLAT && p[0] > LAT0 + 21 * DLAT));
+  assert.ok(run, 'הקטע שחוזר דרומה על אותו רחוב — מסומן');
+  const rev = straight(60).reverse();
+  assert.equal(T.offRuns(rev, n).length, 0, 'אותה דרך בכיוון ההפוך כולה (כיוונים שהתחלפו) — לא שינוי');
+  // חלופה חדשה בלולאה (קו 53, 42053): הדרך חזרה על אותו רחוב — הכיוון השני של הקו, לא דרך חדשה
+  const loop = straight(41).concat(back);
+  assert.equal(T.realRuns(dir(n, loop, { var: 'new' }), 'new').length, 0, 'חלופה: דרך החזור לא מסומנת');
+  assert.ok(T.realRuns(dir(o, n), 'old').length >= 1, 'שינוי רגיל — העיקוף עדיין מסומן');
+});
+
+test('צד בלי שרטוט (noShp — קו ישר בין התחנות): לא מסמנים דרך שהשתנתה, אלא אם המסלול הוחלף כמעט כולו', () => {
+  const s = (c, i, e) => ({ code: c, name: c, ll: [LAT0 + i * DLAT * 10, LON0 + (e || 0)] });
+  const O = ['a', 'b', 'c', 'd', 'e', 'f'].map((c, i) => s(c, i)), N = ['a', 'b', 'x', 'd', 'e', 'f'].map((c, i) => s(c, i, c === 'x' ? 0.001 : 0));
+  const d = dir(straight(60), N.map((x) => x.ll), { added: ['x'], removed: ['c'] }); d.old.stops = O; d.new.stops = N; d.new.noShp = 1;
+  assert.equal(T.realRuns(d, 'old').length + T.realRuns(d, 'new').length, 0);
+  const W = ['p', 'q', 'r', 's', 't', 'u'].map((c, i) => s(c, i, 0.01));
+  const w = dir(straight(60), W.map((x) => x.ll), { added: W.map((x) => x.code), removed: O.map((x) => x.code) }); w.old.stops = O; w.new.stops = W; w.new.noShp = 1;
+  assert.equal(T.realRuns(w, 'new').length, 1); assert.equal(T.realRuns(w, 'old').length, 1);
+});
+
+test('תחנה חלופית: לא התחנה האחרונה של המסלול החדש ולא תחנה בלי העלאת נוסעים (np)', () => {
+  const st = (code, m) => ({ code, name: 'תחנה ' + code, ll: [LAT0 + m / 110540, LON0] });
+  const d = { old: { stops: [st('x', 0)] }, new: { stops: [st('a', -400), st('p', -60), st('t', 50)], np: ['p'] }, removed: ['x'] };
+  assert.equal(T.nearest(st('x', 0), d).name, 'תחנה a');
+  d.walk = { x: { to: 't', m: 70 } };   // נתונים ישנים מהבונה: ההליכה אל התחנה האחרונה — הערכה בקו אווירי לתחנה אחרת
+  assert.equal(T.nearest(st('x', 0), d).name, 'תחנה a');
+  d.new.stops = [st('t', 50)];
+  assert.ok(!T.nearest(st('x', 0), d) || T.nearest(st('x', 0), d).none, 'אין אחרת — "לא נמצאה תחנה חלופית"');
+});
+
 test('חלופה חדשה / שבוטלה — בלי סינון', () => {
   const o = straight(80), n = bend(80, 20, 30, 40 / M_PER_DEG_LON);
   assert.equal(T.realRuns(dir(o, n, { var: 'new' }), 'new').length, 1);
@@ -687,6 +723,36 @@ test('מצגת באנגלית: שם, מבוא, תגיות, תאריכים, סי�
     const ad = en(() => DD.segments(mk([A, B, C], [A, B, n1, n2, C])));
     assert.equal(txt(ad[0].html), 'New stops: HaGefen/HaTe\'ena and HaDekel/HaBrosh, between Herzl/Weizmann and Sokolov/Balfour.');
     assert.equal(en(() => DD.totLine({ rem: 1, add: 3 })), 'One stop cancelled · 3 new stops');
+  });
+
+  test('תחנה במקום תחנה: תחנה חדשה להורדה בלבד (np) לא מוצגת כתחנה במקומה — עברית ואנגלית', () => {
+    const R = st('9', 'הדקל/הברוש', 24), N = st('7', 'הגפן/התאנה', 25);
+    const ok = mk([A, B, R, C, Dd], [A, B, N, C, Dd]);
+    assert.match(txt(DD.segments(ok)[0].html), /^המסלול לא משתנה\. במקום התחנה הדקל\/הברוש הקו יעצור בתחנה חדשה, הגפן\/התאנה/);
+    const np = mk([A, B, R, C, Dd], [A, B, N, C, Dd]); np.new.np = ['7'];
+    const he = txt(DD.segments(np)[0].html);
+    assert.match(he, /^הקו לא יעצור יותר בתחנה הדקל\/הברוש \(/); assert.ok(!/הגפן/.test(he), he);
+    const np2 = mk([A, B, R, C, Dd], [A, B, N, C, Dd]); np2.new.np = ['7'];
+    const e = txt(en(() => DD.segments(np2))[0].html);
+    assert.match(e, /^The line will no longer stop at HaDekel\/HaBrosh \(/); assert.ok(!/HaGefen|[א-ת]/.test(e), e);
+  });
+
+  test('מסלול שהוחלף כמעט כולו (קו 4 בבאר שבע, 20.12): משפט אחד — מאיפה לאיפה לפי התחנות, עברית ואנגלית', () => {
+    const O = [A, B, C, Dd, st('11', 'הדקל/הברוש', 70), st('12', 'הגפן/התאנה', 80), st('13', 'נתניה', 90), st('14', 'חדרה', 100)];
+    const N = [st('21', 'סוקולוב/בלפור', 5, 0.01), B, st('22', 'ז\'בוטינסקי/הנשיא', 30, 0.01), st('23', 'בי"ס אורט/רוטשילד', 40, 0.01), st('24', 'הגפן/התאנה', 50, 0.01),
+      st('25', 'הדקל/הברוש', 60, 0.01), st('26', 'אחד העם/ביאליק', 70, 0.01), st('27', 'הרצל/ויצמן', 80, 0.01)];
+    const g = DD.segments(mk(O, N));
+    assert.equal(g.length, 1);
+    assert.equal(txt(g[0].html), 'המסלול משתנה כמעט לגמרי. המסלול החדש: מסוקולוב/בלפור עד הרצל/ויצמן, במקום מת. מרכזית חדרה/רציפים עד חדרה. רק תחנה אחת מהמסלול הקודם נשארת.');
+    assert.ok(DD.rerouted(mk(O, N)), 'שינוי דרך — עם מספר במפה');
+    assert.equal(txt(en(() => DD.segments(mk(O, N)))[0].html),
+      'The route will change almost completely. New route: from Sokolov/Balfour to Herzl/Weizmann, instead of from Hadera Central Station/Platforms to Hadera. Only one stop of the previous route remains.');
+    const v = mk(O, N, { var: 'new', freq: '2 נסיעות ביום, א׳–ו׳' });
+    assert.equal(txt(DD.segments(v)[0].html), 'חלק מהאוטובוסים ייסעו במסלול אחר לגמרי: מסוקולוב/בלפור עד הרצל/ויצמן. 2 נסיעות ביום, א׳–ו׳.');
+    assert.equal(txt(en(() => DD.segments(mk(O, N, { var: 'new', freq: '2 נסיעות ביום, א׳–ו׳' })))[0].html),
+      'Some buses will take a completely different route: from Sokolov/Balfour to Herzl/Weizmann. 2 trips a day, Sun–Fri.');
+    // רוב התחנות משותפות — כמו קודם, שינוי לכל מקטע
+    assert.ok(!/כמעט לגמרי/.test(txt(DD.segments(mk([A, B, C, Dd], [A, B, st('9', 'הדקל/הברוש', 30), Dd]))[0].html)));
   });
 
   test('אנגלית: דרך אחרת — "via" עם שמות הרחובות מתרגום שם התחנה המלא', () => {
