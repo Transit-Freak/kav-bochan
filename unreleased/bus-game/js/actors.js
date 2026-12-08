@@ -836,7 +836,7 @@ const bagGeo = new THREE.BoxGeometry(0.07, 0.18, 0.24);       // התיק הקט
 const ACC_MAT = new THREE.MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.55 });
 const CAP_MAT = new THREE.MeshStandardMaterial({ color: 0x1d2a44, roughness: 0.75 });   // כובע כחול כהה (לא שחור מלא — רואים את הכיפה)
 // הקודקודים של כל רשת בדגם בתנוחה הנוכחית של השלד (אותו חישוב כמו בשיידר), בקואורדינטות העולם
-const _acc = new THREE.Matrix4(), _full = new THREE.Matrix4(), _nm = new THREE.Matrix3();
+const _full = new THREE.Matrix4();
 // תיקון מרפק מכופף (אחרי חישוב הקודקודים, לכל תנוחה אפויה): (1) שום קודקוד של הזרוע לא עובר לצד של האמה ולהפך —
 // המישור שחוצה את זווית המרפק הוא הקפל, ומה שחצה אותו חוזר אליו (בלי "זרוע בתוך אמה"); (2) הצד החיצוני של המרפק
 // מקבל נפח: נדחף החוצה, יותר ככל שהמרפק מכופף, ודועך לאורך הזרוע — המרפק לא נשאר פינה דקה.
@@ -860,30 +860,56 @@ function fixElbows(root, verts) {
 }
 const ARM_DQ = /^(Left|Right)(Arm|ForeArm|Hand)$/, _dm = new THREE.Matrix4(), _dp = new THREE.Vector3(), _dqr = new THREE.Quaternion(), _ds = new THREE.Vector3();
 export const SKIN_OPT = { dq: !(typeof location !== 'undefined' && new URLSearchParams(location.search).has('nodq')) };   // ?nodq — בלי התיקון (להשוואה)
+// הקודקודים של הגאומטריה (בלי מאפיינים שזורים/מנורמלים) והמשקלים — פעם אחת לכל גאומטריה (לא getComponent לכל קודקוד)
+const SKIN_GEO = new WeakMap();
+function skinGeo(g) {
+  const pos = g.attributes.position; let c = SKIN_GEO.get(g); if (c && c.src === pos) return c;
+  const nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = pos.count;
+  const flat = (a, k) => { if (!a) return null; if (!a.isInterleavedBufferAttribute && !a.normalized && a.itemSize === k && a.array instanceof Float32Array) return a.array;
+    const o = new Float32Array(n * k); for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) o[i * k + j] = a.getComponent(i, j); return o; };
+  c = { src: pos, n, P: flat(pos, 3), N: flat(nor, 3), I: si && sw ? flat(si, 4) : null, W: si && sw ? flat(sw, 4) : null };
+  SKIN_GEO.set(g, c); return c;
+}
+// המשלים (cofactor) של החלק 3×3 של מטריצה (column-major) — לנורמלים: (M⁻¹)ᵀ = cof(M)/det, ו-cof(X·Y) = cof(X)·cof(Y)
+function cof3(m, s, out) {
+  const a00 = m[0], a10 = m[1], a20 = m[2], a01 = m[s], a11 = m[s + 1], a21 = m[s + 2], a02 = m[2 * s], a12 = m[2 * s + 1], a22 = m[2 * s + 2];
+  out[0] = a11 * a22 - a12 * a21; out[1] = a12 * a20 - a10 * a22; out[2] = a10 * a21 - a11 * a20;     // שורה 0 (c00 c01 c02)
+  out[3] = a02 * a21 - a01 * a22; out[4] = a00 * a22 - a02 * a20; out[5] = a01 * a20 - a00 * a21;     // שורה 1
+  out[6] = a01 * a12 - a02 * a11; out[7] = a02 * a10 - a00 * a12; out[8] = a00 * a11 - a01 * a10;     // שורה 2
+  return a00 * out[0] + a01 * out[1] + a02 * out[2];   // det
+}
 export function skinVerts(root) {
   poseFingers(root);   // תנוחת האצבעות (fingers.js) — על העצמות, לפני חישוב הקודקודים
   root.updateMatrixWorld(true);
-  const out = [], v = new THREE.Vector3(), n = new THREE.Vector3();
+  const out = [];
+  const e = new Float64Array(16), CA = new Float64Array(9), CB = new Float64Array(9), CE = new Float64Array(9);
   root.traverse(o => {
     if (!o.isMesh) return;
-    const g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal;
-    const P = new Float32Array(pos.count * 3), N = nor ? new Float32Array(pos.count * 3) : null;
-    const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const G = skinGeo(o.geometry), cnt = G.n, X = G.P, NX = G.N;
+    const P = new Float32Array(cnt * 3), N = NX ? new Float32Array(cnt * 3) : null;
     if (o.isSkinnedMesh) o.skeleton.update();
-    const bm = o.isSkinnedMesh ? o.skeleton.boneMatrices : null;
+    const bm = o.isSkinnedMesh && G.I ? o.skeleton.boneMatrices : null;
+    // כמו בשיידר: worldMatrix · bindMatrixInverse · Σ w·bone · bindMatrix — אבל קודקוד אחרי קודקוד, בלי לבנות מטריצות
+    // (היה כ-5 שניות בכניסה למבט פקח). אותה תוצאה בדיוק, כולל החלוקה ב-w (סכום המשקלים) של applyMatrix4
+    const A = (bm ? _full.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse) : _full.copy(o.matrixWorld)).elements, B = bm ? o.bindMatrix.elements : null;
+    const dA = cof3(A, 4, CA), dB = B ? cof3(B, 4, CB) : 1;
     // מרפק ופרק יד שלא נמעכים: המשקלים של עצמות הזרוע (זרוע, אמה, כף יד) מתמזגים כסיבוב אחד (קווטרניון כפול) ולא
     // כממוצע של מטריצות — ממוצע של שני סיבובים רחוקים מכווץ את העור במפרק ("המרפק נמעך", שלמה 12.11). שאר העצמות כרגיל
     const dq = bm && SKIN_OPT.dq ? o.skeleton.bones.map((b, k) => { if (!ARM_DQ.test(b.name)) return null; _dm.fromArray(bm, k * 16).decompose(_dp, _dqr, _ds);
       return [_dqr.x, _dqr.y, _dqr.z, _dqr.w, 0.5 * (_dp.x * _dqr.w + _dp.y * _dqr.z - _dp.z * _dqr.y), 0.5 * (-_dp.x * _dqr.z + _dp.y * _dqr.w + _dp.z * _dqr.x), 0.5 * (_dp.x * _dqr.y - _dp.y * _dqr.x + _dp.z * _dqr.w), -0.5 * (_dp.x * _dqr.x + _dp.y * _dqr.y + _dp.z * _dqr.z), (_ds.x + _ds.y + _ds.z) / 3]; }) : null;   // [8] — קנה המידה של העצם
-    const D = new Float64Array(8);
-    for (let i = 0; i < pos.count; i++) {
+    const D = new Float64Array(8), I = G.I, W = G.W;
+    // בלי שלד: אותה מטריצה לכל הקודקודים
+    if (!bm) { e.fill(0); e[0] = e[5] = e[10] = e[15] = 1; }
+    const de0 = bm ? 0 : cof3(e, 4, CE);
+    for (let i = 0; i < cnt; i++) {
+      let x = X[i * 3], y = X[i * 3 + 1], z = X[i * 3 + 2], w = 1, de = de0;
       if (bm) {   // bindMatrixInverse · Σ w·bone · bindMatrix
-        const e = _acc.elements; e.fill(0); let wd = 0, first = null, dsc = 0;
+        e.fill(0); let wd = 0, first = null, dsc = 0;
         for (let j = 0; j < 4; j++) {
-          const w = sw.getComponent(i, j); if (!w) continue;
-          const bi = si.getComponent(i, j), b = bi * 16, q = dq && dq[bi];
-          if (q) { if (!first) { first = q; D.fill(0); dsc = 0; } dsc += w * q[8]; const sg = q[0] * first[0] + q[1] * first[1] + q[2] * first[2] + q[3] * first[3] < 0 ? -w : w; for (let k = 0; k < 8; k++) D[k] += sg * q[k]; wd += w; continue; }
-          for (let k = 0; k < 16; k++) e[k] += w * bm[b + k];
+          const wt = W[i * 4 + j]; if (!wt) continue;
+          const bi = I[i * 4 + j], b = bi * 16, q = dq && dq[bi];
+          if (q) { if (!first) { first = q; D.fill(0); dsc = 0; } dsc += wt * q[8]; const sg = q[0] * first[0] + q[1] * first[1] + q[2] * first[2] + q[3] * first[3] < 0 ? -wt : wt; for (let k = 0; k < 8; k++) D[k] += sg * q[k]; wd += wt; continue; }
+          for (let k = 0; k < 16; k++) e[k] += wt * bm[b + k];
         }
         if (wd) { const n = Math.hypot(D[0], D[1], D[2], D[3]) || 1; for (let k = 0; k < 8; k++) D[k] /= n;
           _dqr.set(D[0], D[1], D[2], D[3]);   // ההזזה: 2 · d · q*
@@ -891,10 +917,23 @@ export function skinVerts(root) {
           // קנה המידה של הדמות (fitHeight מקטין או מגדיל את כל השלד) נשמר גם כאן. קודם הוא נזרק (1), ואצל דמות שהוקטנה
           // הכתפיים והזרועות נשארו בגודל המקורי ועלו למעלה — "כתפיים מורמות" (ככל שהדמות הוקטנה יותר)
           const m = _dm.compose(_dp, _dqr, _ds.setScalar(dsc / wd)).elements; for (let k = 0; k < 16; k++) e[k] += wd * m[k]; }
-        _full.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse).multiply(_acc).multiply(o.bindMatrix);
-      } else _full.copy(o.matrixWorld);
-      v.fromBufferAttribute(pos, i).applyMatrix4(_full); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
-      if (N) { n.fromBufferAttribute(nor, i).applyMatrix3(_nm.getNormalMatrix(_full)).normalize(); N[i * 3] = n.x; N[i * 3 + 1] = n.y; N[i * 3 + 2] = n.z; }
+        // B · x
+        const bx = B[0] * x + B[4] * y + B[8] * z + B[12], by = B[1] * x + B[5] * y + B[9] * z + B[13], bz = B[2] * x + B[6] * y + B[10] * z + B[14], bw = B[3] * x + B[7] * y + B[11] * z + B[15];
+        x = e[0] * bx + e[4] * by + e[8] * bz + e[12] * bw; y = e[1] * bx + e[5] * by + e[9] * bz + e[13] * bw; z = e[2] * bx + e[6] * by + e[10] * bz + e[14] * bw; w = e[3] * bx + e[7] * by + e[11] * bz + e[15] * bw;
+        if (N) de = cof3(e, 4, CE);
+      }
+      const px = A[0] * x + A[4] * y + A[8] * z + A[12] * w, py = A[1] * x + A[5] * y + A[9] * z + A[13] * w, pz = A[2] * x + A[6] * y + A[10] * z + A[14] * w, pw = 1 / (A[3] * x + A[7] * y + A[11] * z + A[15] * w);
+      P[i * 3] = px * pw; P[i * 3 + 1] = py * pw; P[i * 3 + 2] = pz * pw;
+      if (N) {
+        const det = dA * de * dB; let ox = 0, oy = 0, oz = 0;
+        if (det) { const nx = NX[i * 3], ny = NX[i * 3 + 1], nz = NX[i * 3 + 2];
+          let ax = nx, ay = ny, az = nz;
+          if (bm) { ax = CB[0] * nx + CB[1] * ny + CB[2] * nz; ay = CB[3] * nx + CB[4] * ny + CB[5] * nz; az = CB[6] * nx + CB[7] * ny + CB[8] * nz; }
+          const cx = CE[0] * ax + CE[1] * ay + CE[2] * az, cy = CE[3] * ax + CE[4] * ay + CE[5] * az, cz = CE[6] * ax + CE[7] * ay + CE[8] * az;
+          const sg = det < 0 ? -1 : 1;
+          ox = sg * (CA[0] * cx + CA[1] * cy + CA[2] * cz); oy = sg * (CA[3] * cx + CA[4] * cy + CA[5] * cz); oz = sg * (CA[6] * cx + CA[7] * cy + CA[8] * cz); }
+        const l = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1; N[i * 3] = ox / l; N[i * 3 + 1] = oy / l; N[i * 3 + 2] = oz / l;
+      }
     }
     out.push({ o, P, N, kind: partKind(o.material.name + ' ' + o.name) });
   });
@@ -1483,7 +1522,20 @@ reachPreview(pid, hasCard = true) {
   busSitters(seatH, depth) {
     if (this.busSit) return this.busSit;
     const t0 = performance.now();
-    this.variants.forEach((V, vi) => {
+    this.variants.forEach((V, vi) => this.busSitter(V, vi, seatH, depth));
+    this.busSit = { ms: Math.round(performance.now() - t0) };
+    return this.busSit;
+  }
+  // מכינים מראש, דגם אחד בכל פעם בזמן פנוי — כדי שהעלייה לאוטובוס (מבט פקח) לא תתקע את המסך לכמה שניות
+  async prepBusSitters(seatH, depth) {
+    for (let vi = 0; vi < this.variants.length && !this.busSit; vi++) {
+      await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 400 }) : setTimeout(r, 30)));
+      if (!this.busSit) this.busSitter(this.variants[vi], vi, seatH, depth);
+    }
+    return this.busSitters(seatH, depth);
+  }
+  busSitter(V, vi, seatH, depth) {
+      if (V.busDone) return; V.busDone = true;
       if (!V.gltf || !V.sit) return;
       try {
         const [armPose, side, pushFore] = POSE_OF[vi % POSE_OF.length];
@@ -1524,9 +1576,6 @@ reachPreview(pid, hasCard = true) {
           { const hb = T.root.getObjectByName('Head'); if (hb) V.stand[grip].headP = hb.getWorldPosition(new THREE.Vector3()).sub(T.origin).add(new THREE.Vector3(0, -0.08, 0)); }
         }
       } catch (e) { console.warn('bus sitter failed', e); }
-    });
-    this.busSit = { ms: Math.round(performance.now() - t0) };
-    return this.busSit;
   }
   // מסגרת התחנה (js/stops.js): השפה, כיוון "הרחק מהכביש" וכיוון לאורך הכביש; px,py — עמוד השלט
   stopFrame(stop) { return stopFrame(stop, this.graph); }
@@ -1587,7 +1636,7 @@ reachPreview(pid, hasCard = true) {
     // מי שעומד בתוך הסככה או בצדדים — יוצא קודם קדימה, ונכנס אל מול המקום (לא דרך הדופן או הספסל)
     const pts = [new THREE.Vector3(x, 0.12, -y), ...(d > 1.8 ? [frameV(f, a, 1.15, 0.12)] : []), frameV(f, fa, 1.15, 0.12), feet];
     b.set(p.id, k); this.seats.get(stop.id)?.delete(p.id);
-    const w = this.walk(p.id, pts, 'sit', null, this.personYaw(stop, i, p.id));
+    const w = this.walkP(p, pts, 'sit', null, this.personYaw(stop, i, p.id));
     if (!w) { b.delete(p.id); return false; }
     w.stop = stop; w.sitYaw = Math.atan2(-f.ux, f.uy); w.sitV = V.sit; w.speed = 0.9;
     (this.toSit = this.toSit || new Map()).set(p.id, w);
@@ -1674,7 +1723,7 @@ reachPreview(pid, hasCard = true) {
             if (!tw.rise && !tw.sat) {
               const start = tw.obj.position.clone(), yaw = tw.obj.rotation.y, f = this.stopFrame(ev.stop), [a, d] = frameAD(f, start.x, -start.z);
               this.finish(tw, this.walkers.indexOf(tw)); this.benches.get(ev.stop.id)?.delete(ev.p.id); this.seats.get(ev.stop.id)?.delete(ev.p.id);
-              this.walk(ev.p.id, [start, ...(d > 1.8 ? [frameV(f, a, 1.15, 0.12)] : []), ...path.toIn], 'board', ev.bus, yaw, undefined, path.door);
+              this.walkP(ev.p, [start, ...(d > 1.8 ? [frameV(f, a, 1.15, 0.12)] : []), ...path.toIn], 'board', ev.bus, yaw, undefined, path.door);
               continue;
             }
             this.finish(tw, this.walkers.indexOf(tw));
@@ -1686,7 +1735,7 @@ reachPreview(pid, hasCard = true) {
           bm.delete(ev.p.id);
           const V = this.variants[this.variantOf(ev.p.id)], f = this.stopFrame(ev.stop), M = this.sitMatrix(ev.stop, bk, ev.p.id);
           const start = V.sit.feet.clone().applyMatrix4(M), [a] = frameAD(f, start.x, -start.z);
-          this.walk(ev.p.id, [start, frameV(f, a, 1.15, 0.12), ...path.toIn], 'board', ev.bus, Math.atan2(-f.ux, f.uy), undefined, path.door, V.sit);
+          this.walkP(ev.p, [start, frameV(f, a, 1.15, 0.12), ...path.toIn], 'board', ev.bus, Math.atan2(-f.ux, f.uy), undefined, path.door, V.sit);
           continue;
         }
         const i = this.seatOf(ev.stop, ev.p.id), [x, y, , d, a] = this.slot(ev.stop, i);
@@ -1694,7 +1743,7 @@ reachPreview(pid, hasCard = true) {
         const start = new THREE.Vector3(x, 0.12, -y);
         // מי שעומד בתוך הסככה או בצדדים — קודם יוצא קדימה, אל מול הסככה, ורק אז הולך לדלת (לא דרך הדופן או הספסל)
         const via = d > 1.8 ? [frameV(this.stopFrame(ev.stop), a, 1.15, 0.12)] : [];
-        this.walk(ev.p.id, [start, ...via, ...path.toIn], 'board', ev.bus, this.personYaw(ev.stop, i, ev.p.id), undefined, path.door);
+        this.walkP(ev.p, [start, ...via, ...path.toIn], 'board', ev.bus, this.personYaw(ev.stop, i, ev.p.id), undefined, path.door);
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
         const path = this.doorPath(busLayer, ev.bus, insp && ev.p.door ? ev.p.door : 'mid'); if (!path) continue;
@@ -1718,13 +1767,13 @@ reachPreview(pid, hasCard = true) {
             const R = this.graph.walkPath?.(ev.stop, ev.xfer), mid = R ? R.map(([x, y]) => new THREE.Vector3(x, 0.07, -y)) : [A.clone().lerp(B, 0.15).setY(0.07), A.clone().lerp(B, 0.85).setY(0.07)];
             let wl = 0; for (let j = 0; j + 1 < mid.length; j++) wl += mid[j].distanceTo(mid[j + 1]);
             // רחוק (או סיבוב ארוך ברחובות): הולכים 60 מ' בדרך ונעלמים בהדרגה
-            if (wl > 450 || wl > A.distanceTo(B) * 2.5 + 60) { pts.push(A, ...cutV(mid, 60)); this.walk(ev.p.id, pts, 'alight', ev.bus, undefined, toOut.length, path.door); continue; }
+            if (wl > 450 || wl > A.distanceTo(B) * 2.5 + 60) { pts.push(A, ...cutV(mid, 60)); this.walkP(ev.p, pts, 'alight', ev.bus, undefined, toOut.length, path.door); continue; }
             pts.push(A, ...mid, B, Bk);
           }
           let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]);
           // הקצב: כך שיגיע בערך כשהסימולציה מכניסה אותו לתור (בין הליכה איטית לזריזה); אם הקדים — מחכה במקום
           const left = Math.max(1, ev.at - sim.time - 1);
-          const w = this.walk(ev.p.id, pts, 'xfer', ev.bus, undefined, toOut.length, path.door); if (!w) continue;
+          const w = this.walkP(ev.p, pts, 'xfer', ev.bus, undefined, toOut.length, path.door); if (!w) continue;
           w.speed = THREE.MathUtils.clamp(len / left, 0.9, 1.8); w.p = ev.p; w.sim = sim;
           continue;
         }
@@ -1739,7 +1788,7 @@ reachPreview(pid, hasCard = true) {
             const fl = ob.floor, dz = ob.obj.worldToLocal(path.in.clone()).z, P = (x, z) => ob.obj.localToWorld(new THREE.Vector3(x, fl, z));
             pre.push(P(Math.sign(sp[0]) * 0.12, sp[2] + 0.42), P(0, sp[2] + 0.42 + Math.sign(dz - sp[2]) * 0.3), P(0, dz)); }
         }
-        this.walk(ev.p.id, [...pre, ...toOut, curb, edge, ...away], 'alight', ev.bus, undefined, toOut.length + pre.length, path.door);
+        this.walkP(ev.p, [...pre, ...toOut, curb, edge, ...away], 'alight', ev.bus, undefined, toOut.length + pre.length, path.door);
       }
     }
 
@@ -2185,7 +2234,12 @@ reachPreview(pid, hasCard = true) {
     if (w.op === o) return; w.op = o;
     for (const [m] of w.mats) { m.transparent = o < 1; m.opacity = o; m.depthWrite = o >= 1; }
     w.blob.material.opacity = o;
+    // האביזרים (תיק, כובע, מכשיר) נעלמים יחד עם הגוף — לא נשארים "באוויר" כשהוא שקוף. לפקח החומר משותף — מסתירים
+    for (const m of Object.values(w.lookAcc || {})) { m.material.transparent = o < 1; m.material.opacity = o; m.material.depthWrite = o >= 1; }
+    for (const a of w.acc || []) a.visible = !!a.userData.on && o > 0.4;
   }
+  // הולך עם הנוסע עצמו (pax) — להקשה על מי שהולך אל התחנה או ממנה (כרטיס נוסע, main.js)
+  walkP(p, ...a) { const w = this.walk(p.id, ...a); if (w) w.pax = p; return w; }
 
   walk(id, pts, mode, bus, yaw0, release, door, sit) {
     const vi = this.variantOf(id);
@@ -2200,7 +2254,7 @@ reachPreview(pid, hasCard = true) {
     }
     for (const [m, k, flat, base] of w.mats) { this.tint(id, k, flat, this.tmpC); if (this.tmpC.r > 9.5) m.color.copy(this.tmpC); else m.color.copy(base).multiply(this.tmpC); }
     { const sc = ROLE.get(id) !== 'insp' && !!this.lookFor(id)?.acc.includes('scarf'); for (const [m, k] of w.mats) if (k === 'hair') m.visible = !sc; }
-    for (const a of w.acc || []) a.visible = ROLE.get(id) === 'insp';
+    for (const a of w.acc || []) a.visible = a.userData.on = ROLE.get(id) === 'insp';
     { const lk = ROLE.get(id) === 'insp' ? null : this.lookFor(id); for (const [t, m] of Object.entries(w.lookAcc || {})) { m.visible = !!lk?.acc.includes(t); if (m.visible) m.material.color.setHex(ACC_COLOR[t][Math.floor(hash(id + 41) * ACC_COLOR[t].length)]); } }
     this.setOpacity(w, 1);
     w.pts = pts.map(p => p.clone()); w.lens = [];
@@ -2208,7 +2262,7 @@ reachPreview(pid, hasCard = true) {
     w.total = w.lens.reduce((a, l) => a + l, 0);
     if (w.obj.parent !== this.group) this.group.add(w.obj);
     this.setIdle(w, false); w.pid = id; w.running = false; if (w.mixer) w.mixer.timeScale = 1;
-    w.seg = 0; w.d = 0; w.speed = 0; w.hold = 0; w.p = null; w.sim = null; w.mode = mode; w.sat = false; w.turnT = 0; w.sitV = null; w.bus = bus; w.release = release; w.door = door || null; w.baseY = pts[0].y;
+    w.seg = 0; w.d = 0; w.speed = 0; w.hold = 0; w.p = null; w.pax = null; w.sim = null; w.mode = mode; w.sat = false; w.turnT = 0; w.sitV = null; w.bus = bus; w.release = release; w.door = door || null; w.baseY = pts[0].y;
     w.counted = !!bus; if (bus) bus.walking = (bus.walking || 0) + 1;
     w.body.scale.setScalar(this.personScale(id));
     w.obj.rotation.y = yaw0 ?? Math.atan2(w.pts[1].x - w.pts[0].x, w.pts[1].z - w.pts[0].z);

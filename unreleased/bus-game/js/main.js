@@ -21,7 +21,7 @@ import { CameraModes } from './cameras.js';
 import { DriveControls } from './drivectl.js';
 import { routeStrip } from './drvroute.js';
 import { DriverShift } from './duty.js';
-import { InspectorFP } from './inspfp.js';
+import { InspectorFP, SEAT_H, SEAT_DEPTH } from './inspfp.js';
 import { Residents, inZone, isIndustry } from './residents.js';
 import { Homes, inStreet } from './homes.js';
 import { Strollers } from './stroll.js';
@@ -148,10 +148,10 @@ async function init() {
   dlayer = new DemandLayer(scene, demand.zones, city.stops, city.buildings, city.meta.half); dlayer.resize(innerWidth, innerHeight);
   dlayer.obstacles = () => ['.bar', '#dLegend', '#dlFocus', '#panel'].map(q => $(q)).filter(e => e && !e.hidden).map(e => e.getBoundingClientRect()).filter(r => r.width);
   buildStops();
-  cams = new CameraModes(camera, controls, { pickBus, busObject: b => buses.objectOf(b), toast, onDriver, renderer, scene, clock: () => clockText(sim.time), nextDriverBus: prev => shift.on ? shift.next(prev) : undefined });
+  cams = new CameraModes(camera, controls, { hold: () => viewHold > 0, warmView: () => warmView(), pickBus, busObject: b => buses.objectOf(b), toast, onDriver, renderer, scene, clock: () => clockText(sim.time), nextDriverBus: prev => shift.on ? shift.next(prev) : undefined });
   shift = new DriverShift({ sim, lines: () => lines, toast, demand, setSpeed, speed: () => sim.speed || G.lastSpeed || 1, score: n => { drive.score.pts += n; },
     ui: { qBox: $('#qBox'), qText: $('#qText'), qBtns: $('#qBtns') }, ended: () => { $('#dhDuty').hidden = true; } });
-  fp = new InspectorFP({ camera, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), busDoorActs: b => buses.map.get(b.id)?.action || null, useStd: (b, on) => { buses.useStd(b, on); if (!buses.objectOf(b)) buses.update(sim.lines, 0, 0); }, toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
+  fp = new InspectorFP({ camera, controls, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), busDoorActs: b => buses.map.get(b.id)?.action || null, useStd: (b, on) => { buses.useStd(b, on); if (!buses.objectOf(b)) buses.update(sim.lines, 0, 0); }, toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
     ui: { root: $('#ifp'), top: $('#ifpTop'), num: $('#ifpNum'), next: $('#ifpNext'), stat: $('#ifpStat'), up: $('#ifpUp'), down: $('#ifpDown'), exit: $('#ifpExit'),
       decide: $('#ifpDecide'), hist: $('#ifpHist'), sum: $('#ifpSum'), sumBody: $('#ifpSumBody'), sumStay: $('#ifpStay'), sumLeave: $('#ifpLeave') },
     onExit: pose => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector'; if (bank.role === 'inspector') cams.set('follow');
@@ -218,8 +218,28 @@ async function init() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && !wiping) bank.save(sim.time); else refreshGraphics('visible'); });
   Object.assign(G, { city, graph, sim, bank, people, buses, residents: () => residents, paxCardAt: (x, y) => paxCardAt(x, y), fp: () => fp, boardFP: () => boardFP(), shift: () => shift, drive: () => drive, lines: () => lines, stopsById, cams, planTap: id => tapStop(stopsById.get(id)), removeLine, startReverse, cloud: () => cloud, pushAuto, cloudStart, renderDispatch, renderOps, career: () => career, coverage: () => coverage, renderMissions, setCoverView, askMode, saveSlot, loadSlot, readSlots, resetGame, reverseStops, stopScreen, busScreen, startPlanning, finishPlanning, saveForm: saveLineFromForm, editLine: openEdit, TYPES, sched: () => sim.roster, hireDrivers, setDispView: v => { dispView = v; renderDispatch(true); },
     night, demand, dlayer, net: sim.net, editRoute, routeAction, saveRoute: () => finishPlanning(), cancelPlanning, setDemandView, renderDemand, showTab, planning: () => planning });
+  msg.textContent = 'מכין את הגרפיקה…'; await warmShaders();
   $('#loading').classList.add('gone');
   G.ready = true;
+}
+// השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
+// בלי מיפוי טונים — שיידר אחר). בלי זה הם נבנו ברגע המעבר למבט נהג או פקח, והמסך נתקע עד חצי דקה בטלפון
+async function warmShaders() {
+  if (!renderer.compileAsync) return;
+  // אוטובוס לדוגמה מכל סוג (עם תא הנהג, הנהג, המושבים והשלטים). באמת יוצרים אותם רק כשקו יוצא לדרך
+  const fakes = [], line = { def: { number: '0' }, color: '#888888', stops: [] };
+  try { Object.keys(TYPES).forEach((t, i) => { const id = '__warm' + i; buses.make({ id, type: t, line }); fakes.push(id); }); } catch (e) { console.warn('warm bus', e); }
+  // הולך אחד מכל דגם (עם שלד — שיידר אחר מהממתינים בתחנה), שמחכה במאגר להולך הראשון של הדגם
+  try { people.pools.forEach((q, vi) => { if (q.length) return; const w = people.makeWalker(vi); w.obj.visible = false; q.push(w); }); } catch (e) { console.warn('warm walkers', e); }
+  const rt = new THREE.WebGLRenderTarget(4, 4); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  const jobs = [];
+  try {
+    jobs.push(renderer.compileAsync(scene, camera));
+    const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); jobs.push(renderer.compileAsync(scene, camera)); renderer.setRenderTarget(prev);
+  } catch (e) { console.warn('warmShaders', e); }
+  for (const id of fakes) { const v = buses.map.get(id); if (v) { buses.group.remove(v.obj); buses.map.delete(id); } }
+  await Promise.race([Promise.all(jobs).catch(() => { }), new Promise(r => setTimeout(r, 8000))]);
+  rt.dispose();
 }
 
 // ---------- תחנות: הסככה, העמוד והשלטים (js/stops.js), וסיכה (שגדלה כשמתרחקים, כדי שיהיה קל להקיש)
@@ -815,7 +835,9 @@ function buildCamButtons() {
   for (const [id, m] of Object.entries(cams.modes)) {
     const b = document.createElement('button'); b.dataset.cam = id; b.textContent = m.label;
     if (!m.ready) { b.className = 'soon'; b.title = m.soon; b.onclick = () => toast(m.soon); }
-    else b.onclick = () => { if (id === 'follow' && cams.current === 'follow') cams.modes.follow.next(); else cams.set(id); };
+    // בתפקיד הפקח "פקח" הוא המבט מהעיניים של הפקח — עולים לאוטובוס שעוקבים אחריו (applyRoleUI)
+    if (id === 'inspector') b.onclick = () => bank.role === 'inspector' ? boardFP() : toast(m.soon);
+    else if (m.ready) b.onclick = () => { if (id === 'follow' && cams.current === 'follow') cams.modes.follow.next(); else cams.set(id); };
     box.appendChild(b);
   }
   const sync = id => box.querySelectorAll('button').forEach(b => {
@@ -1144,11 +1166,15 @@ function paxSummaryHTML() {
 function paxClear() { paxSel = null; if (people) people.promote = null; paxHomeT = 0; if (paxRing) paxRing.visible = false; $('#paxCard').hidden = true; }
 function paxCardAt(x, y) {
   const P = people.waitPos, r = canvas.getBoundingClientRect(); let best = null, bd = 28;
-  // מי שהולך עכשיו לתחנה או ממנה (commute.js)
-  let wk = null; for (const c of commuters?.act || []) { const v = c.w.obj.position.clone().setY(1.3).project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; wk = c; } }
-  if (wk) { const p = { id: wk.id, who: wk.who, o: wk.o, d: wk.d, legs: wk.legs, leg: 0, t0: sim.time }, D = paxDetails(p), c = $('#paxCard');
-    c.innerHTML = `<b>${esc(D.lives)}</b>${D.trip ? `<span>${D.trip}</span>` : ''}<span class="op">🚶 ${wk.from ? (D.shop ? 'ירד מהאוטובוס והולך לקניות' : 'ירד מהאוטובוס והולך הביתה') : `בדרך לתחנה ${esc(wk.stop.name)} · עוד <i data-eta>1</i> דק'`}</span>`;
-    c.onclick = null; c.hidden = false; paxSel = { walker: wk }; people.promote = wk.w.pid; paxUpdate(); return true; }
+  // מי שהולך עכשיו לתחנה או ממנה (commute.js), ומי שהולך בתחנה עצמה — מהמקום שחיכה בו אל הדלת, או מהדלת והלאה (actors.js: walkP)
+  const walking = [...(commuters?.act || [])];
+  for (const w of people.walkers) if (w.pax && w.obj.visible && w.mode !== 'ride' && w.mode !== 'commute' && !w.pax.role) walking.push({ w, id: w.pid, who: w.pax.who, o: w.pax.o, d: w.pax.d, legs: w.pax.legs, leg: w.pax.leg, atStop: w.mode });
+  let wk = null; for (const c of walking) { const v = c.w.obj.position.clone().setY(1.3).project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; wk = c; } }
+  if (wk) { const p = { id: wk.id, who: wk.who, o: wk.o, d: wk.d, legs: wk.legs, leg: wk.leg || 0, t0: sim.time }, D = paxDetails(p), c = $('#paxCard');
+    const what = wk.atStop === 'board' ? 'עולה לאוטובוס' : wk.atStop === 'xfer' ? 'ירד ומחליף לקו אחר' : wk.atStop ? (D.shop ? 'ירד מהאוטובוס, בדרך לקניות' : 'ירד מהאוטובוס')
+      : wk.from ? (D.shop ? 'ירד מהאוטובוס והולך לקניות' : 'ירד מהאוטובוס והולך הביתה') : `בדרך לתחנה ${esc(wk.stop.name)} · עוד <i data-eta>1</i> דק'`;
+    c.innerHTML = `<b>${esc(D.lives)}</b>${D.trip ? `<span>${D.trip}</span>` : ''}<span class="op">🚶 ${what}</span>${D.home && cams?.current === 'free' ? '<button type="button" data-home="1">הצג איפה הוא גר</button>' : ''}`;
+    c.onclick = e => { if (e.target.closest('[data-home]')) showHome(D); }; c.hidden = false; paxSel = { walker: wk }; people.promote = wk.w.pid; paxUpdate(); return true; }
   if (!P?.size) { if (paxSel) paxClear(); return false; }
   for (const [, w] of P) { const v = w.pos.clone().project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = w; } }
   if (!best) { if (paxSel) paxClear(); return false; }
@@ -1161,10 +1187,7 @@ function paxCardAt(x, y) {
   if (O) rows.push(`<span class="op">${O.face} ${esc(O.text)}</span>${O.tip ? `<span class="tip">היה עוזר: ${esc(O.tip)}</span>` : ''}`);
   if (D.home && !fp?.on && cams?.current === 'free') rows.push(`<button type="button" data-home="1">הצג איפה הוא גר</button>`);
   c.innerHTML = rows.join(''); c.hidden = false;
-  c.onclick = e => { if (!e.target.closest('[data-home]')) return; const H = D.home; paxClear();
-    const h = 75; controls.target.set(H.x, 0, -H.y); camera.position.set(H.x + h * 0.25, h, -H.y + h * 0.8); camera.lookAt(controls.target); camera.updateMatrixWorld();
-    paxMark(H.x, -H.y, Math.max(8, H.r / 0.5), H.h + 0.4); paxHomeT = performance.now() + 7000;
-    toast(`${H.street ? inStreet(H.street).replace(/^ב/, '') + ' · ' : ''}${D.zoneName || ''}`.replace(/ · $/, '') || 'כאן הוא גר'); };
+  c.onclick = e => { if (e.target.closest('[data-home]')) showHome(D); };
   paxSel = { pid: p.id, t0: p.t0 }; people.promote = p.id; paxUpdate();   // מי שנבחר — דמות מלאה גם מרחוק
   return true;
 }
@@ -1194,6 +1217,13 @@ function parkCardAt(x, y) {
   return true;
 }
 G.parkText = parkText; G.parkCardAt = parkCardAt;
+// "הצג איפה הוא גר": המצלמה מעל הבית, וטבעת סביבו לכמה שניות
+function showHome(D) {
+  const H = D.home; paxClear();
+  const h = 75; controls.target.set(H.x, 0, -H.y); camera.position.set(H.x + h * 0.25, h, -H.y + h * 0.8); camera.lookAt(controls.target); camera.updateMatrixWorld();
+  paxMark(H.x, -H.y, Math.max(8, H.r / 0.5), H.h + 0.4); paxHomeT = performance.now() + 7000;
+  toast(`${H.street ? inStreet(H.street).replace(/^ב/, '') + ' · ' : ''}${D.zoneName || ''}`.replace(/ · $/, '') || 'כאן הוא גר');
+}
 function paxMark(x, z, k, y = 0.08) {
   if (!paxRing) { paxRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide })); paxRing.renderOrder = 30; paxRing.name = 'pax-ring'; scene.add(paxRing); }
   paxRing.position.set(x, y, z); paxRing.scale.setScalar(k); paxRing.visible = true;
@@ -1201,7 +1231,7 @@ function paxMark(x, z, k, y = 0.08) {
 // בכל פריים: הטבעת מתחת לנוסע שנבחר, והכרטיס מעל הראש שלו (ואם אין מקום למעלה — מתחת לרגליים), בלי לכסות אותו
 function paxUpdate() {
   if (!paxSel) { if (paxRing?.visible && paxHomeT) { if (performance.now() > paxHomeT) { paxRing.visible = false; paxHomeT = 0; } else paxRing.scale.multiplyScalar(1 + 0.004 * Math.sin(performance.now() / 150)); } return; }
-  const wk = paxSel.walker, w = wk ? (commuters.act.includes(wk) ? { pos: wk.w.obj.position.clone().setY(1.45), p: { t0: sim.time } } : null) : people.waitPos?.get(paxSel.pid), c = $('#paxCard');
+  const wk = paxSel.walker, w = wk ? (wk.w.pid === wk.id && wk.w.obj.visible && people.walkers.includes(wk.w) && (wk.atStop ? wk.w.mode === wk.atStop : commuters.act.includes(wk)) ? { pos: wk.w.obj.position.clone().setY(1.45), p: { t0: sim.time } } : null) : people.waitPos?.get(paxSel.pid), c = $('#paxCard');
   if (!w || fp?.on || cams?.current === 'driver') { paxClear(); return; }
   paxMark(w.pos.x, w.pos.z, Math.max(1, camera.position.distanceTo(w.pos) / 22) * (1 + 0.08 * Math.sin(performance.now() / 180)));   // ממרחק — טבעת גדולה יותר, שתיראה
   const r = canvas.getBoundingClientRect(), v = w.pos.clone().project(camera), sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height, ch = c.offsetHeight || 120, cw = c.offsetWidth || 210;
@@ -1294,13 +1324,37 @@ function realHeadways() {
     L.nextDispatch = last != null ? Math.max(sim.time, Math.min(L.nextDispatch, last + hw * 60)) : sim.time;
   }
 }
+// פקח: הנוסעים היושבים באוטובוס והשיידרים שלהם — מוכנים ברקע, דגם אחרי דגם, ולא ברגע העלייה (שם זה תקע את המסך)
+let inspPrep = null;
+function prepInspector() {
+  if (inspPrep) return inspPrep;
+  inspPrep = people.prepBusSitters(SEAT_H, SEAT_DEPTH).then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera).catch(() => { }) : null).catch(e => console.warn(e));
+  return inspPrep;
+}
+// מעבר למבט נהג או פקח: הרבה דברים נראים מקרוב בפעם הראשונה (פנים האוטובוס, נוסעים, תחנות) וצריכים שיידרים חדשים.
+// בונים אותם ברקע (compileAsync — בלי לתקוע את הדפדפן כשהוא תומך בזה), ובינתיים לא מציירים ומראים "טוען"
+let viewHold = 0;
+async function warmView() {
+  if (!renderer.compileAsync || viewHold) return;
+  viewHold = 1; $('#viewLoad').hidden = false;
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));   // פריים אחד של עדכון — כדי שהאוטובוס והנוסעים יהיו במקום
+  const rt = new THREE.WebGLRenderTarget(4, 4); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  try {
+    const jobs = [renderer.compileAsync(scene, camera)], prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt); jobs.push(renderer.compileAsync(scene, camera)); renderer.setRenderTarget(prev);
+    await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 12000))]);
+  } catch (e) { console.warn('warmView', e); }
+  rt.dispose(); viewHold = 0; $('#viewLoad').hidden = true;
+}
 function applyRoleUI(fresh) {
   const r = bank.role || 'planner';
   for (const k of Object.keys(ROLE_NAME)) document.body.classList.toggle('role-' + k, r === k);
   $('#inspHud').hidden = r !== 'inspector';
+  { const b = $('#cams [data-cam="inspector"]'); if (b) { b.classList.toggle('soon', r !== 'inspector'); b.title = r === 'inspector' ? 'מבט מהעיניים של הפקח (כשהאוטובוס בתחנה)' : cams.modes.inspector.soon; } }
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); dispUI.enter(); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');
+  if (r === 'inspector') prepInspector();
   if (r === 'inspector') { $('#panel').classList.add('min'); placeInspHud(); setTimeout(() => cams.set('follow'), fresh ? 30 : 1500); if (fresh) toast('אתם הפקחים: כשהאוטובוס עומד בתחנה — "בדיקת כרטיסים"'); }
 }
 // נהג: בוחרים קו (מהקווים האמיתיים), מקבלים סידור עבודה, ומתחילים מהיציאה הראשונה
@@ -1396,6 +1450,7 @@ function boardFP() {
   cams.set('free'); $('#inspHud').hidden = true; document.body.classList.add('fpview'); plannerLayers(false);
   sim.ops.noteInspection(b.line);
   if (!fp.enter(b)) { toast('לא הצלחתי לעלות'); fp.g.onExit(); }
+  else warmView();
   const r = document.querySelector('.bar')?.getBoundingClientRect(); $('#ifp').style.setProperty('--ifp-top', `${Math.round((r?.bottom || 60) + 8)}px`);
 }
 function renderInsp() {
@@ -2142,7 +2197,7 @@ function tick(dt) {
   }
   farLabels();
   updateLook(look, camera, controls.target);
-  renderer.render(scene, camera);
+  if (!viewHold) renderer.render(scene, camera);
   if (dview.on && dlayer) dlayer.draw(camera);
   fcount++; acc += dt; G.frames++;
   if (G.manual) return;
