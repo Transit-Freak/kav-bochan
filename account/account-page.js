@@ -32,7 +32,7 @@
 
   /* הכלים המועדפים (שלמה 05.12): רק הם מסתובבים סביב העין בדף הבית, והם ראשונים ברשימת הכלים (home/home.js, applyFav).
      נשמרים בדפדפן (kb.fav), ובחשבון כשמחוברים (user_metadata.fav) — כדי שיופיעו גם במכשיר אחר */
-  var H = window.KBH, favMsg = '';
+  var H = window.KBH, favMsg = '', hagMsg = '';
   function favs() {
     var m = K.user() && K.meta().fav; if (Array.isArray(m)) return m.slice();
     try { var f = JSON.parse(localStorage.getItem('kb.fav') || 'null'); return Array.isArray(f) ? f : []; } catch (e) { return []; }
@@ -54,6 +54,24 @@
       }).join('') + '</div>' +
       (f.length ? '<button type="button" class="lnk" data-act="favclr">ניקוי הבחירה</button>' : '') +
       '<p class="ok" role="status">' + E(favMsg) + '</p></section>';
+  }
+  // החגים באתר (שלמה 08.12): שמות, סמלים וברכות של החגים — אפשר לכבות ולראות את האתר כרגיל (hagim.js)
+  function hagOn() {
+    var m = K.user() && K.meta().hagim; if (typeof m === 'boolean') return m;
+    try { return localStorage.getItem('kb.hagim') !== 'off'; } catch (e) { return true; }
+  }
+  function setHag(on) {
+    try { if (on) localStorage.removeItem('kb.hagim'); else localStorage.setItem('kb.hagim', 'off'); } catch (e) { }
+    hagMsg = on ? 'החגים חזרו. מהדף הבא יופיעו שוב בחגים' : 'כבוי. מהדף הבא האתר נראה כרגיל גם בחגים';
+    if (K.user()) K.setMeta({ hagim: on }).catch(function () { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); });
+    draw();
+  }
+  function hagHtml() {
+    var on = hagOn();
+    return '<section class="card" id="hag"><h2>החגים באתר</h2>' +
+      '<p class="muted">בחגים הכלים מקבלים שמות וסמלים חגיגיים, ויש ברכה בתחתית המסך. אפשר לכבות ולראות את האתר כמו ביום רגיל.</p>' +
+      '<button type="button" class="btn2" data-act="hag" aria-pressed="' + !on + '">' + (on ? 'כיבוי החגים' : 'הפעלת החגים מחדש') + '</button>' +
+      '<p class="ok" role="status">' + E(hagMsg) + '</p></section>';
   }
   function draw() {
     // מה שכבר הוקלד נשאר גם כשהטופס מצויר מחדש (הודעת שגיאה, מעבר בין כניסה להרשמה)
@@ -118,7 +136,7 @@
         '<p>⚙️ <b>העדפות הלוח:</b> ' + (hasEd ? 'נשמרו' : 'לא נבחרו') + (hasEd ? ' <button type="button" class="lnk" data-act="edclr">ניקוי</button>' : '') + '</p>' +
         '<p class="muted">עותק של הכל: כל האפשרויות של הלוח, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן. שומרים במצגת: בונים לוח כמו שרוצים ← "הלוחות שלי" ← "ההעדפות שלי" ← "שמירת הלוח הזה כהעדפה".</p></section>';
     }
-    h += favHtml();
+    h += favHtml() + hagHtml();
     app.innerHTML = h;
     if (H && H.fillIcons) { H.fillIcons(app); var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
     Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
@@ -145,6 +163,7 @@
     if (a === 'pw') { showPw = !showPw; draw(); return; }
     if (a === 'fav') { var f = favs(), k = b.getAttribute('data-k'), i = f.indexOf(k); if (i >= 0) f.splice(i, 1); else f.push(k); setFavs(f); return; }
     if (a === 'favclr') { setFavs([]); return; }
+    if (a === 'hag') { setHag(!hagOn()); return; }
     if (a === 'google') run(function () { return K.google(); });
     if (a === 'plclr' || a === 'edclr') {
       var pf = K.meta().lc || {}, o = {}; Object.keys(pf).forEach(function (k) { o[k] = pf[k]; });
