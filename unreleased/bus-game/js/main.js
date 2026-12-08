@@ -754,8 +754,24 @@ function updateDriverHud() {
   const nx = S ? `${at ? 'בתחנה' : 'הבאה'}${far}: ${S.name}` : 'נוסע למסוף';
   if ($('#dhNext').textContent !== nx) $('#dhNext').textContent = nx;
   $('#dhPax').textContent = `${n} נוסעים · ${Math.round((b.v || 0) * 3.6)} קמ"ש`;
+  const X = exchangeText(b), xe = $('#dhX');
+  if (!X) xe.hidden = true; else { xe.hidden = false; if (xe.textContent !== X.t) xe.textContent = X.t; xe.className = `dc-x ${X.k}`; }
   (drvRoute || (drvRoute = routeStrip($('#drvRoute'), graph))).update(b);
   if (shift?.on) { const st = shift.short(); $('#dhDutyTxt').textContent = st; $('#dhSkip').hidden = !/הפסקה/.test(st); }
+}
+// בתחנה: כמה עוד יורדים ועולים, ומתי סיימו — כדי שהנהג יידע מתי לסגור דלתות ולצאת
+function exchangeText(b) {
+  if (b.state !== 'dwell' || !b.ctl?.drv) return null;
+  const L = b.line, k = b.next, last = k === L.stops.length - 1;
+  const off = b.pax.filter(p => p.to === k || (last && !(p.wrap && b.goOn))).length;
+  const full = b.pax.length - off >= b.cap, on = last || b.express ? 0 : (L.queues[k]?.length || 0);
+  const walk = b.walking || 0, fOpen = (b.dF ?? 0) >= 1, anyOpen = fOpen || (b.dM ?? 0) >= 1;
+  const cnt = [off ? `יורדים ${off}` : '', on ? `${full ? 'ממתינים' : 'עולים'} ${on}` : ''].filter(Boolean).join(' · ');
+  if (off && !anyOpen) return { k: 'wait', t: `${cnt} — פתחו דלת` };
+  if (on && !full && !fOpen) return { k: 'wait', t: `${cnt} — פתחו את הדלת הקדמית` };
+  if ((off || (on && !full) || walk) && anyOpen) return { k: 'wait', t: cnt ? `${cnt}…` : 'נוסעים בדרך לדלת…' };
+  if (anyOpen) return { k: 'done', t: full && on ? '✓ האוטובוס מלא — סגרו דלתות וצאו' : '✓ כולם עלו וירדו — סגרו דלתות וצאו' };
+  return b.opened || (!off && !on) ? { k: 'done', t: last ? '✓ סוף הקו' : '✓ אפשר לצאת' } : null;
 }
 function pickBus(after) {
   const all = lines.flatMap(L => L.buses.filter(b => b.state === 'drive' || b.state === 'dwell'));

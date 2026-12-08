@@ -653,3 +653,11 @@ body:has(#dutyAsk:not([hidden])) #panel{visibility:hidden}
 .viewload{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(15,23,42,.55);color:#fff;font-weight:700;font-size:16px}
 .viewload[hidden]{display:none}
 .viewload .spin{width:28px;height:28px;margin:0}
+
+/* בתחנה, במבט נהג: כמה עולים ויורדים, ומתי סיימו (main.js — exchangeText) */
+.drvctl .dc-x{position:absolute;top:calc(52vh - 46px);top:calc(52dvh - 46px);left:50%;transform:translateX(-50%);max-width:min(300px,calc(100% - 150px));box-sizing:border-box;
+  padding:6px 12px;border-radius:999px;background:rgba(15,23,42,.8);color:#fff;font-size:13px;font-weight:700;line-height:1.25;text-align:center;pointer-events:none}
+.drvctl .dc-x[hidden]{display:none}
+.drvctl .dc-x.wait{background:rgba(146,64,14,.9)}
+.drvctl .dc-x.done{background:rgba(21,128,61,.92)}
+@media (orientation:landscape) and (max-height:520px){.drvctl .dc-x{top:auto;bottom:calc(10px + env(safe-area-inset-bottom))}}
