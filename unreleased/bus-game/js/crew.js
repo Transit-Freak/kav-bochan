@@ -2,6 +2,8 @@
 // מי נוהג, ומתי ואיפה הוא מתחלף. הכל מהסידור (sched.js); אוטובוס בלי סידור — רק מה שידוע, בלי להמציא.
 // השם: שם פרטי נפוץ ואות ראשונה של שם משפחה, קבוע לפי המספר של הנהג בסידור (לא אדם אמיתי)
 import { clock } from './sched.js';
+import { ROLE } from './ops.js';
+import { lineTimes } from './demand.js';
 
 const FIRST = ['דני', 'מיכל', 'יוסי', 'רונית', 'אבי', 'שירה', 'משה', 'נועה', 'איתי', 'יעל', 'חיים', 'אורית', 'עומר', 'מאיה', 'אלי', 'דנה',
   'רוני', 'ליאת', 'שמעון', 'הילה', 'סמיר', 'רנא', 'מוחמד', 'סלים', 'דוד', 'אילנה', 'יגאל', 'סיגל', 'ניר', 'טלי', 'בוריס', 'אולגה',
@@ -77,3 +79,113 @@ export function busCardHTML(b, { esc, parkTxt, now, managed }) {
   return rows.join('');
 }
 
+// ---------- החלפת נהגים בדרך (sim.js קורא לכאן)
+// כשהסידור מחליף נהג ברכב (הנסיעה הבאה של הרכב עם נהג אחר), ההחלפה במסוף שבו נגמרת הנסיעה: אחרי שכל הנוסעים ירדו, הנהג
+// יורד מהדלת הקדמית (הולך שיורד), והנהג החדש — שמחכה בתחנה — עולה. בערך דקה. לא באוטובוס שהשחקן נוהג בו, ולא באוטובוס שהפקח
+// נמצא בתוכו (noSwap — main.js): שם ההחלפה רק נרשמת, בלי הולכים.
+// הנהג החדש מגיע 10–20 דק' לפני ההחלפה כנוסע (role 'drv' — לא נספר ולא משלם, כמו פקח) בקו שעוצר במסוף או ליד (עד 60 מ'),
+// יורד ומחכה בתחנה. אין קו כזה (או שלא יגיע בזמן) — הולך ברגל מהרחוב שליד, ומגיע כמה דקות לפני
+export const SWAP = { off: 12, min: 55, max: 150, near: 60, walkAt: 240 };
+const DRV_ID = 5e8;                  // המזהה של נהג בתור הולך: גדול מכל מזהה של נוסע
+export class Crew {
+  constructor(sim) { this.sim = sim; this.wait = []; this.plans = new Map(); this.t = 0; this.done = new Set(); this.noSwap = null; this.walks = []; this.n = { swaps: 0, silent: 0, rode: 0, walked: 0, appeared: 0, arrived: 0 }; }
+  // הנהג כהולך: לפי הנהג בסידור (אותו נהג — אותה דמות)
+  person(d, extra) {
+    const p = { id: DRV_ID + d.id, role: 'drv', door: 'front', drv: d, legs: null, o: -1, d: -1, paid: true, ...extra };
+    ROLE.set(p.id, 'drv'); return p;
+  }
+  // הנסיעה הבאה של הרכב אחרי x (לא מבוטלת)
+  nextOf(v, x) { let n = null; for (const y of v.trips) if (y.dep > x.dep && !y.cancel && y.status !== 'cancel' && y.status !== 'skip' && (!n || y.dep < n.dep)) n = y; return n; }
+  // האוטובוס b עומד במסוף האחרון של L וכל הנוסעים ירדו: האם עכשיו מחליפים נהג (true — עדיין באמצע, האוטובוס מחכה)
+  swap(L, b) {
+    const x = b.trip, S = b.swapSt;
+    if (!S) {
+      if (!x || !b.veh || !x.drv || b.swapDone === x) return false;
+      b.swapDone = x;
+      const nx = this.nextOf(b.veh, x), from = b.drvNow || x.drv;
+      if (!nx?.drv || nx.drv === from) return false;
+      const key = x.key + '>' + nx.drv.id; this.done.add(key);
+      const w = this.wait.find(w => w.p.drv === nx.drv) || null;      // נשאר לעמוד בתחנה עד שהוא עולה
+      if (b.ctl?.drv || this.noSwap?.(b)) { this.drop(w); b.drvNow = nx.drv; this.n.silent++; return false; }
+      const stop = L.stops[L.stops.length - 1];
+      b.swapSt = { t0: this.sim.time, from, to: nx.drv, ph: 0, stop, w };
+      b.noDrv = true;
+      this.sim.events.push({ type: 'alight', bus: b, p: this.person(from), stop, drv: true });
+      return true;
+    }
+    const t = this.sim.time - S.t0;
+    // (הנהג החדש עוד בדרך לתחנה — מחכים לו עד דקה וחצי)
+    if (S.ph === 0 && t >= SWAP.off && !(b.walking > 0) && (!S.w || S.w.at <= this.sim.time || t > 90)) {
+      // הנהג החדש עולה: מי שמחכה בתחנה, ואם לא הגיע — מופיע בתחנה ועולה
+      S.ph = 1;
+      const p = S.w && S.w.at <= this.sim.time ? S.w.p : this.person(S.to);
+      if (!(S.w && S.w.at <= this.sim.time)) this.n.appeared++;
+      this.drop(S.w);
+      this.sim.events.push({ type: 'board', bus: b, p, stop: S.w?.at <= this.sim.time ? S.w.stop : S.stop, drv: true });
+    }
+    if ((S.ph === 1 && t >= SWAP.min && !(b.walking > 0)) || t > SWAP.max) {
+      b.noDrv = false; b.drvNow = S.to; b.swapSt = null; this.n.swaps++;
+      return false;
+    }
+    return true;
+  }
+  // הנהג שחיכה עולה לאוטובוס: כבר לא בתחנה
+  drop(w) { const i = w ? this.wait.indexOf(w) : -1; if (i >= 0) this.wait.splice(i, 1); }
+  // נהג שנסע כנוסע ירד (sim.js): הולך לתחנת ההחלפה (ev.xfer — כמו מעבר) ומחכה שם
+  arrived(p, stop, ev) {
+    const pl = this.plans.get(p.key); if (pl) pl.p = null;
+    if (this.done.has(p.key)) return;                 // ההחלפה כבר הייתה (הגיע מאוחר) — הולך הביתה
+    const to = p.swapStop, walk = Math.hypot(to.x - stop.x, to.y - stop.y) * 1.2 / 1.3 + 12;
+    this.wait.push({ p, stop: to, at: this.sim.time + walk, key: p.key });
+    ev.xfer = to; ev.at = this.sim.time + walk; this.n.arrived++;
+  }
+  // מי שמחכה עכשיו בתחנות (לציור — actors.js)
+  waiting() { const t = this.sim.time; return this.wait.filter(w => w.at <= t); }
+  // כל כמה שניות: ההחלפות של 20 הדקות הקרובות — הנהג החדש יוצא לדרך
+  tick(h) {
+    if ((this.t += h) < 5) return; this.t = 0;
+    const S = this.sim, P = S.roster?.plan, now = S.time; if (!P) return;
+    if (this.day !== P.day) { this.day = P.day; this.plans.clear(); this.done.clear(); this.wait.length = 0; this.walks.length = 0; }
+    // מי שהולך ברגל ממש לפני ההחלפה — יוצא עכשיו
+    this.walks = this.walks.filter(x => { if (x.at > now) return true; if (this.done.has(x.key)) return false;
+      this.wait.push({ p: x.p, stop: x.stop, at: now + x.dur, key: x.key }); S.events.push({ type: 'drvWalk', p: x.p, stop: x.stop, dur: x.dur }); return false; });
+    // מי שחיכה יותר מחצי שעה אחרי הזמן — הולך (ההחלפה כבר לא תהיה)
+    this.wait = this.wait.filter(w => !(w.p.swapAt < now - 1800));
+    for (const v of P.vehicles) {
+      const T = v.trips.filter(y => !y.cancel && y.status !== 'cancel' && y.status !== 'skip');
+      for (let i = 0; i + 1 < T.length; i++) {
+        const a = T[i], c = T[i + 1]; if (!a.drv || !c.drv || a.drv === c.drv || c.status !== 'plan' || a.status === 'done') continue;
+        const key = a.key + '>' + c.drv.id; if (this.plans.has(key) || this.done.has(key)) continue;
+        const at = Math.max(a.arr, now), lead = (10 + (mix(c.drv.id * 31 + a.dep) % 11)) * 60;
+        if (at - now > lead) continue;
+        this.plans.set(key, this.send(a, c, at, key));
+      }
+    }
+  }
+  // הנהג החדש יוצא: בקו שעוצר ליד המסוף (הנסיעה הכי ארוכה שעוד מגיעה בזמן, עד רבע שעה), אחרת ברגל
+  send(a, c, at, key) {
+    const S = this.sim, now = S.time, stop = a.to, info = { swapAt: at, swapStop: stop, swapLine: a.L, key };
+    let best = null;
+    for (const M of S.lines) {
+      if (M.retired || M.off || M === a.L || !M.stopS || !M.queues || M.stops.length < 2) continue;
+      const n = M.stops.length; let to = -1;
+      for (let k = 1; k < n; k++) { const s = M.stops[k]; if (s === stop || Math.hypot(s.x - stop.x, s.y - stop.y) < SWAP.near) { to = k; break; } }
+      if (to < 1) continue;
+      const T = lineTimes(M);
+      for (let j = to - 1; j >= 0; j--) {
+        const ride = T[to] - T[j]; if (ride > 900) break;
+        const eta = S.eta(M, j); if (!isFinite(eta) || now + eta + ride > at - 60 || ride < 90) continue;
+        if (!best || ride > best.ride) best = { M, j, to, ride };
+      }
+    }
+    if (best) {
+      const p = S.makeRider(best.M, best.j, best.to, 'drv');
+      if (p) { Object.assign(p, info, { drv: c.drv, door: 'front' }); p.id !== undefined && ROLE.set(p.id, 'drv'); this.n.rode++; return { p, by: best.M, from: best.M.stops[best.j] }; }
+    }
+    // ברגל: מתחיל ללכת כמה דקות לפני ההחלפה מהרחוב שליד המסוף (actors.js מצייר את ההליכה)
+    const p = this.person(c.drv, info);
+    this.walks.push({ p, stop, at: Math.max(now, at - SWAP.walkAt), dur: 70 / 1.35, key });
+    this.n.walked++;
+    return { p, walk: true };
+  }
+}

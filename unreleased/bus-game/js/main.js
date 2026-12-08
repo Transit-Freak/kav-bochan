@@ -24,7 +24,7 @@ import { DriverShift } from './duty.js';
 import { InspectorFP, SEAT_H, SEAT_DEPTH } from './inspfp.js';
 import { Residents, inZone, isIndustry } from './residents.js';
 import { Homes, inStreet } from './homes.js';
-import { busCardHTML, driverName } from './crew.js';
+import { busCardHTML, driverName, Crew } from './crew.js';
 import { Strollers } from './stroll.js';
 import { Commuters } from './commute.js';
 import { Bank, TYPES, TYPE_ORDER, FARE, SELL_BACK, SUBSIDY_KM, typeOf, lineCycle, vehiclesNeeded, fleetChange, fleetValue, isLease, money, dayOf, subsidyKm, applyPrices } from './fleet.js';
@@ -145,6 +145,7 @@ async function init() {
   sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
   // סידור רכבים ונהגים לכל הקווים יחד (sched.js). נסיעה ריקה בין מסופים — לפי אורך הדרך ברשת
   sim.roster = new Scheduler(sim);
+  sim.crew = new Crew(sim); sim.crew.noSwap = b => !!fp?.on && fp.bus === b;    // החלפת נהגים (crew.js) — לא באוטובוס שהפקח בתוכו
   sim.roster.routeLen = (a, b) => { const r = graph.route(a, b); if (!r) return null; let s = 0; for (let i = 1; i < r.length; i++) s += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); return s; };
   dlayer = new DemandLayer(scene, demand.zones, city.stops, city.buildings, city.meta.half); dlayer.resize(innerWidth, innerHeight);
   dlayer.obstacles = () => ['.bar', '#dLegend', '#dlFocus', '#panel'].map(q => $(q)).filter(e => e && !e.hidden).map(e => e.getBoundingClientRect()).filter(r => r.width);
@@ -1198,6 +1199,13 @@ function paxCardAt(x, y) {
   if (!P?.size) { if (paxSel) paxClear(); return false; }
   for (const [, w] of P) { const v = w.pos.clone().project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = w; } }
   if (!best) { if (paxSel) paxClear(); return false; }
+  if (best.p.role === 'drv') {      // נהג שבא להחליף נהג (crew.js)
+    const p = best.p, c = $('#paxCard'), L = p.swapLine, at = p.swapAt != null ? clockText(p.swapAt) : '';
+    const here = p.swapStop && sim.crew?.wait.some(w => w.p === p);
+    c.innerHTML = `<b>🧑‍✈️ נהג · ${esc(driverName(p.drv))}</b><span>${L ? `${here ? 'מחכה' : 'בדרך'} להחליף את קו <span class="num sm" style="background:${L.color}">${esc(L.def.number)}</span>${at ? ` ב-${at}` : ''}` : 'נהג'}${!here && p.swapStop ? ` · ב${esc(p.swapStop.name)}` : ''}</span>`;
+    c.onclick = null; c.classList.remove('buscard'); c.hidden = false; paxSel = { pid: p.id, t0: p.t0 ?? sim.time }; people.promote = p.id; paxUpdate();
+    return true;
+  }
   const p = best.p, c = $('#paxCard'), D = paxDetails(p), O = paxOpinion(p, D);
   const g = p.legs?.[p.leg], nx = p.legs?.[p.leg + 1];
   const rows = [`<b>${esc(D.lives)}</b>`];

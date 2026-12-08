@@ -131,6 +131,7 @@ export class Sim {
     this.roster?.ensure(); this.roster?.pay(h);
     this.bank?.accrue(this.lines, h, L => { if (!inHours(L.def, this.time)) return 0; const [a, b] = hoursOf(L.def), span = a < b ? b - a : 1440 - a + b; return 1440 / span; });
     this.ops.tick(h); this.ops.spawnInspectors(h);
+    this.crew?.tick(h);
     if (this.demand) this.spawn(h);
     // מי שסיים ללכת לקו הבא (מעבר) נכנס לתור
     if (this.pending.length) {
@@ -420,7 +421,7 @@ export class Sim {
             if (!p.role) { L.stats.alight++; ss.alight++; }       // פקח / מבקר: לא נוסע רגיל
             const ev = { type: 'alight', bus: b, p, stop }; this.events.push(ev);
             if (!p.role && !p.wrap && p.leg + 1 >= p.legs.length) this.ops.rate(p, L, b, k);
-            if (p.role) { }
+            if (p.role) { if (p.role === 'drv') this.crew?.arrived(p, stop, ev); }   // נהג שבא להחליף נהג אחר (crew.js)
             else if (p.wrap) { p.wrap = false; p.legs[p.leg] = { L, from: 0, to: p.to }; this.joinQueue(p); }   // האוטובוס לא ממשיך: מחכים לבא
             else if (p.leg + 1 < p.legs.length) { const x = this.transfer(p, L, stop); if (x) { ev.xfer = x.to; ev.at = x.at; } }   // מעבר: התצוגה מראה אותו הולך לתחנה הבאה
           }
@@ -446,6 +447,8 @@ export class Sim {
         if (b.hold > this.time) busy = true;
         // מחכים שכל מי שהולך לדלת (או יוצא ממנה) יסיים, כדי שאף אחד לא יישאר באמצע הכביש
         if ((b.walking || 0) > 0 && b.dw < 90) busy = true;
+        // החלפת נהג במסוף (crew.js): אחרי שכולם ירדו — הנהג יורד והנהג החדש עולה, ובינתיים האוטובוס מחכה
+        if (!busy && last && off < 0 && (b.swapSt || b.trip && b.swapDone !== b.trip) && this.crew?.swap(L, b)) busy = true;
         if (!busy && !man && last && b.goOn && off < 0) {
           // קו מעגלי במסוף: כולם ירדו. יוצאים לנסיעה הבאה אם הגיע הזמן (או קצת לפני), ואם לא — מחכים עם דלתות פתוחות.
           // אוטובוס של הקו שמתקרב מאחור — יוצאים מיד, כדי לא לחסום אותו
