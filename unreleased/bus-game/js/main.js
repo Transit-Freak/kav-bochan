@@ -102,7 +102,7 @@ async function init() {
   cams = new CameraModes(camera, controls, { hold: () => viewHold > 0, warmView: () => warmView(), pickBus, busObject: b => buses.objectOf(b), toast, onDriver, renderer, scene, clock: () => clockText(sim.time), nextDriverBus: prev => shift.on ? shift.next(prev) : undefined });
   shift = new DriverShift({ sim, lines: () => lines, toast, demand, setSpeed, speed: () => sim.speed || G.lastSpeed || 1, score: n => { drive.score.pts += n; },
     ui: { qBox: $('#qBox'), qText: $('#qText'), qBtns: $('#qBtns') }, ended: () => { $('#dhDuty').hidden = true; } });
-  fp = new InspectorFP({ camera, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
+  fp = new InspectorFP({ camera, controls, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
     ui: { root: $('#ifp'), top: $('#ifpTop'), num: $('#ifpNum'), next: $('#ifpNext'), stat: $('#ifpStat'), up: $('#ifpUp'), down: $('#ifpDown'), exit: $('#ifpExit'),
       decide: $('#ifpDecide'), hist: $('#ifpHist'), sum: $('#ifpSum'), sumBody: $('#ifpSumBody'), sumStay: $('#ifpStay'), sumLeave: $('#ifpLeave') },
     onExit: () => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector'; if (bank.role === 'inspector') cams.set('follow'); } });
@@ -720,6 +720,8 @@ function buildCamButtons() {
   for (const [id, m] of Object.entries(cams.modes)) {
     const b = document.createElement('button'); b.dataset.cam = id; b.textContent = m.label;
     if (!m.ready) { b.className = 'soon'; b.title = m.soon; b.onclick = () => toast(m.soon); }
+    // בתפקיד הפקח "פקח" הוא המבט מהעיניים של הפקח — עולים לאוטובוס שעוקבים אחריו (applyRoleUI)
+    if (id === 'inspector') b.onclick = () => bank.role === 'inspector' ? boardFP() : toast(m.soon);
     else b.onclick = () => { if (id === 'follow' && cams.current === 'follow') cams.modes.follow.next(); else cams.set(id); };
     box.appendChild(b);
   }
@@ -976,11 +978,13 @@ function makeResidents() {
   return R;
 }
 function resetResidents(newSeed) { if (newSeed) bank.resSeed = ((Math.random() * 4294967295) >>> 0) || 1; residents = makeResidents(); sim.residents = residents; sim.schedDay = null; }
-// כרטיס של נוסע (הקשה על ממתין בתחנה): איפה גר, לאן נוסע, מתי יוצא בדרך כלל
+// כרטיס של נוסע (הקשה על ממתין בתחנה או על מי שהולך אליה / ממנה): איפה גר, לאן נוסע, מתי יוצא בדרך כלל
 function paxCardAt(x, y) {
-  const P = people.waitPos; if (!P?.size) return false;
+  const P = [...(people.waitPos?.values() || [])];
+  for (const w of people.walkers) if (w.obj.visible && w.pax && w.mode !== 'ride') P.push({ p: w.pax, pos: w.obj.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 1.45 * people.personScale(w.pid), 0)) });
+  if (!P.length) return false;
   const r = canvas.getBoundingClientRect(); let best = null, bd = 28;
-  for (const [, w] of P) { const v = w.pos.clone().project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = w; } }
+  for (const w of P) { const v = w.pos.clone().project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = w; } }
   if (!best) return false;
   const info = residents?.info(best.p.who) || { lives: 'נוסע מזדמן', goes: 'קניות וסידורים', out: null }, c = $('#paxCard');
   c.innerHTML = `<b>${esc(info.lives)}</b>${info.goes ? `<span>${esc(info.goes)}</span>` : ''}${info.out ? `<span>יוצא בדרך כלל ב-${info.out}</span>` : ''}${ROLE_INSP(best.p) ? '<span class="lmeta">פקח</span>' : ''}`;
@@ -1074,6 +1078,7 @@ function applyRoleUI(fresh) {
   const r = bank.role || 'planner';
   for (const k of Object.keys(ROLE_NAME)) document.body.classList.toggle('role-' + k, r === k);
   $('#inspHud').hidden = r !== 'inspector';
+  { const b = $('#cams [data-cam="inspector"]'); if (b) { b.classList.toggle('soon', r !== 'inspector'); b.title = r === 'inspector' ? 'מבט מהעיניים של הפקח (כשהאוטובוס בתחנה)' : cams.modes.inspector.soon; } }
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); if (fresh) toast('אתם בתפקיד הסדרן: הקישו על אוטובוס ברצועה כדי להחזיק, לשלוח למסוף או להזמין רכב חלופי'); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');

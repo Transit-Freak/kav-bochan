@@ -1,6 +1,6 @@
 // מבט פקח (תפקיד "פקח"): עולים לאוטובוס בדלת הקדמית ובודקים כרטיסים בגוף ראשון.
 // המצלמה בגובה העיניים (1.65 מ' מעל הרצפה) ונעה רק לאורך מסלול קבוע במעבר (קו האמצע — לא דרך עמודים ומושבים):
-// גרירה למעלה/למטה או ▲▼ — קדימה ואחורה; גרירה לצדדים — מבט ימינה ושמאלה. רואים רק יד שמחזיקה את מכשיר הרב-קו.
+// גרירה למעלה/למטה או ▲▼ — קדימה ואחורה; גרירה לצדדים או ◄► — מבט מסביב (360°); שתי אצבעות / גלגלת — הטיה. רואים רק יד שמחזיקה את מכשיר הרב-קו.
 // הנוסעים יושבים במקומם (PeopleLayer.onboard). הקשה על נוסע עד 1.2 מ' (צריך להתקרב אליו) — המכשיר מצפצף, ומעל הראש ✓ (יש כרטיס) או ✗ (אין —
 // לפי ההתחמקות בסימולציה, p.noTicket). בלי כרטיס: "קנס" או "אזהרה"; המכשיר מראה אם הנוסע כבר קיבל אזהרה (נשמר בשמירה,
 // לפי "אדם" — מוצא, יעד וסוג נוסע — כדי שאותו נוסע יחזור בימים אחרים). ניקוד: נבדק +1, תפיסה +5, החלטה נכונה (אזהרה לראשונה,
@@ -89,7 +89,8 @@ export class InspectorFP {
   get on() { return !!this.bus; }
   enter(bus) {
     const o = this.g.busObject(bus); if (!o) return false;
-    this.bus = bus; this.obj = o; this.s = 0; this.yaw = 0; this.v = 0;
+    this.bus = bus; this.obj = o; this.s = 0; this.yaw = 0; this.v = 0; this.pitch = 0; this.dragS = 0; this.hold = this.turn = 0;
+    if (this.g.controls) this.g.controls.enabled = false;   // בלי גרירת המפה (touch.js / OrbitControls) — היא הזיזה את המצלמה אל המפה וחזרה
     document.body.classList.add('fpview');   // מבט פקח: בלי לוח המתכנן, הכפתורים והקרדיטים (game.css) — בכל דרך שנכנסים
     this.stats = { checked: 0, caught: 0, fines: 0, warns: 0, pts: 0, t0: performance.now() };
     this.prevState = bus.state; this.lastStop = bus.next; this.sumAt = 0;
@@ -142,7 +143,7 @@ export class InspectorFP {
     this.anim = null; this.g.people.reach = null; this.readerOff = null; this.reader.group.position.set(0, 0, 0); this.g.people.fpEye = null;
     if (this.speed0 > 1 && this.g.speed() === 1) this.g.setSpeed(this.speed0);
     this.g.people.onboard = null; this.reader.group.parent?.remove(this.reader.group);
-    const c = this.g.camera, s = this.saved; this.g.scene.remove(c);
+    const c = this.g.camera, s = this.saved; this.g.scene.remove(c); if (this.g.controls) this.g.controls.enabled = true;
     if (s) { c.near = s.near; c.far = s.far; c.fov = s.fov; c.updateProjectionMatrix(); }
     this.bus = null; this.obj = null; this.g.ui.root.hidden = true; this.g.ui.decide.hidden = true; this.g.ui.sum.hidden = true;
     this.g.onExit?.();
@@ -165,15 +166,21 @@ export class InspectorFP {
     const o = this.g.busObject(b);
     if (!o || b.state === 'done' || b.state === 'gone') { this.summary(true); return; }
     this.obj = o; this.g.people.onboard.obj = o;
-    // תנועה: ▲▼ (לחיצה ארוכה) או גרירה — חלק, עם תאוצה קטנה
-    const want = (this.hold || 0) * 1.3;
+    // תנועה: ▲▼ או חצים (לחיצה ארוכה) — חלק, עם תאוצה קטנה. "קדימה" — לאן שמסתכלים (מסתובבים לאחור — ▲ הולך אל הנהג)
+    const fw = Math.cos(this.yaw) < -0.17 ? -1 : 1, want = (this.hold || 0) * 1.3 * fw;
     this.v += (want - this.v) * Math.min(1, dt * 6);
+    // גרירה: הדרך שהאצבע ביקשה נצברת ונצרכת בהדרגה, דרך אותה בדיקת התנגשות — בלי לקפוץ ובלי לחזור אחורה
+    const ds = THREE.MathUtils.clamp(this.dragS || 0, -2.5 * dt, 2.5 * dt); this.dragS = (this.dragS || 0) - ds;
+    const user = !!this.hold || Math.abs(ds) > 1e-4; if (user) this.slideTo = null;
+    if (this.turn) { this.yaw += this.turn * 1.8 * dt; this.yawHome = false; }
+    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));   // סיבוב מלא (360°)
     const PL = this.g.people, inv = o.matrixWorld.clone().invert();
     // מי שהולך במעבר (יורד/עולה) ומחכה מול הפקח יותר מ-0.6 ש' — הפקח זז ממנו במעבר, עד שיש מקום
     const blk = PL.fpBlock && PL.fpBlock.waitFP > 0.6 ? o.worldToLocal(PL.fpBlock.obj.getWorldPosition(new THREE.Vector3())) : null;
-    let ns = THREE.MathUtils.clamp(this.s + this.v * dt, this.sMin, this.len);
+    let ns = THREE.MathUtils.clamp(this.s + this.v * dt + ds, this.sMin, this.len);
     if (this.slideTo != null) { const d = this.slideTo - this.s; if (Math.abs(d) < 0.01) this.slideTo = null; else ns = this.s + Math.sign(d) * Math.min(Math.abs(d), 1.2 * dt); }
-    if (blk) { const P0 = this.pathAt(this.s), P1 = this.pathAt(Math.min(this.len, this.s + 0.2)); const away = (P1.x - P0.x) * (blk.x - P0.x) + (P1.z - P0.z) * (blk.z - P0.z) > 0 ? -1 : 1; ns = THREE.MathUtils.clamp(this.s + away * 0.8 * dt, 0, this.len); }
+    // (רק כשהשחקן לא הולך בעצמו — אחרת זה מושך אותו אחורה)
+    if (blk && !user) { const P0 = this.pathAt(this.s), P1 = this.pathAt(Math.min(this.len, this.s + 0.2)); const away = (P1.x - P0.x) * (blk.x - P0.x) + (P1.z - P0.z) * (blk.z - P0.z) > 0 ? -1 : 1; ns = THREE.MathUtils.clamp(this.s + away * 0.8 * dt, this.sMin, this.len); }
     // המצלמה לא נכנסת בגוף: לא מתקרבים לפחות מ-40 ס"מ ממי שהולך במעבר, ולא לתוך תא תפוס
     const E = this.pathAt(ns), E0 = this.pathAt(this.s);
     const near = q => PL.walkers.some(w => w.obj.visible && w.mode !== 'ride' && (() => { const l = o.worldToLocal(w.obj.getWorldPosition(new THREE.Vector3())); return Math.hypot(l.x - q.x, l.z - q.z) < 0.4; })());
@@ -187,9 +194,9 @@ export class InspectorFP {
     this.dodgeT = Math.max(0, (this.dodgeT || 0) - dt);
     const okHead = (hd(E) >= 0.35 || hd(E) >= hd(E0)) && okRing;
     // מפנים את הדרך למי שיורד/עולה גם אם זה מקרב לראש של יושב (הפקח עובר לידו במעבר); ואם הוא מחכה כבר 2 ש' — גם הצידה
-    if ((!near(E) || near(E0)) && (okHead || blk) && !this.occ.has(E.x, E.y, E.z)) this.s = ns; else { this.v = 0; this.slideTo = null; }
+    if ((!near(E) || near(E0)) && (okHead || blk) && !this.occ.has(E.x, E.y, E.z)) this.s = ns; else { this.v = 0; this.slideTo = null; this.dragS = 0; }
     // מחכה כבר 3 ש' ואין לאן לזוז: הפקח נכנס לשורה הפנויה הקרובה — במעבר שמאחורי היורד (קפיצה קצרה של המבט), והיורד ממשיך
-    if (blk && PL.fpBlock.waitFP > 3) { const w = PL.fpBlock, nx = o.worldToLocal(w.pts[w.seg + 1].clone()), dirz = Math.sign(nx.z - blk.z) || 1;
+    if (blk && !user && PL.fpBlock.waitFP > 3) { const w = PL.fpBlock, nx = o.worldToLocal(w.pts[w.seg + 1].clone()), dirz = Math.sign(nx.z - blk.z) || 1;
       this.s = THREE.MathUtils.clamp(this.sOfZ(blk.z - dirz * 0.8), this.sMin, this.len); w.waitFP = 0; this.v = 0; }
     if (blk && PL.fpBlock.waitFP > 2) this.latTo = -Math.sign(blk.x || 1) * 0.12;
     else if (!this.anim && !blk) this.latTo = this.dodgeT > 0 ? this.dodgeLat : 0;
@@ -204,7 +211,7 @@ export class InspectorFP {
     const base = Math.atan2(dir.x, dir.z) + (this.s < 0.4 ? 0 : 0);
     // בבדיקה: המבט מסתובב אל החזה של הנוסע (בעדינות), כדי שהכרטיס והמכשיר ייפגשו לפניו ולא מעל הפנים
     if (this.anim && this.lookPid === this.anim.pid) { const hw = this.g.people.onboardPos?.get(this.anim.pid);
-      if (hw) { const cw = this.g.people.cardWorld, h = cw ? o.worldToLocal(cw.clone()).lerp(o.worldToLocal(hw.clone()), 0.45) : o.worldToLocal(hw.clone()), want = Math.atan2(h.x - P.x, h.z - P.z) - base; let d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); this.yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -2.4 * dt, 2.4 * dt); this.yaw = THREE.MathUtils.clamp(this.yaw, -1.4, 1.4); } }   // לא מסתובבים אל קדמת האוטובוס (מחיצת הנהג)
+      if (hw) { const cw = this.g.people.cardWorld, h = cw ? o.worldToLocal(cw.clone()).lerp(o.worldToLocal(hw.clone()), 0.45) : o.worldToLocal(hw.clone()), a = Math.atan2(h.x - P.x, h.z - P.z) - base, want = THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -1.4, 1.4); let d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); this.yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -2.4 * dt, 2.4 * dt); } }   // לא מסתובבים אל קדמת האוטובוס (מחיצת הנהג)
     // אחרי בדיקה (ואחרי ההחלטה על קנס/אזהרה) המבט חוזר בהדרגה אל כיוון ההליכה (עד שגוררים את המבט ביד)
     if (this.yawHome && !this.anim && this.g.ui.decide.hidden) { this.yaw *= Math.exp(-dt * 3.5); if (Math.abs(this.yaw) < 0.01) { this.yaw = 0; this.yawHome = false; } }
     const yaw = base + this.yaw;
@@ -216,7 +223,10 @@ export class InspectorFP {
     else if (this.lookPid != null && (this.anim?.pid === this.lookPid || !this.g.ui.decide.hidden)) { const hw = this.g.people.onboardPos?.get(this.lookPid);
       if (hw) { const hl = o.worldToLocal(hw.clone()), hz = Math.hypot(hl.x - P.x, hl.z - P.z) || 0.3; slope = THREE.MathUtils.clamp((hl.y - 0.25 - P.y) / hz * 0.85, -0.45, -0.28); } }
     this.slope = (this.slope ?? -0.28) + THREE.MathUtils.clamp((slope - (this.slope ?? -0.28)) * Math.min(1, dt * 3), -0.3 * dt, 0.3 * dt);
-    const c = this.g.camera, T = P.clone().add(new THREE.Vector3(Math.sin(yaw), this.slope, Math.cos(yaw)));
+    // הטיה ביד (שתי אצבעות, גלגלת, PageUp/PageDown) מעל המבט הזה; בבדיקה היא חוזרת בהדרגה לאפס
+    if (this.anim) this.pitch = (this.pitch || 0) * Math.exp(-dt * 4);
+    const sl = THREE.MathUtils.clamp(this.slope + (this.pitch || 0), -1.3, 0.8);
+    const c = this.g.camera, T = P.clone().add(new THREE.Vector3(Math.sin(yaw), sl, Math.cos(yaw)));
     c.position.copy(o.localToWorld(P.clone())); c.lookAt(o.localToWorld(T)); c.updateMatrixWorld(true);
     PL.fpEye = c.position.clone();
     this.reader.group.visible = this.s >= this.sMin - 0.01;   // ליד הדלת, מחיצת הנהג ומכונת הכרטיסים — בלי היד והמכשיר
@@ -403,14 +413,23 @@ export class InspectorFP {
       sel.addEventListener('pointerdown', on); sel.addEventListener('pointerup', off); sel.addEventListener('pointercancel', off); sel.addEventListener('pointerleave', off);
     }
     ui.exit.onclick = () => this.exit();
-    // גרירה על המסך: למעלה/למטה — הליכה, לצדדים — מבט; הקשה קצרה — בדיקה
-    const cv = this.g.canvas; let d = null;
-    cv.addEventListener('pointerdown', e => { if (this.bus) d = { x: e.clientX, y: e.clientY, s: this.s, yaw: this.yaw, t: performance.now() }; });
-    cv.addEventListener('pointermove', e => { if (!this.bus || !d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; if (Math.abs(dx) > 8) this.yawHome = false;
-      this.yaw = THREE.MathUtils.clamp(d.yaw - dx * 0.006, -1.3, 1.3); this.s = THREE.MathUtils.clamp(d.s - dy * 0.012, 0, this.len); });
-    cv.addEventListener('pointerup', e => { if (!this.bus || !d) return; const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y); d = null; if (moved < 8) this.tap(e.clientX, e.clientY); });
-    addEventListener('keydown', e => { if (!this.bus) return; if (e.key === 'ArrowUp') this.hold = 1; else if (e.key === 'ArrowDown') this.hold = -1; else if (e.key === 'ArrowLeft') this.yaw = Math.min(1.3, this.yaw + 0.2); else if (e.key === 'ArrowRight') this.yaw = Math.max(-1.3, this.yaw - 0.2); });
-    addEventListener('keyup', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') this.hold = 0; });
+    // גרירה על המסך: למעלה/למטה — הליכה, לצדדים — מבט (סיבוב מלא); שתי אצבעות למעלה/למטה (או גלגלת) — הטיית המבט; הקשה קצרה — בדיקה.
+    // הכל יחסי לתנועה האחרונה — המצלמה לא "נמשכת" חזרה אל המקום שבו התחילה הגרירה
+    const cv = this.g.canvas, pts = new Map(); let d = null;
+    const tilt = v => { this.pitch = THREE.MathUtils.clamp((this.pitch || 0) + v, -0.9, 0.9); };
+    cv.addEventListener('pointerdown', e => { if (!this.bus) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); d = pts.size === 1 ? { x: e.clientX, y: e.clientY, moved: 0 } : null; });
+    cv.addEventListener('pointermove', e => { const q = pts.get(e.pointerId); if (!this.bus || !q) return;
+      const dx = e.clientX - q.x, dy = e.clientY - q.y; q.x = e.clientX; q.y = e.clientY;
+      if (pts.size > 1) { tilt(-dy * 0.0025); return; }
+      if (!d || (d.moved += Math.hypot(dx, dy)) < 8) return;
+      this.yawHome = false; this.yaw -= dx * 0.006; this.dragS = (this.dragS || 0) - dy * 0.012 * (Math.cos(this.yaw) < -0.17 ? -1 : 1); });
+    const up = e => { if (!pts.delete(e.pointerId)) return; const t = d; d = null; if (this.bus && t && t.moved < 8 && e.type === 'pointerup') this.tap(e.clientX, e.clientY); };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', e => { if (!this.bus) return; e.preventDefault(); tilt(-e.deltaY * 0.0012); }, { passive: false });
+    const keys = { ArrowUp: ['hold', 1], ArrowDown: ['hold', -1], ArrowLeft: ['turn', 1], ArrowRight: ['turn', -1] };
+    addEventListener('keydown', e => { if (!this.bus) return; const k = keys[e.key];
+      if (k) { this[k[0]] = k[1]; e.preventDefault(); } else if (e.key === 'PageUp' || e.key === 'PageDown') { tilt(e.key === 'PageUp' ? 0.12 : -0.12); e.preventDefault(); } });
+    addEventListener('keyup', e => { const k = keys[e.key]; if (k && this[k[0]] === k[1]) this[k[0]] = 0; });
   }
 }
 
