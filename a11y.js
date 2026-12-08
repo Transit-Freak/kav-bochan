@@ -413,7 +413,41 @@
     s.src = base + "ranks.js?v=20261207a"; s.async = true;
     document.head.appendChild(s);
   }
-  function start() { build(); copyright(); setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(ranks, { timeout: 3000 }); else ranks(); }, 800); }
+  // הודעה שתנאי השימוש השתנו (שלמה 08.12): פעם אחת לכל עדכון, רק למי שכבר השתמש באתר (יש לו נתוני kb בדפדפן).
+  // עדכון חדש של terms.html = תאריך חדש ב-TERMS. מי שמגיע לראשונה, או נמצא בדף התנאים — נרשם כמי שראה, בלי הודעה
+  var TERMS = "2026-12-08", TKEY = "kb.terms";
+  // נבדק כשהדף עולה, לפני ש-ranks.js (נטען מכאן אחרי 800ms) כותב kb.ranks גם בביקור הראשון
+  function wasHere() {
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i) || ""; if (k !== TKEY && /^kb[.\-]/.test(k)) return true; } } catch (e) { }
+    return false;
+  }
+  function termsNote(old) {
+    try {
+      if (localStorage.getItem(TKEY) === TERMS) return;
+      if (!old || /terms\.html$/.test(location.pathname)) { localStorage.setItem(TKEY, TERMS); return; }
+    } catch (e) { return; }
+    var me = document.querySelector('script[src*="a11y.js"]');
+    var base = me ? me.getAttribute("src").replace(/a11y\.js.*$/, "") : "https://kavbochan.app/";
+    var en = document.documentElement.lang === "en";
+    var st = document.createElement("style");
+    st.textContent = "#kb-terms{position:fixed;z-index:99997;top:calc(10px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(440px,calc(100vw - 32px));box-sizing:border-box;" +
+      "background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.18);font:500 14px/1.5 Heebo,system-ui,sans-serif;display:flex;align-items:center;gap:12px}" +
+      "#kb-terms p{margin:0;flex:1;min-width:0}#kb-terms a{color:#0055aa;font-weight:800}" +
+      "#kb-terms button{flex:none;font:800 14px Heebo,system-ui,sans-serif;background:#0f172a;color:#fff;border:0;border-radius:10px;padding:9px 14px;min-height:40px;cursor:pointer}" +
+      "@media (prefers-color-scheme:dark){html:not([data-theme=light]) #kb-terms{background:#1e293b;color:#f1f5f9;border-color:#334155}html:not([data-theme=light]) #kb-terms a{color:#7dd3fc}html:not([data-theme=light]) #kb-terms button{background:#f1f5f9;color:#0f172a}}" +
+      "html[data-theme=dark] #kb-terms{background:#1e293b;color:#f1f5f9;border-color:#334155}html[data-theme=dark] #kb-terms a{color:#7dd3fc}html[data-theme=dark] #kb-terms button{background:#f1f5f9;color:#0f172a}";
+    document.head.appendChild(st);
+    var d = document.createElement("div");
+    d.id = "kb-terms"; d.setAttribute("role", "status"); d.dir = en ? "ltr" : "rtl";
+    d.innerHTML = en
+      ? '<p>Our terms of use and privacy were updated. <a href="' + base + 'terms.html">What changed</a></p><button type="button">Got it</button>'
+      : '<p>תנאי השימוש והפרטיות עודכנו. <a href="' + base + 'terms.html">מה השתנה</a></p><button type="button">הבנתי</button>';
+    var done = function () { try { localStorage.setItem(TKEY, TERMS); } catch (e) { } d.remove(); };
+    d.querySelector("button").addEventListener("click", done);
+    d.querySelector("a").addEventListener("click", done);
+    document.body.appendChild(d);
+  }
+  function start() { build(); copyright(); var here = wasHere(); setTimeout(function () { termsNote(here); }, 1200); setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(ranks, { timeout: 3000 }); else ranks(); }, 800); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
