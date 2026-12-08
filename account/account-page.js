@@ -66,12 +66,23 @@
       return l !== 'off';
     } catch (e) { var m2 = K.user() && K.meta().hagim; return typeof m2 === 'boolean' ? m2 : true; }
   }
+  // שמירות בחשבון בתור, אחת אחרי השנייה, כדי ששמירה ישנה לא תסתיים אחרי חדשה. הסימן kb.hagim.pin נמחק
+  // רק כשהשמירה של הבחירה האחרונה הצליחה
+  var hagSeq = 0, hagQ = Promise.resolve();
   function setHag(on) {
     try { localStorage.setItem('kb.hagim', on ? 'on' : 'off'); if (K.user()) localStorage.setItem('kb.hagim.pin', '1'); } catch (e) { }
     hagMsg = on ? 'החגים חזרו. מהדף הבא יופיעו שוב בחגים' : 'כבוי. מהדף הבא האתר נראה כרגיל גם בחגים';
-    if (K.user()) K.setMeta({ hagim: on })
-      .then(function () { try { localStorage.removeItem('kb.hagim.pin'); } catch (e) { } })
-      .catch(function () { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); });
+    if (K.user()) {
+      var my = ++hagSeq;
+      hagQ = hagQ.then(function () {
+        if (my !== hagSeq) return;   // כבר נבחר משהו חדש יותר — רק הבחירה האחרונה נשמרת
+        return K.setMeta({ hagim: on }).then(function () {
+          if (my === hagSeq) { try { localStorage.removeItem('kb.hagim.pin'); } catch (e) { } }
+        }, function () {
+          if (my === hagSeq) { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); }
+        });
+      });
+    }
     draw();
   }
   function hagHtml() {
