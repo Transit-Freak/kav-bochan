@@ -249,12 +249,15 @@ function shelterParts(smart = false) {
 const signD = at => at.d - (at.gap ?? 0.03) - SIGN.w / 2;
 function signFrame(P, at) {
   const { steel, paint } = P, sd = signD(at), hh = SIGN.h * 88 / 304, y = at.y ?? SIGN.y;
-  bevelBox(steel, 0.04, SIGN.h + 0.04, SIGN.w + 0.04, at.a, y, sd, 0.008);
+  // לוח פנימי בין שני הצדדים, קצת קטן מהשלט — בלי מסגרת בצדדים (רק המוטות למעלה ולמטה)
+  box(steel, 0.04, SIGN.h - 0.006, SIGN.w - 0.006, at.a, y, sd);
   for (const [x, n] of [[at.a - 0.0205, '-x'], [at.a + 0.0205, '+x']]) {
     quad(paint, SIGN.w, hh, x, y + SIGN.h / 2 - hh / 2, sd, n, 0xffffff);
     quad(paint, SIGN.w, SIGN.h - hh, x, y - hh / 2, sd, n, 0xf2cd16);
   }
-  for (const k of [1, -1]) box(steel, 0.07, 0.05, 0.1, at.a, y + k * SIGN.h * 0.3, at.d - 0.045);
+  // שני מוטות מהעמוד לאורך השלט — אחד מעל הקצה העליון ואחד מתחת לתחתון (כמו בשלטים בארץ), לא על פני השלט
+  const d0 = at.d, d1 = sd - SIGN.w / 2, bar = 0.032;
+  for (const k of [1, -1]) box(steel, bar, bar, d0 - d1, at.a, y + k * (SIGN.h / 2 + 0.02 + bar / 2), (d0 + d1) / 2);
 }
 // עמוד ושלט התחנה — בתחנה בלי סככה
 function poleParts() {
@@ -274,12 +277,12 @@ function postParts() {
 }
 
 // ---------- השלטים עם הטקסט (קנבס לכל תחנה קרובה)
-const CS = 512;
-const R_SIGN = [0, 0, 256, 304], R_BOARD = [256, 0, 256, 320], R_PLATES = [0, 320, 256, 192];
+const CS = 512, CW = 768;   // הקנבס: 768×512 — בצד ימין השלט השני (יותר מ-6 קווים) ומשטח אפור למסגרת שלו
+const R_SIGN = [0, 0, 256, 304], R_BOARD = [256, 0, 256, 320], R_PLATES = [0, 320, 256, 192], R_SIGN2 = [512, 0, 256, 304], R_STEEL = [520, 320, 16, 16];
 const FONT = 'Heebo, "IBM Plex Sans Hebrew", Arial, sans-serif';
 function uvRegion(geo, [x, y, w, h]) {
   const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / CS, 1 - (y + (1 - uv.getY(i)) * h) / CS);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / CW, 1 - (y + (1 - uv.getY(i)) * h) / CS);
   return geo;
 }
 function fitFont(g, text, weight, size, maxW, min = 9) {
@@ -320,6 +323,27 @@ function drawSign(g, stop, rows) {
     const y = top + k * rh;
     g.fillStyle = '#2b2b2b'; g.fillRect(x0, y, W, 2);
     const r = rows[k]; if (!r) continue;
+    g.direction = 'ltr'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#141414';
+    g.font = `800 ${fitFont(g, r.num, 800, 24, 74)}px ${FONT}`; g.fillText(r.num, x0 + 9, y + rh / 2 + 2);
+    g.direction = 'rtl'; g.textAlign = 'right';
+    g.font = `700 ${fitFont(g, r.dest, 700, 17, W - 100)}px ${FONT}`; g.fillText(r.dest, x0 + W - 9, y + rh / 2 + 2);
+  }
+  g.fillStyle = '#2b2b2b'; g.fillRect(x0, y0 + 86, W, 2);
+  g.strokeStyle = '#3a3d41'; g.lineWidth = 4; g.strokeRect(x0 + 2, y0 + 2, W - 4, Hh - 4);
+  g.textBaseline = 'alphabetic';
+}
+// השלט השני, מעבר לעמוד (כמו בתחנות עם הרבה קווים): פס לבן עם סמל האוטובוס, ושש שורות לקווים 7–12. ומשטח אפור למסגרת שלו
+function drawSign2(g, rows) {
+  const [x0, y0, W, Hh] = R_SIGN2;
+  g.fillStyle = '#3a3d41'; g.fillRect(...R_STEEL);
+  if (rows.length <= 6) return;
+  g.fillStyle = '#ffffff'; g.fillRect(x0, y0, W, 88); busIcon(g, x0 + 8, y0 + 9, 62, 50);
+  const top = y0 + 88, rh = (Hh - 92) / 6;
+  g.fillStyle = '#f2cd16'; g.fillRect(x0, top, W, Hh - 88);
+  for (let k = 0; k < 6; k++) {
+    const y = top + k * rh;
+    g.fillStyle = '#2b2b2b'; g.fillRect(x0, y, W, 2);
+    const r = rows[6 + k]; if (!r) continue;
     g.direction = 'ltr'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#141414';
     g.font = `800 ${fitFont(g, r.num, 800, 24, 74)}px ${FONT}`; g.fillText(r.num, x0 + 9, y + rh / 2 + 2);
     g.direction = 'rtl'; g.textAlign = 'right';
@@ -391,6 +415,15 @@ function signGeometry(nPlates, shelter) {
   L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, y, sd), R_SIGN));
   L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, y, sd), R_SIGN));
   if (shelter) L.push(uvRegion(new THREE.PlaneGeometry(BOARD.w, BOARD.h).rotateY(Math.PI).translate(BOARD.a, BOARD.y, DB - 0.0815), R_BOARD));
+  // יותר מ-6 קווים: שלט שני מעבר לעמוד (בצד הרחוק מהכביש), עם מסגרת, ושני המוטות ממשיכים עד הקצה שלו
+  if (nPlates > 6) {
+    const sd2 = at.d + (at.gap ?? 0.03) + SIGN.w / 2, bar = 0.032;
+    L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, y, sd2), R_SIGN2));
+    L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, y, sd2), R_SIGN2));
+    L.push(uvRegion(new THREE.BoxGeometry(0.04, SIGN.h - 0.006, SIGN.w - 0.006).translate(at.a, y, sd2), R_STEEL));
+    const d1 = sd2 + SIGN.w / 2;
+    for (const k of [1, -1]) L.push(uvRegion(new THREE.BoxGeometry(bar, bar, d1 - at.d).translate(at.a, y + k * (SIGN.h / 2 + 0.02 + bar / 2), (d1 + at.d) / 2), R_STEEL));
+  }
   for (let k = 0; k < (shelter ? Math.min(6, nPlates) : 0); k++) {
     const r = [(k % 2) * 128 + 4, 320 + Math.floor(k / 2) * 64 + 3, 120, 58];
     L.push(uvRegion(new THREE.PlaneGeometry(PLATE.w, PLATE.h).rotateY(-Math.PI / 2).translate(A0 - 0.004, PLATE.y0 - k * PLATE.step, DB), r));
@@ -635,7 +668,7 @@ export class StopLayer {
             this.near.delete(id);
           }
         }
-        const c = document.createElement('canvas'); c.width = c.height = CS;
+        const c = document.createElement('canvas'); c.width = CW; c.height = CS;
         const tex = canvasTex(c, false, true);      // שלט שמצויר מחדש — נשאר על הקנבס (ומצויר מחדש בחזרה לדף, refreshSigns)
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
         mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.matrices[i]); mesh.name = 'stop-signs-' + s.id;
@@ -666,10 +699,10 @@ export class StopLayer {
         if (key !== e.key) {
           e.key = key;
           const g = e.canvas.getContext('2d');
-          g.clearRect(0, 0, CS, CS);
-          drawSign(g, s, rows); drawBoard(g, s, rows); drawPlates(g, rows);
+          g.clearRect(0, 0, CW, CS);
+          drawSign(g, s, rows); drawSign2(g, rows); drawBoard(g, s, rows); drawPlates(g, rows);
           e.tex.needsUpdate = true;
-          const n = Math.min(6, rows.length);
+          const n = Math.min(12, rows.length);
           if (n !== e.n) { e.mesh.geometry.dispose(); e.mesh.geometry = signGeometry(n, this.frameOf(s).shelter); e.n = n; }
         }
       }

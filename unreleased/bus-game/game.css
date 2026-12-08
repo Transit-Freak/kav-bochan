@@ -501,4 +501,5 @@ table.isum tr.tot td{font-size:17px;border-top:2px solid var(--line2)}
 .drvhud .dh-fs[hidden]{display:none}
 /* מעבר למבט נהג או פקח: בזמן שהגרפיקה נבנית (main.js — warmView) */
 .viewload{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(15,23,42,.55);color:#fff;font-weight:700;font-size:16px}
+.viewload[hidden]{display:none}
 .viewload .spin{width:28px;height:28px;margin:0}
