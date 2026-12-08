@@ -56,14 +56,33 @@
       '<p class="ok" role="status">' + E(favMsg) + '</p></section>';
   }
   // החגים באתר (שלמה 08.12): שמות, סמלים וברכות של החגים — אפשר לכבות ולראות את האתר כרגיל (hagim.js)
+  // kb.hagim = 'on' / 'off' בדפדפן. kb.hagim.pin = הבחירה בדפדפן עוד לא נשמרה בחשבון (שמירה שנכשלה או שלא הסתיימה):
+  // כל עוד הוא קיים, הבחירה בדפדפן קובעת ולא הערך הישן שבחשבון. אותו סדר ב-hagim.js
   function hagOn() {
-    var m = K.user() && K.meta().hagim; if (typeof m === 'boolean') return m;
-    try { return localStorage.getItem('kb.hagim') !== 'off'; } catch (e) { return true; }
+    try {
+      var l = localStorage.getItem('kb.hagim');
+      if (localStorage.getItem('kb.hagim.pin') && l) return l !== 'off';
+      var m = K.user() && K.meta().hagim; if (typeof m === 'boolean') return m;
+      return l !== 'off';
+    } catch (e) { var m2 = K.user() && K.meta().hagim; return typeof m2 === 'boolean' ? m2 : true; }
   }
+  // שמירות בחשבון בתור, אחת אחרי השנייה, כדי ששמירה ישנה לא תסתיים אחרי חדשה. הסימן kb.hagim.pin נמחק
+  // רק כשהשמירה של הבחירה האחרונה הצליחה
+  var hagSeq = 0, hagQ = Promise.resolve();
   function setHag(on) {
-    try { if (on) localStorage.removeItem('kb.hagim'); else localStorage.setItem('kb.hagim', 'off'); } catch (e) { }
+    try { localStorage.setItem('kb.hagim', on ? 'on' : 'off'); if (K.user()) localStorage.setItem('kb.hagim.pin', '1'); } catch (e) { }
     hagMsg = on ? 'החגים חזרו. מהדף הבא יופיעו שוב בחגים' : 'כבוי. מהדף הבא האתר נראה כרגיל גם בחגים';
-    if (K.user()) K.setMeta({ hagim: on }).catch(function () { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); });
+    if (K.user()) {
+      var my = ++hagSeq;
+      hagQ = hagQ.then(function () {
+        if (my !== hagSeq) return;   // כבר נבחר משהו חדש יותר — רק הבחירה האחרונה נשמרת
+        return K.setMeta({ hagim: on }).then(function () {
+          if (my === hagSeq) { try { localStorage.removeItem('kb.hagim.pin'); } catch (e) { } }
+        }, function () {
+          if (my === hagSeq) { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); }
+        });
+      });
+    }
     draw();
   }
   function hagHtml() {
