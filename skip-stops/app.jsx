@@ -4,6 +4,7 @@ const { useState, useEffect, useMemo, useRef, useDeferredValue } = React;
 const BUILD = window.SK_BUILD || "0";
 const PAGE = 100;
 
+const MYC = window.KBMyCity ? KBMyCity("skip-stops") : "";
 function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' ק"מ' : Math.round(m) + " מ'"; }
 
 /* ---------- מפה ---------- */
@@ -550,7 +551,8 @@ function App() {
     items.forEach((it) => { c[it.code] = (c[it.code] || 0) + 1; });
     return {
       byCity: bc,
-      cities: Object.keys(bc).sort((a, b) => bc[b] - bc[a]),
+      // העיר שלי (my-place.js) — ראשונה ברשימה (לא נבחרת אוטומטית, כדי לא לשנות את הכתובת)
+      cities: Object.keys(bc).sort((a, b) => (b === MYC) - (a === MYC) || bc[b] - bc[a]),
       sysN: items.filter((it) => it._sys).length,
       stopN: Object.values(c).filter((n) => n >= 2).length,
     };
@@ -676,7 +678,7 @@ function App() {
           <select aria-label="בחירת עיר" className="city-sel" value={city} onChange={(e) => setCity(e.target.value)}>
             <option value="">כל הארץ ({items.length})</option>
             {cities.map((c) => (
-              <option key={c} value={c}>{c} ({byCity[c] || 0})</option>
+              <option key={c} value={c}>{c} ({byCity[c] || 0}){c === MYC ? " · 📍 העיר שלי" : ""}</option>
             ))}
           </select>
           <button className={"chipf sys" + (showSys ? " on" : "")} onClick={() => setShowSys(!showSys)}

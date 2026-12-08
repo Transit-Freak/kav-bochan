@@ -836,10 +836,13 @@ function renderCities() {
   let rows = Object.entries(M.Cc).map(([nm, s]) => ({nm, meas: s.meas, on: s.on, early: s.meas ? s.c[0] / s.meas : null, avg: s.avg, b4: s.meas ? s.c[4] / s.meas : null, sched: s.sched || null, miss: s.sched ? 1 - s.obs / s.sched : null}));
   if (q) rows = rows.filter(r => r.nm.includes(q));
   sortRows(rows, sortC);
+  // העיר שלי (my-place.js) — השורה הראשונה, אחרי כל מיון, כדי שהחיתוך ל-40 לא יסתיר אותה
+  const mc = window.KBMyCity ? KBMyCity('bus') : '', mi = rows.findIndex(r => r.nm === mc);
+  if (mi > 0) rows.unshift(rows.splice(mi, 1)[0]);
   const total = rows.length;
   if (!showAllC) rows = rows.slice(0, 40);
   box.innerHTML = `<div class="tblbox"><table id="tc"><thead><tr>${th('עיר', 'nm', sortC)}${th('נסיעות בלו״ז', 'sched', sortC)}${th('לא נצפו', 'miss', sortC, TIP.miss + ' (כל המסלול של הקווים שעוברים בעיר)')}${th('הגעות נמדדו', 'meas', sortC)}${th('בזמן', 'on', sortC)}${th('מוקדם', 'early', sortC)}${th('איחור ממוצע', 'avg', sortC)}${th('מעל 20 דק׳', 'b4', sortC)}</tr></thead><tbody>` +
-    rows.map(r => `<tr class="${r.nm === openCity ? 'on' : ''}"><td class="nm"><a class="linebtn" data-city="${esc(r.nm)}" href="${tabHref('city', {city: r.nm})}" title="הקווים שעוברים בעיר">${esc(r.nm)}</a></td><td>${num(r.sched)}</td><td class="${missCls(r.miss)}" title="נסיעות בלו״ז של הקווים שעוברים בעיר שלא שידרו מיקום בכלל — לא בוצעו, או בוצעו בלי שידור">${r.miss == null ? '—' : Math.round(r.miss * 100) + '%'}</td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.early == null ? '—' : Math.round(r.early * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>' +
+    rows.map(r => `<tr class="${r.nm === openCity ? 'on' : ''}"><td class="nm"><a class="linebtn" data-city="${esc(r.nm)}" href="${tabHref('city', {city: r.nm})}" title="הקווים שעוברים בעיר">${esc(r.nm)}</a>${r.nm === mc ? KBMyCityTag() : ''}</td><td>${num(r.sched)}</td><td class="${missCls(r.miss)}" title="נסיעות בלו״ז של הקווים שעוברים בעיר שלא שידרו מיקום בכלל — לא בוצעו, או בוצעו בלי שידור">${r.miss == null ? '—' : Math.round(r.miss * 100) + '%'}</td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.early == null ? '—' : Math.round(r.early * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>' +
     (total > rows.length ? `<button class="more" id="more-c">הצגת כל ${num(total)} הערים</button>` : '') +
     `<div class="mut" style="margin-top:6px">${num(total)} יישובים עם 50 הגעות לפחות.</div>`;
   $('#tc thead').onclick = e => { const k = e.target.closest('th') && e.target.closest('th').dataset.k; if (!k) return; sortC = {k, dir: sortC.k === k ? -sortC.dir : (k === 'nm' ? 1 : -1)}; renderCities(); };

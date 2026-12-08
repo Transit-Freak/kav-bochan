@@ -655,8 +655,11 @@ function favTools() {
   let f = null;
   try {
     const ses = JSON.parse(W.localStorage.getItem('kb.auth') || 'null'), u = ses && (ses.user || (ses.currentSession && ses.currentSession.user));
-    if (u && u.user_metadata && Array.isArray(u.user_metadata.fav)) f = u.user_metadata.fav;
-    if (!f) f = JSON.parse(W.localStorage.getItem('kb.fav') || 'null');
+    const l = JSON.parse(W.localStorage.getItem('kb.fav') || 'null');
+    // kb.fav.pin: הבחירה בדפדפן עוד לא נשמרה בחשבון — היא קובעת ולא הערך הישן שבחשבון
+    if (W.localStorage.getItem('kb.fav.pin') && Array.isArray(l)) f = l;
+    else if (u && u.user_metadata && Array.isArray(u.user_metadata.fav)) f = u.user_metadata.fav;
+    if (!f) f = l;
   } catch (e) { }
   return Array.isArray(f) ? f.map(k => ALL.find(t => t.k === k)).filter(Boolean) : [];
 }

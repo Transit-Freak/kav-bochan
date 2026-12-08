@@ -723,12 +723,15 @@ function citiesPane() {
   rows.sort(k === 'name' ? (p, q) => dr * p.name.localeCompare(q.name, 'he')
     : k === 'now' || k === 'worstH' ? (p, q) => dr * ((p[k] ?? 999) - (q[k] ?? 999)) : (p, q) => dr * (nn(q[k]) - nn(p[k])));
   // כל עמודה ממיינת (שלמה 03.11: לא היה ברור שאפשר) — ⇅ בכל כותרת, לחיצה שנייה הופכת את הסדר
+  // העיר שלי (my-place.js) — השורה הראשונה אחרי כל מיון, אם היא בקבוצת הגודל שנבחרה
+  const mc = window.KBMyCity ? KBMyCity('bus-speed') : '', mi = rows.findIndex(r => r.name === mc);
+  if (mi > 0) rows.unshift(rows.splice(mi, 1)[0]);
   const th = (key, t, tip) => `<th data-k="${key}" class="${S.csort === key ? 's' : ''}" title="${tip ? tip + ' · ' : ''}מיון לפי ${t}" style="cursor:pointer;white-space:nowrap">${t} <span class="sa">${S.csort === key ? (dr > 0 ? '▾' : '▴') : '⇅'}</span></th>`;
   $('#cities').innerHTML = `<div class="blk"><div class="chips" id="cgrp"><span class="mut sm" style="align-self:center">תושבים:</span>${GRPS.map(([v, t]) => `<button data-v="${v}" class="${S.cgrp === v ? 'on' : ''}">${t}</button>`).join('')}</div>` +
     `<div class="mut">השוואה בין יישובים בגודל דומה, בימים א׳–ה׳. לחיצה על כותרת ממיינת.</div>` +
     `<div class="mut">מספר התושבים: רשות האוכלוסין וההגירה, <a href="https://data.gov.il/" target="_blank" rel="noopener">data.gov.il</a></div></div>` +
     `<div class="tw"><table class="t"><thead><tr>${th('name', 'יישוב')}${th('pop', 'תושבים')}${th('now', fmt(S.h), 'מהירות בשעה שנבחרה')}${th('slow', 'האטה', 'כמה לאט יותר בשעת השיא')}${th('worstH', 'שעת שיא', 'השעה האיטית ביותר בין 06:00 ל-20:00')}</tr></thead><tbody>` +
-    rows.map(r => `<tr data-c="${esc(r.name)}"><td><a href="${cityHref(r.name)}" style="color:inherit;text-decoration:none;display:block">${esc(r.name)}</a></td><td class="n">${r.pop ? num(r.pop) : '—'}</td>` +
+    rows.map(r => `<tr data-c="${esc(r.name)}"><td><a href="${cityHref(r.name)}" style="color:inherit;text-decoration:none;display:block">${esc(r.name)}${r.name === mc ? KBMyCityTag() : ''}</a></td><td class="n">${r.pop ? num(r.pop) : '—'}</td>` +
       `<td class="n"><span class="sw" style="background:${colSp(r.now) || 'transparent'}"></span>${r.now ?? '—'}</td>` +
       `<td class="n">${r.slow == null ? '—' : r.slow + '%'}</td><td class="n">${r.worstH == null ? '—' : fmt(r.worstH)}</td></tr>`).join('') +
     `</tbody></table></div><div class="note">"האטה": כמה לאט יותר בשעת השיא, לעומת השעות המהירות של היום (06:00–21:00). "שעת שיא": השעה האיטית ביותר בין 06:00 ל-20:00.</div>`;
@@ -950,5 +953,8 @@ function readHash() {
   const d = (META.days.wd || []).slice().sort();
   $('#s-per').dir = 'ltr';
   if (d.length) $('#s-per').textContent = `${d[0].split('-').reverse().slice(0, 2).join('.')}–${d.at(-1).split('-').reverse().slice(0, 2).join('.')}`;
+  // העיר שלי (my-place.js): בלי קישור עם מיקום — המפה נפתחת עליה
+  const mc = !location.hash && window.KBMyCity ? KBMyCity('bus-speed') : '', mcc = mc && CITIES.find(x => x[0] === mc);
+  if (mcc) map.setView([mcc[3], mcc[4]], 13);
   tool('map'); refresh(); draw();
 })();

@@ -867,7 +867,7 @@ function App() {
         </div>
       </div>
       {reportStop && <ReportModal s={reportStop} onClose={() => setReportStop(null)} />}
-      {letterCity !== null && <LetterModal data={data} initial={q.trim()} onClose={() => setLetterCity(null)} />}
+      {letterCity !== null && <LetterModal data={data} initial={q.trim() || (window.KBMyCity ? KBMyCity("next-station") : "")} onClose={() => setLetterCity(null)} />}
     </div>
   );
 }
@@ -878,7 +878,9 @@ function LetterModal({ data, initial, onClose }) {
   const cities = useMemo(() => {
     const m = new Map();
     data.stops.forEach((s) => { if (ERR.includes(s.k) && s.t) m.set(s.t, (m.get(s.t) || 0) + 1); });
-    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
+    // העיר שלי (my-place.js) — ראשונה ברשימה
+    const mc = window.KBMyCity ? KBMyCity("next-station") : "";
+    return Array.from(m.entries()).sort((a, b) => (b[0] === mc) - (a[0] === mc) || b[1] - a[1]);
   }, [data]);
   const [city, setCity] = useState(() => (cities.some(([t]) => t === initial) ? initial : ""));
   const rows = city ? data.stops.filter((s) => ERR.includes(s.k) && s.t === city) : [];
@@ -919,7 +921,7 @@ function LetterModal({ data, initial, onClose }) {
         <div className="rep-sub">המכתב כולל רק טעויות ודאיות, בלי מקרים מסופקים ובלי הצעות.</div>
         <select className="rep-sel" value={city} onChange={(e) => setCity(e.target.value)}>
           <option value="">— בחרו עיר —</option>
-          {cities.map(([t, n]) => <option key={t} value={t}>{t} ({n})</option>)}
+          {cities.map(([t, n]) => <option key={t} value={t}>{t} ({n}){window.KBMyCity && t === KBMyCity("next-station") ? " · 📍 העיר שלי" : ""}</option>)}
         </select>
         {city && (
           <>

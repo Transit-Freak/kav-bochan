@@ -329,6 +329,7 @@
 </div>
 
 <script src="moves.js?v=25"></script>
+<script src="../my-place.js?v=2"></script>
 <script>
 window.FLEET_BUILD='27';
 // ריפוי-עצמי של מטמון (בקשת שלמה — שלא יצטרך לנקות ידנית כל פעם):
@@ -692,10 +693,12 @@ function cityHome(f){
   const all=Object.entries(CITIES.cities||{});
   if(!all.length) return kpis()+'<div class="panel"><div class="empty">נתוני הערים ייבנו בריצת האיסוף הקרובה — הסריקה החלה לשמור את הקווים של כל רכב רק עכשיו. חזרו מחר.</div></div>';
   if(CITYSEL&&CITIES.cities[CITYSEL]) return cityView(CITYSEL);
-  const hits=all.filter(([c])=>!f||c.includes(f)).sort((a,b)=>(b[1].act??b[1].total)-(a[1].act??a[1].total)).slice(0,30);
+  // העיר שלי (my-place.js) — ראשונה ברשימה
+  const mc=window.KBMyCity?KBMyCity("fleet"):'';
+  const hits=all.filter(([c])=>!f||c.includes(f)).sort((a,b)=>(b[0]===mc)-(a[0]===mc)||(b[1].act??b[1].total)-(a[1].act??a[1].total)).slice(0,30);
   return kpis()+`<div class="cards">${hits.map(([c,d])=>
     `<a class="card" style="--c:#334155" href="${nh({m:'city',city:c})}" onclick="if(nv(event)){history.pushState({sub:1},'');CITYSEL=${JSON.stringify(c).replace(/"/g,'&quot;')};CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;LIMIT=200;render();window.scrollTo({top:0})}">
-      <h2>${esc(c)}</h2><div class="n">${d.act!=null?fmt(d.act):fmt(d.total)}</div>
+      <h2>${esc(c)}${c===mc?KBMyCityTag():''}</h2><div class="n">${d.act!=null?fmt(d.act):fmt(d.total)}</div>
       <div class="lbl">${d.act!=null?'אוטובוסים פעילים עכשיו בעיר':'רכבים פועלים בעיר'}</div>
       ${d.act!=null?`<div class="pills"><span title='"פעיל" = שידר נסיעות בחודש האחרון'>נצפו בה אי-פעם: ${fmt(d.total)}</span></div>`:''}
     </a>`).join('')||'<div class="empty">לא נמצאה עיר</div>'}</div>`;
