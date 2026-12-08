@@ -25,7 +25,7 @@ const SAME_SLACK = 5 * 60;         // אותו קו באותה תחנה: עול�
 // חניה במסוף: אחרי התחנה האחרונה האוטובוס ממשיך ברחוב שאחריה ונעמד בצד, מחוץ לנתיב (side מ' ימינה), עד הנסיעה הבאה.
 // מקומות החניה: first מ' אחרי התחנה ועוד step לכל אוטובוס, עד n אוטובוסים לכל מסוף; ext — כמה רחוב ממשיכים (גם ליציאה).
 // הכניסה לצד וחזרה לנתיב — לאורך ramp מ' (כל סרן בתורו, כך שהאוטובוס נוטה בפנייה ולא זז הצידה בבת אחת)
-const PARK = { side: 2.8, first: 26, step: 26, n: 3, ext: 200, tail: 25, ramp: 14, lane: 1.8 };
+const PARK = { side: 2.8, first: 26, step: 26, n: 3, ext: 200, wide: 2.6, tail: 25, ramp: 14, lane: 1.8 };
 // אוטובוס לפני אוטובוס (האוטובוס של הנהג, ואוטובוס שנכנס לחניה או יוצא ממנה): רווח של gap מ' מהאחורי שלו; lat — כמה לצד עדיין "באותו נתיב"
 const FOLLOW = { gap: 10, lat: 2.3, look: 50 };
 const hourOf = t => Math.floor((t / 3600) % 24);
@@ -567,9 +567,9 @@ export class Sim {
     const W = g.walkNet(), sideAt = x => { const a = atExt(poly, x - 8), c = atExt(poly, x - 2), l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, h = W.half(c[0], c[1], (c[0] - a[0]) / l, (c[1] - a[1]) / l);
       return Math.max(1.6, Math.min(PARK.side, (h || 4) - 2.2)); };
     const spots = [], sides = [];
-    // קודם רק מקומות ברחוב רחב, שהאוטובוס כולו יוצא בהם מהנתיב (אחרת מי שעובר לידו נכנס בו); אין — גם ברחוב צר
+    // קודם רחוב רחב, שהאוטובוס כולו יוצא בו מהנתיב; אין — גם ברחוב צר (ומי שעובר לידו עוקף אותו — actors.js, passShift)
     for (const wide of [true, false]) {
-      for (let x = s0 + PARK.first; x < poly.length - 30 && spots.length < PARK.n; x += 4) if (straight(x) && alone(x) && free(x)) { const sd = sideAt(x); if (wide && sd < 2.6) continue; spots.push(x); sides.push(sd); x += PARK.step - 4; }
+      for (let x = s0 + PARK.first; x < poly.length - 30 && spots.length < PARK.n; x += 4) if (straight(x) && alone(x) && free(x)) { const sd = sideAt(x); if (wide && sd < PARK.wide) continue; spots.push(x); sides.push(sd); x += PARK.step - 4; }
       if (spots.length) break;
     }
     // אין מקום רחוק — מקום אחד קרוב יותר, מיד אחרי התחנה (רחוב קצר לפני כיכר)
