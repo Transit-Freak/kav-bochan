@@ -81,11 +81,14 @@ function driverMode(cm) {
       if (!alive(m.bus)) {
         // סידור עבודה (duty.js): הנסיעה הבאה — או הפסקה (נשארים במקום עד שהאוטובוס הבא יוצא)
         const nx = cm.game.nextDriverBus?.(m.bus);
-        if (nx === false) return;
-        if (nx) { m.bus = nx; cm.game.onDriver?.(true, m.bus); return; }
-        const L = m.bus?.line, next = L?.buses.find(alive) || cm.game.pickBus();
-        if (!next) { cm.set('free'); return; }
-        m.bus = next; cm.game.onDriver?.(true, m.bus);
+        // הפסקה: נשארים בתא בזמן שהאוטובוס נכנס לחניה במסוף (sim.js, park) וחונה שם
+        if (nx === false) { if (!m.bus?.park) return; }
+        else if (nx) { m.bus = nx; cm.game.onDriver?.(true, m.bus); return; }
+        else {
+          const L = m.bus?.line, next = L?.buses.find(alive) || cm.game.pickBus();
+          if (!next) { cm.set('free'); return; }
+          m.bus = next; cm.game.onDriver?.(true, m.bus);
+        }
       }
       const o = cm.game.busObject(m.bus); if (!o) return;
       if (o !== m.obj) m.use(o);
@@ -167,7 +170,8 @@ function followMode(cm) {
       if (cm.current === 'follow') m.enter(); else cm.set('follow');
     },
     update() {
-      if (!m.bus || m.bus.state === 'gone') {
+      const P = m.bus?.park, parked = P && (P.leave || P.s >= P.s1 - 0.5);
+      if (!m.bus || m.bus.state === 'gone' || parked) {
         m.bus = cm.game.pickBus(m.bus);
         if (!m.bus) { cm.set('free'); return; }
         m.enter(); return;

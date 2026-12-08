@@ -6,6 +6,8 @@
 import { TYPES, FARE, DEADHEAD_SPEED, LAYOVER, typeOf, dayOf } from './fleet.js';
 import { Network, inHours, lineTimes } from './demand.js';
 import { Ops, ROLE } from './ops.js';
+import { dedupe, offsetRight, Polyline } from './graph.js';
+import { LANE_OFFSET } from './lines.js';
 export const BUS = {
   capacity: 80,           // ברירת מחדל; הקיבולת האמיתית לפי סוג הרכב (fleet.js)
   doorTime: 1.1,          // פתיחה/סגירה (שנ')
@@ -18,6 +20,12 @@ export const BUS = {
 export const PATIENCE = 30 * 60;   // מי שמחכה יותר מזה מוותר והולך (והכרטיס שלו הולך איתו)
 const SAME_SLACK = 5 * 60;         // אותו קו באותה תחנה: עולים לאוטובוס שהגיע אם הוא מביא ליעד עד 5 דק' אחרי זה שאחריו
 
+// חניה במסוף: אחרי התחנה האחרונה האוטובוס ממשיך ברחוב שאחריה ונעמד בצד, מחוץ לנתיב (side מ' ימינה), עד הנסיעה הבאה.
+// מקומות החניה: first מ' אחרי התחנה ועוד step לכל אוטובוס, עד n אוטובוסים לכל מסוף; ext — כמה רחוב ממשיכים (גם ליציאה).
+// הכניסה לצד וחזרה לנתיב — לאורך ramp מ' (כל סרן בתורו, כך שהאוטובוס נוטה בפנייה ולא זז הצידה בבת אחת)
+const PARK = { side: 2.8, first: 26, step: 26, n: 3, ext: 200, tail: 25, ramp: 14 };
+// אוטובוס לפני אוטובוס (כל קו, וגם האוטובוס של הנהג): רווח של GAP מ' מהאחורי של זה שלפניו; LAT — כמה לצד עדיין "באותו נתיב"
+const FOLLOW = { gap: 10, lat: 2.3, look: 50 };
 const hourOf = t => Math.floor((t / 3600) % 24);
 const DECEL = 1.2;       // בלימה (מ/ש²) — כמו בפרופיל המהירות
 const emptyToday = Z => ({ pot: new Float64Array(24), ride: new Float64Array(24), none: new Float64Array(24), declined: new Float64Array(24),
@@ -41,6 +49,8 @@ export class Sim {
     this.pending = [];                 // נוסעים בדרך ברגל לקו הבא (מעבר)
     this.netT = -1e9; this.netKey = '';
     this.ops = new Ops(this);
+    this.graph = null;                 // רשת הרחובות (main.js) — לחניה במסוף
+    this.bays = new Map();             // מסוף (מזהה התחנה האחרונה) ← האוטובוסים שחונים בו, לפי מקום
   }
   resetToday() { this.today = emptyToday(this.demand?.Z || 1); }
   resetStops() { this.stopStats = new Map(this.stops.map(s => [s.id, { board: 0, alight: 0, left: 0, gaveUp: 0, xfer: 0 }])); }
@@ -154,6 +164,7 @@ export class Sim {
         const lay = L.buses.find(o => o.lay);
         if (lay) { this.turnaround(L, lay); continue; }
         if (this.available(L) <= 0 || L.buses.length >= 30) { L.short = true; break; }
+        if (this.spawnBlocked(L)) break;          // אוטובוס אחר עומד עכשיו בתחנה הראשונה — יוצאים כשהוא מפנה אותה
         const type = typeOf(L.def), T = TYPES[type];
         const b = { id: BID++, line: L, type, cap: T.cap, s: 0, v: 0, next: 0, state: 'drive', pax: [], door: 0, t: 0, ph: null, born: this.time, fade: 1 };
         L.buses.push(b); this.events.push({ type: 'bus', bus: b });
@@ -179,6 +190,10 @@ export class Sim {
     L.stats.trips++; L.stats.hCap[hourOf(this.time)] += cap;
     const late = this.time - L.nextDispatch;
     L.nextDispatch = late > hw / 2 ? this.time + hw : L.nextDispatch + hw;
+    // האוטובוס שחנה במסוף וחיכה לנסיעה הזו — יוצא
+    let pk = null;
+    for (const K of this.lines) for (const o of K.buses) if (o.park && !o.park.leave && o.park.next === L && (!pk || o.park.t0 < pk.park.t0)) pk = o;
+    if (pk) pk.park.until = this.time;
   }
   // קו מעגלי (התחנה האחרונה היא גם הראשונה): האוטובוס שהגיע לסוף לא נעלם — ממשיך מאותו מקום כנסיעה הבאה,
   // והדלתות נשארות פתוחות כדי שהממתינים יעלו. מי שעלה "מסביב" (wrap) ממשיך לנסוע
@@ -268,6 +283,16 @@ export class Sim {
     }
     return -1;
   }
+  // בעוד כמה שניות האוטובוס הבא של הקו מגיע לתחנה k (הערכה גסה כמו ב-boarder: 7 מ'/שנ' ועוד 20 שנ' לעצירות).
+  // אין אוטובוס בדרך — מהיציאה הבאה מהמסוף; הקו לא פועל עכשיו — Infinity
+  eta(L, k) {
+    if (!L?.stopS || k == null) return 0;
+    let o = null;
+    for (const x of L.buses) if ((x.state === 'drive' || x.state === 'dwell') && x.next <= k && (!o || x.s > o.s)) o = x;
+    if (o) return o.state === 'dwell' && o.next === k ? 0 : Math.max(0, L.stopS[k] - o.s) / 7 + 20;
+    if (L.off) return Infinity;
+    return Math.max(0, L.nextDispatch - this.time) + L.stopS[k] / 7;
+  }
   // האם האוטובוס צריך לעצור בתחנה k
   needStop(L, b, k) {
     if (k === 0 || k === L.stops.length - 1) return true;
@@ -312,6 +337,7 @@ export class Sim {
       let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
       if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * Math.max(0, target - b.s)) + 0.25);
       if (ahead && ahead.state !== 'done' && ahead.s - b.s < BUS.gap + 4) v = Math.min(v, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
+      v = Math.min(v, this.clearAhead(b));
       if (c?.brake) v = 0;
       b.v += Math.max(-(c?.brake ? 3.2 : 2.5) * h, Math.min((c?.gas ? 1.6 : 1.2) * h, v - b.v));
       b.v = Math.max(0, Math.min(v, b.v + 0.0001));
@@ -380,7 +406,7 @@ export class Sim {
         if (!busy && !man && last && b.goOn && off < 0) {
           // קו מעגלי במסוף: כולם ירדו. יוצאים לנסיעה הבאה אם הגיע הזמן (או קצת לפני), ואם לא — מחכים עם דלתות פתוחות.
           // אוטובוס של הקו שמתקרב מאחור — יוצאים מיד, כדי לא לחסום אותו
-          const W = Math.min(L.def.headway * 30, 300), behind = L.buses.some(o => o !== b && o.state === 'drive' && o.next === k && L.stopS[k] - o.s < 70);
+          const W = Math.min(L.def.headway * 30, 300), behind = L.buses.some(o => o !== b && o.state === 'drive' && o.next === k && L.stopS[k] - o.s < 70) || this.lines.some(M => M.buses.some(o => o.blockBy === b));
           if (L.retired || L.off) { b.goOn = false; b.lay = false; return; }   // הקו נסגר: מי שעלה "מסביב" יורד, והאוטובוס נגמר
           else if (this.time >= L.nextDispatch - W || behind) { this.turnaround(L, b); return; }
           else { b.lay = true; return; }
@@ -404,6 +430,7 @@ export class Sim {
             if (L.def.fleet != null) this.current(L).returning.push(this.time + dead + LAYOVER);
             this.charge(L, b.type, L.poly.length, dead + LAYOVER, true);
             this.events.push({ type: 'done', bus: b });
+            this.park(L, b);
           }
           else { b.state = 'drive'; b.next++; b.goOn = undefined; this.events.push({ type: 'depart', bus: b, stop }); }
           if (c) c.manual = false;
@@ -411,9 +438,141 @@ export class Sim {
         }
       }
     } else if (b.state === 'done') {
+      if (b.park) { this.parking(b, h); return; }
       b.t += h; b.fade = Math.max(0, 1 - b.t / 4);
       if (b.t > 4) b.state = 'gone';
     }
+  }
+
+  // ---------- חניה במסוף (PARK). בלי רשת רחובות, בקו שנערך או כשכל המקומות תפוסים — האוטובוס נעלם כמו קודם
+  park(L, b) {
+    if (L.retired || !this.graph) return;
+    const P = this.layPath(L); if (!P) return;
+    const z = L.stops[L.stops.length - 1], bay = this.bays.get(z.id) || [];
+    this.bays.set(z.id, bay);
+    const taken = o => o && o !== b && o.park && !o.park.leave && o.state === 'done' && this.lines.includes(o.line);
+    let k = 0; while (taken(bay[k])) k++;
+    const s1 = P.spots[k]; if (s1 == null) return;
+    bay[k] = b;
+    const nx = this.nextTrip(L);
+    b.park = { poly: P.poly, s: P.s0, s1, k, side: 0, t0: this.time, next: nx.L, at: nx.at, until: nx.until, depot: nx.depot, home: L.stops[0], lane: false };
+  }
+  // הנסיעה הבאה: הכיוון החוזר של הקו (אותו מספר, מתחיל עד 150 מ' מהמסוף) — היציאה הבאה שלו שעוד לא "תפוסה";
+  // אחרת אותו קו מהתחנה הראשונה (נוסע ריק, אחרי הפסקה קצרה). הקו לא פועל עכשיו — סיים לעבוד (L: null), ונוסע מהמסוף
+  // אחרי 10 דק'; הנסיעה רחוקה משעתיים — נוסע לחניון (depot)
+  nextTrip(L) {
+    const z = L.stops[L.stops.length - 1];
+    const K = this.lines.find(M => M !== L && !M.retired && M.def.number === L.def.number && M.stops[0] && Math.hypot(M.stops[0].x - z.x, M.stops[0].y - z.y) < 150);
+    if (K && !K.off) {
+      let wait = 0; for (const M of this.lines) for (const o of M.buses) if (o.park && !o.park.leave && o.park.next === K) wait++;
+      const at = Math.max(K.nextDispatch ?? this.time, this.time) + wait * (K.def.headway || 20) * 60;
+      if (at - this.time < 7200) return { L: K, at, until: at + 60 };
+    } else if (!K && !L.off) {
+      const back = this.time + L.poly.length / DEADHEAD_SPEED + LAYOVER;
+      return { L, at: Math.max(back, L.nextDispatch), until: this.time + Math.min(LAYOVER, 120) };
+    }
+    return { L: null, at: null, until: this.time + 600, depot: !!K && !K.off };
+  }
+  // הדרך לחניה: 25 המ' האחרונים של המסלול, ואחריהם הרחוב שממשיך הכי ישר מהתחנה האחרונה (בנתיב הימני)
+  layPath(L) {
+    if (L._lay !== undefined) return L._lay;
+    const g = this.graph, z = L.stops[L.stops.length - 1], [a, b0] = g.edge(z.e), c = [g.stopPoint(z), g.xy(b0)];
+    let prev = a, cur = b0, len = g.len(a, b0) * (1 - z.t);
+    while (len < PARK.ext) {
+      const [px, py] = g.xy(prev), [cx, cy] = g.xy(cur), h0 = Math.atan2(cy - py, cx - px);
+      let nx = -1, bd = 2.2;
+      for (const [w] of g.out[cur]) { if (w === prev) continue; const [wx, wy] = g.xy(w); let da = Math.abs(Math.atan2(wy - cy, wx - cx) - h0); if (da > Math.PI) da = 2 * Math.PI - da; if (da < bd) { bd = da; nx = w; } }
+      if (nx < 0) break;
+      len += g.len(cur, nx); prev = cur; cur = nx; c.push(g.xy(cur));
+    }
+    const lane = offsetRight(dedupe(c), LANE_OFFSET), Pm = L.poly, t0 = Math.max(0, Pm.length - PARK.tail);
+    const head = [Pm.at(t0, [0, 0])]; for (let i = 0; i < Pm.pts.length; i++) if (Pm.cum[i] > t0 && Pm.cum[i] < Pm.length - 0.05) head.push(Pm.pts[i]);
+    head.push(lane[0]);
+    const pre = new Polyline(dedupe(head)), poly = new Polyline(dedupe([...head, ...lane.slice(1)])), s0 = pre.length;
+    // מקומות החניה: רק בקטע ישר (האוטובוס כולו), ולא במקום שהדרך חוזרת אליו (כיכר, סיבוב סביב בלוק)
+    const dirAt = x => { const a = atExt(poly, x - 1), c = atExt(poly, x + 1); return Math.atan2(c[1] - a[1], c[0] - a[0]); };
+    const straight = x => { const h = dirAt(x - 6); return [x - 12, x - 3, x + 1].every(y => { let d = Math.abs(dirAt(y) - h); if (d > Math.PI) d = 2 * Math.PI - d; return d < 0.3; }); };
+    const alone = x => { const c = atExt(poly, x - 5); for (let y = 0; y < poly.length; y += 3) if (Math.abs(y - (x - 5)) > 25) { const q = poly.at(y, [0, 0]); if (Math.hypot(q[0] - c[0], q[1] - c[1]) < 12) return false; } return true; };
+    const spots = [];
+    for (let x = s0 + PARK.first; x < poly.length - 30 && spots.length < PARK.n; x += 4) if (straight(x) && alone(x)) { spots.push(x); x += PARK.step - 4; }
+    // אין מקום רחוק — מקום אחד קרוב יותר, מיד אחרי התחנה (רחוב קצר לפני כיכר)
+    for (let x = s0 + PARK.ramp; !spots.length && x < s0 + PARK.first; x += 2) if (straight(x) && alone(x)) spots.push(x);
+    return (L._lay = lane.length < 2 || !spots.length ? null : { poly, s0, spots });
+  }
+  // נסיעה למקום החניה ועמידה בצד; כשמגיע הזמן — חוזר לנתיב, נוסע ברחוב ונעלם בסופו
+  parking(b, h) {
+    const P = b.park;
+    // הזמן עבר: חונה — יוצא; עוד בדרך למקום ולא התחיל לפנות לצד — ממשיך בנתיב; באמצע הכניסה לצד — קודם נעמד
+    if (!P.leave && this.time >= P.until) {
+      if (parkSide(P, P.s - 1.8) === 0) { P.leave = true; P.lane = true; }
+      else if (P.s >= P.s1 - 0.05) P.leave = true;
+    }
+    // יוצא מהחניה: חוזר לנתיב רק כשאין אוטובוס לידו או מאחוריו בנתיב
+    if (P.leave && !P.lane && P.s < P.s1 + 1 && this.laneBusy(b)) { b.v = 0; return; }
+    const goal = P.leave ? P.poly.length : P.s1;
+    let v = Math.min(P.leave ? 9 : 5, Math.sqrt(2 * DECEL * Math.max(0, goal - P.s)) + (P.leave ? 2 : 0.05));
+    if (P.side < 2 || P.leave) v = Math.min(v, this.clearAhead(b));
+    b.v += Math.max(-2.5 * h, Math.min(1.2 * h, v - b.v)); b.v = Math.max(0, b.v);
+    P.s = Math.min(goal, P.s + b.v * h);
+    P.side = Math.min(parkSide(P, P.s - 1.8), parkSide(P, P.s - 7.75));      // כמה האוטובוס כולו מחוץ לנתיב
+    if (P.leave && P.s >= P.poly.length - 0.5) { b.park = null; b.state = 'gone'; }
+  }
+  // הדרך פנויה? המהירות המותרת לפי האוטובוס שלפניו בדרך (כל קו, גם האוטובוס של הנהג, וגם מי שחוצה בצומת).
+  // בלימה נוחה (2 מ'/שנ²) עד GAP מ' מהאחורי שלו. שניים שמחכים זה לזה — הוותיק (id קטן) נוסע
+  clearAhead(b) {
+    const me = this.poseOf(b); let cap = Infinity, by = null;
+    for (const M of this.lines) for (const o of M.buses) {
+      if (o === b || o.state === 'gone' || (o.state === 'done' && (!o.park || o.park.side > 2.4))) continue;     // חונה בצד — לא בדרך
+      const q = this.poseOf(o), cos = me.hx * q.hx + me.hy * q.hy;
+      if (cos < -0.3 || (o.blockBy === b && b.id < o.id)) continue;           // ממול (בנתיב השני) — לא מפריע
+      let gap = Infinity;
+      for (let j = 0; j < 3; j++) {
+        const dx = q.x[j] - me.x[2], dy = q.y[j] - me.y[2], al = dx * me.hx + dy * me.hy, lat = Math.abs(dx * me.hy - dy * me.hx);
+        if (al > -1 && al < FOLLOW.look && lat < FOLLOW.lat) gap = Math.min(gap, al);
+      }
+      // האוטובוס של הנהג: לא נכנסים בו גם כשהוא לצידנו או נכנס לפנינו מהצד (בצומת)
+      if (o.ctl) { const dx = q.x[1] - me.x[1], dy = q.y[1] - me.y[1], al = dx * me.hx + dy * me.hy; if (al > -6 && al < 14 && Math.abs(dx * me.hy - dy * me.hx) < 2.8) gap = Math.min(gap, 0); }
+      if (gap === Infinity) continue;
+      const g = gap - FOLLOW.gap, vo = Math.max(0, (o.v || 0) * cos), c = g <= 0 ? 0 : Math.sqrt(4 * g + vo * vo);
+      if (c < cap) { cap = c; by = o; }
+    }
+    b.blockBy = cap < 0.5 ? by : null;
+    return cap;
+  }
+  // אוטובוס בנתיב ליד החונה b (מ-25 מ' מאחוריו עד 12 מ' לפניו)
+  laneBusy(b) {
+    const me = this.poseOf(b), sd = b.park.side, lx = me.x[1] - me.hy * sd, ly = me.y[1] + me.hx * sd;
+    for (const M of this.lines) for (const o of M.buses) {
+      if (o === b || o.blockBy === b || o.state === 'gone' || (o.state === 'done' && (!o.park || o.park.side > 1.5))) continue;
+      const q = this.poseOf(o); if (me.hx * q.hx + me.hy * q.hy < 0.3) continue;
+      const dx = q.x[1] - lx, dy = q.y[1] - ly, al = dx * me.hx + dy * me.hy;
+      if (al > -25 && al < 12 && Math.abs(dx * me.hy - dy * me.hx) < FOLLOW.lat) return true;
+    }
+    return false;
+  }
+  // יש אוטובוס (של כל קו) במקום שבו האוטובוס החדש יופיע, בתחנה הראשונה
+  spawnBlocked(L) {
+    const me = this.poseOf({ line: L, s: 0 });
+    for (const M of this.lines) for (const o of M.buses) {
+      if (o.state === 'gone' || (o.state === 'done' && !o.park)) continue;
+      const q = this.poseOf(o), dx = q.x[1] - me.x[1], dy = q.y[1] - me.y[1];
+      if (Math.abs(dx * me.hx + dy * me.hy) < 13 && Math.abs(dx * me.hy - dy * me.hx) < FOLLOW.lat) return true;
+    }
+    return false;
+  }
+  // המקום של האוטובוס במפה: אחורי, מרכז וקדמי (x[0..2], y[0..2]) והכיוון. s — הדלת הקדמית; האוטובוס 12 מ'
+  poseOf(b) {
+    if (this._pt !== this.time) { this._pt = this.time; this._pc = new Map(); }
+    let p = this._pc.get(b); if (p) return p;
+    let F, R;
+    if (b.park) {     // מהסרנים (parkAxles): הקדמי 1.8 מ' מאחורי הדלת הקדמית, האחורי 7.75; החזית 0.85 מ' לפני הדלת, האחור 11.15 מאחוריה
+      const [fx, fy, rx, ry] = parkAxles(b.park), L = Math.hypot(fx - rx, fy - ry) || 1, ux = (fx - rx) / L, uy = (fy - ry) / L;
+      F = [fx + ux * 2.65, fy + uy * 2.65]; R = [rx - ux * 3.4, ry - uy * 3.4];
+    } else { F = atExt(b.line.poly, b.s + 0.85); R = atExt(b.line.poly, b.s - 11.15); }
+    let hx = F[0] - R[0], hy = F[1] - R[1]; const n = Math.hypot(hx, hy) || 1; hx /= n; hy /= n;
+    p = { x: [R[0], (R[0] + F[0]) / 2, F[0]], y: [R[1], (R[1] + F[1]) / 2, F[1]], hx, hy };
+    this._pc.set(b, p);
+    return p;
   }
 
   // אותו קו עובר באותה תחנה פעמיים (הלוך וחזור דרך אותן תחנות, או קו מעגלי): מי שמחכה לפעם האחרת עולה כבר עכשיו,
@@ -514,6 +673,26 @@ export class Sim {
   }
 }
 
+// נקודה על קו שבור, וגם לפני ההתחלה ואחרי הסוף (בהמשך הקטע הראשון/האחרון) — כמו busPose ב-actors.js
+function atExt(P, s) {
+  if (s >= 0 && s <= P.length) return P.at(s, [0, 0]);
+  const n = P.pts.length, [a, b] = s < 0 ? [P.pts[0], P.pts[1]] : [P.pts[n - 2], P.pts[n - 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const base = s < 0 ? P.pts[0] : P.pts[n - 1], d = s < 0 ? s : s - P.length;
+  return [base[0] + (b[0] - a[0]) / L * d, base[1] + (b[1] - a[1]) / L * d];
+}
+// כמה מטרים ימינה מהנתיב נמצאת נקודה x על דרך החניה (P — b.park): נכנסים לצד עד שהסרן האחורי (7.75 מ' מאחורי s1) במקום,
+// ויוצאים מהמקום קדימה. lane — יצא עוד לפני שפנה לצד
+export function parkSide(P, x) {
+  if (P.lane) return 0;
+  return PARK.side * (P.leave ? 1 - smooth((x - P.s1 + 1.8) / PARK.ramp) : smooth((x - (P.s1 - 8 - PARK.ramp)) / PARK.ramp));
+}
+// הסרנים של אוטובוס שחונה: [קדמי x,y, אחורי x,y], כל אחד מוזז לצד לפי parkSide
+export function parkAxles(P) {
+  const at = x => { const p = atExt(P.poly, x), a = atExt(P.poly, x - 0.6), c = atExt(P.poly, x + 0.6), l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, sd = parkSide(P, x);
+    return [p[0] + (c[1] - a[1]) / l * sd, p[1] - (c[0] - a[0]) / l * sd]; };
+  return [...at(P.s - 1.8), ...at(P.s - 7.75)];
+}
+const smooth = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
 export function clockText(t) {
   const m = Math.floor(t / 60) % (24 * 60);
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');

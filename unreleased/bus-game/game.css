@@ -5,7 +5,8 @@
   --r:18px;--font:Heebo,"IBM Plex Sans Hebrew",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#dbeefc;color:var(--ink);font-family:var(--font);-webkit-tap-highlight-color:transparent}
+/* הרקע של הדף בגוון הממוצע של העיר: כשהקנבס מוסתר (הקשר הגרפי אבד, main.js) רואים אותו ולא לבן */
+html,body{margin:0;height:100%;overflow:hidden;background:#cdd0c5;color:var(--ink);font-family:var(--font);-webkit-tap-highlight-color:transparent}
 #view{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;outline:none}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line2);background:var(--surface);border-radius:999px;padding:7px 14px;font-weight:500;transition:background .15s,border-color .15s}

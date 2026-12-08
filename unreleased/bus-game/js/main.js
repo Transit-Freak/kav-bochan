@@ -96,7 +96,7 @@ async function init() {
   bank.onDay = d => { showDaySummary(d); career?.newDay(d.day + 1); };
   demand = new Demand(dj, city.stops);
   residents = makeResidents();
-  sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents;
+  sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
   dlayer = new DemandLayer(scene, demand.zones, city.stops, city.buildings, city.meta.half); dlayer.resize(innerWidth, innerHeight);
   dlayer.obstacles = () => ['.bar', '#dLegend', '#dlFocus', '#panel'].map(q => $(q)).filter(e => e && !e.hidden).map(e => e.getBoundingClientRect()).filter(r => r.width);
   buildStops();
@@ -238,6 +238,7 @@ canvas.addEventListener('pointerup', e => {
   if (moved > 8 || dt > 600) return;
   if (cams?.current === 'driver' || fp?.on) return;        // במבט נהג / פקח הקשה על המסך היא על התא או על הנוסעים
   if (!planning && paxCardAt(e.clientX, e.clientY)) return;
+  if (!planning && parkCardAt(e.clientX, e.clientY)) return;
   if (dview.on && !planning) {        // במפת הביקוש: הקשה על שכונה מציגה לאן נוסעים ממנה; הקשה במקום ריק מחזירה לכל העיר
     const z = pickZone(e.clientX, e.clientY);
     if (z != null || dview.focus != null) { dview.tapT = performance.now(); focusZone(z === dview.focus ? null : z); return; }
@@ -426,7 +427,7 @@ function saveRouteEdit() {
   lineGroups.set(d.id, g); scene.add(g);
   if (selectedLine === old) selectedLine = neo;
   saveLines(lineDefs); renderLines(); openPanel(); showTab('lines');
-  const busy = old.buses.length;
+  const busy = old.buses.filter(b => b.state === 'drive' || b.state === 'dwell').length;
   toast(`המסלול של קו ${d.number} עודכן${busy ? ' — האוטובוסים שבדרך מסיימים את המסלול הקודם' : ''}`);
   return neo;
 }
@@ -992,12 +993,36 @@ function paxCardAt(x, y) {
   const r = canvas.getBoundingClientRect(); let best = null, bd = 28;
   for (const w of P) { const v = w.pos.clone().project(camera); if (v.z > 1) continue; const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = w; } }
   if (!best) return false;
-  const info = residents?.info(best.p.who) || { lives: 'נוסע מזדמן', goes: 'קניות וסידורים', out: null }, c = $('#paxCard');
-  c.innerHTML = `<b>${esc(info.lives)}</b>${info.goes ? `<span>${esc(info.goes)}</span>` : ''}${info.out ? `<span>יוצא בדרך כלל ב-${info.out}</span>` : ''}${ROLE_INSP(best.p) ? '<span class="lmeta">פקח</span>' : ''}`;
-  c.style.left = `${Math.min(innerWidth - 200, Math.max(8, x - 90))}px`; c.style.top = `${Math.max(70, y - 110)}px`; c.hidden = false;
-  clearTimeout(paxCardAt.t); paxCardAt.t = setTimeout(() => { c.hidden = true; }, 4500);
+  const info = residents?.info(best.p.who) || { lives: 'נוסע מזדמן', goes: 'קניות וסידורים', out: null };
+  showCard(`<b>${esc(info.lives)}</b>${info.goes ? `<span>${esc(info.goes)}</span>` : ''}${info.out ? `<span>יוצא בדרך כלל ב-${info.out}</span>` : ''}${ROLE_INSP(best.p) ? '<span class="lmeta">פקח</span>' : ''}`, x, y);
   return true;
 }
+function showCard(html, x, y) {
+  const c = $('#paxCard'); c.innerHTML = html;
+  c.style.left = `${Math.min(innerWidth - 200, Math.max(8, x - 90))}px`; c.style.top = `${Math.max(70, y - 110)}px`; c.hidden = false;
+  clearTimeout(showCard.t); showCard.t = setTimeout(() => { c.hidden = true; }, 4500);
+}
+// אוטובוס שחונה במסוף (sim.js, park): הקשה — איזה קו, ולאיזו נסיעה הוא מחכה (או שסיים לעבוד)
+function parkText(b) {
+  const P = b.park, L = b.line, K = P.next;
+  const head = `<b><span class="num sm" style="background:${L.color}">${esc(L.def.number)}</span> הגיע למסוף ${esc(L.stops[L.stops.length - 1].name)}</b>`;
+  const t = P.leave ? 'יוצא מהחניה' : !K ? (P.depot ? 'נוסע לחניון עד הנסיעה הבאה' : 'סיים לעבוד להיום') : K === L ? `חוזר ריק לתחנה הראשונה (${esc(P.home.name)}) — הנסיעה הבאה בערך ב-${clockText(P.at)}`
+    : `מחכה לנסיעה הבאה: קו ${esc(K.def.number)} אל ${esc(K.stops[K.stops.length - 1].name)}, יוצא ב-${clockText(P.at)}`;
+  return `${head}<span>${t}</span>`;
+}
+function parkCardAt(x, y) {
+  const r = canvas.getBoundingClientRect(); let best = null, bd = isTouch ? 44 : 34;
+  for (const L of sim.lines) for (const b of L.buses) {
+    if (!b.park) continue;
+    const o = buses.objectOf(b); if (!o) continue;
+    const v = o.position.clone().setY(1.6).project(camera); if (v.z > 1) continue;
+    const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = b; }
+  }
+  if (!best) return false;
+  showCard(parkText(best), x, y);
+  return true;
+}
+G.parkText = parkText; G.parkCardAt = parkCardAt;
 const ROLE_INSP = p => p.role === 'insp';
 // ---------- תפקידים: נהג, מתכנן, סדרן, פקח. מתכנן — המשחק המלא (בחירת רמה, בניית קווים). שאר התפקידים — על רשת
 // מוכנה (או על הרשת שכבר בנויה במשחק): נהג — מבט נהג עם השליטה (drivectl.js), סדרן — לשונית "סדרן" בלי בניית קווים,
@@ -1448,9 +1473,12 @@ function refreshGraphics(why) {
   G.refreshed = (G.refreshed || 0) + 1; G.refreshWhy = why; G.refreshTex = n;
   if (glLost && !glLostT) glLostT = setTimeout(() => { if (glLost) { try { saveLines(lineDefs); bank.save(sim.time); } catch { } location.reload(); } }, 4000);
 }
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glLost = true; G.glLost = (G.glLost || 0) + 1;
+// בלי קשר גרפי הדפדפן מצייר את הקנבס בלבן — "הבהוב לבן". מסתירים אותו עד שהקשר חוזר, וכך רואים את הרקע של הדף
+// (בגוון של העיר, game.css) במקום לבן
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glLost = true; G.glLost = (G.glLost || 0) + 1; canvas.style.visibility = 'hidden';
   if (!document.hidden) refreshGraphics('lost'); }, false);
-canvas.addEventListener('webglcontextrestored', () => { glLost = false; clearTimeout(glLostT); glLostT = null; G.glRestored = (G.glRestored || 0) + 1; refreshGraphics('restored'); }, false);
+canvas.addEventListener('webglcontextrestored', () => { glLost = false; clearTimeout(glLostT); glLostT = null; G.glRestored = (G.glRestored || 0) + 1; refreshGraphics('restored');
+  redraw(); canvas.style.visibility = ''; }, false);
 function renderStop() {
   const s = selectedStop; if (!s) return;
   const sm = sim.stopSummary(s.id);
@@ -1758,17 +1786,20 @@ function tick(dt) {
   if (acc >= 1) {
     G.fps = fcount / acc; fcount = 0; acc = 0;
     // רזולוציה דינמית: במכשיר חלש מורידים רזולוציה כדי שהמשחק יישאר חלק
-    if (G.ready && !params.has('fixedres')) {
+    if (G.ready && !params.has('fixedres') && !viewHold) {        // לא בזמן טעינת מבט (אין ציור — הקנבס היה נשאר ריק)
       const pr = G.fps < 24 ? Math.max(isTouch ? 1 : 0.6, pixelRatio * 0.85) : G.fps > 50 ? Math.min(MAX_PR, pixelRatio * 1.1) : pixelRatio;
       // מכשיר חלש מאוד: כבר ברזולוציה הנמוכה ועדיין איטי 4 שניות ברצף — מוותרים על הצל (פעם אחת)
       slowSec = G.fps < 20 && pr <= (isTouch ? 1 : 0.6) + 0.01 ? slowSec + 1 : 0;
       if (slowSec >= 4 && look.sun.castShadow) { look.sun.castShadow = false; renderer.shadowMap.enabled = false; G.noShadow = true; }
-      if (Math.abs(pr - pixelRatio) > 0.01) { pixelRatio = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); }
+      if (Math.abs(pr - pixelRatio) > 0.01) { pixelRatio = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); redraw(); }
       G.pixelRatio = pixelRatio;
     }
     if (!$('#fps').hidden) $('#fps').textContent = ` · ${G.fps.toFixed(0)} fps`;
   }
 }
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); dlayer?.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); dlayer?.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); redraw(); });
+// שינוי גודל הקנבס מוחק את התמונה שבו. אם לא מציירים מיד, הדפדפן מציג פריים ריק (בטלפון — הבהוב לבן/בצבע הרקע),
+// למשל כשהרזולוציה הדינמית משתנה אחרי הציור, או כשסרגל הכתובת בטלפון נפתח ונסגר
+function redraw() { if (!viewHold && !glLost && G.ready) { renderer.render(scene, camera); if (dview.on && dlayer) dlayer.draw(camera); } }
 frame();
 init().catch(e => { console.error(e); $('#loadMsg').textContent = 'שגיאה בטעינה: ' + e.message; });
