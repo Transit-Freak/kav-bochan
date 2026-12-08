@@ -83,6 +83,20 @@ export function parkPose(P) {
   return { x: rx + dx / L * REAR_TO_CENTER, y: ry + dy / L * REAR_TO_CENTER, yaw: Math.atan2(dx / L, -dy / L), dir: [dx / L, dy / L] };
 }
 
+// עקיפה של אוטובוס חונה: אם הוא קרוב מדי לצד (פחות מ-2.9 מ' בין המרכזים), זזים הצידה ממנו בהדרגה —
+// מלא לאורך האוטובוס החונה, ומתחילים 14 מ' לפניו. רק בתצוגה (הסימולציה לא משתנה)
+export function passShift(p, parked) {
+  let sh = 0;
+  for (const { q } of parked) {
+    if (p.dir[0] * q.dir[0] + p.dir[1] * q.dir[1] < 0.5) continue;              // נוסע בכיוון השני — בנתיב השני
+    const dx = q.x - p.x, dy = q.y - p.y, al = dx * p.dir[0] + dy * p.dir[1], lat = dx * -p.dir[1] + dy * p.dir[0];   // lat > 0 — משמאל
+    if (Math.abs(al) > 14 || Math.abs(lat) > 2.9) continue;
+    const need = (2.9 - Math.abs(lat)) * Math.min(1, (14 - Math.abs(al)) / 8) * -Math.sign(lat || -1);
+    if (Math.abs(need) > Math.abs(sh)) sh = need;
+  }
+  if (sh) { p.x += -p.dir[1] * sh; p.y += p.dir[0] * sh; }
+}
+
 // ---------- אוטובוס פשוט (אם bus.glb לא נטען)
 function placeholderBus() {
   const g = new THREE.Group();
@@ -354,10 +368,13 @@ export class BusLayer {
   // simDt — זמן המשחק שעבר, dt — זמן אמיתי (לנדנוד הרצועות)
   update(lines, simDt = 0, dt = 0) {
     const alive = new Set(); let monBus = null, monD = 0, monB = null;
+    // אוטובוסים שחונים בצד (sim.js, park): ברחוב צר הם לא יוצאים כולם מהנתיב — מי שעובר לידם עוקף אותם
+    const parked = []; for (const L of lines) for (const b of L.buses) if (b.park && b.park.side > 0.4) parked.push({ b, q: parkPose(b.park) });
     for (const L of lines) for (const b of L.buses) {
       alive.add(b.id);
       const v = this.map.get(b.id) || this.make(b);
       const p = b.park ? parkPose(b.park) : busPose(L.poly, b.s, v.kind === 'mini' || v.kind === 'emini' ? MINI_REAR : REAR_TO_CENTER);
+      if ((!b.park || b.park.side < 0.4) && parked.length) passShift(p, parked);
       // מפרקי: הקטע האחורי מסתובב סביב המפרק לפי הכיוון של הסרן השלישי על המסלול (בחניה — ישר)
       if (v.rear && b.park) v.rear.rotation.y = 0;
       else if (v.rear) { const j = atExt(L.poly, b.s - ARTIC_JOINT, [0, 0]), r = atExt(L.poly, b.s - ARTIC_REAR, [0, 0]), yr = Math.atan2(j[0] - r[0], -(j[1] - r[1]));
