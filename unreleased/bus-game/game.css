@@ -487,6 +487,14 @@ table.duty tr.brk td{color:var(--muted);font-size:12.5px;text-align:center;borde
 @media (hover:hover) and (pointer:fine){.drvctl [data-k]::after{content:attr(data-k);position:absolute;top:2px;left:4px;font-size:9.5px;font-weight:500;opacity:.7;direction:ltr}}
 /* החלונית נפתחת מתחת ל"מתגים", על לוח המכוונים. בטלפון לרוחב אין שם מקום — היא נפתחת לצד, מעל ההגה */
 @media (max-height:520px){.drvctl .dc-menu{top:auto;bottom:0;left:calc(100% + 6px)}}
+/* מבט נהג בטלפון לרוחב (שלמה 05.12): הסרגל והתצוגה למעלה דקים יותר, כדי שהשמשה תישאר פתוחה */
+@media (orientation:landscape) and (max-height:520px){
+  body.driving .bar{top:4px;padding-block:2px}
+  body.driving .drvhud.slim{min-height:28px;padding-block:2px;max-width:min(520px,calc(100vw - 260px))}
+}
+/* מסך מלא בנהיגה (טלפון): מסתיר את סרגל הדפדפן, ובאנדרואיד גם נועל לרוחב */
+.drvhud .dh-fs{flex:none;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;font-size:15px;line-height:1;padding:4px 7px}
+.drvhud .dh-fs[hidden]{display:none}
 /* נהג (תפקיד): בלי הקופה ותג הרמה */
 body.role-driver #money,body.role-driver #modeBadge{display:none}
 /* מבט פקח: רצועה עליונה דקה, ▲▼ בצד, והחלטה על נוסע בלי כרטיס */

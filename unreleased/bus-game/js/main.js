@@ -1683,6 +1683,17 @@ function bindReset() {
   $('#dispBody').onclick = e => dispatchAction(e);
   $('#dhExit').onclick = () => { shift.trips = null; $('#dhDuty').hidden = true; cams.set('free'); if (bank.role === 'driver') askRole(); };
   $('#dhSkip').onclick = () => { shift.skip(); updateDriverHud(); };
+  // מסך מלא בנהיגה: רק במגע ורק כשהדפדפן תומך (באייפון אין) — באנדרואיד גם נעילה לרוחב
+  const fsOk = matchMedia('(pointer:coarse)').matches && !!document.documentElement.requestFullscreen;
+  $('#dhFs').hidden = !fsOk;
+  $('#dhFs').onclick = async () => {
+    try {
+      if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      await screen.orientation?.lock?.('landscape').catch(() => {});
+    } catch (e) { toast('הדפדפן לא מאפשר מסך מלא'); }
+  };
+  document.addEventListener('fullscreenchange', () => { $('#dhFs').setAttribute('aria-label', document.fullscreenElement ? 'יציאה ממסך מלא' : 'מסך מלא'); if (driverBus) placeDriverHud(); });
   $('#switchRole').onclick = () => askRole();
   renderCityRow();
   $('#roleAsk').onclick = e => { const b = e.target.closest('[data-role]'); if (b) chooseRole(b.dataset.role); };
