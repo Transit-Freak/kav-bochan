@@ -1,12 +1,27 @@
-/* העיר שלי (שלמה 08.12): המקום שנבחר באזור האישי / במצגת לשינוי בקו ("☆ המקום שלי", user_metadata.lc.place).
-   נקרא מ-kb.auth בלי לטעון את ספריית החשבון. כלי שמציג רשימת ערים או תחנות שם אותה ראשונה.
-   מחזיר את שם העיר כמו ב-GTFS ("קרית מלאכי"), או "" כשלא נבחר מקום. */
+/* העיר שלי (שלמה 08.12). נבחרת באזור האישי (account/account-page.js): עיר אחת לכל הכלים, ולכל כלי
+   אפשר עיר אחרת או "בלי". נשמרת בחשבון (user_metadata.myc) ובדפדפן (kb.myc), כמו כיבוי החגים:
+   kb.myc.pin = הבחירה בדפדפן עוד לא נשמרה בחשבון, ולכן היא קובעת. בלי בחירה — "המקום שלי" של המצגת
+   לשינוי בקו (user_metadata.lc.place). נקרא מ-kb.auth בלי לטעון את ספריית החשבון.
+   myc = { c: "קרית מלאכי", t: { rail: "אשדוד", bus: "-" } } — "-" = בלי עיר בכלי הזה.
+   KBMyCity("fleet") מחזיר את שם העיר כמו ב-GTFS, או "" כשאין. כלי מציג אותה ראשונה, ולא במקום שאר הערים. */
 (function () {
-  window.KBMyCity = function () {
+  function meta() {
     try {
       var s = JSON.parse(localStorage.getItem("kb.auth") || "null"), u = s && (s.user || (s.currentSession && s.currentSession.user));
-      var l = u && u.user_metadata && u.user_metadata.lc, p = l && l.place;
-      return (p && (p.k === "c" ? p.n : p.c)) || (l && l.city) || "";
-    } catch (e) { return ""; }
+      return (u && u.user_metadata) || null;
+    } catch (e) { return null; }
+  }
+  window.KBMyCityPref = function () {
+    var m = meta(), l = null, pin = false;
+    try { l = JSON.parse(localStorage.getItem("kb.myc") || "null"); pin = !!localStorage.getItem("kb.myc.pin"); } catch (e) { }
+    var o = (pin && l) || (m && m.myc) || l || null;
+    if (!o || typeof o !== "object") o = {};
+    var lc = m && m.lc, p = lc && lc.place;
+    return { c: o.c || "", t: o.t || {}, lc: (p && (p.k === "c" ? p.n : p.c)) || (lc && lc.city) || "" };
+  };
+  window.KBMyCity = function (tool) {
+    var o = window.KBMyCityPref(), v = tool && o.t[tool];
+    if (v === "-") return "";
+    return v || o.c || o.lc || "";
   };
 })();

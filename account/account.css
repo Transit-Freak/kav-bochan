@@ -68,3 +68,11 @@ ul.boards .nm small{color:var(--sub);font-size:13px}
 .fv .fi{flex:none;width:30px;height:30px}.fv .fi img{width:100%;height:100%;display:block}
 .fv[aria-pressed="true"]{border-color:var(--after);background:color-mix(in srgb,var(--after) 10%,var(--card))}
 .fv[aria-pressed="true"]::after{content:"★";margin-inline-start:auto;color:var(--after)}
+
+/* העיר שלי */
+#myc details{margin-top:10px}#myc .lnk{display:block;margin-inline-start:0}#myc summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center}
+.mycl{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:8px}
+.mycr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:6px 10px;align-items:center}
+.mycr input{grid-column:1/-1}
+.mycn{font-weight:700;min-width:0}
+#myc select{font:600 15px var(--f-body);min-height:44px;padding:0 8px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--fg);width:100%;min-width:0}

@@ -73,9 +73,52 @@
       '<button type="button" class="btn2" data-act="hag" aria-pressed="' + !on + '">' + (on ? 'כיבוי החגים' : 'הפעלת החגים מחדש') + '</button>' +
       '<p class="ok" role="status">' + E(hagMsg) + '</p></section>';
   }
+  // העיר שלי (שלמה 08.12) — my-place.js. עיר אחת לכל הכלים, ולכל כלי אפשר עיר אחרת או "בלי".
+  // נשמרת בדפדפן (kb.myc) ובחשבון (user_metadata.myc). השמירות בחשבון בתור, ו-kb.myc.pin נמחק רק
+  // כשהשמירה של הבחירה האחרונה הצליחה — כמו בכיבוי החגים
+  var MYC = ['fleet', 'bus', 'bus-speed', 'next-station', 'skip-stops', 'ratzif', 'fares', 'parks', 'alerts'];
+  var mycMsg = '', mycErr = '', mycForm = {}, mycSeq = 0, mycQ = Promise.resolve(), cities = null;
+  function mycPref() { var p = window.KBMyCityPref ? KBMyCityPref() : { c: '', t: {}, lc: '' }; if (K.user() && K.meta().myc) { var m = K.meta().myc; p.c = m.c || ''; p.t = m.t || {}; } try { if (localStorage.getItem('kb.myc.pin')) { var l = JSON.parse(localStorage.getItem('kb.myc') || 'null'); if (l) { p.c = l.c || ''; p.t = l.t || {}; } } } catch (e) { } return p; }
+  function setMyc(o, msg) {
+    var v = { c: o.c || '', t: {} }; Object.keys(o.t || {}).forEach(function (k) { if (o.t[k]) v.t[k] = o.t[k]; });
+    try { localStorage.setItem('kb.myc', JSON.stringify(v)); if (K.user()) localStorage.setItem('kb.myc.pin', '1'); } catch (e) { }
+    mycMsg = msg; mycErr = '';
+    if (K.user()) {
+      var my = ++mycSeq;
+      mycQ = mycQ.then(function () {
+        if (my !== mycSeq) return;
+        return K.setMeta({ myc: v }).then(function () {
+          if (my === mycSeq) { try { localStorage.removeItem('kb.myc.pin'); } catch (e) { } }
+        }, function () { if (my === mycSeq) { mycMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
+      });
+    }
+    draw();
+  }
+  function cityOk(c) { return !c || !cities || cities.indexOf(c) >= 0; }
+  function toolName(k) { var t = H && H.ALL && H.ALL.filter(function (x) { return x.k === k; })[0]; return t ? t.n.replace(/^🔒\s*/, '') : k; }
+  function mycHtml() {
+    var p = mycPref(), main = p.c || p.lc;
+    var opts = '<datalist id="myccl">' + (cities || []).map(function (c) { return '<option value="' + E(c) + '">'; }).join('') + '</datalist>';
+    var rows = MYC.map(function (k) {
+      var v = p.t[k] || '', mode = v === '-' ? 'none' : (v || mycForm[k]) ? 'other' : 'same';
+      return '<li class="mycr"><span class="mycn">' + E(toolName(k)) + '</span>' +
+        '<select id="mycs-' + E(k) + '" data-myc="' + E(k) + '" aria-label="העיר ב' + E(toolName(k)) + '">' +
+        '<option value="same"' + (mode === 'same' ? ' selected' : '') + '>' + 'כמו העיר שלי' + '</option>' +
+        '<option value="other"' + (mode === 'other' ? ' selected' : '') + '>עיר אחרת</option>' +
+        '<option value="none"' + (mode === 'none' ? ' selected' : '') + '>בלי עיר בכלי הזה</option></select>' +
+        (mode === 'other' ? '<input id="myci-' + E(k) + '" data-myci="' + E(k) + '" list="myccl" dir="auto" value="' + E(v) + '" placeholder="שם העיר" aria-label="העיר ב' + E(toolName(k)) + '">' : '') + '</li>';
+    }).join('');
+    return '<section class="card" id="myc"><h2>העיר שלי</h2>' +
+      '<p class="muted">העיר שלך מופיעה ראשונה בכלים: בצי הרכבים, במדד הדיוק, במפות ועוד. שאר הערים נשארות כרגיל, וקישור עם עיר אחרת תמיד קובע.</p>' + opts +
+      '<label>העיר שלי לכל הכלים<input id="mycc" data-mycc="1" list="myccl" dir="auto" value="' + E(p.c) + '" placeholder="' + E(p.lc ? p.lc + ' (המקום שלי במצגת)' : 'למשל קרית מלאכי') + '"></label>' +
+      (p.c ? '<button type="button" class="lnk" data-act="mycclr">ניקוי</button>' : '') +
+      '<details' + (Object.keys(p.t).length ? ' open' : '') + '><summary>עיר אחרת לכלי מסוים</summary>' +
+      '<p class="muted">אפשר לבחור לכל כלי עיר אחרת, אותה עיר לכמה כלים, או בלי עיר בכלל.</p><ul class="mycl">' + rows + '</ul></details>' +
+      '<p class="err" role="alert">' + E(mycErr) + '</p><p class="ok" role="status">' + E(mycMsg) + '</p></section>';
+  }
   function draw() {
     // מה שכבר הוקלד נשאר גם כשהטופס מצויר מחדש (הודעת שגיאה, מעבר בין כניסה להרשמה)
-    var keep = {}; ['u', 'p', 'p2', 'c', 'nu', 'op', 'np'].forEach(function (id) { var el = document.getElementById(id); if (el) keep[id] = el.value; });
+    var keep = {}; ['u', 'p', 'p2', 'c', 'nu', 'op', 'np', 'mycc'].concat(MYC.map(function (k) { return 'myci-' + k; })).forEach(function (id) { var el = document.getElementById(id); if (el) keep[id] = el.value; });
     var u = K.user(), h = '';
     if (!u) {
       h += '<section class="card">' +
@@ -136,7 +179,7 @@
         '<p>⚙️ <b>העדפות הלוח:</b> ' + (hasEd ? 'נשמרו' : 'לא נבחרו') + (hasEd ? ' <button type="button" class="lnk" data-act="edclr">ניקוי</button>' : '') + '</p>' +
         '<p class="muted">עותק של הכל: כל האפשרויות של הלוח, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן. שומרים במצגת: בונים לוח כמו שרוצים ← "הלוחות שלי" ← "ההעדפות שלי" ← "שמירת הלוח הזה כהעדפה".</p></section>';
     }
-    h += favHtml() + hagHtml();
+    h += mycHtml() + favHtml() + hagHtml();
     app.innerHTML = h;
     if (H && H.fillIcons) { H.fillIcons(app); var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
     Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
@@ -163,6 +206,7 @@
     if (a === 'pw') { showPw = !showPw; draw(); return; }
     if (a === 'fav') { var f = favs(), k = b.getAttribute('data-k'), i = f.indexOf(k); if (i >= 0) f.splice(i, 1); else f.push(k); setFavs(f); return; }
     if (a === 'favclr') { setFavs([]); return; }
+    if (a === 'mycclr') { var pc = mycPref(); setMyc({ c: '', t: pc.t }, 'נוקה'); return; }
     if (a === 'hag') { setHag(!hagOn()); return; }
     if (a === 'google') run(function () { return K.google(); });
     if (a === 'plclr' || a === 'edclr') {
@@ -176,6 +220,24 @@
       }, function () { ok = a === 'plclr' ? 'המקום נמחק' : 'העדפות הלוח נמחקו'; });
     }
     if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; });
+  });
+  app.addEventListener('change', function (ev) {
+    var el = ev.target, p = mycPref(), o = { c: p.c, t: {} }; Object.keys(p.t).forEach(function (k) { o.t[k] = p.t[k]; });
+    if (el.hasAttribute('data-mycc')) {
+      var c = el.value.trim();
+      if (!cityOk(c)) { mycErr = 'לא מצאתי עיר בשם "' + c + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; draw(); return; }
+      o.c = c; setMyc(o, c ? 'נשמר. ' + c + ' תופיע ראשונה בכלים' : 'נוקה');
+    } else if (el.hasAttribute('data-myc')) {
+      var k = el.getAttribute('data-myc');
+      if (el.value === 'same') delete o.t[k]; else if (el.value === 'none') o.t[k] = '-';
+      else { mycMsg = ''; mycErr = ''; o.t[k] = p.t[k] && p.t[k] !== '-' ? p.t[k] : ''; mycForm[k] = 1; draw(); var i = document.getElementById('myci-' + k); if (i) i.focus(); return; }
+      delete mycForm[k]; setMyc(o, el.value === 'none' ? 'ב' + toolName(k) + ' לא תופיע עיר' : 'ב' + toolName(k) + ' — כמו העיר שלי');
+    } else if (el.hasAttribute('data-myci')) {
+      var k2 = el.getAttribute('data-myci'), c2 = el.value.trim();
+      if (!cityOk(c2)) { mycErr = 'לא מצאתי עיר בשם "' + c2 + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; draw(); return; }
+      if (c2) o.t[k2] = c2; else delete o.t[k2];
+      delete mycForm[k2]; setMyc(o, c2 ? 'ב' + toolName(k2) + ' תופיע ראשונה ' + c2 : 'ב' + toolName(k2) + ' — כמו העיר שלי');
+    }
   });
   app.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -209,6 +271,7 @@
     });
   });
   K.on(function (u) { if (u && boards === null) loadBoards().then(draw, draw); else draw(); });
+  fetch('../line-changes/data/places.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.cities) { cities = j.cities.slice().sort(function (a, b) { return a.localeCompare(b, 'he'); }); draw(); } }).catch(function () {});
   fetch('../line-changes/data/index.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { idx = j; if (K.user()) draw(); }).catch(function () {});
   K.ready().then(function (u) {
     var e = K.takeError && K.takeError(); if (e) msg = 'הכניסה עם Google לא הושלמה: ' + e;

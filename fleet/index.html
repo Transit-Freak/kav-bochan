@@ -696,7 +696,7 @@ function cityHome(f){
   if(!all.length) return kpis()+'<div class="panel"><div class="empty">נתוני הערים ייבנו בריצת האיסוף הקרובה — הסריקה החלה לשמור את הקווים של כל רכב רק עכשיו. חזרו מחר.</div></div>';
   if(CITYSEL&&CITIES.cities[CITYSEL]) return cityView(CITYSEL);
   // העיר שלי (my-place.js) — ראשונה ברשימה
-  const mc=window.KBMyCity?KBMyCity():'';
+  const mc=window.KBMyCity?KBMyCity("fleet"):'';
   const hits=all.filter(([c])=>!f||c.includes(f)).sort((a,b)=>(b[0]===mc)-(a[0]===mc)||(b[1].act??b[1].total)-(a[1].act??a[1].total)).slice(0,30);
   return kpis()+`<div class="cards">${hits.map(([c,d])=>
     `<a class="card" style="--c:#334155" href="${nh({m:'city',city:c})}" onclick="if(nv(event)){history.pushState({sub:1},'');CITYSEL=${JSON.stringify(c).replace(/"/g,'&quot;')};CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;LIMIT=200;render();window.scrollTo({top:0})}">
