@@ -5,7 +5,8 @@
   --r:18px;--font:Heebo,"IBM Plex Sans Hebrew",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#dbeefc;color:var(--ink);font-family:var(--font);-webkit-tap-highlight-color:transparent}
+/* הרקע של הדף בגוון הממוצע של העיר: כשהקנבס ריק או מוסתר (הקשר הגרפי אבד, main.js) רואים אותו ולא לבן */
+html,body{margin:0;height:100%;overflow:hidden;background:#cdd0c5;color:var(--ink);font-family:var(--font);-webkit-tap-highlight-color:transparent}
 #view{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;outline:none}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line2);background:var(--surface);border-radius:999px;padding:7px 14px;font-weight:500;transition:background .15s,border-color .15s}
@@ -459,7 +460,7 @@ table.duty tr.brk td{color:var(--muted);font-size:12.5px;text-align:center;borde
 .drvhud.slim .dh-stop,.drvhud.slim .dh-score{font-size:11px;padding:2px 6px}
 /* הדוושות: קטנות ושקופות למחצה, בשולי המסך — השעונים והידיים נראים */
 /* דוושה יחסית: גובה האצבע על הדוושה = עומק (למטה מעט, למעלה הרבה); המילוי מראה כמה לחוץ, עם קווים כל 25% */
-.drvctl .pedal{width:62px;height:min(178px,30vh);font-size:14px;bottom:auto;top:52vh;opacity:.72;border-radius:14px;overflow:hidden;padding:0;
+.drvctl .pedal{width:62px;height:min(178px,30vh);height:min(178px,30dvh);font-size:14px;bottom:auto;top:52vh;top:52dvh;opacity:.72;border-radius:14px;overflow:hidden;padding:0;
   background-image:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),rgba(255,255,255,.28) calc(25% - 1px) 25%)}
 .drvctl .pedal.brake{left:4px;background-color:rgba(127,29,29,.62)}.drvctl .pedal.gas{right:4px;background-color:rgba(20,83,45,.62)}
 .drvctl .pedal .lv{position:absolute;inset-inline:0;bottom:0;height:calc(var(--lvl,0) * 100%);pointer-events:none}
@@ -469,7 +470,8 @@ table.duty tr.brk td{color:var(--muted);font-size:12.5px;text-align:center;borde
 .drvctl .pedal.on{opacity:.95;transform:none;filter:none}
 /* מסך נהג נקי: השמשה ריקה. בפינות התחתונות, מתחת לדוושות (על לוח המכוונים): דלתות מימין, "מתגים" ומהירות משמאל.
    חצי האיתות קבועים ליד "מתגים" (לחיצה אחת). שאר המתגים (מהבהבים, צופר, פנסים, מגבים, כריעה, הודעת תחנה) בחלונית שנפתחת מ"מתגים" */
-.drvctl .dc-side{position:absolute;top:calc(52vh + min(178px,30vh) + 6px);display:flex;gap:5px;pointer-events:auto;direction:rtl}
+/* בטלפון vh הוא גובה המסך בלי סרגלי הדפדפן (גדול מהחלק הנראה) — לכן dvh, וגם לא יורדים מתחת לתחתית הנראית */
+.drvctl .dc-side{position:absolute;top:calc(52vh + min(178px,30vh) + 6px);top:min(calc(52dvh + min(178px,30dvh) + 6px),calc(100dvh - 52px - env(safe-area-inset-bottom)));display:flex;gap:5px;pointer-events:auto;direction:rtl}
 .drvctl .dc-side.r{right:4px}.drvctl .dc-side.l{left:4px}
 .drvctl .dc-side button,.drvctl .dc-spd{min-width:58px;min-height:46px;box-sizing:border-box;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(15,23,42,.74);color:#fff;
   font-size:12px;font-weight:700;line-height:1.15;padding:4px 6px;position:relative;touch-action:manipulation;user-select:none;-webkit-user-select:none}
@@ -483,10 +485,36 @@ table.duty tr.brk td{color:var(--muted);font-size:12.5px;text-align:center;borde
 .drvctl .dc-spd b{font-size:18px;font-variant-numeric:tabular-nums}.drvctl .dc-spd small{font-size:9.5px;font-weight:500;color:#cbd5e1}
 .drvctl .dc-menu{position:absolute;top:calc(100% + 6px);left:0;display:grid;grid-template-columns:repeat(3,84px);gap:5px;padding:6px;border-radius:14px;background:rgba(15,23,42,.82)}
 .drvctl .dc-menu[hidden]{display:none}
+/* אין מקום מתחת (טלפון לאורך, סרגלי הדפדפן פתוחים) — נפתחת מעל "מתגים" (drivectl.js) */
+.drvctl .dc-menu.up{top:auto;bottom:calc(100% + 6px)}
+/* המסלול במבט נהג (js/drvroute.js): מפה קטנה, הפנייה הבאה ושלוש התחנות הבאות. לאורך — מתחת לתצוגה העליונה, על מגן השמש
+   ולא על השמשה; לרוחב — בפינה השמאלית העליונה, מעל הבלם (על החלון הצדדי) */
+.drvctl .dc-route{position:absolute;top:var(--dc-top,160px);left:50%;transform:translateX(-50%);width:min(300px,calc(100% - 20px));display:flex;gap:6px;align-items:flex-start;
+  padding:5px;background:rgba(15,23,42,.66);color:#fff;border-radius:12px;backdrop-filter:blur(4px);pointer-events:none;font-size:12px;line-height:1.3;box-sizing:border-box;direction:rtl}
+.drvctl .dc-route[hidden]{display:none}
+.dc-route canvas{flex:none;width:64px;height:64px;border-radius:8px;background:rgba(0,0,0,.3)}
+.dc-route .dr-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dc-route .dr-turn{display:flex;align-items:center;gap:5px;font-size:13px;color:#fde68a;white-space:nowrap;overflow:hidden}
+.dc-route .dr-turn i{font-style:normal;font-size:18px;line-height:1;font-weight:800}
+.dc-route .dr-stops{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
+.dc-route .dr-stops li{display:flex;gap:6px;justify-content:space-between;color:#e2e8f0}
+.dc-route .dr-stops li:first-child{font-weight:700;color:#fff}
+.dc-route .dr-stops li.here{color:#4ade80}
+.dc-route .dr-stops span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-route .dr-stops small{flex:none;color:#cbd5e1;font-size:11px}
+@media (max-height:520px){.drvctl .dc-route{left:max(8px,env(safe-area-inset-left));transform:none;width:min(240px,36vw)}.dc-route canvas{width:54px;height:54px}.dc-route .dr-stops li:nth-child(3){display:none}}
 /* במחשב: ליד כל כפתור — המקש שלו */
 @media (hover:hover) and (pointer:fine){.drvctl [data-k]::after{content:attr(data-k);position:absolute;top:2px;left:4px;font-size:9.5px;font-weight:500;opacity:.7;direction:ltr}}
 /* החלונית נפתחת מתחת ל"מתגים", על לוח המכוונים. בטלפון לרוחב אין שם מקום — היא נפתחת לצד, מעל ההגה */
 @media (max-height:520px){.drvctl .dc-menu{top:auto;bottom:0;left:calc(100% + 6px)}}
+/* מבט נהג בטלפון לרוחב (שלמה 05.12): הסרגל והתצוגה למעלה דקים יותר, כדי שהשמשה תישאר פתוחה */
+@media (orientation:landscape) and (max-height:520px){
+  body.driving .bar{top:4px;padding-block:2px}
+  body.driving .drvhud.slim{min-height:28px;padding-block:2px;max-width:min(520px,calc(100vw - 260px))}
+}
+/* מסך מלא בנהיגה (טלפון): מסתיר את סרגל הדפדפן, ובאנדרואיד גם נועל לרוחב */
+.drvhud .dh-fs{flex:none;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;font-size:15px;line-height:1;padding:4px 7px}
+.drvhud .dh-fs[hidden]{display:none}
 /* נהג (תפקיד): בלי הקופה ותג הרמה */
 body.role-driver #money,body.role-driver #modeBadge{display:none}
 /* מבט פקח: רצועה עליונה דקה, ▲▼ בצד, והחלטה על נוסע בלי כרטיס */
@@ -621,3 +649,7 @@ body:has(#dutyAsk:not([hidden])) #panel{visibility:hidden}
 .bar-music i{display:grid;place-items:center;height:18px}
 .bar-music:hover{background:#f0f9ff;border-color:#7dd3fc;color:#0369a1}
 .bar-music.off{color:#94a3b8}
+/* מעבר למבט נהג או פקח: בזמן שהגרפיקה נבנית (main.js — warmView) */
+.viewload{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(15,23,42,.55);color:#fff;font-weight:700;font-size:16px}
+.viewload[hidden]{display:none}
+.viewload .spin{width:28px;height:28px;margin:0}

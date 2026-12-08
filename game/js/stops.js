@@ -2,6 +2,7 @@
 // סככה בפלדה כהה עם גג דק (לבן מלמטה), קיר אחורי של רפפות, דופן זכוכית כהה בכל צד, ספסל נירוסטה מחורר,
 // לוח מידע לבן על הרפפות ושלטי מספרי קווים צהובים על העמוד; עמוד עם שלט התחנה (כותרת לבנה, שורות צהובות לכל קו);
 // אבן שפה צבועה אדום-צהוב ומרצפות. בלי מדבקות ובלי פרסומות.
+// שני סוגים: עמוד בלבד (מדרכה צרה), וסככה שהשלט מותקן על העמוד שלה, מעל הגג (בלי עמוד נפרד).
 //
 // ביצועים: החלקים הקבועים — InstancedMesh אחד לכל חומר לכל 85 התחנות (4 קריאות ציור), המרצפות והשפה — רשת אחת כל אחת.
 // השלטים עם הטקסט (שם התחנה, הקווים) — רק לתחנות הקרובות למצלמה: קנבס אחד לכל תחנה (נבנה מחדש רק כשהקווים שלה משתנים).
@@ -16,12 +17,14 @@ export const KERB = 3.35;                 // שפת המדרכה בתחנה, מ�
 const A0 = -5.35, A1 = -0.95, AC = (A0 + A1) / 2, LEN = A1 - A0;   // הסככה: 4.4 מ', מאחורי הדלת הקדמית
 const DB = 3.5, DF = 1.7, H = 2.62;       // הקיר האחורי, קצה הגג מקדימה, גובה הגג
 const DP = 2.0;                           // קצה דופן הזכוכית מקדימה
-export const POLE = { a: 1.9, d: 0.9 };   // עמוד השלט — בראש התחנה, לפני חזית האוטובוס
+export const POLE = { a: 1.9, d: 0.9 };   // עמוד השלט — בראש התחנה, לפני חזית האוטובוס (בתחנה בלי סככה)
 const PAD = { a0: -12.5, a1: 3.4, d1: 4.3, y: 0.12 };
 // הספסל בסככה: המושב (גובה עליון y, מ-d0 מקדימה עד d1 ליד הקיר), חזית הרפפות (wall), ושלושה מקומות ישיבה לאורכו (seats, לפי a)
 export const BENCH = { h: 0.43, y: PAD.y + 0.43, d0: 2.95, d1: DB - 0.05, wall: DB - 0.03, seats: [AC - 0.64, AC + 0.64, AC] };
 const BOARD = { a: -1.62, y: 1.55, w: 1.0, h: 1.25 };
-const SIGN = { y: 3.0, w: 0.8, h: 0.95 };
+const SIGN = { w: 0.56, h: 0.665, y: 2.3 + 0.665 / 2 };   // שלט התחנה: 56×66 ס"מ, התחתית 2.3 מ' מעל הקרקע
+// בסככה: העמוד האחורי (קיר הרפפות) בקצה שממנו האוטובוס מגיע ממשיך למעלה דרך הגג, והשלט תלוי עליו ממש מעל הגג
+const POST = { a: A0 + 0.075, d: DB, y: H + 0.14 + SIGN.h / 2, gap: 0.06 };
 const PLATE = { w: 0.25, h: 0.125, y0: 1.66, step: 0.137 };
 
 // ---------- מסגרת התחנה
@@ -215,29 +218,44 @@ function shelterParts() {
   P.roof = R;
   return P;
 }
-// עמוד ושלט התחנה (דו-צדדי, פונה לאורך הכביש) — בכל תחנה, גם בלי סככה
-function poleParts() {
-  const P = parts(), { steel, paint } = P;
-  const pole = new THREE.CylinderGeometry(0.042, 0.048, 3.55, 10).translate(POLE.a, 3.55 / 2, POLE.d);
-  steel.push(prep(colorize(pole)));
-  const sd = POLE.d - 0.03 - SIGN.w / 2;
-  bevelBox(steel, 0.04, SIGN.h + 0.04, SIGN.w + 0.04, POLE.a, SIGN.y, sd, 0.008);
-  for (const [x, n] of [[POLE.a - 0.0205, '-x'], [POLE.a + 0.0205, '+x']]) {
-    quad(paint, SIGN.w, 0.24, x, SIGN.y + SIGN.h / 2 - 0.12, sd, n, 0xffffff);
-    quad(paint, SIGN.w, SIGN.h - 0.24, x, SIGN.y - 0.12, sd, n, 0xf2cd16);
+// השלט (דו-צדדי, פונה לאורך הכביש), תלוי על עמוד ב-(a, d) ונמשך ממנו לכיוון הכביש
+const signD = at => at.d - (at.gap ?? 0.03) - SIGN.w / 2;
+function signFrame(P, at) {
+  const { steel, paint } = P, sd = signD(at), hh = SIGN.h * 88 / 304, y = at.y ?? SIGN.y;
+  // לוח פנימי בין שני הצדדים, קצת קטן מהשלט — בלי מסגרת בצדדים (רק המוטות למעלה ולמטה)
+  box(steel, 0.04, SIGN.h - 0.006, SIGN.w - 0.006, at.a, y, sd);
+  for (const [x, n] of [[at.a - 0.0205, '-x'], [at.a + 0.0205, '+x']]) {
+    quad(paint, SIGN.w, hh, x, y + SIGN.h / 2 - hh / 2, sd, n, 0xffffff);
+    quad(paint, SIGN.w, SIGN.h - hh, x, y - hh / 2, sd, n, 0xf2cd16);
   }
-  box(steel, 0.08, 0.06, 0.12, POLE.a, SIGN.y + 0.3, POLE.d - 0.05);
-  box(steel, 0.08, 0.06, 0.12, POLE.a, SIGN.y - 0.3, POLE.d - 0.05);
+  // שני מוטות מהעמוד לאורך השלט — אחד מעל הקצה העליון ואחד מתחת לתחתון (כמו בשלטים בארץ), לא על פני השלט
+  const d0 = at.d, d1 = sd - SIGN.w / 2, bar = 0.032;
+  for (const k of [1, -1]) box(steel, bar, bar, d0 - d1, at.a, y + k * (SIGN.h / 2 + 0.02 + bar / 2), (d0 + d1) / 2);
+}
+// עמוד ושלט התחנה — בתחנה בלי סככה
+function poleParts() {
+  const P = parts();
+  const top = SIGN.y + SIGN.h / 2 + 0.06;
+  P.steel.push(prep(colorize(new THREE.CylinderGeometry(0.042, 0.048, top, 10).translate(POLE.a, top / 2, POLE.d))));
+  signFrame(P, POLE);
+  return P;
+}
+// בסככה: ההמשך של העמוד האחורי מעל הגג, והשלט עליו
+function postParts() {
+  const P = parts(), y0 = H - 0.2, top = POST.y + SIGN.h / 2 + 0.05;
+  box(P.steel, 0.1, top - y0, 0.1, POST.a, (top + y0) / 2, POST.d);
+  box(P.steel, 0.12, 0.03, 0.12, POST.a, top + 0.015, POST.d);
+  signFrame(P, POST);
   return P;
 }
 
 // ---------- השלטים עם הטקסט (קנבס לכל תחנה קרובה)
-const CS = 512;
-const R_SIGN = [0, 0, 256, 304], R_BOARD = [256, 0, 256, 320], R_PLATES = [0, 320, 256, 192];
+const CS = 512, CW = 768;   // הקנבס: 768×512 — בצד ימין השלט השני (יותר מ-6 קווים) ומשטח אפור למסגרת שלו
+const R_SIGN = [0, 0, 256, 304], R_BOARD = [256, 0, 256, 320], R_PLATES = [0, 320, 256, 192], R_SIGN2 = [512, 0, 256, 304], R_STEEL = [520, 320, 16, 16];
 const FONT = 'Heebo, "IBM Plex Sans Hebrew", Arial, sans-serif';
 function uvRegion(geo, [x, y, w, h]) {
   const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / CS, 1 - (y + (1 - uv.getY(i)) * h) / CS);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * w) / CW, 1 - (y + (1 - uv.getY(i)) * h) / CS);
   return geo;
 }
 function fitFont(g, text, weight, size, maxW, min = 9) {
@@ -278,6 +296,27 @@ function drawSign(g, stop, rows) {
     const y = top + k * rh;
     g.fillStyle = '#2b2b2b'; g.fillRect(x0, y, W, 2);
     const r = rows[k]; if (!r) continue;
+    g.direction = 'ltr'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#141414';
+    g.font = `800 ${fitFont(g, r.num, 800, 24, 74)}px ${FONT}`; g.fillText(r.num, x0 + 9, y + rh / 2 + 2);
+    g.direction = 'rtl'; g.textAlign = 'right';
+    g.font = `700 ${fitFont(g, r.dest, 700, 17, W - 100)}px ${FONT}`; g.fillText(r.dest, x0 + W - 9, y + rh / 2 + 2);
+  }
+  g.fillStyle = '#2b2b2b'; g.fillRect(x0, y0 + 86, W, 2);
+  g.strokeStyle = '#3a3d41'; g.lineWidth = 4; g.strokeRect(x0 + 2, y0 + 2, W - 4, Hh - 4);
+  g.textBaseline = 'alphabetic';
+}
+// השלט השני, מעבר לעמוד (כמו בתחנות עם הרבה קווים): פס לבן עם סמל האוטובוס, ושש שורות לקווים 7–12. ומשטח אפור למסגרת שלו
+function drawSign2(g, rows) {
+  const [x0, y0, W, Hh] = R_SIGN2;
+  g.fillStyle = '#3a3d41'; g.fillRect(...R_STEEL);
+  if (rows.length <= 6) return;
+  g.fillStyle = '#ffffff'; g.fillRect(x0, y0, W, 88); busIcon(g, x0 + 8, y0 + 9, 62, 50);
+  const top = y0 + 88, rh = (Hh - 92) / 6;
+  g.fillStyle = '#f2cd16'; g.fillRect(x0, top, W, Hh - 88);
+  for (let k = 0; k < 6; k++) {
+    const y = top + k * rh;
+    g.fillStyle = '#2b2b2b'; g.fillRect(x0, y, W, 2);
+    const r = rows[6 + k]; if (!r) continue;
     g.direction = 'ltr'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = '#141414';
     g.font = `800 ${fitFont(g, r.num, 800, 24, 74)}px ${FONT}`; g.fillText(r.num, x0 + 9, y + rh / 2 + 2);
     g.direction = 'rtl'; g.textAlign = 'right';
@@ -345,11 +384,19 @@ function drawPlates(g, rows) {
   g.textBaseline = 'alphabetic'; g.textAlign = 'left';
 }
 function signGeometry(nPlates, shelter) {
-  const L = [];
-  const sd = POLE.d - 0.03 - SIGN.w / 2;
-  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(POLE.a - 0.0215, SIGN.y, sd), R_SIGN));
-  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(POLE.a + 0.0215, SIGN.y, sd), R_SIGN));
+  const L = [], at = shelter ? POST : POLE, sd = signD(at), y = at.y ?? SIGN.y;
+  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, y, sd), R_SIGN));
+  L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, y, sd), R_SIGN));
   if (shelter) L.push(uvRegion(new THREE.PlaneGeometry(BOARD.w, BOARD.h).rotateY(Math.PI).translate(BOARD.a, BOARD.y, DB - 0.0815), R_BOARD));
+  // יותר מ-6 קווים: שלט שני מעבר לעמוד (בצד הרחוק מהכביש), עם מסגרת, ושני המוטות ממשיכים עד הקצה שלו
+  if (nPlates > 6) {
+    const sd2 = at.d + (at.gap ?? 0.03) + SIGN.w / 2, bar = 0.032;
+    L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(-Math.PI / 2).translate(at.a - 0.0215, y, sd2), R_SIGN2));
+    L.push(uvRegion(new THREE.PlaneGeometry(SIGN.w, SIGN.h).rotateY(Math.PI / 2).translate(at.a + 0.0215, y, sd2), R_SIGN2));
+    L.push(uvRegion(new THREE.BoxGeometry(0.04, SIGN.h - 0.006, SIGN.w - 0.006).translate(at.a, y, sd2), R_STEEL));
+    const d1 = sd2 + SIGN.w / 2;
+    for (const k of [1, -1]) L.push(uvRegion(new THREE.BoxGeometry(bar, bar, d1 - at.d).translate(at.a, y + k * (SIGN.h / 2 + 0.02 + bar / 2), (d1 + at.d) / 2), R_STEEL));
+  }
   for (let k = 0; k < (shelter ? Math.min(6, nPlates) : 0); k++) {
     const r = [(k % 2) * 128 + 4, 320 + Math.floor(k / 2) * 64 + 3, 120, 58];
     L.push(uvRegion(new THREE.PlaneGeometry(PLATE.w, PLATE.h).rotateY(-Math.PI / 2).translate(A0 - 0.004, PLATE.y0 - k * PLATE.step, DB), r));
@@ -461,7 +508,9 @@ export class StopLayer {
       im.name = `stop-roof-${k}`; im.computeBoundingSphere(); im.castShadow = true; im.renderOrder = 2;
       this.group.add(im); this.roofMeshes.push(im);
     }
-    for (const [name, P, list] of [['shelter', SP, withShelter], ['pole', poleParts(), this.matrices]]) {
+    // עמוד נפרד רק בתחנה בלי סככה; בסככה השלט על העמוד שלה (postParts)
+    const noShelter = this.matrices.filter((M, i) => !frames[i].shelter);
+    for (const [name, P, list] of [['shelter', SP, withShelter], ['pole', poleParts(), noShelter], ['post', postParts(), withShelter]]) {
       for (const k of Object.keys(P)) {
         if (k === 'roof' || !P[k].length || !list.length) continue;
         const geo = mergeGeometries(P[k]);
@@ -537,7 +586,7 @@ export class StopLayer {
           let worst = null; for (const [id, x] of this.near) if (!want.has(id) && (!worst || x.idle > worst[1].idle)) worst = [id, x];
           if (worst) { worst[1].mesh.geometry.dispose(); worst[1].tex.dispose(); worst[1].mesh.material.dispose(); this.group.remove(worst[1].mesh); this.near.delete(worst[0]); }
         }
-        const c = document.createElement('canvas'); c.width = c.height = CS;
+        const c = document.createElement('canvas'); c.width = CW; c.height = CS;
         const tex = canvasTex(c, false, true);      // שלט שמצויר מחדש — נשאר על הקנבס (ומצויר מחדש בחזרה לדף, refreshSigns)
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
         mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.matrices[i]); mesh.name = 'stop-signs-' + s.id;
@@ -554,10 +603,10 @@ export class StopLayer {
         if (key !== e.key) {
           e.key = key;
           const g = e.canvas.getContext('2d');
-          g.clearRect(0, 0, CS, CS);
-          drawSign(g, s, rows); drawBoard(g, s, rows); drawPlates(g, rows);
+          g.clearRect(0, 0, CW, CS);
+          drawSign(g, s, rows); drawSign2(g, rows); drawBoard(g, s, rows); drawPlates(g, rows);
           e.tex.needsUpdate = true;
-          const n = Math.min(6, rows.length);
+          const n = Math.min(12, rows.length);
           if (n !== e.n) { e.mesh.geometry.dispose(); e.mesh.geometry = signGeometry(n, this.frameOf(s).shelter); e.n = n; }
         }
       }

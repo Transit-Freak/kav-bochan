@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" style="background:#cdd0c5">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.5), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
+<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.7), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
      הקבצים כאן לא משתנים — הפיתוח ממשיך בנפרד, והעותק הזה מתעדכן רק כששלמה מבקש. -->
 <title>משחק הקווים · גרסת בטא</title>
 <meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בקריית מלאכי בתלת־ממד. גרסת בטא לבודקים, בכניסה עם החשבון של האתר.">
@@ -301,6 +301,7 @@
   <span class="dh-stop" id="dhStop" title="נוסע ביקש לעצור">עצירה</span>
   <span class="dh-score" id="dhScore" title="ניקוד"></span>
   <small id="dhPax" hidden></small>
+  <button type="button" id="dhFs" class="dh-fs" aria-label="מסך מלא" title="מסך מלא" hidden>⛶</button>
 </div>
 <div class="drvhud insphud" id="inspHud" hidden>
   <span class="num" id="ihNum">1</span>
@@ -344,11 +345,16 @@
       <button type="button" data-c="kneel" data-k="K">כריעה</button><button type="button" data-c="announce" data-k="N">הודעת תחנה</button>
     </div>
   </div>
+  <div class="dc-route" id="drvRoute" role="status" aria-label="המסלול">
+    <canvas aria-hidden="true"></canvas>
+    <div class="dr-txt"><b class="dr-turn"></b><ol class="dr-stops"></ol></div>
+  </div>
   <button type="button" class="pedal brake" data-p="brake" aria-label="בלם"><i class="lv"></i><span>בלם</span><b class="pv"></b></button>
   <button type="button" class="pedal gas" data-p="gas" aria-label="גז"><i class="lv"></i><span>גז</span><b class="pv"></b></button>
 </div>
 <div class="paxcard" id="paxCard" hidden></div>
 <div class="toast" id="toast" hidden></div>
+<div class="viewload" id="viewLoad" hidden role="status"><div class="spin"></div><span>רגע, טוען את המבט…</span></div>
 <div class="loading" id="loading"><div class="spin"></div><p id="loadMsg">טוען את <span class="cityName">העיר</span>…</p></div>
 
 <!-- הכניסה לבטא: המשחק (js/main.js) נטען רק אחרי כניסה של בודק מאושר — ראו gate.js -->

@@ -6,14 +6,22 @@ import * as THREE from 'three';
 import { offsetRight } from './graph.js';
 const NEAR = 300, MAX = 10, SPEED = 1.35, SIDE = 3.4, MAXLEN = 650;
 export class Commuters {
-  constructor(g) {          // g: { city, sim, people, camera, homes(), residents(), demand }
+  constructor(g) {          // g: { city, graph, sim, people, camera, homes(), residents(), demand }
     this.g = g; this.act = []; this.later = []; this.t = 0;
     const n = g.city.nodes.length / 2, E = g.city.edges; this.adj = Array.from({ length: n }, () => []);
     for (let i = 0; i < E.length; i += 2) { const a = E[i], b = E[i + 1], d = Math.hypot(g.city.nodes[2 * a] - g.city.nodes[2 * b], g.city.nodes[2 * a + 1] - g.city.nodes[2 * b + 1]); this.adj[a].push([b, d]); this.adj[b].push([a, d]); }
   }
   nearest(x, y) { const N = this.g.city.nodes; let best = -1, bd = Infinity; for (let i = 0; i < N.length; i += 2) { const d = (N[i] - x) ** 2 + (N[i + 1] - y) ** 2; if (d < bd && this.adj[i / 2].length) { bd = d; best = i / 2; } } return best; }
-  // המסלול ברחובות מנקודה לנקודה (Dijkstra על רשת הרחובות), בצד הימני של הרחוב — על המדרכה. [[x, y], ...] או null
-  route(ax, ay, bx, by) {
+  // המסלול ברחובות מנקודה לנקודה, על המדרכות (graph.walkPath: חוצים רק בצמתים). sa / sb — התחנה, כשהקצה הוא תחנה. [[x, y], ...] או null
+  route(ax, ay, bx, by, sa, sb) {
+    const G = this.g.graph;
+    if (G?.walkPath) {
+      const A = sa || G.nearEdge(ax, ay), B = sb || G.nearEdge(bx, by); if (!A || !B) return null;
+      const mid = G.walkPath(A, B, MAXLEN); if (!mid) return null;
+      // הבית או היעד — מהבניין אל המדרכה; התחנה — על המדרכה שלה
+      const pts = [...(sa ? [] : [[ax, ay]]), ...mid, ...(sb ? [] : [[bx, by]])].filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.6);
+      return pts.length > 1 ? pts : null;
+    }
     const N = this.g.city.nodes, s = this.nearest(ax, ay), t = this.nearest(bx, by); if (s < 0 || t < 0) return null;
     const dist = new Map([[s, 0]]), prev = new Map(), open = [[0, s]], done = new Set();
     while (open.length) { let mi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[mi][0]) mi = i; const [d, u] = open.splice(mi, 1)[0]; if (done.has(u)) continue; done.add(u); if (u === t) break; if (d > MAXLEN) return null;
@@ -43,13 +51,13 @@ export class Commuters {
       let rem = w.lens[w.seg] - w.d; for (let k = w.seg + 1; k < w.lens.length; k++) rem += w.lens[k]; c.rem = rem;
       if (c.due != null) w.speed = Math.max(0.9, Math.min(2.6, rem / Math.max(1, c.due - sim.time))); return true; });
     if ((sim.speed || 1) > 10) { this.later.length = 0; return; }
-    this.later = this.later.filter(x => { if (sim.time < x.at) return true; const pts = this.route(x.stop.x, x.stop.y, x.to.x, x.to.y); if (pts && this.act.length < MAX) this.start(x.p.id, pts, null, { who: x.p.who, o: x.p.o, d: x.p.d, legs: x.p.legs, stop: x.stop, from: true }); return false; });
+    this.later = this.later.filter(x => { if (sim.time < x.at) return true; const pts = this.route(x.stop.x, x.stop.y, x.to.x, x.to.y, x.stop); if (pts && this.act.length < MAX) this.start(x.p.id, pts, null, { who: x.p.who, o: x.p.o, d: x.p.d, legs: x.p.legs, stop: x.stop, from: true }); return false; });
     const U = sim.upcoming(); if (!U || !R || !H) return;
     for (let i = U.from; i < U.to && this.act.length < MAX; i++) { const e = U.S[i]; if (e[6]) continue;
       const who = e[3]; if (!(who >= 0) || R.home[who] !== e[1]) { e[6] = 1; continue; }
       const legs = sim.preview(e); if (!legs) { e[6] = 1; continue; }
       const stop = legs[0].L.stops[legs[0].from]; if (!stop || !near(stop)) continue;
-      const home = H.homeOf(who, e[1]), pts = home && this.route(home.x, home.y, stop.x, stop.y); if (!pts) { e[6] = 1; continue; }
+      const home = H.homeOf(who, e[1]), pts = home && this.route(home.x, home.y, stop.x, stop.y, null, stop); if (!pts) { e[6] = 1; continue; }
       const due = U.base + e[0], L = Commuters.len(pts), left = due - sim.time; if (left > L / SPEED) continue;      // עוד לא יצא מהבית
       e[6] = 1; const rest = Commuters.trim(pts, L - Math.max(0, left) * SPEED); if (Commuters.len(rest) < 8) continue;
       this.start(e[5], rest, due, { who, o: e[1], d: e[2], legs, stop, from: false });

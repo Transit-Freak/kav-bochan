@@ -85,6 +85,11 @@ function atlas() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return keep(t);
 }
 
+// לוח השעונים בתא (driver.js): מרכז, רוחב וגובה במטרים, והטיה לאחור
+export const GAUGE = { x: 0.71, y: 1.325, z: 5.214, w: 0.44, h: 0.1375, tilt: 0.12 };
+// חיצי האיתות בלוח השעונים (פיקסלים בטקסטורה 1024×320): מרכז וכיוון (‎-1 שמאלה, 1 ימינה)
+export const GAUGE_ARROWS = [[392, 74, -1], [632, 74, 1]];
+export function arrowPath(x, cx, cy, d, w = 22, h = 16) { x.beginPath(); x.moveTo(cx + d * w, cy); x.lineTo(cx - d * w, cy - h); x.lineTo(cx - d * w, cy + h); x.closePath(); }
 // לוח השעונים: מד מהירות (קמ"ש), סל"ד, דלק וחום, שורת נורות אזהרה ומסך קטן באמצע — 1024×320
 export function gaugeTexture() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 320;
@@ -108,9 +113,11 @@ export function gaugeTexture() {
   for (const [lab, y, k, col] of [['דלק', 168, 0.72, '#22c55e'], ['חום', 206, 0.45, '#38bdf8']]) {
     text(x, lab, 640, y, 22, '#cbd5e1', 500); x.fillStyle = '#1e293b'; x.fillRect(380, y - 9, 220, 18); x.fillStyle = col; x.fillRect(600 - 220 * k, y - 9, 220 * k, 18);
   }
+  // חיצי האיתות בפינות המסך — כבויים (כהים); כשמאותתים נדלק עליהם חץ ירוק (drivectl.js — GAUGE_ARROWS)
+  for (const [cx, cy, d] of GAUGE_ARROWS) { x.fillStyle = '#0c2216'; arrowPath(x, cx, cy, d); x.fill(); }
   // נורות אזהרה (שורה תחתונה)
-  const lamps = [['#ef4444', 'בלם'], ['#f59e0b', 'ABS'], ['#22c55e', '◀▶'], ['#3b82f6', 'אורות'], ['#f59e0b', 'מנוע'], ['#ef4444', 'מצבר'], ['#22c55e', 'דלתות']];
-  lamps.forEach(([col, s], i) => { const cx = 380 + i * 44, cy = 280; x.fillStyle = i % 3 === 0 ? col : '#1f2937'; x.beginPath(); x.arc(cx, cy, 15, 0, 7); x.fill();
+  const lamps = [['#ef4444', 'בלם'], ['#f59e0b', 'ABS'], ['#3b82f6', 'אורות'], ['#f59e0b', 'מנוע'], ['#ef4444', 'מצבר'], ['#22c55e', 'דלתות']];
+  lamps.forEach(([col, s], i) => { const cx = 380 + 22 + i * 44, cy = 280; x.fillStyle = /^(בלם|אורות|דלתות)$/.test(s) ? col : '#1f2937'; x.beginPath(); x.arc(cx, cy, 15, 0, 7); x.fill();
     x.fillStyle = '#9ca3af'; x.font = `500 12px ${FONT}`; x.textAlign = 'center'; x.direction = 'rtl'; x.fillText(s, cx, cy + 28); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return keep(t);
 }
