@@ -31,8 +31,10 @@
   if (!preview) {
     try {
       var ses = JSON.parse(localStorage.getItem("kb.auth") || "null"), su = ses && (ses.user || (ses.currentSession && ses.currentSession.user));
-      var hm = su && su.user_metadata && su.user_metadata.hagim;
-      if (hm === false || (hm !== true && localStorage.getItem("kb.hagim") === "off")) { daily(); return; }
+      var hm = su && su.user_metadata && su.user_metadata.hagim, hl = localStorage.getItem("kb.hagim");
+      // בחירה בדפדפן שעוד לא נשמרה בחשבון (kb.hagim.pin) קובעת לפני הערך שבחשבון
+      if (localStorage.getItem("kb.hagim.pin") && hl) hm = hl !== "off";
+      if (hm === false || (hm !== true && hl === "off")) { daily(); return; }
     } catch (e) { /* ignore */ }
   }
 
