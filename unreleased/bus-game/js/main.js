@@ -19,6 +19,7 @@ import { MODES, MODE_ORDER, modeOf, normMode, HARD_GONE } from './difficulty.js'
 import { setupLook, updateLook } from './look.js';
 import { CameraModes } from './cameras.js';
 import { DriveControls } from './drivectl.js';
+import { routeStrip } from './drvroute.js';
 import { DriverShift } from './duty.js';
 import { InspectorFP } from './inspfp.js';
 import { Residents, inZone, isIndustry } from './residents.js';
@@ -140,7 +141,7 @@ async function init() {
   bank.onDay = d => { showDaySummary(d); career?.newDay(d.day + 1); };
   demand = new Demand(dj, city.stops);
   residents = makeResidents();
-  sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents;
+  sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
   // סידור רכבים ונהגים לכל הקווים יחד (sched.js). נסיעה ריקה בין מסופים — לפי אורך הדרך ברשת
   sim.roster = new Scheduler(sim);
   sim.roster.routeLen = (a, b) => { const r = graph.route(a, b); if (!r) return null; let s = 0; for (let i = 1; i < r.length; i++) s += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); return s; };
@@ -288,6 +289,7 @@ canvas.addEventListener('pointerup', e => {
   if (moved > 8 || dt > 600) return;
   if (cams?.current === 'driver' || fp?.on) return;        // במבט נהג / פקח הקשה על המסך היא על התא או על הנוסעים
   if (!planning && paxCardAt(e.clientX, e.clientY)) return;
+  if (!planning && parkCardAt(e.clientX, e.clientY)) return;
   if (dview.on && !planning) {        // במפת הביקוש: הקשה על שכונה מציגה לאן נוסעים ממנה; הקשה במקום ריק מחזירה לכל העיר
     const z = pickZone(e.clientX, e.clientY);
     if (z != null || dview.focus != null) { dview.tapT = performance.now(); focusZone(z === dview.focus ? null : z); return; }
@@ -476,7 +478,7 @@ function saveRouteEdit() {
   lineGroups.set(d.id, g); scene.add(g);
   if (selectedLine === old) selectedLine = neo;
   saveLines(lineDefs); renderLines(); openPanel(); showTab('lines');
-  const busy = old.buses.length;
+  const busy = old.buses.filter(b => b.state === 'drive' || b.state === 'dwell').length;
   toast(`המסלול של קו ${d.number} עודכן${busy ? ' — האוטובוסים שבדרך מסיימים את המסלול הקודם' : ''}`);
   return neo;
 }
@@ -699,7 +701,7 @@ function removeLine(L, refund = true) {
 }
 
 // ---------- מבט נהג (cameras.js): תצוגה קטנה — מספר הקו, התחנה הבאה, כמה נוסעים — וכפתור יציאה
-let driverBus = null;
+let driverBus = null, drvRoute = null;
 function onDriver(on, bus) {
   driverBus = on ? bus : null;
   document.body.classList.toggle('driving', on);
@@ -732,6 +734,7 @@ function updateDriverHud() {
   const nx = S ? `${at ? 'בתחנה' : 'הבאה'}${far}: ${S.name}` : 'נוסע למסוף';
   if ($('#dhNext').textContent !== nx) $('#dhNext').textContent = nx;
   $('#dhPax').textContent = `${n} נוסעים · ${Math.round((b.v || 0) * 3.6)} קמ"ש`;
+  (drvRoute || (drvRoute = routeStrip($('#drvRoute'), graph))).update(b);
   if (shift?.on) { const st = shift.short(); $('#dhDutyTxt').textContent = st; $('#dhSkip').hidden = !/הפסקה/.test(st); }
 }
 function pickBus(after) {
@@ -1165,6 +1168,32 @@ function paxCardAt(x, y) {
   paxSel = { pid: p.id, t0: p.t0 }; people.promote = p.id; paxUpdate();   // מי שנבחר — דמות מלאה גם מרחוק
   return true;
 }
+// אוטובוס שחונה במסוף (sim.js, park): הקשה — איזה קו, ולאיזו נסיעה הוא מחכה (או שסיים לעבוד)
+function parkText(b) {
+  const P = b.park, L = b.line, K = P.next, at = P.at != null ? clockText(P.at) : '';
+  const head = `<b><span class="num sm" style="background:${L.color}">${esc(L.def.number)}</span> הגיע למסוף ${esc(L.stops[L.stops.length - 1].name)}</b>`;
+  const t = P.leave ? (K ? `יוצא מהחניה — לנסיעה של קו ${esc(K.def.number)}` : 'יוצא מהחניה') : !K ? (P.depot ? 'נוסע לחניון עד הנסיעה הבאה' : 'סיים לעבוד להיום')
+    : K === L ? `חוזר ריק לתחנה הראשונה (${esc(P.home.name)}) — הנסיעה הבאה בערך ב-${at}`
+    : P.away ? `נוסע ריק לנסיעה הבאה: קו ${esc(K.def.number)} מ${esc(K.stops[0].name)}, ב-${at}`
+    : `מחכה לנסיעה הבאה: קו ${esc(K.def.number)} אל ${esc(K.stops[K.stops.length - 1].name)}, יוצא ב-${at}`;
+  return `${head}<span>${t}</span>`;
+}
+function parkCardAt(x, y) {
+  const r = canvas.getBoundingClientRect(); let best = null, bd = isTouch ? 44 : 34;
+  for (const L of sim.lines) for (const b of L.buses) {
+    if (!b.park) continue;
+    const o = buses.objectOf(b); if (!o) continue;
+    const v = o.position.clone().setY(1.6).project(camera); if (v.z > 1) continue;
+    const d = Math.hypot(r.left + (v.x + 1) / 2 * r.width - x, r.top + (1 - v.y) / 2 * r.height - y); if (d < bd) { bd = d; best = b; }
+  }
+  if (!best) return false;
+  paxClear();
+  const c = $('#paxCard'); c.innerHTML = parkText(best); c.onclick = null;
+  c.style.left = `${Math.min(innerWidth - 240, Math.max(8, x - 118))}px`; c.style.top = `${Math.max(70, y - 110)}px`; c.hidden = false;
+  clearTimeout(parkCardAt.t); parkCardAt.t = setTimeout(() => { if (!paxSel) c.hidden = true; }, 4500);
+  return true;
+}
+G.parkText = parkText; G.parkCardAt = parkCardAt;
 function paxMark(x, z, k, y = 0.08) {
   if (!paxRing) { paxRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide })); paxRing.renderOrder = 30; paxRing.name = 'pax-ring'; scene.add(paxRing); }
   paxRing.position.set(x, y, z); paxRing.scale.setScalar(k); paxRing.visible = true;
@@ -1792,9 +1821,12 @@ function refreshGraphics(why) {
   G.refreshed = (G.refreshed || 0) + 1; G.refreshWhy = why; G.refreshTex = n;
   if (glLost && !glLostT) glLostT = setTimeout(() => { if (glLost) { try { saveLines(lineDefs); bank.save(sim.time); } catch { } location.reload(); } }, 4000);
 }
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glLost = true; G.glLost = (G.glLost || 0) + 1;
+// בלי קשר גרפי הדפדפן מציג קנבס ריק — "הבהוב לבן". מסתירים אותו עד שהקשר חוזר, וכך רואים את הרקע של הדף
+// (בגוון של העיר, game.css) במקום לבן
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); glLost = true; G.glLost = (G.glLost || 0) + 1; canvas.style.visibility = 'hidden';
   if (!document.hidden) refreshGraphics('lost'); }, false);
-canvas.addEventListener('webglcontextrestored', () => { glLost = false; clearTimeout(glLostT); glLostT = null; G.glRestored = (G.glRestored || 0) + 1; refreshGraphics('restored'); }, false);
+canvas.addEventListener('webglcontextrestored', () => { glLost = false; clearTimeout(glLostT); glLostT = null; G.glRestored = (G.glRestored || 0) + 1; refreshGraphics('restored');
+  redraw(); canvas.style.visibility = ''; }, false);
 function renderStop() {
   const s = selectedStop; if (!s) return;
   const sm = sim.stopSummary(s.id);
@@ -2083,7 +2115,7 @@ function tick(dt) {
     buses.update(sim.lines, simDt, dt);
     // הולכים מהבית לתחנה ומהתחנה ליעד (commute.js) — לפני people.update, כי הוא קורא את אירועי הירידה של הפריים
     if (!homes && demand?.stops) homes = new Homes(city, demand.stops);
-    (commuters || (commuters = new Commuters({ city, sim, people, camera, demand, homes: () => homes, residents: () => residents }))).update(dt);
+    (commuters || (commuters = new Commuters({ city, graph, sim, people, camera, demand, homes: () => homes, residents: () => residents }))).update(dt);
     people.update(sim, city.stops, simDt, buses);
     paxUpdate();
     (strollers || (strollers = new Strollers(city, people, camera))).update(dt);
@@ -2122,12 +2154,15 @@ function tick(dt) {
       // מכשיר חלש מאוד: כבר ברזולוציה הנמוכה ועדיין איטי 4 שניות ברצף — מוותרים על הצל (פעם אחת)
       slowSec = G.fps < 20 && pr <= (isTouch ? 1 : 0.6) + 0.01 ? slowSec + 1 : 0;
       if (slowSec >= 4 && look.sun.castShadow) { look.sun.castShadow = false; renderer.shadowMap.enabled = false; G.noShadow = true; }
-      if (Math.abs(pr - pixelRatio) > 0.01) { pixelRatio = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); }
+      if (Math.abs(pr - pixelRatio) > 0.01) { pixelRatio = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false); redraw(); }
       G.pixelRatio = pixelRatio;
     }
     if (!$('#fps').hidden) $('#fps').textContent = ` · ${G.fps.toFixed(0)} fps`;
   }
 }
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); dlayer?.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); dlayer?.resize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); redraw(); });
+// שינוי גודל הקנבס מוחק את התמונה שבו. אם לא מציירים מיד, הדפדפן מציג פריים ריק (בטלפון — הבהוב לבן/בצבע הרקע),
+// למשל כשהרזולוציה הדינמית משתנה אחרי הציור, או כשסרגל הכתובת בטלפון נפתח ונסגר
+function redraw() { if (!glLost && G.ready) { renderer.render(scene, camera); if (dview.on && dlayer) dlayer.draw(camera); } }
 frame();
 init().catch(e => { console.error(e); $('#loadMsg').textContent = 'שגיאה בטעינה: ' + e.message; });

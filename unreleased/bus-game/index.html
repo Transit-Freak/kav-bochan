@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" style="background:#cdd0c5">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -329,6 +329,10 @@
       <button type="button" data-c="lights" data-k="L">פנסים</button><button type="button" data-c="wipers" data-k="P">מגבים</button>
       <button type="button" data-c="kneel" data-k="K">כריעה</button><button type="button" data-c="announce" data-k="N">הודעת תחנה</button>
     </div>
+  </div>
+  <div class="dc-route" id="drvRoute" role="status" aria-label="המסלול">
+    <canvas aria-hidden="true"></canvas>
+    <div class="dr-txt"><b class="dr-turn"></b><ol class="dr-stops"></ol></div>
   </div>
   <button type="button" class="pedal brake" data-p="brake" aria-label="בלם"><i class="lv"></i><span>בלם</span><b class="pv"></b></button>
   <button type="button" class="pedal gas" data-p="gas" aria-label="גז"><i class="lv"></i><span>גז</span><b class="pv"></b></button>
