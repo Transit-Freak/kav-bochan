@@ -385,7 +385,7 @@ export class Sim {
       let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
       if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * Math.max(0, target - b.s)) + 0.25);
       if (ahead && ahead.state !== 'done' && ahead.s - b.s < BUS.gap + 4) v = Math.min(v, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
-      v = Math.min(v, this.clearAhead(b, true));
+      v = Math.min(v, this.clearAhead(b, false));
       b.v += Math.max(-2.5 * h, Math.min(1.2 * h, v - b.v));
       b.v = Math.max(0, Math.min(v, b.v + 0.0001));
       b.s += b.v * h;
@@ -501,7 +501,11 @@ export class Sim {
     const z = L.stops[L.stops.length - 1], bay = this.bays.get(z.id) || [];
     this.bays.set(z.id, bay);
     const taken = o => o && o !== b && o.park && !o.park.leave && o.state === 'done' && this.lines.includes(o.line);
-    let k = 0; while (taken(bay[k])) k++;
+    // מקום שאוטובוס אחר כבר חונה בו (או בדרך אליו) — גם של קו אחר שהמסוף שלו קרוב ומשתמש באותו רחוב
+    const spotXY = (Q, x) => atExt(Q.poly, x - 5), near = (x) => { const c = spotXY(P, x);
+      for (const M of this.lines) for (const o of M.buses) if (o !== b && o.park && !o.park.leave && o.state === 'done') { const d = spotXY(o.park, o.park.s1); if (Math.hypot(d[0] - c[0], d[1] - c[1]) < 14) return true; }
+      return false; };
+    let k = 0; while (k < P.spots.length && (taken(bay[k]) || near(P.spots[k]))) k++;
     const s1 = P.spots[k]; if (s1 == null) return;
     bay[k] = b;
     const nx = this.nextTrip(L, b);
@@ -563,7 +567,11 @@ export class Sim {
     const W = g.walkNet(), sideAt = x => { const a = atExt(poly, x - 8), c = atExt(poly, x - 2), l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, h = W.half(c[0], c[1], (c[0] - a[0]) / l, (c[1] - a[1]) / l);
       return Math.max(1.6, Math.min(PARK.side, (h || 4) - 2.2)); };
     const spots = [], sides = [];
-    for (let x = s0 + PARK.first; x < poly.length - 30 && spots.length < PARK.n; x += 4) if (straight(x) && alone(x) && free(x)) { spots.push(x); sides.push(sideAt(x)); x += PARK.step - 4; }
+    // קודם רק מקומות ברחוב רחב, שהאוטובוס כולו יוצא בהם מהנתיב (אחרת מי שעובר לידו נכנס בו); אין — גם ברחוב צר
+    for (const wide of [true, false]) {
+      for (let x = s0 + PARK.first; x < poly.length - 30 && spots.length < PARK.n; x += 4) if (straight(x) && alone(x) && free(x)) { const sd = sideAt(x); if (wide && sd < 2.6) continue; spots.push(x); sides.push(sd); x += PARK.step - 4; }
+      if (spots.length) break;
+    }
     // אין מקום רחוק — מקום אחד קרוב יותר, מיד אחרי התחנה (רחוב קצר לפני כיכר)
     for (let x = s0 + PARK.ramp; !spots.length && x < s0 + PARK.first; x += 2) if (straight(x) && alone(x) && free(x)) { spots.push(x); sides.push(sideAt(x)); }
     return (L._lay = lane.length < 2 || !spots.length ? null : { poly, s0, spots, sides });
