@@ -3,7 +3,7 @@
 // במגע (כפתורים על המסך ודוושות), במקלדת, ובלחיצה על לוח המתגים שבתא. בלי לגעת — האוטובוס נוהג לבד, כרגיל.
 // במשחק עצמו (sim.js) רק b.ctl: { gas, brake, manual, front, mid, kneel, warn } — כל השאר תצוגה.
 import * as THREE from 'three';
-import { switchPlate, switchAt } from './cabdetails.js';
+import { switchPlate, switchAt, GAUGE, GAUGE_ARROWS } from './cabdetails.js';
 
 const KEYS = { ArrowUp: 'gas', w: 'gas', ArrowDown: 'brake', s: 'brake', ' ': 'brake' };
 const TAPS = { ArrowLeft: 'left', ArrowRight: 'right', f: 'front', r: 'mid', k: 'kneel', h: 'horn', l: 'lights', p: 'wipers', z: 'hazard', n: 'announce' };
@@ -53,7 +53,7 @@ export class DriveControls {
         if (!c.manual) { c.manual = true; c.front = c.mid = b.door >= 0.5; }
         c[id] = !c[id]; break;
       case 'kneel': S.kneel = c.kneel = !S.kneel; if (S.kneel && b.v > 0.1) this.warn('הכריעה תופעל כשהאוטובוס יעמוד'); break;
-      case 'left': case 'right': { const d = id === 'left' ? 1 : -1; S.blink = S.blink === d ? 0 : d; break; }
+      case 'left': case 'right': { const d = id === 'left' ? 1 : -1; S.blink = S.blink === d ? 0 : d; this.turn = null; break; }
       case 'hazard': S.hazard = !S.hazard; break;
       case 'lights': S.lights = !S.lights; break;
       case 'wipers': S.wipers = !S.wipers; break;
@@ -115,7 +115,9 @@ export class DriveControls {
     if (b.state === 'dwell' && this._prev === 'drive') { const S = this.score, ok = Math.abs(b.delay || 0) < 120; S.stops++; if (ok) S.ontime++; S.pts += ok ? 10 : 4; }
     this._prev = b.state;
     this.g.ui.score.textContent = `ניקוד ${this.score.pts}`;
-    const S = this.st, c = b.ctl, blinkOn = Math.floor(this.t * 2.6) % 2 === 0;
+    const S = this.st, c = b.ctl;
+    if (S.blink) this.autoCancel(b);
+    const blinkOn = Math.floor(this.t * 2.6) % 2 === 0;
     const L = S.hazard || S.blink === 1, R = S.hazard || S.blink === -1;
     const Lm = this.lamps;
     Lm.blinkL.forEach(m => { m.visible = L && blinkOn; }); Lm.blinkR.forEach(m => { m.visible = R && blinkOn; });
@@ -134,6 +136,16 @@ export class DriveControls {
     ui.root.querySelector('[data-c="right"]').classList.toggle('blink', R && blinkOn);
     if (c.manual !== this._man || b.state !== this._st) this.sync();
     this.plate.draw({ front: b.state === 'dwell' && (c.manual ? c.front : b.door > 0.5), mid: b.state === 'dwell' && (c.manual ? c.mid : b.door > 0.5), kneel: S.kneel, lights: S.lights, wipers: S.wipers, hazard: S.hazard && blinkOn });
+  }
+  // האיתות נכבה לבד, כמו ברכב: אחרי פנייה של 30° ומעלה לכיוון האיתות, כשהאוטובוס מתיישר
+  // (הכיוון כמעט לא משתנה לאורך 8 מ'). שמאלה = הזווית ‎rotation.y גדלה
+  autoCancel(b) {
+    const yaw = this.obj.rotation.y, T = this.turn;
+    if (!T || T.bus !== b || b.s < T.s0) { this.turn = { bus: b, yaw, acc: 0, peak: 0, s0: b.s, calmYaw: yaw, calmS: b.s }; return; }
+    const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+    T.acc += wrap(yaw - T.yaw) * this.st.blink; T.yaw = yaw; T.peak = Math.max(T.peak, T.acc); T.s0 = b.s;
+    if (Math.abs(wrap(yaw - T.calmYaw)) > 0.05) { T.calmYaw = yaw; T.calmS = b.s; }
+    if (T.peak > 0.5 && b.s - T.calmS > 8) { this.st.blink = 0; this.turn = null; this.sync(); }
   }
   // מצב הכפתורים על המסך
   sync() {
@@ -163,8 +175,13 @@ function buildLamps() {
     const blade = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.78, 0.012), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.6 }));
     blade.position.y = 0.39; p.add(blade); p.rotation.x = -0.08; group.add(p); return p; });
 
-  // בלוח השעונים: חיצי איתות ירוקים משני צדי השעונים, ונורת "עצירה" אדומה
-  const dashL = mk(0x22c55e, 0.035, 0.03, 0.97, 1.33, 5.212, Math.PI), dashR = mk(0x22c55e, 0.035, 0.03, 0.45, 1.33, 5.212, Math.PI);
+  // בלוח השעונים: חץ ירוק בדיוק על חץ האיתות הכבוי שבטקסטורה (cabdetails.js), ונורת "עצירה" אדומה
+  const [dashL, dashR] = GAUGE_ARROWS.map(([tx, ty, d]) => {
+    const p = (u, v) => new THREE.Vector3((u / 1024 - 0.5) * GAUGE.w, (0.5 - v / 320) * GAUGE.h, 0.002);
+    const g = new THREE.BufferGeometry().setFromPoints([p(tx + d * 22, ty), p(tx - d * 22, ty - 16), p(tx - d * 22, ty + 16)]);
+    g.rotateY(Math.PI); g.rotateX(GAUGE.tilt); g.translate(GAUGE.x, GAUGE.y, GAUGE.z);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x4ade80, side: THREE.DoubleSide, toneMapped: false })); m.visible = false; group.add(m); return m;
+  });
   const dashStop = mk(0xff2b2b, 0.05, 0.022, 0.71, 1.415, 5.235, Math.PI);
   return { group, blinkL, blinkR, head, brake, wipers, dashL, dashR, dashStop };
 }

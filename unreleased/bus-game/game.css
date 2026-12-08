@@ -140,7 +140,7 @@ button.link{border:0;background:none;padding:0;color:var(--brand-ink);text-decor
 .err{width:100%;color:#b91c1c;font-size:13.5px;text-align:center}
 .err[hidden]{display:none}
 
-.modal{position:fixed;inset:0;background:rgba(15,23,42,.28);display:grid;place-items:center;z-index:20;padding:16px}
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.28);display:grid;place-items:center;z-index:20;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .modal[hidden]{display:none}
 .card{background:#fff;border-radius:20px;padding:18px;width:min(380px,100%);box-shadow:0 30px 60px -20px rgba(15,23,42,.35)}
 .card h2{margin:0 0 12px;font-size:19px}
@@ -386,7 +386,7 @@ body:not(.simple) .easy-help{display:none}
 
 /* מבט נהג: בלי הלוח, ותצוגה קטנה למעלה (מתחת לסרגל) — מספר הקו, התחנה הבאה, נוסעים, ויציאה */
 body.driving #panel,body.driving .attr{display:none}
-.drvhud{position:fixed;inset-inline:10px;top:110px;display:flex;align-items:center;gap:10px;
+.drvhud{position:fixed;left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));top:110px;display:flex;align-items:center;gap:10px;
   padding:6px 10px;background:rgba(15,23,42,.72);color:#fff;border-radius:16px;backdrop-filter:blur(6px);z-index:20;max-width:520px;margin-inline:auto}
 .drvhud[hidden]{display:none}
 .drvhud .dh-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
@@ -399,8 +399,8 @@ body.driving .brand,body.driving .cams{display:none}
 /* מתגי הנהג ודוושות (מבט נהג) — הכפתורים למעלה, הדוושות בפינות למטה, ולוח השעונים באמצע נשאר גלוי */
 .drvctl{position:fixed;inset:0;pointer-events:none;z-index:19}
 .drvctl[hidden]{display:none}
-.drvctl .dc-btns{position:absolute;top:var(--dc-top,170px);inset-inline:10px;max-width:520px;margin-inline:auto;display:grid;grid-template-columns:repeat(5,1fr);gap:5px;pointer-events:auto}
-.drvctl .dc-btns button{font-size:11.5px;font-weight:700;line-height:1.15;padding:7px 2px;min-height:38px;border-radius:10px;border:1px solid rgba(255,255,255,.25);
+.drvctl .dc-btns{position:absolute;top:var(--dc-top,170px);left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right));max-width:520px;margin-inline:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;pointer-events:auto}
+.drvctl .dc-btns button{min-width:0;overflow-wrap:anywhere;font-size:11.5px;font-weight:700;line-height:1.15;padding:7px 2px;min-height:38px;border-radius:10px;border:1px solid rgba(255,255,255,.25);
   background:rgba(15,23,42,.62);color:#fff;backdrop-filter:blur(4px)}
 .drvctl .dc-btns button.on{background:#f59e0b;color:#111;border-color:#fbbf24}
 .drvctl .dc-btns button.blink{background:#22c55e;color:#062;border-color:#4ade80}
@@ -440,7 +440,7 @@ table.duty tr.brk td{color:var(--muted);font-size:12.5px;text-align:center;borde
 .drvhud .dh-duty[hidden]{display:none}
 .drvhud .dh-duty button{font-size:12px;padding:3px 8px;margin-inline-start:auto}
 .drvhud{flex-wrap:wrap}
-.qbox{position:fixed;inset-inline:14px;top:40%;z-index:40;background:#fff;border-radius:18px;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.35);max-width:440px;margin-inline:auto;display:flex;flex-direction:column;gap:8px}
+.qbox{position:fixed;inset-inline:14px;top:max(8px,min(40%,calc(100% - 290px - env(safe-area-inset-bottom))));max-height:calc(100% - 16px - env(safe-area-inset-bottom));overflow-y:auto;box-sizing:border-box;z-index:40;background:#fff;border-radius:18px;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.35);max-width:440px;margin-inline:auto;display:flex;flex-direction:column;gap:8px}
 .qbox[hidden]{display:none}
 .qbox .q-who{font-size:13px;color:var(--muted)}
 .qbox b{font-size:17px;line-height:1.35}
@@ -456,7 +456,21 @@ table.duty tr.brk td{color:var(--muted);font-size:12.5px;text-align:center;borde
 .drvhud.slim .dh-stop,.drvhud.slim .dh-score{font-size:11px;padding:2px 6px}
 /* הדוושות: קטנות ושקופות למחצה, בשולי המסך — השעונים והידיים נראים */
 .drvctl .pedal{width:58px;height:84px;font-size:15px;bottom:auto;top:58vh;opacity:.62;border-radius:14px}
-.drvctl .pedal.brake{left:4px}.drvctl .pedal.gas{right:4px}
+.drvctl .pedal.brake{left:max(4px,env(safe-area-inset-left))}.drvctl .pedal.gas{right:max(4px,env(safe-area-inset-right))}
+/* המסלול במבט נהג (js/drvroute.js): מפה קטנה, הפנייה הבאה ושלוש התחנות הבאות — מתחת למתגים, בצד ימין */
+.drvctl .dc-route{position:absolute;top:var(--dr-top,260px);right:max(8px,env(safe-area-inset-right),calc((100% - 520px) / 2));display:flex;gap:6px;align-items:flex-start;width:min(260px,calc(100% - 140px));
+  padding:5px;background:rgba(15,23,42,.66);color:#fff;border-radius:12px;backdrop-filter:blur(4px);pointer-events:none;font-size:12px;line-height:1.3;box-sizing:border-box}
+.dc-route canvas{flex:none;width:72px;height:72px;border-radius:8px;background:rgba(0,0,0,.3)}
+.dc-route .dr-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dc-route .dr-turn{display:flex;align-items:center;gap:5px;font-size:13px;color:#fde68a;white-space:nowrap}
+.dc-route .dr-turn i{font-style:normal;font-size:19px;line-height:1;font-weight:800}
+.dc-route .dr-stops{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
+.dc-route .dr-stops li{display:flex;gap:6px;justify-content:space-between;color:#e2e8f0}
+.dc-route .dr-stops li:first-child{font-weight:700;color:#fff}
+.dc-route .dr-stops li.here{color:#4ade80}
+.dc-route .dr-stops span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-route .dr-stops small{flex:none;color:#cbd5e1;font-size:11px}
+@media (max-width:370px){.dc-route canvas{width:58px;height:58px}.drvctl .dc-route{width:calc(100% - 120px)}}
 .drvctl .pedal.on{opacity:.9}
 /* נהג (תפקיד): בלי הקופה ותג הרמה */
 body.role-driver #money,body.role-driver #modeBadge{display:none}
@@ -495,6 +509,8 @@ table.isum tr.tot td{font-size:17px;border-top:2px solid var(--line2)}
   .drvctl .pedal.brake{left:calc(8px + env(safe-area-inset-left))}
   .drvctl .pedal.gas{right:calc(8px + env(safe-area-inset-right))}
   .drvhud{max-width:min(520px,calc(100vw - 260px))}
+  .drvctl .dc-route{top:var(--dc-top);right:auto;left:50%;transform:translateX(-50%);width:min(280px,calc(100vw - 264px))}
+  .dc-route canvas{width:60px;height:60px}
 }
 /* מסך מלא בנהיגה (טלפון): מסתיר את סרגל הדפדפן, ובאנדרואיד גם נועל לרוחב */
 .drvhud .dh-fs{flex:none;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;font-size:15px;line-height:1;padding:5px 7px}

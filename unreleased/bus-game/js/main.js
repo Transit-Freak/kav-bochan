@@ -17,6 +17,7 @@ import { MODES, MODE_ORDER, modeOf, normMode, HARD_GONE } from './difficulty.js'
 import { setupLook, updateLook } from './look.js';
 import { CameraModes } from './cameras.js';
 import { DriveControls } from './drivectl.js';
+import { routeStrip } from './drvroute.js';
 import { DriverShift } from './duty.js';
 import { InspectorFP, SEAT_H, SEAT_DEPTH } from './inspfp.js';
 import { Residents } from './residents.js';
@@ -69,7 +70,7 @@ controls.target.set(0, 0, 0);
 
 // ---------- מצב המשחק
 const G = window.__game = { scene, camera, controls, renderer, lighting: look, fps: 0, frames: 0 };
-let residents, drive, shift, fp, cloud, career, coverage, covLayer, night, city, graph, sim, bank, buses, people, stopsById, lineDefs, lines = [], cams, demand, dlayer;
+let residents, drive, drvRoute, shift, fp, cloud, career, coverage, covLayer, night, city, graph, sim, bank, buses, people, stopsById, lineDefs, lines = [], cams, demand, dlayer;
 const lineGroups = new Map();
 let planning = null, selectedStop = null, selectedLine = null;
 
@@ -107,6 +108,7 @@ async function init() {
       decide: $('#ifpDecide'), hist: $('#ifpHist'), sum: $('#ifpSum'), sumBody: $('#ifpSumBody'), sumStay: $('#ifpStay'), sumLeave: $('#ifpLeave') },
     onExit: () => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector'; if (bank.role === 'inspector') cams.set('follow'); } });
   drive = new DriveControls({ canvas, camera, toast, ui: { root: $('#drvCtl'), stop: $('#dhStop'), score: $('#dhScore') } });
+  drvRoute = routeStrip($('#drvRoute'), graph);
   buildCamButtons();
   lineDefs = loadLines();
   // קווים שנשמרו לפני שהיה כסף במשחק: מקבלים אוטובוסים רגילים במתנה, כמה שצריך לתדירות שלהם
@@ -614,7 +616,7 @@ function onDriver(on, bus) {
   driverBus = on ? bus : null;
   document.body.classList.toggle('driving', on);
   $('#drvHud').hidden = !on;
-  if (on) { cancelPlanning(); $('#panel').classList.add('min'); placeDriverHud(); updateDriverHud(); const o = buses.objectOf(bus); if (o) drive.attach(bus, o); }
+  if (on) { cancelPlanning(); $('#panel').classList.add('min'); const o = buses.objectOf(bus); if (o) drive.attach(bus, o); placeDriverHud(); updateDriverHud(); }
   else drive.detach();
   plannerLayers(!on && bank.role !== 'inspector');
 }
@@ -630,6 +632,9 @@ function placeDriverHud() {
   const r = document.querySelector('.bar')?.getBoundingClientRect(), top = Math.round((r?.bottom || 60) + 8);
   $('#drvHud').style.top = `${top}px`;
   $('#drvCtl').style.setProperty('--dc-top', `${top + ($('#drvHud').offsetHeight || 52) + 6}px`);
+  // המסלול — מתחת למתגים (כשהם מוצגים)
+  const bt = $('#drvCtl .dc-btns').getBoundingClientRect();
+  $('#drvCtl').style.setProperty('--dr-top', `${Math.round(bt.bottom || top + 140) + 6}px`);
 }
 addEventListener('resize', () => { if (driverBus) placeDriverHud(); });
 function updateDriverHud() {
@@ -640,6 +645,7 @@ function updateDriverHud() {
   const nx = S ? `${at ? 'בתחנה' : 'הבאה'}: ${S.name}` : 'נוסע למסוף';
   if ($('#dhNext').textContent !== nx) $('#dhNext').textContent = nx;
   $('#dhPax').textContent = `${n} נוסעים · ${Math.round((b.v || 0) * 3.6)} קמ"ש`;
+  drvRoute?.update(b);
   if (shift?.on) { const st = shift.short(); $('#dhDutyTxt').textContent = st; $('#dhSkip').hidden = !/הפסקה/.test(st); }
 }
 function pickBus(after) {

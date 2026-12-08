@@ -193,9 +193,10 @@ export class BusLayer {
       else if (/RoofWhite|Roof/.test(o.material?.name)) o.material = this.tinted(o.material, T.tint);
     });
     const label = labelSprite('קו ' + bus.line.def.number + (T && bus.type !== 'std' ? ' · ' + T.name : ''), bus.line.color, 1.05);
-    label.position.set(0, 5.3, 0); obj.add(label);
-    // תקלה (ops.js): סימן אזהרה מעל האוטובוס
-    const warn = labelSprite('⚠ תקלה', '#d03b3b', 1.05); warn.position.set(0, 7.2, 0); warn.visible = false; obj.add(warn);
+    // התגית בגודל קבוע על המסך: מעוגנת בתחתית שלה, קצת מעל הגג — כך היא תמיד מעל האוטובוס, בכל זום
+    label.center.set(0.5, 0); label.position.set(0, 3.7, 0); obj.add(label);
+    // תקלה (ops.js): סימן אזהרה מעל התגית
+    const warn = labelSprite('⚠ תקלה', '#d03b3b', 1.05); warn.center.set(0.5, -1.15); warn.position.set(0, 3.7, 0); warn.visible = false; obj.add(warn);
     obj.userData.bus = bus;
     this.group.add(obj);
     const v = { obj, mixer, action, doors, anchors, label, warn };

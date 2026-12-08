@@ -295,6 +295,10 @@
     <button type="button" data-c="front">דלת קדמית</button><button type="button" data-c="mid">דלת אחורית</button><button type="button" data-c="kneel">כריעה</button><button type="button" data-c="left">◀ איתות</button><button type="button" data-c="right">איתות ▶</button>
     <button type="button" data-c="hazard">מהבהבים</button><button type="button" data-c="horn">צופר</button><button type="button" data-c="lights">פנסים</button><button type="button" data-c="wipers">מגבים</button><button type="button" data-c="announce">הודעת תחנה</button>
   </div>
+  <div class="dc-route" id="drvRoute" role="status" aria-label="המסלול">
+    <canvas aria-hidden="true"></canvas>
+    <div class="dr-txt"><b class="dr-turn"></b><ol class="dr-stops"></ol></div>
+  </div>
   <button type="button" class="pedal brake" data-p="brake" aria-label="בלם">בלם</button>
   <button type="button" class="pedal gas" data-p="gas" aria-label="גז">גז</button>
 </div>
