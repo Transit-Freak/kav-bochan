@@ -26,6 +26,15 @@
   var SRC = (document.currentScript && document.currentScript.src) || "hagim.js";
   var q = /[?&]hag=([^&#]+)/.exec(location.search);
   var preview = q ? decodeURIComponent(q[1]) : "";
+  // כיבוי החגים (שלמה 08.12): באזור האישי (account/account-page.js) — בחשבון (user_metadata.hagim, נקרא מ-kb.auth
+  // בלי לטעון את הספרייה) או בדפדפן (kb.hagim). כבוי = יום רגיל. התצוגה המקדימה (?hag=) עובדת תמיד
+  if (!preview) {
+    try {
+      var ses = JSON.parse(localStorage.getItem("kb.auth") || "null"), su = ses && (ses.user || (ses.currentSession && ses.currentSession.user));
+      var hm = su && su.user_metadata && su.user_metadata.hagim;
+      if (hm === false || (hm !== true && localStorage.getItem("kb.hagim") === "off")) { daily(); return; }
+    } catch (e) { /* ignore */ }
+  }
 
   // ---------- בדיקה מהירה ----------
   // רוב הימים אין חג, ובניית לוח השנה העברי (Intl) היא החלק היקר בקובץ. לכן קודם בודקים בטבלה בלי Intl:
