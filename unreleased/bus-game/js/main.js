@@ -18,7 +18,7 @@ import { setupLook, updateLook } from './look.js';
 import { CameraModes } from './cameras.js';
 import { DriveControls } from './drivectl.js';
 import { DriverShift } from './duty.js';
-import { InspectorFP } from './inspfp.js';
+import { InspectorFP, SEAT_H, SEAT_DEPTH } from './inspfp.js';
 import { Residents } from './residents.js';
 import { Bank, TYPES, TYPE_ORDER, FARE, SELL_BACK, SUBSIDY_KM, typeOf, lineCycle, vehiclesNeeded, fleetChange, fleetValue, isLease, money, dayOf, subsidyKm, applyPrices } from './fleet.js';
 import { NightFast, FAST } from './night.js';
@@ -99,7 +99,7 @@ async function init() {
   dlayer = new DemandLayer(scene, demand.zones, city.stops, city.buildings, city.meta.half); dlayer.resize(innerWidth, innerHeight);
   dlayer.obstacles = () => ['.bar', '#dLegend', '#dlFocus', '#panel'].map(q => $(q)).filter(e => e && !e.hidden).map(e => e.getBoundingClientRect()).filter(r => r.width);
   buildStops();
-  cams = new CameraModes(camera, controls, { pickBus, busObject: b => buses.objectOf(b), toast, onDriver, renderer, scene, clock: () => clockText(sim.time), nextDriverBus: prev => shift.on ? shift.next(prev) : undefined });
+  cams = new CameraModes(camera, controls, { hold: () => viewHold > 0, warmView: () => warmView(), pickBus, busObject: b => buses.objectOf(b), toast, onDriver, renderer, scene, clock: () => clockText(sim.time), nextDriverBus: prev => shift.on ? shift.next(prev) : undefined });
   shift = new DriverShift({ sim, lines: () => lines, toast, demand, setSpeed, speed: () => sim.speed || G.lastSpeed || 1, score: n => { drive.score.pts += n; },
     ui: { qBox: $('#qBox'), qText: $('#qText'), qBtns: $('#qBtns') }, ended: () => { $('#dhDuty').hidden = true; } });
   fp = new InspectorFP({ camera, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
@@ -145,8 +145,28 @@ async function init() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) bank.save(sim.time); else refreshGraphics('visible'); });
   Object.assign(G, { city, graph, sim, bank, people, buses, residents: () => residents, paxCardAt: (x, y) => paxCardAt(x, y), fp: () => fp, boardFP: () => boardFP(), shift: () => shift, drive: () => drive, lines: () => lines, stopsById, cams, planTap: id => tapStop(stopsById.get(id)), removeLine, startReverse, cloud: () => cloud, pushAuto, cloudStart, renderDispatch, renderOps, career: () => career, coverage: () => coverage, renderMissions, setCoverView, askMode, saveSlot, loadSlot, readSlots, resetGame, reverseStops, stopScreen, busScreen, startPlanning, finishPlanning, saveForm: saveLineFromForm, editLine: openEdit, TYPES,
     night, demand, dlayer, net: sim.net, editRoute, routeAction, saveRoute: () => finishPlanning(), cancelPlanning, setDemandView, renderDemand, showTab, planning: () => planning });
+  msg.textContent = 'מכין את הגרפיקה…'; await warmShaders();
   $('#loading').classList.add('gone');
   G.ready = true;
+}
+// השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
+// בלי מיפוי טונים — שיידר אחר). בלי זה הם נבנו ברגע המעבר למבט נהג או פקח, והמסך נתקע עד חצי דקה בטלפון
+async function warmShaders() {
+  if (!renderer.compileAsync) return;
+  // אוטובוס לדוגמה מכל סוג (עם תא הנהג, הנהג והמושבים) — באמת יוצרים אותם רק כשקו יוצא לדרך
+  const fakes = [];
+  try { Object.keys(TYPES).forEach((t, i) => { const id = '__warm' + i; buses.make({ id, type: t, line: { def: { number: '0' }, color: '#888888' } }); fakes.push(id); }); } catch (e) { console.warn('warm bus', e); }
+  const hidden = []; scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  const rt = new THREE.WebGLRenderTarget(4, 4); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  let jobs = [];
+  try {
+    jobs.push(renderer.compileAsync(scene, camera));
+    const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); jobs.push(renderer.compileAsync(scene, camera)); renderer.setRenderTarget(prev);
+  } catch (e) { console.warn('warmShaders', e); }
+  for (const o of hidden) o.visible = false;
+  for (const id of fakes) { const v = buses.map.get(id); if (v) { buses.group.remove(v.obj); buses.map.delete(id); } }
+  await Promise.race([Promise.all(jobs).catch(() => { }), new Promise(r => setTimeout(r, 8000))]);
+  rt.dispose();
 }
 
 // ---------- תחנות: הסככה, העמוד והשלטים (js/stops.js), וסיכה (שגדלה כשמתרחקים, כדי שיהיה קל להקיש)
@@ -1028,6 +1048,28 @@ function realHeadways() {
     L.nextDispatch = last != null ? Math.max(sim.time, Math.min(L.nextDispatch, last + hw * 60)) : sim.time;
   }
 }
+// פקח: הנוסעים היושבים באוטובוס והשיידרים שלהם — מוכנים ברקע, דגם אחרי דגם, ולא ברגע העלייה (שם זה תקע את המסך)
+let inspPrep = null;
+function prepInspector() {
+  if (inspPrep) return inspPrep;
+  inspPrep = people.prepBusSitters(SEAT_H, SEAT_DEPTH).then(() => renderer.compileAsync ? renderer.compileAsync(scene, camera).catch(() => { }) : null).catch(e => console.warn(e));
+  return inspPrep;
+}
+// מעבר למבט נהג או פקח: הרבה דברים נראים מקרוב בפעם הראשונה (פנים האוטובוס, נוסעים, תחנות) וצריכים שיידרים חדשים.
+// בונים אותם ברקע (compileAsync — בלי לתקוע את הדפדפן כשהוא תומך בזה), ובינתיים לא מציירים ומראים "טוען"
+let viewHold = 0;
+async function warmView() {
+  if (!renderer.compileAsync || viewHold) return;
+  viewHold = 1; $('#viewLoad').hidden = false;
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));   // פריים אחד של עדכון — כדי שהאוטובוס והנוסעים יהיו במקום
+  const rt = new THREE.WebGLRenderTarget(4, 4); rt.texture.colorSpace = THREE.SRGBColorSpace;
+  try {
+    const jobs = [renderer.compileAsync(scene, camera)], prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt); jobs.push(renderer.compileAsync(scene, camera)); renderer.setRenderTarget(prev);
+    await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 12000))]);
+  } catch (e) { console.warn('warmView', e); }
+  rt.dispose(); viewHold = 0; $('#viewLoad').hidden = true;
+}
 function applyRoleUI(fresh) {
   const r = bank.role || 'planner';
   for (const k of Object.keys(ROLE_NAME)) document.body.classList.toggle('role-' + k, r === k);
@@ -1035,6 +1077,7 @@ function applyRoleUI(fresh) {
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); if (fresh) toast('אתם בתפקיד הסדרן: הקישו על אוטובוס ברצועה כדי להחזיק, לשלוח למסוף או להזמין רכב חלופי'); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');
+  if (r === 'inspector') prepInspector();
   if (r === 'inspector') { $('#panel').classList.add('min'); placeInspHud(); setTimeout(() => cams.set('follow'), fresh ? 30 : 1500); if (fresh) toast('אתם הפקחים: כשהאוטובוס עומד בתחנה — "בדיקת כרטיסים"'); }
 }
 // נהג: בוחרים קו (מהקווים האמיתיים), מקבלים סידור עבודה, ומתחילים מהיציאה הראשונה
@@ -1082,6 +1125,7 @@ function boardFP() {
   cams.set('free'); $('#inspHud').hidden = true; document.body.classList.add('fpview'); plannerLayers(false);
   sim.ops.noteInspection(b.line);
   if (!fp.enter(b)) { toast('לא הצלחתי לעלות'); fp.g.onExit(); }
+  else warmView();
   const r = document.querySelector('.bar')?.getBoundingClientRect(); $('#ifp').style.setProperty('--ifp-top', `${Math.round((r?.bottom || 60) + 8)}px`);
 }
 function renderInsp() {
@@ -1696,7 +1740,7 @@ function tick(dt) {
     controls.update();
   }
   updateLook(look, camera, controls.target);
-  renderer.render(scene, camera);
+  if (!viewHold) renderer.render(scene, camera);
   if (dview.on && dlayer) dlayer.draw(camera);
   fcount++; acc += dt; G.frames++;
   if (G.manual) return;

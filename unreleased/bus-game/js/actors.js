@@ -605,18 +605,29 @@ export function skinVerts(root) {
     const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
     if (o.isSkinnedMesh) o.skeleton.update();
     const bm = o.isSkinnedMesh ? o.skeleton.boneMatrices : null;
+    // כמו בשיידר: worldMatrix · bindMatrixInverse · Σ w·bone · bindMatrix — בלי לבנות מטריצה לכל קודקוד (היה איטי מאוד בטלפון)
+    const A = bm ? _full.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse).elements.slice() : o.matrixWorld.elements.slice();
+    const NA = _nm.getNormalMatrix(bm ? _full.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse) : o.matrixWorld).elements.slice();
+    const Bm = bm ? o.bindMatrix.elements : null, pa = pos.array, ps = pos.itemSize, po = pos.isInterleavedBufferAttribute ? null : pa;
     for (let i = 0; i < pos.count; i++) {
-      if (bm) {   // bindMatrixInverse · Σ w·bone · bindMatrix
-        const e = _acc.elements; e.fill(0);
+      let x, y, z, nx = 0, ny = 0, nz = 0;
+      if (po) { x = po[i * ps]; y = po[i * ps + 1]; z = po[i * ps + 2]; } else { v.fromBufferAttribute(pos, i); x = v.x; y = v.y; z = v.z; }
+      if (N) { n.fromBufferAttribute(nor, i); nx = n.x; ny = n.y; nz = n.z; }
+      if (bm) {
+        const bx = Bm[0] * x + Bm[4] * y + Bm[8] * z + Bm[12], by = Bm[1] * x + Bm[5] * y + Bm[9] * z + Bm[13], bz = Bm[2] * x + Bm[6] * y + Bm[10] * z + Bm[14];
+        const mx = Bm[0] * nx + Bm[4] * ny + Bm[8] * nz, my = Bm[1] * nx + Bm[5] * ny + Bm[9] * nz, mz = Bm[2] * nx + Bm[6] * ny + Bm[10] * nz;
+        let ax = 0, ay = 0, az = 0, qx = 0, qy = 0, qz = 0;
         for (let j = 0; j < 4; j++) {
           const w = sw.getComponent(i, j); if (!w) continue;
           const b = si.getComponent(i, j) * 16;
-          for (let k = 0; k < 16; k++) e[k] += w * bm[b + k];
+          ax += w * (bm[b] * bx + bm[b + 4] * by + bm[b + 8] * bz + bm[b + 12]); ay += w * (bm[b + 1] * bx + bm[b + 5] * by + bm[b + 9] * bz + bm[b + 13]); az += w * (bm[b + 2] * bx + bm[b + 6] * by + bm[b + 10] * bz + bm[b + 14]);
+          qx += w * (bm[b] * mx + bm[b + 4] * my + bm[b + 8] * mz); qy += w * (bm[b + 1] * mx + bm[b + 5] * my + bm[b + 9] * mz); qz += w * (bm[b + 2] * mx + bm[b + 6] * my + bm[b + 10] * mz);
         }
-        _full.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse).multiply(_acc).multiply(o.bindMatrix);
-      } else _full.copy(o.matrixWorld);
-      v.fromBufferAttribute(pos, i).applyMatrix4(_full); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
-      if (N) { n.fromBufferAttribute(nor, i).applyMatrix3(_nm.getNormalMatrix(_full)).normalize(); N[i * 3] = n.x; N[i * 3 + 1] = n.y; N[i * 3 + 2] = n.z; }
+        x = ax; y = ay; z = az; nx = qx; ny = qy; nz = qz;
+      }
+      P[i * 3] = A[0] * x + A[4] * y + A[8] * z + A[12]; P[i * 3 + 1] = A[1] * x + A[5] * y + A[9] * z + A[13]; P[i * 3 + 2] = A[2] * x + A[6] * y + A[10] * z + A[14];
+      if (N) { const ox = NA[0] * nx + NA[3] * ny + NA[6] * nz, oy = NA[1] * nx + NA[4] * ny + NA[7] * nz, oz = NA[2] * nx + NA[5] * ny + NA[8] * nz, l = Math.hypot(ox, oy, oz) || 1;
+        N[i * 3] = ox / l; N[i * 3 + 1] = oy / l; N[i * 3 + 2] = oz / l; }
     }
     out.push({ o, P, N, kind: partKind(o.material.name + ' ' + o.name) });
   });
@@ -1046,7 +1057,20 @@ reachPreview(pid, hasCard = true) {
   busSitters(seatH, depth) {
     if (this.busSit) return this.busSit;
     const t0 = performance.now();
-    this.variants.forEach((V, vi) => {
+    this.variants.forEach((V, vi) => this.busSitter(V, vi, seatH, depth));
+    this.busSit = { ms: Math.round(performance.now() - t0) };
+    return this.busSit;
+  }
+  // מכינים מראש, דגם אחד בכל פעם בזמן פנוי — כדי שהעלייה לאוטובוס (מבט פקח) לא תתקע את המסך לכמה שניות
+  async prepBusSitters(seatH, depth) {
+    for (let vi = 0; vi < this.variants.length && !this.busSit; vi++) {
+      await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 400 }) : setTimeout(r, 30)));
+      if (!this.busSit) this.busSitter(this.variants[vi], vi, seatH, depth);
+    }
+    if (!this.busSit) this.busSitters(seatH, depth);
+  }
+  busSitter(V, vi, seatH, depth) {
+      if (V.busDone) return; V.busDone = true;
       if (!V.gltf || !V.sit) return;
       try {
         const [armPose, side, pushFore] = POSE_OF[vi % POSE_OF.length];
@@ -1085,9 +1109,6 @@ reachPreview(pid, hasCard = true) {
           { const hb = T.root.getObjectByName('Head'); if (hb) V.stand[grip].headP = hb.getWorldPosition(new THREE.Vector3()).sub(T.origin).add(new THREE.Vector3(0, -0.08, 0)); }
         }
       } catch (e) { console.warn('bus sitter failed', e); }
-    });
-    this.busSit = { ms: Math.round(performance.now() - t0) };
-    return this.busSit;
   }
   // מסגרת התחנה (js/stops.js): השפה, כיוון "הרחק מהכביש" וכיוון לאורך הכביש; px,py — עמוד השלט
   stopFrame(stop) { return stopFrame(stop, this.graph); }

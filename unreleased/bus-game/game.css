@@ -499,3 +499,6 @@ table.isum tr.tot td{font-size:17px;border-top:2px solid var(--line2)}
 /* מסך מלא בנהיגה (טלפון): מסתיר את סרגל הדפדפן, ובאנדרואיד גם נועל לרוחב */
 .drvhud .dh-fs{flex:none;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;font-size:15px;line-height:1;padding:5px 7px}
 .drvhud .dh-fs[hidden]{display:none}
+/* מעבר למבט נהג או פקח: בזמן שהגרפיקה נבנית (main.js — warmView) */
+.viewload{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;gap:12px;background:rgba(15,23,42,.55);color:#fff;font-weight:700;font-size:16px}
+.viewload .spin{width:28px;height:28px;margin:0}

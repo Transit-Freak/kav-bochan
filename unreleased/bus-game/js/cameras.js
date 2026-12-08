@@ -23,6 +23,7 @@ export class CameraModes {
     if (!m || !m.ready || id === this.current) return false;
     this.modes[this.current].exit?.();
     this.current = id; m.enter?.();
+    if (id === 'driver') this.game.warmView?.();
     this.listeners.forEach(f => f(id));
     return true;
   }
@@ -132,7 +133,7 @@ function liveMirrors(cm) {
     off(o) { o.traverse(c => { if (c.name === 'Cab_Windshield' && c.material.userData.op0 != null) { c.material.opacity = c.material.userData.op0; delete c.material.userData.op0; } });
       for (const k of ['L', 'R']) { const f = o.getObjectByName('Mirror_' + k); if (f && side[k].saved) f.material = side[k].saved; } },
     render(o) {
-      if (!R || !S) return;
+      if (!R || !S || cm.game.hold?.()) return;
       const k = ['L', 'R', null][n++ % 3]; if (!k) return;
       const s = side[k], x = MIRRORS[k].x, sd = Math.sign(x);
       // מהמראה אחורה, קצת החוצה מהדופן — רואים את צד האוטובוס בשולי המראה ואת הכביש מאחור
