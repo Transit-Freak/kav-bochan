@@ -7,6 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"><script src="../nav-restore.js?v=20261120"></script><script src="../home-link.js"></script>
 <script src="../version.js" defer></script>
 <script src="../april.js" defer></script>
+<script src="../my-place.js?v=2"></script>
 <title>רציף כפול — הקו הבוחן</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="https://kavbochan.app/ratzif/icon-180.png">
@@ -204,6 +205,7 @@
     .hdr .wrap{padding-inline-end:154px}
     .hdr .wrap .brand,.hdr .wrap .kb-brand{flex:none}
   }
+.mycbtn{font:700 14px inherit;font-family:inherit;border:1.5px solid #7dd3fc;background:#e0f2fe;color:#075985;border-radius:10px;padding:0 12px;min-height:40px;cursor:pointer;white-space:nowrap}html.kb-dark .mycbtn{background:#0c4a6e;color:#e0f2fe;border-color:#0369a1}
 </style>
 </head>
 <body>
@@ -511,8 +513,12 @@ fetch('data/conflicts.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw {nd:r.st
   D=expand(d);
   // אכלוס המסננים מהנתונים
   const cc={};D.conflicts.forEach(x=>{if(x.city)cc[x.city]=(cc[x.city]||0)+1;});
-  $('#cities').innerHTML=Object.entries(cc).sort((a,b)=>b[1]-a[1])
+  // העיר שלי (my-place.js): ראשונה ברשימה, וכפתור קצר ליד שדה העיר שמסנן אליה
+  const mc=window.KBMyCity?KBMyCity('ratzif'):'';
+  $('#cities').innerHTML=Object.entries(cc).sort((a,b)=>(b[0]===mc)-(a[0]===mc)||b[1]-a[1])
     .map(([c,n])=>`<option value="${esc(c)}">${fmt(n)} התנגשויות</option>`).join('');
+  if(mc&&cc[mc]){const mb=document.createElement('button');mb.type='button';mb.className='mycbtn';mb.textContent='📍 '+mc;mb.title='סינון לעיר שלי';
+    mb.onclick=()=>{const f=$('#fCity');f.value=f.value===mc?'':mc;f.dispatchEvent(new Event('input'));};$('#fCity').after(mb);}
   $('#fOp').innerHTML='<option value="">מפעיל: הכול</option>'+(D.ops||[]).filter(Boolean).sort()
     .map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('');
   // שחזור הסינון מהביקור הקודם (אחרי אכלוס הרשימות, כדי שהערך ייתפס);

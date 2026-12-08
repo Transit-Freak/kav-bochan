@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="../dark/fares.css?v=20261126">
 <meta name="viewport" content="width=device-width, initial-scale=1"><script src="../nav-restore.js?v=20261120"></script><script src="../home-link.js"></script>
 <script src="../version.js" defer></script>
+<script src="../my-place.js?v=2"></script>
 <script src="../april.js" defer></script>
 <!-- מונע מהדפדפן להגיש גרסה ישנה של הדף מה-cache (אותו דפוס כמו בדף הבית ובהקו בזמן) -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -1190,15 +1191,20 @@ $('repsend').addEventListener('click', ev=>{
   var res=document.getElementById('dscRes'), src=document.getElementById('dscSrc');
   function h(t){var d=document.createElement('div');d.textContent=t==null?'':String(t);return d.innerHTML;}
   function opts(el,list){el.innerHTML=list.map(function(x){return '<option value="'+h(x)+'">';}).join('');}
+  // העיר שלי (my-place.js): כשהשדה ריק — ממלאים אותה, אם היא בקובץ, ועוברים לרחוב
+  // שמות הערים בקובץ של משרד התחבורה כתובים אחרת לפעמים ("קריית מלאכי") — משווים בלי ההבדלים האלה
+  function nc(x){return String(x||'').replace(/["'׳״]/g,'').replace(/\s*-\s*/g,' ').replace(/קריית/g,'קרית').replace(/ייה/g,'יה').replace(/\s+/g,' ').trim();}
+  function myCity(){var mc=window.KBMyCity?nc(KBMyCity('fares')):'';if(!mc||city.value||!DSC)return false;
+    var k=Object.keys(DSC.c).filter(function(x){return nc(x)===mc;})[0];if(!k)return false;city.value=k;street.focus();return true;}
   function open(){ovl.hidden=false;city.focus();
-    if(DSC) return;
+    if(DSC){if(myCity())check();return;}
     res.innerHTML='<div class="dsc-msg">טוען את הקובץ…</div>';
     fetch('data/discount.json',{cache:'no-cache'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
       DSC=j&&j.c?j:{c:{}};
       if(!j){res.innerHTML='<div class="dsc-msg">הנתונים עוד לא זמינים — נסו שוב מאוחר יותר</div>';return;}
       opts(document.getElementById('dscCities'),Object.keys(DSC.c));
       src.textContent='לפי קובץ "זכאות להנחה בתחבורה ציבורית" של משרד התחבורה'+(DSC.updated?' (עודכן '+DSC.updated.split('-').reverse().join('.')+')':'')+'. את ההנחה מפעילים בפרופיל ברב-קו.';
-      res.innerHTML='';check();
+      res.innerHTML='';myCity();check();
     }).catch(function(){DSC=null;res.innerHTML='<div class="dsc-msg">הקובץ לא נטען — נסו לרענן</div>';});
   }
   function close(){ovl.hidden=true;}

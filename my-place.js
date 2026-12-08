@@ -19,6 +19,14 @@
     var lc = m && m.lc, p = lc && lc.place;
     return { c: o.c || "", t: o.t || {}, lc: (p && (p.k === "c" ? p.n : p.c)) || (lc && lc.city) || "" };
   };
+  // התווית "📍 העיר שלי" — אותו עיצוב בכל הכלים (KBMyCityTag)
+  try {
+    var st = document.createElement("style");
+    st.textContent = ".kb-mycity{display:inline-block;font:800 11.5px/1.5 Heebo,system-ui,sans-serif;color:#0369a1;background:#e0f2fe;border-radius:999px;padding:0 8px;margin-inline-start:6px;vertical-align:1px;white-space:nowrap}" +
+      "html.kb-dark .kb-mycity{background:#0c4a6e;color:#e0f2fe}";
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) { }
+  window.KBMyCityTag = function () { return '<span class="kb-mycity">📍 העיר שלי</span>'; };
   window.KBMyCity = function (tool) {
     var o = window.KBMyCityPref(), v = tool && o.t[tool];
     if (v === "-") return "";

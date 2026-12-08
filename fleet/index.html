@@ -97,8 +97,6 @@
   .card{--c:#10172A;border:none;border-inline-start:5px solid var(--c);text-align:inherit;font-family:inherit;cursor:pointer;color:var(--ink);background:var(--surface);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);transition:transform .12s,box-shadow .12s}
   .card:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
   .card h2{margin:0;font-size:15.5px;font-weight:800}
-  .mycity{display:inline-block;font-size:11.5px;font-weight:800;color:#0369a1;background:#e0f2fe;border-radius:999px;padding:1px 8px;margin-inline-start:6px;vertical-align:2px}
-  html.kb-dark .mycity{background:#0c4a6e;color:#e0f2fe}
   .card .n{font-size:26px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums;color:var(--c)}
   .card .lbl{font-size:12px;font-weight:600;color:var(--mut);margin-top:-2px}
   .card .pills{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;font-size:10.5px;font-weight:700}
@@ -331,7 +329,7 @@
 </div>
 
 <script src="moves.js?v=25"></script>
-<script src="../my-place.js?v=1"></script>
+<script src="../my-place.js?v=2"></script>
 <script>
 window.FLEET_BUILD='27';
 // ריפוי-עצמי של מטמון (בקשת שלמה — שלא יצטרך לנקות ידנית כל פעם):
@@ -700,7 +698,7 @@ function cityHome(f){
   const hits=all.filter(([c])=>!f||c.includes(f)).sort((a,b)=>(b[0]===mc)-(a[0]===mc)||(b[1].act??b[1].total)-(a[1].act??a[1].total)).slice(0,30);
   return kpis()+`<div class="cards">${hits.map(([c,d])=>
     `<a class="card" style="--c:#334155" href="${nh({m:'city',city:c})}" onclick="if(nv(event)){history.pushState({sub:1},'');CITYSEL=${JSON.stringify(c).replace(/"/g,'&quot;')};CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;LIMIT=200;render();window.scrollTo({top:0})}">
-      <h2>${esc(c)}${c===mc?' <span class="mycity">📍 העיר שלי</span>':''}</h2><div class="n">${d.act!=null?fmt(d.act):fmt(d.total)}</div>
+      <h2>${esc(c)}${c===mc?KBMyCityTag():''}</h2><div class="n">${d.act!=null?fmt(d.act):fmt(d.total)}</div>
       <div class="lbl">${d.act!=null?'אוטובוסים פעילים עכשיו בעיר':'רכבים פועלים בעיר'}</div>
       ${d.act!=null?`<div class="pills"><span title='"פעיל" = שידר נסיעות בחודש האחרון'>נצפו בה אי-פעם: ${fmt(d.total)}</span></div>`:''}
     </a>`).join('')||'<div class="empty">לא נמצאה עיר</div>'}</div>`;

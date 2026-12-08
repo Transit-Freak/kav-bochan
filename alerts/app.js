@@ -476,6 +476,13 @@
     hint();
     Array.prototype.forEach.call($("when").querySelectorAll("button"), function (b) { b.addEventListener("click", hint); });
     $("q").oninput = drawList; $("onlyMap").onchange = drawList;
+    // העיר שלי (my-place.js): כפתור ליד החיפוש שמחפש אותה (לחיצה שנייה מנקה)
+    var mc = window.KBMyCity ? KBMyCity("alerts") : "";
+    if (mc && !$("mycbtn")) {
+      var mb = document.createElement("button"); mb.type = "button"; mb.id = "mycbtn"; mb.className = "mycbtn"; mb.textContent = "📍 " + mc; mb.title = "חיפוש לפי העיר שלי";
+      mb.onclick = function () { var q = $("q"); q.value = q.value.trim() === mc ? "" : mc; drawList(); };
+      $("q").insertAdjacentElement("afterend", mb);
+    }
     drawChips(); drawList();
     window.addEventListener("hashchange", function () {
       var k = ""; try { k = decodeURIComponent((location.hash || "").slice(1)); } catch (e) { k = ""; }
