@@ -33,14 +33,27 @@
   /* הכלים המועדפים (שלמה 05.12): רק הם מסתובבים סביב העין בדף הבית, והם ראשונים ברשימת הכלים (home/home.js, applyFav).
      נשמרים בדפדפן (kb.fav), ובחשבון כשמחוברים (user_metadata.fav) — כדי שיופיעו גם במכשיר אחר */
   var H = window.KBH, favMsg = '', hagMsg = '';
+  // kb.fav.pin = הבחירה בדפדפן עוד לא נשמרה בחשבון — כמו בחגים (kb.hagim.pin). אותו סדר ב-home/home.js (favTools)
   function favs() {
+    var l = null; try { l = JSON.parse(localStorage.getItem('kb.fav') || 'null'); } catch (e) { }
+    var pin = false; try { pin = !!localStorage.getItem('kb.fav.pin'); } catch (e) { }
+    if (pin && Array.isArray(l)) return l.slice();
     var m = K.user() && K.meta().fav; if (Array.isArray(m)) return m.slice();
-    try { var f = JSON.parse(localStorage.getItem('kb.fav') || 'null'); return Array.isArray(f) ? f : []; } catch (e) { return []; }
+    return Array.isArray(l) ? l : [];
   }
+  var favSeq = 0, favQ = Promise.resolve();
   function setFavs(f) {
-    try { localStorage.setItem('kb.fav', JSON.stringify(f)); } catch (e) { }
+    try { localStorage.setItem('kb.fav', JSON.stringify(f)); if (K.user()) localStorage.setItem('kb.fav.pin', '1'); } catch (e) { }
     favMsg = f.length ? 'נשמר. בדף הבית יופיעו ' + (f.length === 1 ? 'הכלי שבחרת' : f.length + ' הכלים שבחרת') : 'נוקה. בדף הבית יופיעו כל הכלים';
-    if (K.user()) K.setMeta({ fav: f }).catch(function () { favMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); });
+    if (K.user()) {
+      var my = ++favSeq, v = f.slice();
+      favQ = favQ.then(function () {
+        if (my !== favSeq) return;
+        return K.setMeta({ fav: v }).then(function () {
+          if (my === favSeq) { try { localStorage.removeItem('kb.fav.pin'); } catch (e) { } }
+        }, function () { if (my === favSeq) { favMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
+      });
+    }
     draw();
   }
   function favHtml() {
@@ -56,14 +69,33 @@
       '<p class="ok" role="status">' + E(favMsg) + '</p></section>';
   }
   // החגים באתר (שלמה 08.12): שמות, סמלים וברכות של החגים — אפשר לכבות ולראות את האתר כרגיל (hagim.js)
+  // kb.hagim = 'on' / 'off' בדפדפן. kb.hagim.pin = הבחירה בדפדפן עוד לא נשמרה בחשבון (שמירה שנכשלה או שלא הסתיימה):
+  // כל עוד הוא קיים, הבחירה בדפדפן קובעת ולא הערך הישן שבחשבון. אותו סדר ב-hagim.js
   function hagOn() {
-    var m = K.user() && K.meta().hagim; if (typeof m === 'boolean') return m;
-    try { return localStorage.getItem('kb.hagim') !== 'off'; } catch (e) { return true; }
+    try {
+      var l = localStorage.getItem('kb.hagim');
+      if (localStorage.getItem('kb.hagim.pin') && l) return l !== 'off';
+      var m = K.user() && K.meta().hagim; if (typeof m === 'boolean') return m;
+      return l !== 'off';
+    } catch (e) { var m2 = K.user() && K.meta().hagim; return typeof m2 === 'boolean' ? m2 : true; }
   }
+  // שמירות בחשבון בתור, אחת אחרי השנייה, כדי ששמירה ישנה לא תסתיים אחרי חדשה. הסימן kb.hagim.pin נמחק
+  // רק כשהשמירה של הבחירה האחרונה הצליחה
+  var hagSeq = 0, hagQ = Promise.resolve();
   function setHag(on) {
-    try { if (on) localStorage.removeItem('kb.hagim'); else localStorage.setItem('kb.hagim', 'off'); } catch (e) { }
+    try { localStorage.setItem('kb.hagim', on ? 'on' : 'off'); if (K.user()) localStorage.setItem('kb.hagim.pin', '1'); } catch (e) { }
     hagMsg = on ? 'החגים חזרו. מהדף הבא יופיעו שוב בחגים' : 'כבוי. מהדף הבא האתר נראה כרגיל גם בחגים';
-    if (K.user()) K.setMeta({ hagim: on }).catch(function () { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); });
+    if (K.user()) {
+      var my = ++hagSeq;
+      hagQ = hagQ.then(function () {
+        if (my !== hagSeq) return;   // כבר נבחר משהו חדש יותר — רק הבחירה האחרונה נשמרת
+        return K.setMeta({ hagim: on }).then(function () {
+          if (my === hagSeq) { try { localStorage.removeItem('kb.hagim.pin'); } catch (e) { } }
+        }, function () {
+          if (my === hagSeq) { hagMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); }
+        });
+      });
+    }
     draw();
   }
   function hagHtml() {
@@ -76,7 +108,7 @@
   // העיר שלי (שלמה 08.12) — my-place.js. עיר אחת לכל הכלים, ולכל כלי אפשר עיר אחרת או "בלי".
   // נשמרת בדפדפן (kb.myc) ובחשבון (user_metadata.myc). השמירות בחשבון בתור, ו-kb.myc.pin נמחק רק
   // כשהשמירה של הבחירה האחרונה הצליחה — כמו בכיבוי החגים
-  var MYC = ['fleet', 'bus', 'bus-speed', 'next-station', 'skip-stops', 'ratzif', 'fares', 'parks', 'alerts'];
+  var MYC = ['fleet', 'bus', 'bus-speed', 'next-station', 'skip-stops', 'ratzif', 'fares', 'alerts'];
   var mycMsg = '', mycErr = '', mycForm = {}, mycSeq = 0, mycQ = Promise.resolve(), cities = null;
   function mycPref() { var p = window.KBMyCityPref ? KBMyCityPref() : { c: '', t: {}, lc: '' }; if (K.user() && K.meta().myc) { var m = K.meta().myc; p.c = m.c || ''; p.t = m.t || {}; } try { if (localStorage.getItem('kb.myc.pin')) { var l = JSON.parse(localStorage.getItem('kb.myc') || 'null'); if (l) { p.c = l.c || ''; p.t = l.t || {}; } } } catch (e) { } return p; }
   function setMyc(o, msg) {
