@@ -220,7 +220,7 @@ function raiseLowQr(root) {
     if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } });
 }
 // מחיצה בין הדלת לנוסעים שיושבים מולה: קיר תחתון לבן ומעליו פרספקס (בדגם אין כלום מאחורי הדלת הקדמית, ובדלת האמצעית רק החלק התחתון)
-const DOOR_SCREENS = [[4.53, true], [0.67, false], [-0.62, false]];   // [z, גם קיר תחתון]
+const DOOR_SCREENS = [[4.53, true], [0.67, true], [-0.62, true]];   // [z, גם קיר תחתון]
 function doorScreens(root) {
   let wall = null, frame = null;
   root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m) return; if (m.name === 'M_Silver') wall = wall || m; if (m.name === 'M_Trim') frame = frame || m; });
