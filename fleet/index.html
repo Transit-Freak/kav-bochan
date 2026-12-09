@@ -324,7 +324,7 @@
     <a class="mode" data-m="suspect" href="#m=suspect" hidden>נתונים חשודים</a>
     <button id="nmore" onclick="MENU()" aria-haspopup="dialog">עוד ▾</button>
   </nav>
-  <div class="sub">כל האוטובוסים שנצפו בשידורי האיכון של משרד התחבורה: לאיזו חברה כל רכב שייך, מאיזו שנה, ואילו לא נצפו מעל חודש. <details class="subx" style="display:inline"><summary>עוד על המקורות</summary> מקורות: דאטאבוס (הסדנא לידע ציבורי), <a href="https://data.gov.il/he/datasets/ministry_of_transport/kli_rechev_ciburiim" target="_blank" rel="noopener">מאגר הרישוי</a> ומאגר <a href="https://data.gov.il/he/datasets/ministry_of_transport/bus_fleet" target="_blank" rel="noopener">"ציי רכב אוטובוסים"</a> של משרד התחבורה.</details></div>
+  <div class="sub">כל האוטובוסים שנצפו בשידורי האיכון של משרד התחבורה: לאיזו חברה כל רכב שייך, מאיזו שנה, ואילו לא נצפו מעל חודש. <details class="subx" style="display:inline"><summary>עוד על המקורות</summary> מקורות: דאטאבוס (הסדנא לידע ציבורי), <a href="https://data.gov.il/he/datasets/ministry_of_transport/kli_rechev_ciburiim" target="_blank" rel="noopener">מאגר הרישוי</a>, מאגר <a href="https://data.gov.il/he/datasets/ministry_of_transport/bus_fleet" target="_blank" rel="noopener">"ציי רכב אוטובוסים"</a>, מאגר <a href="https://data.gov.il/he/datasets/ministry_of_transport/reshev_bitul_sofi" target="_blank" rel="noopener">הרכבים שבוטלו סופית</a> ומאגרי הרכבים הלא פעילים (<a href="https://data.gov.il/he/datasets/ministry_of_transport/rechev_le_pail_with_degem" target="_blank" rel="noopener">עם קוד דגם</a>, <a href="https://data.gov.il/he/datasets/ministry_of_transport/rechev_le_pail_without-degem" target="_blank" rel="noopener">בלי קוד דגם</a>) של משרד התחבורה.</details></div>
   <div id="view"><div class="msg">⏳ טוען נתונים…</div></div>
 </div>
 
@@ -357,7 +357,7 @@ const COLORS={3:['#009B4E'],4:['#8DB43A','#0C8454'],5:['#00539B'],6:['#C2B70C','
 const PALETTE=['#64748B','#7C6F64','#5B6B7F','#706A8A','#5F7563','#6B7280','#80646C','#4B5563'];
 const $=s=>document.querySelector(s);
 let SUSP=null, SXOPEN=new Set(), SXLIM={};
-let DATA=null, MODE='op', Q='', VIEW={t:'home'}, TYPEF=null, KABF=null, RTF=null, STATF=null, YEARF=null, SORTK=null, SORTD=-1, LIMIT=200, OFF=0, CITIES=null, CITYSEL=null, TYPESEL=null, KM=null, KMOK=false, CITYMON='', CYF=null, ARM=null, ARMOK=false, ARF=null, OFC=null, OFCOK=false, BTF=null, BSF=null, GAPS=null, GPOK=false, TSORT='n', ELF=null, YRF=null, PH=null, MOVES=null, MVF=null, MVT=null, MVK=null, MVREAL=1, MVD=null, BIT=null, BSOF=null, RGF=null, CHKF=null, LINES=null, LNSEL=null, LNBY='t', LNDEP={}, LNDIR=0, LNT=null, LNFN=null;
+let DATA=null, MODE='op', Q='', VIEW={t:'home'}, TYPEF=null, KABF=null, RTF=null, STATF=null, YEARF=null, SORTK=null, SORTD=-1, LIMIT=200, OFF=0, CITIES=null, CITYSEL=null, TYPESEL=null, KM=null, KMOK=false, CITYMON='', CYF=null, ARM=null, ARMOK=false, ARF=null, OFC=null, OFCOK=false, BTF=null, INACT=null, BSF=null, GAPS=null, GPOK=false, TSORT='n', ELF=null, YRF=null, PH=null, MOVES=null, MVF=null, MVT=null, MVK=null, MVREAL=1, MVD=null, BIT=null, BSOF=null, RGF=null, CHKF=null, LINES=null, LNSEL=null, LNBY='t', LNDEP={}, LNDIR=0, LNT=null, LNFN=null;
 // תווית מיגון לרכב (v._ar: 'y' ירי / 's' אבנים / 'ys' שניהם)
 const arLbl=a=>a==='ys'?'ממוגן ירי ואבנים':(a&&a.includes('y')?'ממוגן ירי':'ממוגן אבנים');
 // שמות מובנים לסוגי הרכב במקום הסיווגים הרשמיים של מאגר הרישוי
@@ -1591,10 +1591,13 @@ async function loadBitul(){
   // ביטול סופי עם תאריך (מאגר "כלי רכב שירדו מהכביש ובסטטוס ביטול סופי") — בנוסף, לא במקום השידורים
   try{const r=await fetch('data/fleet-bitul-sofi.json',{cache:'no-cache'});BSOF=r.ok?await r.json():{};}
   catch(e){BSOF={};}
+  // לא פעילים (שלמה 09.12): לפי משרד התחבורה — בלי רישיון בתוקף מעל 13 חודשים, אבל לא בוטלו סופית
+  try{const r=await fetch('data/fleet-inactive.json',{cache:'no-cache'});INACT=r.ok?await r.json():{};}
+  catch(e){INACT={};}
 }
 function buildBitul(){
   if(!DATA||!BIT) return;
-  for(const o of DATA.operators) for(const v of o.vehicles){const c=v[0].replace(/\D/g,'').replace(/^0+/,'');const b=BIT[c];if(b){if(Array.isArray(b)){v._bi=b[0];if(b[1])v._bd=b[1];}else v._bi=b;}if(BSOF&&BSOF[c])v._bf=BSOF[c];}
+  for(const o of DATA.operators) for(const v of o.vehicles){const c=v[0].replace(/\D/g,'').replace(/^0+/,'');const b=BIT[c];if(b){if(Array.isArray(b)){v._bi=b[0];if(b[1])v._bd=b[1];}else v._bi=b;}if(BSOF&&BSOF[c])v._bf=BSOF[c];if(INACT&&INACT[c])v._ia=INACT[c];}
 }
 // "לבדיקה" (שלמה 24.10): לפי המאגר הרכב בוטל / הורד מהכביש בתאריך מסוים (bitul_dt), ובשידורים נצפה נוסע
 // *אחרי* התאריך הזה — יום מלא אחרי, כדי שנסיעה באותו יום (לפני ההורדה) לא תיחשב
@@ -1604,13 +1607,13 @@ function chkChip(vs){
   if(!BIT||!(vs||[]).some(isChk)) return '';
   return `<button class="fchip ${CHKF?'on':''}" onclick="CHKF=CHKF?null:1;LIMIT=200;render()" title="לפי המאגר הממשלתי הורד מהכביש או בוטל בתאריך מסוים, ובשידורים נצפה נוסע אחרי התאריך הזה — ייתכן איחור במאגר או טעות בזיהוי">לבדיקה</button>`;
 }
-const rgOf=v=>v._bf?'f':v._bi&&BITUL[v._bi]?BITUL[v._bi][2]:null;
+const rgOf=v=>v._bf?'f':v._bi&&BITUL[v._bi]?BITUL[v._bi][2]:v._ia?'t':null;
 // "לא נצפו מעל חודש" מתפצל: לא יחזרו (פורקו / אובדן גמור) · עשויים לחזור (מושבתים זמנית)
 const rgOk=v=>!RGF||STATF!==0||rgOf(v)===RGF;
 function rgChips(){
   if(STATF!==0||!BIT||!Object.keys(BIT).length) return '';
   return `<button class="fchip ${RGF==='f'?'on':''}" onclick="RGF=RGF==='f'?null:'f';LIMIT=200;render()" title="לפי המאגר הממשלתי: בוטלו סופית — נשלחו לפירוק, אובדן גמור וכדומה">לא יחזרו</button>
-      <button class="fchip ${RGF==='t'?'on':''}" onclick="RGF=RGF==='t'?null:'t';LIMIT=200;render()" title="לפי המאגר הממשלתי: הרישיון הופקד — מושבתים זמנית">עשויים לחזור</button>`;
+      <button class="fchip ${RGF==='t'?'on':''}" onclick="RGF=RGF==='t'?null:'t';LIMIT=200;render()" title="לפי המאגרים הממשלתיים: הרישיון הופקד, או שאין רישיון בתוקף מעל שנה — אבל הרכב לא בוטל">עשויים לחזור</button>`;
 }
 async function shard(d){
   if(SHARDS[d]!==undefined) return SHARDS[d];
@@ -1674,7 +1677,7 @@ async function showV(plate){
   // כרטיס הרכב (שלמה 22.10: "אנשים יותר מתעניינים במידע כללי על הרכב"): פרטי הרכב פתוחים למעלה,
   // "איפה הוא נסע" (הפירוט לפי חברה מהשידורים) מקופל לשורה אחת
   const G=gov||{};
-  const sofi=BSOF?BSOF[clean]:null;
+  const sofi=BSOF?BSOF[clean]:null, ina=!sofi&&INACT?INACT[clean]:null;
   const seats=G.mispar_moshavim||G.mispar_mekomot||(ofc&&ofc[1])||'';
   const typ=G.sug_rechev_nm?fixT(G.sug_rechev_nm):gT(fv);
   const yr=G.shnat_yitzur||gY(fv)||'';
@@ -1685,7 +1688,7 @@ async function showV(plate){
   }
   const gen=[['יצרן',G.tozeret_nm],['דגם',G.degem_nm||G.kinuy_mishari||gM(fv)],['שנת ייצור',yr],['סוג רישוי',typ],['מושבים',seats],
     ['צבע',G.tzeva_rechev],['משקל כולל',G.mishkal_kolel?fmt(+G.mishkal_kolel)+' ק"ג':''],
-    ['רישיון בתוקף עד',G.tokef_dt&&!sofi?licenseHTML(gov):''],['ק"מ שנמדדו (משוער)',kmAny?'כ-'+fmt(kmT):''],['ימי פעילות שנמדדו',dAny?fmt(dT):''],['בוטל סופית',sofi?fd(sofi)+' (לפי המאגר הממשלתי)':'']]
+    ['רישיון בתוקף עד',G.tokef_dt&&!sofi?licenseHTML(gov):''],['ק"מ שנמדדו (משוער)',kmAny?'כ-'+fmt(kmT):''],['ימי פעילות שנמדדו',dAny?fmt(dT):''],['בוטל סופית',sofi?fd(sofi)+' (לפי המאגר הממשלתי)':''],['לא פעיל',ina?'בלי רישיון בתוקף מעל שנה (לפי המאגר הממשלתי, נראה שם מ-'+fd(ina[0])+')':'']]
     .filter(r=>r[1]!=null&&r[1]!=='').map(([k,v])=>`<div class="k">${k}</div><div class="v2">${k==='רישיון בתוקף עד'?v:esc(String(v))}</div>`).join('');
   const cur=real[0][0],cv=real[0][1],prev=[...new Set(real.slice(1).map(r=>r[0].name))];
   const occS=[...occ].map(([o,v])=>`<small>${occLine(o,v)}</small>`).join('');
