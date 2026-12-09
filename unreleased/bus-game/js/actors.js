@@ -236,6 +236,14 @@ function doorScreens(root) {
   const p = new THREE.Mesh(mergeGeometries(gp), plexi); p.name = 'DoorScreenPlexi'; p.renderOrder = 2; root.add(p);
   const fr = new THREE.Mesh(mergeGeometries(gf), frame || wall); fr.name = 'DoorScreenFrame'; root.add(fr);
   if (gw.length) { const q = new THREE.Mesh(mergeGeometries(gw), wall); q.name = 'DoorScreenWall'; root.add(q); }
+  // הפס הצהוב בכניסה (M_Pole, על הרצפה ב-x‏ ‎-0.82): בדגם הוא באמצע הרצפה של הכניסה (אין מדרגה) — מזיזים אותו לסף הדלת,
+  // ובדלת הקדמית מקצרים אותו עד הלוח שליד השמשה
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), q = new THREE.Vector3();
+  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m || m.name !== 'M_Pole') return;
+    const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(); let moved = false;
+    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(M);
+      if (q.y < 0.7 && q.x > -0.9 && q.x < -0.75) { q.x -= 0.36; if (q.z > 5.69) q.z = 5.69; q.applyMatrix4(Mi); P.setXYZ(i, q.x, q.y, q.z); moved = true; } }
+    if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } });
 }
 const FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, 1.2, 2.7], [-AISLE_HALF, -5.3, -1.35], [AISLE_HALF, -5.3, -1.35]];
 const COACH_FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, -5.3, 4.2], [-AISLE_HALF, -5.3, -1.35]];   // בין-עירוני (coach.js)
