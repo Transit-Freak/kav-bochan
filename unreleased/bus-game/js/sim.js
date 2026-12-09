@@ -207,6 +207,10 @@ export class Sim {
         if (this.time > x.dep + 1200) { S.cancel(x, 'הרכב לא חזר בזמן'); continue; }
         L.short = true; break;
       }
+      // הרכב בא מהבית (homeOut): כשהגיע לתחנה הראשונה — האוטובוס של הנסיעה מחליף אותו באותו מקום. עוד בדרך — מחכים לו עד 3 דק'
+      const ap = v.approach;
+      if (ap) { if (ap.park?.homeOut && ap.park.s < ap.park.poly.length - 1 && this.time < x.dep + 180) { L.short = true; break; }
+        if (ap.park) { ap.park = null; ap.state = 'gone'; } v.approach = null; }
       if (this.spawnBlocked(L)) break;
       // נסיעה ריקה מהמסוף שבו הרכב עמד (ק"מ ושעות, בלי סבסוד)
       if (v.endAt != null) { const dh = S.dh(v.at, x.from); if (dh > 0) this.charge(L, v.type, dh * DEADHEAD_SPEED, dh, true); }
@@ -500,6 +504,8 @@ export class Sim {
   // ---------- חניה במסוף (PARK). בלי רשת רחובות, בקו שנסגר או כשכל המקומות תפוסים — האוטובוס נעלם כמו קודם
   park(L, b) {
     if (L.retired || !this.graph) return;
+    // רכב שישן ליד הבית של הנהג (crew.js): בסוף היום נוסע לשם, ולא לחניה במסוף
+    if (b.veh && !b.ctl?.drv && this.crew && this.homeIn(L, b)) return;
     const P = this.layPath(L); if (!P) return;
     const z = L.stops[L.stops.length - 1], bay = this.bays.get(z.id) || [];
     this.bays.set(z.id, bay);
@@ -513,6 +519,44 @@ export class Sim {
     bay[k] = b;
     const nx = this.nextTrip(L, b);
     b.park = { poly: P.poly, s: P.s0, s1, sd: P.sides[k], k, side: 0, t0: this.time, next: nx.L, at: nx.at, until: nx.until, depot: nx.depot, away: nx.away, key: nx.key, home: L.stops[0], lane: false };
+  }
+  // סוף היום של רכב שישן ליד הבית (crew.js homeOf): אין לו עוד נסיעות היום — נוסע ריק מהמסוף לרחוב ליד הבית וחונה שם בצד
+  // עד הבוקר (homeOut). הדרך: 25 המ' האחרונים של המסלול, ואחריהם הדרך ברשת (בנתיב הימני) עד המקום
+  homeIn(L, b) {
+    const H = this.crew.homeOf(b.veh); if (!H || b.veh.trips.some(y => y.dep > b.trip.dep && y.status === 'plan' && !y.cancel)) return false;
+    const g = this.graph, z = L.stops[L.stops.length - 1], r = g.route(z, H.spot); if (!r || r.length < 2) return false;
+    const lane = offsetRight(dedupe(r), PARK.lane), Pm = L.poly, t0 = Math.max(0, Pm.length - PARK.tail);
+    const head = [Pm.at(t0, [0, 0])]; for (let i = 0; i < Pm.pts.length; i++) if (Pm.cum[i] > t0 && Pm.cum[i] < Pm.length - 0.05) head.push(Pm.pts[i]);
+    head.push(lane[0]);
+    const pre = new Polyline(dedupe(head)), poly = new Polyline(dedupe([...head, ...lane.slice(1)]));
+    if (poly.length - pre.length < 40 || poly.length - pre.length > H.maxLen) return false;
+    const s1 = poly.length - 1;
+    b.park = { poly, s: pre.length, s1, sd: this.sideOn(poly, s1), k: -1, side: 0, t0: this.time, next: null, at: null, until: Infinity, home: L.stops[0], lane: false, homeIn: true, homeKey: H.key, street: H.street };
+    b.homeVeh = null;
+    return true;
+  }
+  // בבוקר (crew.js): הרכב יוצא מהרחוב ליד הבית ונוסע ריק לתחנה הראשונה של הנסיעה הראשונה שלו (x), ומחכה שם עד שהיא יוצאת.
+  // הוא יוצא מאותו מקום שבו חנה אתמול בערב (אותו רכב בסידור — אותו בית)
+  homeOut(v, x, H) {
+    const L = x.L, g = this.graph; if (!g || !L.poly || L.retired) return null;
+    const r = g.route(H.spot, x.from); if (!r || r.length < 2) return null;
+    const lane = offsetRight(dedupe(r), PARK.lane), P0 = new Polyline(lane), end = P0.project(...L.poly.at(0, [0, 0]));
+    const pts = []; for (let i = 0; i < P0.pts.length; i++) if (P0.cum[i] < end - 0.5) pts.push(P0.pts[i]);
+    pts.push(L.poly.at(0, [0, 0]));
+    const poly = new Polyline(dedupe(pts)); if (poly.length < 20) return null;
+    // האוטובוס שחנה שם מאתמול מפנה את מקומו לאוטובוס של הקו של היום (באותו מקום, כדי שהתגית תהיה של הקו הנכון)
+    for (const M of this.lines) for (const o of M.buses) if (o.park?.homeIn && o.park.homeKey === H.key && o.state === 'done') { o.park = null; o.state = 'gone'; }
+    let b = null;
+    const P = { poly, s: 0, s1: 0, sd: this.sideOn(poly, 6), k: -1, side: 0, t0: this.time, next: L, at: x.dep, until: this.time, key: x.key, home: L.stops[0], lane: false, leave: true, homeOut: true, homeKey: H.key, street: H.street };
+    P.side = P.sd;
+    { const T = TYPES[v.type]; b = { id: BID++, line: L, type: v.type, cap: T.cap, s: 0, v: 0, next: 0, state: 'done', pax: [], door: 0, t: 0, ph: null, born: this.time, fade: 1 }; L.buses.push(b); }
+    b.park = P; b.homeVeh = v; b.trip = x; b.veh = v; b.drvNow = null; v.approach = b;
+    return b;
+  }
+  // כמה לצד אפשר לחנות בנקודה x על הדרך (כמו בחניה במסוף): עד שהאוטובוס כולו על האספלט, ולפחות 1.6 מ'
+  sideOn(poly, x) {
+    const W = this.graph.walkNet(), a = atExt(poly, x - 8), c = atExt(poly, x - 2), l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, h = W.half(c[0], c[1], (c[0] - a[0]) / l, (c[1] - a[1]) / l);
+    return Math.max(1.6, Math.min(PARK.side, (h || 4) - 2.2));
   }
   // הנסיעה הבאה של הרכב. לפי הסידור (sched.js) — הנסיעה הבאה שלו היום: יוצאת ליד המסוף (עד 150 מ') — מחכה לה בחניה;
   // רחוק — נוסע לשם ריק אחרי הפסקה קצרה. בלי סידור: הכיוון החוזר של הקו (אותו מספר, מתחיל ליד המסוף), או אותו קו
@@ -589,13 +633,15 @@ export class Sim {
     }
     // יוצא מהחניה: חוזר לנתיב רק כשאין אוטובוס לידו או מאחוריו בנתיב
     if (P.leave && !P.lane && P.s < P.s1 + 1 && this.laneBusy(b)) { b.v = 0; return; }
+    // בבוקר: הגיע לתחנה הראשונה — עומד ומחכה שהנסיעה תצא (dispatchSched)
+    if (P.homeOut && P.s >= P.poly.length - 0.3) { b.v = 0; return; }
     const goal = P.leave ? P.poly.length : P.s1;
-    let v = Math.min(P.leave ? 9 : 5, Math.sqrt(2 * DECEL * Math.max(0, goal - P.s)) + (P.leave ? 2 : 0.05));
+    let v = Math.min(P.leave || (P.homeIn && P.s < P.s1 - 40) ? 9 : 5, Math.sqrt(2 * DECEL * Math.max(0, goal - P.s)) + (P.leave ? 2 : 0.05));
     if (P.side < P.sd - 0.3 || P.leave) v = Math.min(v, this.clearAhead(b));
     b.v += Math.max(-2.5 * h, Math.min(1.2 * h, v - b.v)); b.v = Math.max(0, b.v);
     P.s = Math.min(goal, P.s + b.v * h);
     P.side = Math.min(parkSide(P, P.s - 1.8), parkSide(P, P.s - 7.75));      // כמה האוטובוס כולו מחוץ לנתיב
-    if (P.leave && P.s >= P.poly.length - 0.5) { b.park = null; b.state = 'gone'; }
+    if (P.leave && !P.homeOut && P.s >= P.poly.length - 0.5) { b.park = null; b.state = 'gone'; }
   }
   // הדרך פנויה? המהירות המותרת לפי האוטובוס שלפניו בדרך (גם מי שחוצה בצומת): בלימה נוחה (2 מ'/שנ²) עד gap מ' מהאחורי שלו.
   // few — אוטובוס רגיל: רק האוטובוס של הנהג, ואוטובוס שנכנס לחניה או יוצא ממנה (מול אוטובוסים אחרים — כמו קודם, לפי הקו).

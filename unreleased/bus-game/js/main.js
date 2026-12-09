@@ -145,7 +145,7 @@ async function init() {
   sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
   // סידור רכבים ונהגים לכל הקווים יחד (sched.js). נסיעה ריקה בין מסופים — לפי אורך הדרך ברשת
   sim.roster = new Scheduler(sim);
-  sim.crew = new Crew(sim); sim.crew.noSwap = b => !!fp?.on && fp.bus === b;    // החלפת נהגים (crew.js) — לא באוטובוס שהפקח בתוכו
+  sim.crew = new Crew(sim); sim.crew.noSwap = b => !!fp?.on && fp.bus === b; sim.crew.homes = () => homes || (demand?.stops ? (homes = new Homes(city, demand.stops)) : null);    // החלפת נהגים (crew.js) — לא באוטובוס שהפקח בתוכו
   sim.roster.routeLen = (a, b) => { const r = graph.route(a, b); if (!r) return null; let s = 0; for (let i = 1; i < r.length; i++) s += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); return s; };
   dlayer = new DemandLayer(scene, demand.zones, city.stops, city.buildings, city.meta.half); dlayer.resize(innerWidth, innerHeight);
   dlayer.obstacles = () => ['.bar', '#dLegend', '#dlFocus', '#panel'].map(q => $(q)).filter(e => e && !e.hidden).map(e => e.getBoundingClientRect()).filter(r => r.width);
@@ -1222,6 +1222,9 @@ function paxCardAt(x, y) {
 // אוטובוס שחונה במסוף (sim.js, park): הקשה — איזה קו, ולאיזו נסיעה הוא מחכה (או שסיים לעבוד)
 function parkText(b) {
   const P = b.park, L = b.line, K = P.next, at = P.at != null ? clockText(P.at) : '';
+  // רכב שישן ליד הבית של הנהג (crew.js)
+  if (P.homeIn || P.homeOut) { const st = P.street ? ` · ${esc(inStreet(P.street))}` : '', there = P.homeOut && P.s >= P.poly.length - 1;
+    return `<b><span class="num sm" style="background:${L.color}">${esc(L.def.number)}</span> ${P.homeIn && P.s >= P.s1 - 1 ? 'חונה ליד הבית של הנהג' : P.homeIn ? 'בדרך לחנות ליד הבית של הנהג' : 'יצא מהחניה ליד הבית של הנהג'}</b><span>${P.homeIn ? `סיים לעבוד היום${st}` : there ? `מחכה בתחנה הראשונה לנסיעה: קו ${esc(K.def.number)}, יוצא ב-${at}` : `נוסע ריק לנסיעה הראשונה: קו ${esc(K.def.number)} מ${esc(K.stops[0].name)}, ב-${at}`}</span>`; }
   const head = `<b><span class="num sm" style="background:${L.color}">${esc(L.def.number)}</span> הגיע למסוף ${esc(L.stops[L.stops.length - 1].name)}</b>`;
   const t = P.leave ? (K ? `יוצא מהחניה — לנסיעה של קו ${esc(K.def.number)}` : 'יוצא מהחניה') : !K ? (P.depot ? 'נוסע לחניון עד הנסיעה הבאה' : 'סיים לעבוד להיום')
     : K === L ? `חוזר ריק לתחנה הראשונה (${esc(P.home.name)}) — הנסיעה הבאה בערך ב-${at}`

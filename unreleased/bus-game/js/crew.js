@@ -30,6 +30,7 @@ export function busDay(b) {
   const v = b.veh, x = b.trip; if (!v || !x || !x.drv) return null;
   const T = tripsOf(v), i = T.indexOf(x), drv = driverOf(b);
   const next = (i >= 0 ? T.slice(i + 1) : T.filter(y => y.dep > x.dep)).filter(y => y.status === 'plan');
+  if (b.park?.homeOut) next.unshift(x);
   // מאיפה הנהג הנוכחי נוהג: הנסיעה הזו, או (אחרי החלפה בסופה) הבאה
   let j = i >= 0 ? i : 0; if (drv !== x.drv) { j = T.findIndex(y => y.dep > x.dep && y.drv === drv); if (j < 0) j = i; }
   while (j + 1 < T.length && T[j + 1].drv === drv) j++;
@@ -69,7 +70,7 @@ export function busCardHTML(b, { esc, parkTxt, now, managed }) {
   const nx = D.next.slice(0, 4).map(y => `<span class="bt">${clock(y.dep)} ${chip(y.L)}</span>`).join('');
   rows.push(D.next.length ? `<span class="bnext">אחר כך: ${nx}${D.next.length > 4 ? `<span class="bt">ועוד ${D.next.length - 4}</span>` : ''}</span>` : `<span class="lmeta">אין לרכב הזה עוד נסיעות היום</span>`);
   // הנהג
-  const done = b.park && !b.park.next && !D.next.length && !b.homePark;
+  const done = b.park && !b.park.next && !D.next.length;
   let who = `🧑‍✈️ ${esc(driverName(D.drv))}`;
   if (done) who += ' · סיים לעבוד';
   else if (D.swap) who += ` · מתחלף ב-${clock(D.swap.at)} ב${esc(D.swap.stop.name)} עם ${esc(driverName(D.swap.to))}`;
@@ -85,6 +86,8 @@ export function busCardHTML(b, { esc, parkTxt, now, managed }) {
 // נמצא בתוכו (noSwap — main.js): שם ההחלפה רק נרשמת, בלי הולכים.
 // הנהג החדש מגיע 10–20 דק' לפני ההחלפה כנוסע (role 'drv' — לא נספר ולא משלם, כמו פקח) בקו שעוצר במסוף או ליד (עד 60 מ'),
 // יורד ומחכה בתחנה. אין קו כזה (או שלא יגיע בזמן) — הולך ברגל מהרחוב שליד, ומגיע כמה דקות לפני
+// רכב שישן ליד הבית של הנהג: בערך אחד מכל חמישה (לפי מספר הרכב), כשהבית עד 3 ק"מ נסיעה מהתחנה הראשונה שלו
+export const HOME = { every: 5, near: 250, far: 1500, maxLen: 3000, maxIn: 6000, speed: 7, early: 150 };
 export const SWAP = { off: 12, min: 55, max: 150, near: 60, walkAt: 240 };
 const DRV_ID = 5e8;                  // המזהה של נהג בתור הולך: גדול מכל מזהה של נוסע
 export class Crew {
@@ -139,6 +142,42 @@ export class Crew {
     this.wait.push({ p, stop: to, at: this.sim.time + walk, key: p.key });
     ev.xfer = to; ev.at = this.sim.time + walk; this.n.arrived++;
   }
+  // הבית של הנהג של רכב v (או null): בניין מגורים (homes.js) ליד תחנת ביקוש ב-250–1500 מ' מהתחנה הראשונה של הרכב היום, והמקום
+  // לחנות — ברחוב הקרוב לבניין. אותו רכב באותו סידור — אותו בית (key), כך שהאוטובוס שחנה שם בלילה יוצא משם בבוקר
+  homeOf(v) {
+    const C = this.homeC || (this.homeC = new WeakMap()); if (C.has(v)) return C.get(v);
+    let H = null;
+    try {
+      const T = v.trips.filter(y => !y.cancel), f = T[0], Hs = this.homes?.(), g = this.sim.graph;
+      if (f && !v.reserve && Hs && g && mix(v.id * 13 + 5) % HOME.every === 0) {
+        const o = f.from, cand = [];
+        Hs.stops.forEach((s, i) => { const d = Math.hypot(s.x - o.x, s.y - o.y); if (d > HOME.near && d < HOME.far) cand.push(i); });
+        const si = cand.length ? cand[mix(v.id * 7 + 3) % cand.length] : -1, B = si >= 0 ? Hs.homeOf(mix(v.id * 11 + 1), si) : null;
+        const spot = B && g.nearEdge(B.x, B.y);
+        if (spot) { const r = g.route(spot, o); let len = 0; if (r) for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
+          if (r && len > 60 && len < HOME.maxLen) H = { spot, len, street: B.street, key: o.id + '|' + Math.round(B.x) + ',' + Math.round(B.y), maxLen: HOME.maxIn }; }
+      }
+    } catch (e) { H = null; }
+    C.set(v, H); return H;
+  }
+  // בוקר: רכבים שישנו ליד הבית יוצאים לתחנה הראשונה (sim.homeOut), כך שיגיעו קצת לפני הנסיעה הראשונה
+  homeTick(P, now) {
+    for (const v of P.vehicles) {
+      if (v.homeDone) continue;
+      const f = v.trips.filter(y => !y.cancel).sort((a, b) => a.dep - b.dep)[0];
+      if (!f || f.status !== 'plan') { v.homeDone = true; continue; }
+      const H = this.homeOf(v); if (!H) { v.homeDone = true; continue; }
+      if (now < f.dep - H.len / HOME.speed - HOME.early) continue;
+      v.homeDone = true;
+      if (now < f.dep - 30 && this.sim.homeOut(v, f, H)) this.n.homeOut = (this.n.homeOut || 0) + 1;
+    }
+    // אוטובוס שחנה ליד בית מאתמול ואף רכב לא יוצא משם היום (הסידור השתנה) — נעלם לפני הבוקר
+    const tod = now % 86400;
+    if (tod > 4 * 3600 && this.cleanDay !== P.day) {
+      this.cleanDay = P.day; const keys = new Set(P.vehicles.map(v => this.homeOf(v)?.key).filter(Boolean));
+      for (const L of this.sim.lines) for (const b of L.buses) if (b.park?.homeIn && b.park.t0 < now - tod && !keys.has(b.park.homeKey)) { b.park = null; b.state = 'gone'; }
+    }
+  }
   // מי שמחכה עכשיו בתחנות (לציור — actors.js)
   waiting() { const t = this.sim.time; return this.wait.filter(w => w.at <= t); }
   // כל כמה שניות: ההחלפות של 20 הדקות הקרובות — הנהג החדש יוצא לדרך
@@ -149,6 +188,7 @@ export class Crew {
     // מי שהולך ברגל ממש לפני ההחלפה — יוצא עכשיו
     this.walks = this.walks.filter(x => { if (x.at > now) return true; if (this.done.has(x.key)) return false;
       this.wait.push({ p: x.p, stop: x.stop, at: now + x.dur, key: x.key }); S.events.push({ type: 'drvWalk', p: x.p, stop: x.stop, dur: x.dur }); return false; });
+    this.homeTick(P, now);
     // מי שחיכה יותר מחצי שעה אחרי הזמן — הולך (ההחלפה כבר לא תהיה)
     this.wait = this.wait.filter(w => !(w.p.swapAt < now - 1800));
     for (const v of P.vehicles) {
