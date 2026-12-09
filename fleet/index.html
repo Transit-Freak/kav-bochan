@@ -324,7 +324,7 @@
     <a class="mode" data-m="suspect" href="#m=suspect" hidden>נתונים חשודים</a>
     <button id="nmore" onclick="MENU()" aria-haspopup="dialog">עוד ▾</button>
   </nav>
-  <div class="sub">כל האוטובוסים שנצפו בשידורי האיכון של משרד התחבורה: לאיזו חברה כל רכב שייך, מאיזו שנה, ואילו ירדו מהשירות. <details class="subx" style="display:inline"><summary>עוד על המקורות</summary> מקורות: דאטאבוס (הסדנא לידע ציבורי), <a href="https://data.gov.il/he/datasets/ministry_of_transport/kli_rechev_ciburiim" target="_blank" rel="noopener">מאגר הרישוי</a> ומאגר <a href="https://data.gov.il/he/datasets/ministry_of_transport/bus_fleet" target="_blank" rel="noopener">"ציי רכב אוטובוסים"</a> של משרד התחבורה.</details></div>
+  <div class="sub">כל האוטובוסים שנצפו בשידורי האיכון של משרד התחבורה: לאיזו חברה כל רכב שייך, מאיזו שנה, ואילו לא נצפו מעל חודש. <details class="subx" style="display:inline"><summary>עוד על המקורות</summary> מקורות: דאטאבוס (הסדנא לידע ציבורי), <a href="https://data.gov.il/he/datasets/ministry_of_transport/kli_rechev_ciburiim" target="_blank" rel="noopener">מאגר הרישוי</a> ומאגר <a href="https://data.gov.il/he/datasets/ministry_of_transport/bus_fleet" target="_blank" rel="noopener">"ציי רכב אוטובוסים"</a> של משרד התחבורה.</details></div>
   <div id="view"><div class="msg">⏳ טוען נתונים…</div></div>
 </div>
 
@@ -381,6 +381,8 @@ const fd=s=>s?s.split('-').reverse().join('.'):'—';
 const nextScan=()=>{const n=new Date();let d=new Date(Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate(),0,30));if(d<=n)d=new Date(d.getTime()+864e5);return d;};
 const fdt=d=>d.toLocaleString('he-IL',{timeZone:'Asia/Jerusalem',weekday:'long',day:'numeric',month:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const days=(a,b)=>Math.round((new Date(a)-new Date(b))/864e5);
+// רכב שלא פעיל: "לא נצפה מעל חודש", ואחרי שנה בלי שידור — "מעל שנה" (לא "ירד מהשירות" — ייתכן שעבר לשימוש שלא משדר, כמו הסעות)
+const offT=v=>days(DATA.updated,v[2])>=365?'לא נצפה מעל שנה':'לא נצפה מעל חודש';
 const isActive=v=>days(DATA.updated,v[2])<=DATA.retire_days;
 const opColors=(ref,i)=>COLORS[ref]||[PALETTE[i%PALETTE.length]];
 const opColor=(ref,i)=>opColors(ref,i)[0];
@@ -435,7 +437,7 @@ const realRecs=(v,o)=>v._recs?v._recs.filter(r=>!(v._occ&&v._occ.has(r))):[[o,v]
 function allPlates(pred){const out=[];for(const p in XPLATE){const l=XPLATE[p];if(pred&&!l.some(([o,v])=>pred(v,o)))continue;const x=plateV(p);if(x)out.push(x);}return out;}
 // החברות של רכב לפי הזמן: "דן ← אגד ← קווים" (בעברית החץ מצביע לחברה המאוחרת)
 const chainTxt=(v,o)=>v._chain&&v._chain.length>1?v._chain.map(x=>x.name).join(' ← '):(o?o.name:'');
-// דף חברה: רכב שלא פעיל אצלה אבל עבר לחברה אחרת ופעיל שם — לא "ירד מהשירות"
+// דף חברה: רכב שלא פעיל אצלה אבל עבר לחברה אחרת ופעיל שם — לא "לא נצפה מעל חודש"
 const isGone=v=>!isActive(v)&&!movedTo(v);
 // ימי הפעילות לכל רשומה — לשקלול הנסיעות ביום ולזיהוי "נסיעות בודדות" בדף הדגם
 let DAYSP=null;
@@ -470,9 +472,9 @@ function kpis(){
   for(const [,v] of allPlates()){tot++;if(isActive(v))act++;if(DATA.enriched&&isKab(v)){kab++;if(isActive(v))kabA++;}if(!first||v[1]<first)first=v[1];if(!last||v[2]>last)last=v[2];}
   return `<div class="kpis">
     <div class="kpi"><b>${fmt(tot)}</b><span>רכבים במעקב</span></div>
-    <div class="kpi" title='"פעיל" = שידר נסיעות במהלך החודש האחרון, נכון לעדכון הנתונים. רכב שלא שידר חודש ומעלה נספר כמי שירד מהשירות'><b>${fmt(act)}</b><span>פעילים</span></div>
-    ${kab?`<div class="kpi bad" title="רכבים מהצי הסדיר שלא שידרו מעל ${DATA.retire_days} יום. רכבי קבלן שירדו מוצגים בנפרד, בכרטיס רכבי הקבלן"><b>${fmt(tot-act-(kab-kabA))}</b><span>ירדו מהשירות (צי סדיר)</span></div>`
-        :`<div class="kpi bad"><b>${fmt(tot-act)}</b><span>ירדו מהשירות</span></div>`}
+    <div class="kpi" title='"פעיל" = שידר נסיעות במהלך החודש האחרון, נכון לעדכון הנתונים. רכב שלא שידר חודש ומעלה נספר כמי שלא נצפה מעל חודש'><b>${fmt(act)}</b><span>פעילים</span></div>
+    ${kab?`<div class="kpi bad" title="רכבים מהצי הסדיר שלא שידרו מעל ${DATA.retire_days} יום. רכבי קבלן שירדו מוצגים בנפרד, בכרטיס רכבי הקבלן"><b>${fmt(tot-act-(kab-kabA))}</b><span>לא נצפו מעל חודש (צי סדיר)</span></div>`
+        :`<div class="kpi bad"><b>${fmt(tot-act)}</b><span>לא נצפו מעל חודש</span></div>`}
     <div class="kpi"><b>${DATA.operators.length}</b><span>מפעילים</span></div>
     ${kab?`<div class="kpi" title="לא רשומים בצי של החברות, בדרך כלל רכבי הסעות"><b>${fmt(kabA)}</b><span>רכבי קבלן פעילים</span></div>`:''}
   </div>
@@ -495,7 +497,7 @@ function home(){
       <div class="filters">
       <button class="fchip ${STATF===null&&KABF===null&&!RTF&&!CHKF&&!ARF&&ELF===null?'on':''}" onclick="STATF=null;KABF=null;RTF=null;CHKF=null;RGF=null;ARF=null;ELF=null;LIMIT=200;render()">הכול</button>
       <button class="fchip ${STATF===1?'on':''}" onclick="STATF=STATF===1?null:1;LIMIT=200;render()">פעילים</button>
-      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=STATF===0?null:0;RGF=null;LIMIT=200;render()">ירדו מהשירות</button>${rgChips()}
+      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=STATF===0?null:0;RGF=null;LIMIT=200;render()">לא נצפו מעל חודש</button>${rgChips()}
       ${DATA.enriched?`<button class="fchip ${KABF==='l'?'on':''}" onclick="KABF=KABF==='l'?null:'l';LIMIT=200;render()">רכבי קו</button>
       <button class="fchip ${KABF==='k'?'on':''}" onclick="KABF=KABF==='k'?null:'k';LIMIT=200;render()">רכבי קבלן</button>`:''}
       ${backBtn()}${chkChip(DATA.operators.flatMap(o=>o.vehicles))}
@@ -850,7 +852,7 @@ function cityVehPanel(c){
     <div class="filters">
       <button class="fchip ${STATF===null&&KABF===null&&!RTF&&!CHKF&&ELF===null?'on':''}" onclick="STATF=null;KABF=null;RTF=null;CHKF=null;ELF=null;LIMIT=200;render()">הכול</button>
       <button class="fchip ${STATF===1?'on':''}" onclick="STATF=STATF===1?null:1;LIMIT=200;render()">פעילים</button>
-      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=STATF===0?null:0;RGF=null;LIMIT=200;render()">ירדו מהשירות</button>${rgChips()}${chkChip(rows.map(r=>r.v))}
+      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=STATF===0?null:0;RGF=null;LIMIT=200;render()">לא נצפו מעל חודש</button>${rgChips()}${chkChip(rows.map(r=>r.v))}
       ${DATA.enriched?`<button class="fchip ${KABF==='l'?'on':''}" onclick="KABF=KABF==='l'?null:'l';LIMIT=200;render()">רכבי קו</button>
       <button class="fchip ${KABF==='k'?'on':''}" onclick="KABF=KABF==='k'?null:'k';LIMIT=200;render()">רכבי קבלן</button>`:''}
       ${OFCOK?`<button class="fchip ${ELF===1?'on':''}" onclick="ELF=ELF===1?null:1;LIMIT=200;render()">חשמליים</button>
@@ -880,7 +882,7 @@ function cityVehPanel(c){
       </div>`:''}`;})():''}
     ${rows.length?`<div class="tblbox"><table><thead><tr>${th('o','חברה')}${th('p','מספר רכב')}${DATA.enriched?th('t','סוג הרכב')+th('y','שנתון')+th('m','יצרן ודגם'):''}${th('dd','ימי פעילות שנמדדו')}${th('rt','נסיעות סה"כ')}${th('r','נסיעות ביום')}${th('f','נצפה לראשונה')}${th('l','נצפה לאחרונה')}<th>מצב</th></tr></thead><tbody>
     ${shown.map(r=>{const v=r.v,on=isActive(v),mv=on?null:movedTo(v);
-      return `<tr class="v ${on||mv?'':'off'}" tabindex="0" onclick="showV('${esc(v[0])}')"><td>${esc(r.o.name)}</td><td dir="ltr" style="text-align:right">${vl(v[0])}</td>${DATA.enriched?`<td>${gT(v)?`<span class="tg">${esc(gT(v).replace(/^אוטובוס /,''))}</span>`:'—'}</td><td>${gY(v)||'—'}</td><td>${esc(gM(v)||'—')}</td>`:''}<td>${r.dd!=null?fmt(r.dd):'—'}</td><td>${r.rt!=null?fmt(r.rt):'—'}</td><td>${gR(v)!=null?gR(v):'—'}</td><td>${fd(v[1])}</td><td>${fd(v[2])}</td><td><span class="st ${on?'on':mv?'mv':'off'}">${on?'פעיל':mv?'עבר ל'+esc(mv.name):'ירד מהשירות'}</span></td></tr>`;}).join('')}
+      return `<tr class="v ${on||mv?'':'off'}" tabindex="0" onclick="showV('${esc(v[0])}')"><td>${esc(r.o.name)}</td><td dir="ltr" style="text-align:right">${vl(v[0])}</td>${DATA.enriched?`<td>${gT(v)?`<span class="tg">${esc(gT(v).replace(/^אוטובוס /,''))}</span>`:'—'}</td><td>${gY(v)||'—'}</td><td>${esc(gM(v)||'—')}</td>`:''}<td>${r.dd!=null?fmt(r.dd):'—'}</td><td>${r.rt!=null?fmt(r.rt):'—'}</td><td>${gR(v)!=null?gR(v):'—'}</td><td>${fd(v[1])}</td><td>${fd(v[2])}</td><td><span class="st ${on?'on':mv?'mv':'off'}">${on?'פעיל':mv?'עבר ל'+esc(mv.name):offT(v)}</span></td></tr>`;}).join('')}
     </tbody></table></div>
     ${rows.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,rows.length-LIMIT))} מתוך ${fmt(rows.length-LIMIT)} שנותרו</button>`:''}`:'<div class="empty">אין רכבים בסינון הזה</div>'}
     <p class="note">רכב שייך לעיר אם נסע בקו שמתחיל או מסתיים בה. הנסיעות והימים כוללים גם ערים אחרות.${mon?' בחירת חודש: רכבים ששידרו באותו חודש, בכל מקום.':''}</p>
@@ -1017,7 +1019,7 @@ function movesHome(){
     body=`<div class="panel"><p class="ptitle">${fmt(new Set(rows.map(m=>m.plate)).size)} רכבים עברו מ${esc(mvFull(MVF))} ל${esc(mvFull(MVT))}${MVK?' · '+esc(MVK):''}</p>
       ${rows.length?`<div class="tblbox"><table><thead><tr><th>מספר רכב</th><th>סוג הרכב</th><th>שנתון</th><th>יצרן ודגם</th><th>נצפה לאחרונה ב${esc(mvLabel(MVF))}</th><th>נצפה לראשונה ב${esc(mvLabel(MVT))}</th><th>היום</th></tr></thead><tbody>
       ${shown.map(m=>{const c=cur(m.plate),on=c&&isActive(c[1]);
-        return `<tr class="v ${on?'':'off'}" tabindex="0" onclick="showV('${esc(m.plate)}')"><td dir="ltr" style="text-align:right">${vl(m.plate)}</td><td><span class="tg">${esc(mvType(m.v))}${m.v._bs&&m.v._bs!=='אוטובוס'&&!mvType(m.v).includes(m.v._bs)?' · '+esc(m.v._bs):''}</span></td><td>${gY(m.v)||'—'}</td><td>${esc(gM(m.v)||'—')}</td><td>${fd(m.left)}</td><td>${fd(m.arrived)}</td><td><span class="st ${on?'on':'off'}">${on?'פעיל · '+esc(c[0].name):'ירד מהשירות'}</span></td></tr>`;}).join('')}
+        return `<tr class="v ${on?'':'off'}" tabindex="0" onclick="showV('${esc(m.plate)}')"><td dir="ltr" style="text-align:right">${vl(m.plate)}</td><td><span class="tg">${esc(mvType(m.v))}${m.v._bs&&m.v._bs!=='אוטובוס'&&!mvType(m.v).includes(m.v._bs)?' · '+esc(m.v._bs):''}</span></td><td>${gY(m.v)||'—'}</td><td>${esc(gM(m.v)||'—')}</td><td>${fd(m.left)}</td><td>${fd(m.arrived)}</td><td><span class="st ${on?'on':'off'}">${on?'פעיל · '+esc(c[0].name):offT(m.v)}</span></td></tr>`;}).join('')}
       </tbody></table></div>${rows.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,rows.length-LIMIT))} מתוך ${fmt(rows.length-LIMIT)} שנותרו</button>`:''}
       <p class="note">התאריכים הם של השידורים: היום האחרון שהרכב נצפה במקור והיום הראשון שנצפה ביעד. חפיפה של כמה שבועות רגילה — בהחלפת חברה הרכב משדר זמן-מה תחת שתי החברות. לחיצה על רכב פותחת את כל פרטיו.</p>`:'<div class="empty">אין מעברים כאלה בסינון הנוכחי</div>'}</div>`;
   }else if(MVF){
@@ -1179,7 +1181,7 @@ function typeView(t){
   const ops=Object.entries(byOp).sort((a,b)=>b[1]-a[1]); const mx=ops.length?ops[0][1]:1;
   const multi=all.some(p=>new Set(realRecs(p[1],p[0]).map(r=>r[0].ref)).size>1);
   const n=all.length;
-  const headTxt=(n===1?(act?'רכב אחד, פעיל':'רכב אחד, ירד מהשירות'):act===n?`${fmt(n)} רכבים, כולם פעילים`:`${fmt(act)} פעילים מתוך ${fmt(n)} רכבים`)
+  const headTxt=(n===1?(act?'רכב אחד, פעיל':'רכב אחד, לא נצפה מעל חודש'):act===n?`${fmt(n)} רכבים, כולם פעילים`:`${fmt(act)} פעילים מתוך ${fmt(n)} רכבים`)
     +(ops.length>1?` · נסעו ב-${ops.length} חברות`:ops.length?` · ${esc(opName(+ops[0][0]))}`:'');
   // פילוח שנתונים (בקשת יצחק: הדגם לבדו לא מספיק — צריך לראות כל שנתון)
   const yrs={};
@@ -1206,7 +1208,7 @@ function typeView(t){
         ${MOT?`<div style="display:flex;gap:4px;background:var(--chipbg);border-radius:12px;padding:4px;margin-bottom:10px">${seg('b','לפי השידורים שלנו')}${seg('m','לפי משרד התחבורה')}</div>`:''}
         <div style="display:flex;gap:8px;flex-wrap:wrap">${motOn
           ?box(pc(bf),'בוטלו סופית',fmt(bf)+' רכבים · פירוק, אובדן גמור וכדומה')+box(fmt(rm),'הורדו מהכביש','משטרה או פקחי משרד התחבורה')
-          :(GPOK?box(pc(gp),'נפלו וחזרו',fmt(gp)+' רכבים · נעלמו חודש+ וחזרו'):'')+box(pc(ret),'ירדו מהשירות',fmt(ret)+' רכבים · לא שידרו מעל '+DATA.retire_days+' יום')}</div>
+          :(GPOK?box(pc(gp),'נפלו וחזרו',fmt(gp)+' רכבים · נעלמו חודש+ וחזרו'):'')+box(pc(ret),'לא נצפו מעל חודש',fmt(ret)+' רכבים · לא שידרו מעל '+DATA.retire_days+' יום')}</div>
         <p class="note">${motOn?'לפי מאגרי משרד התחבורה. דגם ישן יותר מפורק יותר, בלי קשר לאמינות.':'לפי שידורי האוטובוסים. רכב יכול להיעלם גם כשעמד ברזרבה. מעבר לחברה אחרת לא נחשב.'} <a href="${nh({m:'type',ts:'r'})}" onclick="if(nv(event)){TYPESEL=null;TSORT='r';render();}">להשוואה לכל הדגמים</a></p></div>`;})()}
   </div>
   <div class="panel"><p class="ptitle">כל הרכבים מהדגם הזה</p>
@@ -1221,7 +1223,7 @@ function typeView(t){
     <div class="filters">
       <button class="fchip ${STATF===null&&!CHKF?'on':''}" onclick="STATF=null;CHKF=null;LIMIT=200;render()">הכול</button>
       <button class="fchip ${STATF===1?'on':''}" onclick="STATF=1;LIMIT=200;render()">פעילים</button>
-      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=0;RGF=null;LIMIT=200;render()">ירדו מהשירות</button>${rgChips()}${chkChip(all.map(p=>p[1]))}
+      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=0;RGF=null;LIMIT=200;render()">לא נצפו מעל חודש</button>${rgChips()}${chkChip(all.map(p=>p[1]))}
       ${ARMOK?`<button class="fchip ${ARF?'on':''}" onclick="ARF=ARF?null:1;LIMIT=200;render()" title="מיגון נגד ירי או אבנים, לפי משרד התחבורה">ממוגנים</button>`:''}
       ${OFCOK?`<button class="fchip ${ELF===1?'on':''}" onclick="ELF=ELF===1?null:1;LIMIT=200;render()">חשמליים</button>
       <button class="fchip ${ELF===0?'on':''}" onclick="ELF=ELF===0?null:0;LIMIT=200;render()">לא חשמליים</button>`:''}
@@ -1280,7 +1282,7 @@ function table(vs,opsArr){
     ${OFF?`<td>${gR(v)!=null?gR(v):'—'}</td>`:''}
     ${KMOK?`<td>${v._kd!=null?fmt(v._kd):'—'}</td><td>${v._kt!=null?fmt(v._kt):'—'}</td>`:''}${OFCOK?`<td>${v._ok!=null?fmt(v._ok):'—'}</td>`:''}
     <td>${fd(v[1])}</td><td>${fd(v[2])}</td>
-    <td><span class="st ${on?'on':mv?'mv':'off'}">${on?'פעיל':mv?'עבר ל'+esc(mv.name):'ירד מהשירות'}</span></td></tr>${subs}`;}).join('')}
+    <td><span class="st ${on?'on':mv?'mv':'off'}">${on?'פעיל':mv?'עבר ל'+esc(mv.name):offT(v)}</span></td></tr>${subs}`;}).join('')}
   </tbody></table></div>
   ${vs.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,vs.length-LIMIT))} מתוך ${fmt(vs.length-LIMIT)} שנותרו</button>`:''}`;
 }
@@ -1292,7 +1294,7 @@ function opVehicles(o){
   if(KABF==='k') vs=vs.filter(isKab);
   if(KABF==='l') vs=vs.filter(v=>!isKab(v));
   if(RTF) vs=vs.filter(isBack);
-  // "ירדו מהשירות" — בלי רכבים שעברו לחברה אחרת ופעילים שם (בטבלה הם "עבר ל…")
+  // "לא נצפו מעל חודש" — בלי רכבים שעברו לחברה אחרת ופעילים שם (בטבלה הם "עבר ל…")
   if(STATF===1) vs=vs.filter(isActive);
   if(STATF===0) vs=vs.filter(isGone);
   if(RGF) vs=vs.filter(rgOk);
@@ -1354,7 +1356,7 @@ function opView(ref){
   const armInTypes=OFCOK&&ofCards?'':armCards;   // בלי המאגר הרשמי — המיגון נשאר בשורת הסוגים
   const headH=`<div class="ophead" style="background:${opBg(ref,i)}${isLight(color)?';color:#10172A':''}">
     <div><h2>${esc(o.name)}</h2><div class="sub2">${fmt(o.vehicles.length)} רכבים${avgAge?` · גיל ממוצע ${avgAge}`:''} · השידורים עד ${fd(lastSeen())} · עדכון ${fd(DATA.updated)}</div></div>
-    <div class="pills"><span>${fmt(act)} פעילים</span>${ret-kabR?`<span class="r">${fmt(ret-kabR)} ירדו מהשירות</span>`:''}${mvd?`<span class="tip" title="רכבים שנסעו בחברה ועכשיו פעילים בחברה אחרת" onclick="showTip('עברו לחברה אחרת','רכבים שנסעו בחברה ועכשיו נוסעים בחברה אחרת.')">${fmt(mvd)} עברו לחברה אחרת ⓘ</span>`:''}${ravg?`<span>${ravg} נסיעות ביום לרכב בממוצע</span>`:''}${kab?`<span class="tip" title="לא רשומים בצי של החברה, בדרך כלל רכבי הסעות" onclick="showTip('רכבי קבלן','רכבים שלא רשומים במאגר &quot;ציי רכב אוטובוסים&quot; של משרד התחבורה — בדרך כלל רכבי קבלני הסעות שמופעלים על קווי החברה.')">🚐 רכבי קבלן: ${fmt(kabA)} פעילים${kabR?` · ${fmt(kabR)} ירדו`:''} ⓘ</span>`:''}</div>
+    <div class="pills"><span>${fmt(act)} פעילים</span>${ret-kabR?`<span class="r">${fmt(ret-kabR)} לא נצפו מעל חודש</span>`:''}${mvd?`<span class="tip" title="רכבים שנסעו בחברה ועכשיו פעילים בחברה אחרת" onclick="showTip('עברו לחברה אחרת','רכבים שנסעו בחברה ועכשיו נוסעים בחברה אחרת.')">${fmt(mvd)} עברו לחברה אחרת ⓘ</span>`:''}${ravg?`<span>${ravg} נסיעות ביום לרכב בממוצע</span>`:''}${kab?`<span class="tip" title="לא רשומים בצי של החברה, בדרך כלל רכבי הסעות" onclick="showTip('רכבי קבלן','רכבים שלא רשומים במאגר &quot;ציי רכב אוטובוסים&quot; של משרד התחבורה — בדרך כלל רכבי קבלני הסעות שמופעלים על קווי החברה.')">🚐 רכבי קבלן: ${fmt(kabA)} פעילים${kabR?` · ${fmt(kabR)} ירדו`:''} ⓘ</span>`:''}</div>
   </div>`;
   const filtH=`  ${Object.keys(types).length?`<div class="panel chips"><p class="ptitle">לפי סוג רישוי</p>
     <div class="types">${Object.entries(types).sort((a,b)=>b[1]-a[1]).map(([t,c])=>
@@ -1367,7 +1369,7 @@ function opView(ref){
       </div>`:''}
       ${yk.map(y=>{const c=y>=y0-6?color:y>=y0-10?'#9AA8B8':'#C4CAD4';const act=yearsAct[y]||0;
         return `<div class="yrow yact"><span>${y}</span><div class="ybar"><b class="tot" style="width:${Math.max(4,years[y]/ymax*100)}%"><i style="width:${years[y]?Math.round(act/years[y]*100):0}%;background:${c}"></i></b></div><span class="c"><b style="color:var(--ok)">${fmt(act)} ${YEARF?`בשנת ${YEARF}`:'פעילים'}</b> · ${fmt(years[y])} סה"כ</span></div>`;}).join('')}
-      <p class="note">${YEARF?`רכב נספר לשנת ${YEARF} אם שידר נסיעות במהלכה (לפי חלון הפעילות שנמדד בדאטאבוס). הנתונים מכסים מ-${minSeen} ואילך — ורק את התקופה שכבר נסרקה.`:'"פעיל" = שידר במהלך החודש האחרון. רכב שלא שידר חודש ומעלה נחשב כמי שירד מהשירות.'}</p>
+      <p class="note">${YEARF?`רכב נספר לשנת ${YEARF} אם שידר נסיעות במהלכה (לפי חלון הפעילות שנמדד בדאטאבוס). הנתונים מכסים מ-${minSeen} ואילך — ורק את התקופה שכבר נסרקה.`:'"פעיל" = שידר במהלך החודש האחרון. רכב שלא שידר חודש ומעלה נחשב כמי שלא נצפה מעל חודש.'}</p>
     </div>`:'<div class="panel"><p class="ptitle">כמה רכבים מכל שנתון</p><div class="empty">שנות הייצור יתווספו בהעשרה הקרובה מהמאגר הממשלתי</div></div>'}`;
   const tblH=`  <div class="panel"><p class="ptitle">הרכבים${TYPEF?' · מסונן: '+esc(TYPEF):''}${ARF?' · '+(ARF==='y'?'ממוגני ירי':ARF==='s'?'ממוגני אבנים':'ממוגנים'):''}${BTF?' · '+esc(BTF):''}${BSF?' · '+esc(BSF):''}${ELF!==null?' · '+(ELF?'חשמליים':'לא חשמליים'):''}</p>
     <div class="filters">
@@ -1377,7 +1379,7 @@ function opView(ref){
         const none=STATF===null&&KABF===null&&!RTF&&!ARF&&!TYPEF&&!BTF&&!BSF&&ELF===null&&!CHKF;
         return `<button class="fchip ${none?'on':''}" onclick="STATF=null;KABF=null;RTF=null;ARF=null;TYPEF=null;BTF=null;BSF=null;ELF=null;CHKF=null;LIMIT=200;render()">הכול</button>`;})()}
       <button class="fchip ${STATF===1?'on':''}" onclick="STATF=STATF===1?null:1;LIMIT=200;render()">פעילים</button>
-      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=STATF===0?null:0;RGF=null;LIMIT=200;render()">ירדו מהשירות</button>${rgChips()}${chkChip(o.vehicles)}
+      <button class="fchip ${STATF===0?'on':''}" onclick="STATF=STATF===0?null:0;RGF=null;LIMIT=200;render()">לא נצפו מעל חודש</button>${rgChips()}${chkChip(o.vehicles)}
       ${enr&&kab?`<button class="fchip ${KABF==='l'?'on':''}" onclick="KABF=KABF==='l'?null:'l';LIMIT=200;render()">רכבי קו</button>
       <button class="fchip ${KABF==='k'?'on':''}" onclick="KABF=KABF==='k'?null:'k';LIMIT=200;render()">רכבי קבלן</button>`:''}
       ${backBtn()}
@@ -1575,7 +1577,7 @@ function buildArmor(){
   ARMOK=n>0;
 }
 // סטטוס רישום מהמאגר הממשלתי (שלמה 23.10): ניסוח ברור במקום המילה מהמאגר, וסיבת הירידה מהשירות.
-// [ניסוח בכרטיס, קיצור ליד "ירד מהשירות", f = לא יחזור / t = עשוי לחזור]
+// [ניסוח בכרטיס, קיצור ליד "לא נצפה מעל חודש", f = לא יחזור / t = עשוי לחזור]
 const BITUL={'לא מבוטל':['רשום ופעיל','',null],'פרוק':['בוטל: נשלח לפירוק','נשלח לפירוק','f'],
   'אובדן גמור':['בוטל: אובדן גמור','אובדן גמור','f'],'הפקדה':['מושבת זמנית (הרישיון הופקד)','מושבת זמנית','t'],
   'הפקדת סוחר':['מושבת זמנית אצל סוחר','מושבת זמנית','t'],'העברה לחול':['יוצא לחו"ל','יוצא לחו"ל',null],
@@ -1603,7 +1605,7 @@ function chkChip(vs){
   return `<button class="fchip ${CHKF?'on':''}" onclick="CHKF=CHKF?null:1;LIMIT=200;render()" title="לפי המאגר הממשלתי הורד מהכביש או בוטל בתאריך מסוים, ובשידורים נצפה נוסע אחרי התאריך הזה — ייתכן איחור במאגר או טעות בזיהוי">לבדיקה</button>`;
 }
 const rgOf=v=>v._bf?'f':v._bi&&BITUL[v._bi]?BITUL[v._bi][2]:null;
-// "ירדו מהשירות" מתפצל: לא יחזרו (פורקו / אובדן גמור) · עשויים לחזור (מושבתים זמנית)
+// "לא נצפו מעל חודש" מתפצל: לא יחזרו (פורקו / אובדן גמור) · עשויים לחזור (מושבתים זמנית)
 const rgOk=v=>!RGF||STATF!==0||rgOf(v)===RGF;
 function rgChips(){
   if(STATF!==0||!BIT||!Object.keys(BIT).length) return '';
@@ -1658,7 +1660,7 @@ async function showV(plate){
     ${km?`<div class="k">ק"מ שנמדדו בסך הכול (משוער)</div><div class="v2">כ-${fmt(km[1])} ק"מ</div>`:''}
     ${(()=>{const g=recs.indexOf(recs.find(r=>r[1]===v2))===0&&GPSV?GPSV[clean]:null;
       return g?`<div class="k">תדירות שידור מיקום</div><div class="v2">משדר מיקום בממוצע כל ${g[2]} שניות<div style="font-size:11px;color:var(--dim)">חציון ${g[3]} שנ׳ · ${fmt(g[4])} דיווחים ב-${g[5]} ימים · הדגימה פעם בדקה, כך ש-60 שנ׳ הוא המינימום הנמדד · <a href="../bus/#/gps">מדד האמינות</a></div></div>`:'';})()}
-    <div class="k">מצב</div><div class="v2">${on2?'✅ פעיל':recs.length>1&&on?'↩️ כבר לא משדר אצל המפעיל הזה':'🔴 ירד מהשירות'}</div></div>`;
+    <div class="k">מצב</div><div class="v2">${on2?'✅ פעיל':recs.length>1&&on?'↩️ כבר לא משדר אצל המפעיל הזה':'🔴 '+offT(v2)}</div></div>`;
   }
   if(anyKm) rows+=`<p class="note">הערכה גסה: אורך הקווים כפול מספר הנסיעות שנקלטו, רק בימים שנסרקו.</p>`;
   const kab=isKab(fv);
@@ -1717,7 +1719,7 @@ async function showV(plate){
   ovl.innerHTML=`<div class="modal"><div class="mhead"><span class="plate">${esc(plate)}</span>
     ${kab?`<span class="tg">רכב קבלן</span>`:gT(fv)?`<span class="tg">${esc(gT(fv))}</span>`:''}
     ${ar?`<span class="st mv" title="לפי מאגר ״ציי רכב אוטובוסים״ של משרד התחבורה${ARM.updated?` (${fd(ARM.updated)})`:''}">${arLbl(ar)}</span>`:''}
-    <span class="st ${on?'on':'off'}">${on?'פעיל':'ירד מהשירות'+(gov&&BITUL[gov.bitul_nm]&&BITUL[gov.bitul_nm][1]?' · '+BITUL[gov.bitul_nm][1]+(bdt?' ב-'+fd(bdt):''):sofi?' · בוטל סופית':'')}</span>${chk?'<span class="st chk">לבדיקה</span>':''}
+    <span class="st ${on?'on':'off'}">${on?'פעיל':offT(recs.reduce((a,r)=>r[1][2]>a[2]?r[1]:a,recs[0][1]))+(gov&&BITUL[gov.bitul_nm]&&BITUL[gov.bitul_nm][1]?' · '+BITUL[gov.bitul_nm][1]+(bdt?' ב-'+fd(bdt):''):sofi?' · בוטל סופית':'')}</span>${chk?'<span class="st chk">לבדיקה</span>':''}
     <button class="xlsbtn sharebtn" style="padding:7px 13px;font-size:12px" onclick="SHAREV('${plate.replace(/'/g,'')}')" title="מעתיק קישור שפותח את כרטיס הרכב הזה ישירות">שיתוף</button>
     <button class="x" aria-label="סגירה">✕</button></div>${chkBox}${phBlock(clean,recs[0][0].ref,gM(fv))}${head}${rows}</div>`;
   // כרטיס הרכב נכנס להיסטוריה, כדי שכפתור "אחורה" (בטלפון) יסגור אותו ולא יחזיר את הדף שמתחתיו למסך הבית
@@ -1762,7 +1764,7 @@ function chkWhy(v){
   return w.join(' · ');
 }
 function vRow(v,o){const on=isActive(v);const mv=on?null:movedTo(v);
-  return [chainTxt(v,o),v[0],gT(v)||'',gY(v)||'',gM(v)||'',gR(v)!=null?gR(v):'',v._kd!=null?v._kd:'',v._kt!=null?v._kt:'',v._ok!=null?v._ok:'',v[1],v[2],on?'פעיל':mv?'עבר ל'+mv.name:'ירד מהשירות',chkWhy(v)];}
+  return [chainTxt(v,o),v[0],gT(v)||'',gY(v)||'',gM(v)||'',gR(v)!=null?gR(v):'',v._kd!=null?v._kd:'',v._kt!=null?v._kt:'',v._ok!=null?v._ok:'',v[1],v[2],on?'פעיל':mv?'עבר ל'+mv.name:offT(v),chkWhy(v)];}
 async function XDL(){
   if(!DATA) return;
   // סיבות הבדיקה צריכות את "נתונים חשודים" — טוענים פעם אחת לפני ההורדה (אם חסר, העמודה רק בלי הן)
@@ -1789,7 +1791,7 @@ async function XDL(){
       // רשימת הרכבים של העיר, כמו בטבלה (כולל סינון החודש והמצב)
       D.push(['חברה','מספר רכב','סוג הרכב','שנתון','יצרן ודגם','ימי פעילות שנמדדו','נסיעות סה"כ','נסיעות ביום','נצפה לראשונה','נצפה לאחרונה','מצב','סיבת הבדיקה']);
       for(const r of cityVehRows(CITYSEL)){const v=r.v,on=isActive(v),mv=on?null:movedTo(v);
-        D.push([r.o.name,v[0],gT(v)||'',gY(v)||'',gM(v)||'',r.dd!=null?r.dd:'',r.rt!=null?r.rt:'',gR(v)!=null?gR(v):'',v[1],v[2],on?'פעיל':mv?'עבר ל'+mv.name:'ירד מהשירות',chkWhy(v)]);}
+        D.push([r.o.name,v[0],gT(v)||'',gY(v)||'',gM(v)||'',r.dd!=null?r.dd:'',r.rt!=null?r.rt:'',gR(v)!=null?gR(v):'',v[1],v[2],on?'פעיל':mv?'עבר ל'+mv.name:offT(v),chkWhy(v)]);}
     }else{
       D.push(['חברה','רכבים שפעלו בעיר']);
       (CITIES.cities[CITYSEL].ops||[]).forEach(([r,n])=>D.push([opName(r),n]));
