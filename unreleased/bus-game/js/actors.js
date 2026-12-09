@@ -220,15 +220,16 @@ function raiseLowQr(root) {
     if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } });
 }
 // מחיצה בין הדלת לנוסעים שיושבים מולה: קיר תחתון לבן ומעליו פרספקס (בדגם אין כלום מאחורי הדלת הקדמית, ובדלת האמצעית רק החלק התחתון)
-const DOOR_SCREENS = [[4.53, true], [0.67, true], [-0.62, true]];   // [z, גם קיר תחתון]
+// [z, קיר תחתון, תחתית הפרספקס] — בדלת הקדמית בלי קיר ועם רווח מתחת לפרספקס: הרגליים של מי שיושב בשורה הראשונה מגיעות עד z‏ 4.7
+const DOOR_SCREENS = [[4.53, false, 1.05], [0.67, true, 1.32], [-0.62, true, 1.32]];
 function doorScreens(root) {
   let wall = null, frame = null;
   root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m) return; if (m.name === 'M_Silver') wall = wall || m; if (m.name === 'M_Trim') frame = frame || m; });
   if (!wall) return;
   // פרספקס מעט כחלחל ומבריק, עם מסגרת — כדי שרואים שיש שם מחיצה
   const plexi = new THREE.MeshStandardMaterial({ name: 'M_DoorScreen', color: 0xcfe3ee, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0, depthWrite: false, side: THREE.DoubleSide });
-  const gp = [], gw = [], gf = [], x0 = -1.2, x1 = -0.56, w = x1 - x0, xc = (x0 + x1) / 2, y0 = 1.32, y1 = 2.02, f = 0.03;
-  for (const [z, low] of DOOR_SCREENS) {
+  const gp = [], gw = [], gf = [], x0 = -1.2, x1 = -0.56, w = x1 - x0, xc = (x0 + x1) / 2, y1 = 2.02, f = 0.03;
+  for (const [z, low, y0] of DOOR_SCREENS) {
     if (low) gw.push(new THREE.BoxGeometry(w, 0.65, 0.025).translate(xc, 0.67 + 0.325, z));
     gp.push(new THREE.BoxGeometry(w, y1 - y0, 0.01).translate(xc, (y0 + y1) / 2, z));
     gf.push(new THREE.BoxGeometry(w + f, f, f).translate(xc, y1, z), new THREE.BoxGeometry(f, y1 - y0, f).translate(x1, (y0 + y1) / 2, z), new THREE.BoxGeometry(w + f, f, f).translate(xc, y0, z));
