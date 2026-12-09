@@ -510,13 +510,14 @@ export class Sim {
     // רכב שישן ליד הבית של הנהג (crew.js): בסוף היום נוסע לשם, ולא לחניה במסוף
     if (b.veh && !b.ctl?.drv && this.crew && this.homeIn(L, b)) return;
     const P = this.layPath(L); if (!P) return;
-    if (P.lot && !b.ctl?.drv && this.toLot(L, b, P.lot)) return;
+    // ליד חניון: לא חונים ברחוב (שם יוצאים מהחניון). החניון מלא או באמצע תמרון — האוטובוס לא חונה (יוצא מהמשחק, כמו במסוף בלי מקום)
+    if (P.lot && !b.ctl?.drv) { this.toLot(L, b, P.lot); return; }
     const z = L.stops[L.stops.length - 1], bay = this.bays.get(z.id) || [];
     this.bays.set(z.id, bay);
-    const taken = o => o && o !== b && o.park && !o.park.leave && o.state === 'done' && this.lines.includes(o.line);
-    // מקום שאוטובוס אחר כבר חונה בו (או בדרך אליו) — גם של קו אחר שהמסוף שלו קרוב ומשתמש באותו רחוב
+    const taken = o => o && o !== b && o.park && (!o.park.leave || o.park.s < o.park.s1 + 14) && o.state === 'done' && this.lines.includes(o.line);
+    // מקום שאוטובוס אחר כבר חונה בו (או בדרך אליו, או עוד לא יצא ממנו) — גם של קו אחר שהמסוף שלו קרוב ומשתמש באותו רחוב
     const spotXY = (Q, x) => atExt(Q.poly, x - 5), near = (x) => { const c = spotXY(P, x);
-      for (const M of this.lines) for (const o of M.buses) if (o !== b && o.park && !o.park.lot && !o.park.leave && o.state === 'done') { const d = spotXY(o.park, o.park.s1); if (Math.hypot(d[0] - c[0], d[1] - c[1]) < 14) return true; }
+      for (const M of this.lines) for (const o of M.buses) if (o !== b && o.park && !o.park.lot && (!o.park.leave || o.park.s < o.park.s1 + 14) && o.state === 'done') { const d = spotXY(o.park, o.park.s1); if (Math.hypot(d[0] - c[0], d[1] - c[1]) < 14) return true; }
       return false; };
     let k = 0; while (k < P.spots.length && (taken(bay[k]) || near(P.spots[k]))) k++;
     const s1 = P.spots[k]; if (s1 == null) return;
@@ -626,7 +627,11 @@ export class Sim {
     }
     // אין מקום רחוק — מקום אחד קרוב יותר, מיד אחרי התחנה (רחוב קצר לפני כיכר)
     for (let x = s0 + PARK.ramp; !spots.length && x < s0 + PARK.first; x += 2) if (straight(x) && alone(x) && free(x)) { spots.push(x); sides.push(sideAt(x)); }
-    const lot = lane.length < 2 ? null : this.lotFor(L, lane), side0 = sides.slice(), cut = spots.map(() => false);
+    const lot = lane.length < 2 ? null : this.lotFor(L, lane);
+    // ליד חניון: לא חונים ברחוב בקטע שבו האוטובוס נוסע קדימה ואחורה בדרך לחניון (מהתחנה עד אחרי הצומת)
+    if (lot) { const { lp, sS, stalls } = lot.plan, hi = Math.max(...stalls.map(t => t.sJ)) + 16, on = x => lp.project(...atExt(poly, x));
+      for (let k = spots.length - 1; k >= 0; k--) if (on(spots[k] + 0.85) > sS - 14 && on(spots[k] - 11.15) < hi) { spots.splice(k, 1); sides.splice(k, 1); } }
+    const side0 = sides.slice(), cut = spots.map(() => false);
     if (lane.length < 2 || (!spots.length && !lot)) return (L._lay = null);
     // בלי חניון: ברחוב צר — מפרץ במדרכה, אם יש מקום (parkplan.js, bayAt); האוטובוס באמצע המפרץ, כולו מחוץ לנתיב
     const ob = !lot && this.city && this.obst();
@@ -661,11 +666,11 @@ export class Sim {
     for (const lot of this.lots) {
       if (Math.min(...lot.A.map(p => Math.hypot(p[0] - z.x, p[1] - z.y))) > 400) continue;
       if (!lot.plans.has(key)) {
-        const lp = new Polyline(dedupe([...head, ...lane.slice(1)])), plan = lotPlan(lot.A, lp, new Polyline(dedupe(head)).length, this.obst(), this.graph.walkNet());
+        const lp = new Polyline(dedupe([...head, ...lane.slice(1)])), plan = lotPlan(lot.A, lp, new Polyline(dedupe(head)).length, this.obst(), this.graph.walkNet(), this.city.roads);
         if (plan) for (const st of plan.stalls) { st.key = Math.round(st.c.x * 2) + ',' + Math.round(st.c.y * 2); st.off = offLane(st.Q, st.qJ, lp); }
         lot.plans.set(key, plan);
-        if (plan) { const g = this.graph, R = plan.row, ext = Math.hypot(R.hr, R.hf) + 1;
-          if (!(g.blocks || []).some(o => Math.hypot(o.x - R.x, o.y - R.y) < 1)) (g.blocks = g.blocks || []).push({ ...R, x0: R.x - ext, x1: R.x + ext, y0: R.y - ext, y1: R.y + ext });
+        if (plan) { const g = this.graph; g.blocks = g.blocks || [];
+          for (const R of plan.rows) { const ext = Math.hypot(R.hr, R.hf) + 1; if (!g.blocks.some(o => Math.hypot(o.x - R.x, o.y - R.y) < 1)) g.blocks.push({ ...R, x0: R.x - ext, x1: R.x + ext, y0: R.y - ext, y1: R.y + ext }); }
           this.onBay?.(); }
       }
       const plan = lot.plans.get(key); if (plan) return { lot, plan };
@@ -695,6 +700,13 @@ export class Sim {
     }
     return false;
   }
+  // אוטובוס (גם חונה ברחוב) על הדרך poly בין a ל-z?
+  pathTaken(b, poly, a, z) {
+    const os = [];
+    for (const M of this.lines) for (const o of M.buses) if (o !== b && o.state !== 'gone' && !(o.state === 'done' && !o.park)) { const q = this.poseOf(o); os.push({ x: q.x[1], y: q.y[1], ux: q.hx, uy: q.hy, a: 6, b: 1.28 }); }
+    for (let s = a; s <= z; s += 2) { const B = busBox(poly, s); if (os.some(o => boxHit(B, o, 0.3))) return true; }
+    return false;
+  }
   // בחניון: fwd — קדימה בנתיב עד שהאוטובוס כולו עבר את הצומת; rev — ברוורס עד המקום (נעצר אם יש אוטובוס מאחוריו);
   // in — חונה עד הנסיעה הבאה; out — קדימה החוצה לנתיב, ברחוב ונעלם בסופו (כמו בחניה ברחוב)
   parkingLot(b, h) {
@@ -715,11 +727,12 @@ export class Sim {
       if (P.s <= P.s1 + 0.02) { P.s = P.s1; P.ph = 'in'; b.v = 0; if (lot.busy === b) lot.busy = null; }
     } else if (P.ph === 'in') {
       b.v = 0;
-      if (this.time >= P.until && !(this.lotLive(lot, lot.busy) && lot.busy !== b) && !this.laneTaken(b, P.plan.lp, st.sJ - 35, st.sJ + 14)) {
+      if (this.time >= P.until && !(this.lotLive(lot, lot.busy) && lot.busy !== b) && !this.laneTaken(b, P.plan.lp, st.sJ - 90, st.sJ + 14) && !this.pathTaken(b, P.poly, P.s1 + 4, st.qJ + 25)) {
         P.ph = 'out'; P.leave = true; lot.busy = b; lot.taken.delete(st.key);
       }
     } else {
-      step(Math.min(P.s < st.qJ + 12 ? 4 : 9, Math.sqrt(2 * DECEL * Math.max(0, P.poly.length - P.s)) + 2, this.clearAhead(b)));
+      const free = P.s > st.qJ + 25 || !this.pathTaken(b, P.poly, P.s + 1, P.s + 10);        // בקשת היציאה: גם מה שבצד (תחנה) לפני החרטום
+      step(free ? Math.min(P.s < st.qJ + 12 ? 4 : 9, Math.sqrt(2 * DECEL * Math.max(0, P.poly.length - P.s)) + 2, this.clearAhead(b)) : 0);
       if (lot.busy === b && P.s - 11.15 > st.qJ + 1) lot.busy = null;
       if (P.s >= P.poly.length - 0.5) { if (lot.busy === b) lot.busy = null; b.park = null; b.state = 'gone'; return; }
     }

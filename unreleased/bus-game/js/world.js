@@ -206,7 +206,7 @@ export function bayMesh(bays, stalls = [], drive = []) {
   // קווים לבנים בין המקומות: בשני הצדדים של כל מקום, לאורכו
   for (const c of stalls) for (const sd of [-2.25, 2.25]) {
     const nx = -c.fy, ny = c.fx, p = (a, b) => [c.x + c.fx * a + nx * (sd + b), c.y + c.fy * a + ny * (sd + b)];
-    tri(mark.pos, p(-6.6, -0.06), p(6.6, -0.06), p(6.6, 0.06)); tri(mark.pos, p(-6.6, -0.06), p(6.6, 0.06), p(-6.6, 0.06));
+    tri(mark.pos, p(-6.3, -0.06), p(6.3, -0.06), p(6.3, 0.06)); tri(mark.pos, p(-6.3, -0.06), p(6.3, 0.06), p(-6.3, 0.06));
   }
   for (const d of drive) ribbon(asph[0].pos, d, 4.5);
   const m = flatMesh([cas, kerb, ...asph, mark]);

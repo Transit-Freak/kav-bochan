@@ -6,9 +6,9 @@ import { Polyline, dedupe } from './graph.js';
 // (לפי הדרך שהאוטובוס עושה בכניסה וביציאה — sim.js, parkSide). walk — המדרכה שנשארת מאחוריו
 export const BAY = { depth: 3, walk: 1.5, pre: 12.65, post: 2.35, tin: 9.35, tout: 7, tree: 1.2, stop: 9 };
 const LANE = 1.8;
-// חניון: מרווח בין מקומות (זה לצד זה), רדיוס סיבוב מינימלי של הדרך, ועד כמה רחוק מהמסוף (לאורך הנתיב) מחפשים כניסה
-// yard — כמה מחוץ לפוליגון מותר לעבור (בין הכביש לחניון: מדרכה ושטח פתוח, בלי בניינים ועצים)
-export const LOT = { pitch: 4.5, minR: 8, ahead: 250, back: 60, near: 30, max: 8, yard: 14 };
+// חניון: מרווח בין מקומות (לרוחב), רדיוס סיבוב מינימלי, עד כמה רחוק מהמסוף (לאורך הנתיב) מחפשים כניסה ועד כמה ממנו הכניסה,
+// זוויות המקומות למעבר, ו-over — כמה האוטובוס יכול לעבור את שפת המעבר בפנייה
+export const LOT = { pitch: 4.5, minR: 5, ahead: 250, back: 60, near: 22, max: 6, ang: [30, 45, 60], over: 1.6, out: 4 };
 
 export function inPoly(x, y, P) {
   let c = false;
@@ -101,85 +101,133 @@ export function boxHit(A, B, m = 0) {
 }
 const BUS_A = 6, BUS_B = 1.28;
 export const busBox = (poly, s) => ({ ...bodyAt(poly, s), a: BUS_A, b: BUS_B });
-
-// ---------- חניון: שורת מקומות זה לצד זה בתוך הפוליגון (כל המקום בפנים, בלי בניינים ועצים), ולכל מקום — הדרך מהנתיב.
-// האוטובוס נכנס ברוורס, כמו במסופים: מהתחנה האחרונה (sS על הנתיב lp) הוא נוסע לאחור לאורך הנתיב ופונה לתוך החניון עד המקום,
-// ויוצא קדימה. הדרך (Q) מכוונת כמו האוטובוס: מאחורי המקום, ישר החוצה, קשת חלקה אל הנתיב (בצומת sJ) — ומשם הנתיב עד סופו.
+// ---------- חניון: שורת מקומות באלכסון (30°–60°) לאורך אחד ממעברי הנסיעה של החניון (דרכי השירות הצרות שבתוכו), בתוך גוש החניה
+// שליד המעבר: כל המקום בתוך הפוליגון, לא על מעבר או דרך, בלי בניינים ועצים. האוטובוס נכנס ברוורס, כמו במסופים: מהתחנה האחרונה
+// (sS על הנתיב lp) לאחור לאורך הנתיב, לשביל הכניסה, לאורך המעברים ולתוך המקום — ויוצא קדימה באותה דרך.
+// הדרך (Q) מכוונת כמו האוטובוס ביציאה: מהמקום, במעברים, לנתיב (בצומת sJ) — ומשם הנתיב עד סופו.
 // אם הצומת לפני האוטובוס (לא כולו מאחוריו) — הוא נוסע קודם קדימה בנתיב עד שהוא עובר אותו (fwd)
-export function lotPlan(A, lp, sS, ob, W) {
+export function lotPlan(A, lp, sS, ob, W, roads) {
+  const N = aisleNet(A, roads); if (!N.segs.length) return null;
   // צומת אפשרי: הנתיב ישר מהצומת עד האוטובוס (לא נוסעים לאחור מסביב לפינה)
   const h0 = dirAt(lp, sS - 2), okJ = x => { for (let y = Math.min(x - 2, sS - 11); y <= Math.max(x + (x > sS - 11.5 ? 13 : 0), sS); y += 2) { const [ux, uy] = dirAt(lp, y); if (ux * h0[0] + uy * h0[1] < 0.97) return false; } return true; };
-  let xe = -1, de = Infinity;
-  for (let x = Math.max(2, sS - LOT.back); x <= Math.min(lp.length - 30, sS + LOT.ahead); x += 1) { if (!okJ(x)) continue; const p = lp.at(x, [0, 0]), d = polyDist(p[0], p[1], A); if (d < de) { de = d; xe = x; } }
-  if (xe < 0 || de > LOT.near) return null;
-  const E = lp.at(xe, [0, 0]);
-  // מקום חוקי: מלבן של 12.8×3.2 מ' בתוך החניון, בלי בניין ועץ
-  const fits = (cx, cy, fx, fy) => { for (const a of [-6.4, -3.2, 0, 3.2, 6.4]) for (const b of [-1.6, 0, 1.6]) { const x = cx + fx * a - fy * b, y = cy + fy * a + fx * b; if (!inPoly(x, y, A) || ob.bld(x, y) || ob.crown(x, y)) return false; } return true; };
-  const angs = [];
-  for (let i = 0, j = A.length - 1; i < A.length; j = i++) { const dx = A[i][0] - A[j][0], dy = A[i][1] - A[j][1]; if (Math.hypot(dx, dy) < 8) continue;
-    for (let k = 0; k < 4; k++) { const t = Math.atan2(dy, dx) + k * Math.PI / 2; if (!angs.some(u => Math.abs(Math.atan2(Math.sin(u - t), Math.cos(u - t))) < 0.08)) angs.push(t); } }
-  const rows = [];
-  for (const t of angs) {
-    const fx = Math.cos(t), fy = Math.sin(t), rx = -fy, ry = fx;
-    for (let u = -90; u <= 90; u += 1) {
-      const vs = [];
-      for (let v = -90; v <= 90; v += 0.5) { const cx = E[0] + fx * u + rx * v, cy = E[1] + fy * u + ry * v; if (fits(cx, cy, fx, fy)) vs.push(v); }
-      const pick = []; for (const v of vs) if (!pick.length || v - pick[pick.length - 1] >= LOT.pitch - 1e-6) pick.push(v);
-      if (pick.length >= 3) rows.push({ t, u, st: pick.map(v => ({ x: E[0] + fx * u + rx * v, y: E[1] + fy * u + ry * v, fx, fy })) });
+  // הכניסה: צומת של המעברים קרוב לנתיב, ושביל ישר אליו בלי בניין ועץ
+  const ents = [];
+  N.P.forEach((p, i) => { const x = lp.project(p[0], p[1]), q = lp.at(x, [0, 0]), d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d > LOT.near || x < sS - LOT.back || x > sS + LOT.ahead) return;
+    for (let k = 0; k <= 1; k += 0.05) { const a = p[0] + (q[0] - p[0]) * k, b = p[1] + (q[1] - p[1]) * k; if (ob.bld(a, b) || ob.crown(a, b)) return; }
+    ents.push({ i, x, d }); });
+  ents.sort((a, b) => a.d - b.d);
+  let best = null; const cand = lotRows(N, A, ob, W);
+  for (const e of ents.slice(0, 3)) {
+    const { dist, prev } = dijkstra(N, e.i);
+    for (const row of cand) {
+      if (best && row.length <= best.length) continue;
+      const boxes = row.map(c => ({ x: c.x, y: c.y, ux: c.fx, uy: c.fy, a: 6.2, b: 1.45 }));
+      const ok = [];
+      for (let i = 0; i < row.length && ok.length < LOT.max; i++) {
+        const p = stallPath(row[i], N, dist, prev, e, lp, sS, okJ, ob, W, boxes.filter((_, j) => j !== i));
+        if (p) ok.push(Object.assign(p, { c: row[i] }));
+      }
+      if (ok.length >= 3 && (!best || ok.length > best.length)) best = ok;
     }
-  }
-  const dE = r => Math.min(...r.st.map(s => Math.hypot(s.x - E[0], s.y - E[1])));
-  const score = r => Math.min(r.st.length, LOT.max) * 6 - dE(r);      // כל מקום שווה 6 מ' של דרך
-  rows.sort((a, b) => score(b) - score(a));
-  let best = null;
-  for (const r of rows.slice(0, 24)) {
-    const st = r.st.slice().sort((a, b) => Math.hypot(a.x - E[0], a.y - E[1]) - Math.hypot(b.x - E[0], b.y - E[1])).slice(0, LOT.max);
-    const boxes = st.map(s => ({ x: s.x, y: s.y, ux: s.fx, uy: s.fy, a: 6.2, b: 1.45 }));
-    const ok = st.map((s, i) => stallPath(s, lp, sS, xe, okJ, A, ob, W, boxes.filter((_, j) => j !== i))).map((p, i) => p && Object.assign(p, { c: st[i] })).filter(Boolean);
-    if (ok.length >= 3 && (!best || ok.length > best.length || (ok.length === best.length && sum(ok) < sum(best)))) best = ok;
-    if (best && best.length >= Math.min(LOT.max, r.st.length) && rows.indexOf(r) > 4) break;
+    if (best) break;
   }
   if (!best) return null;
-  // השורה כולה (עם הרווחים) — הולכי רגל עוקפים אותה מלפנים (graph.aroundBays); והדרך מחוץ לחניון — אספלט (world.js, bayMesh)
-  const f = [best[0].c.fx, best[0].c.fy], r = [-f[1], f[0]], vs = best.map(p => (p.c.x - best[0].c.x) * r[0] + (p.c.y - best[0].c.y) * r[1]), v0 = Math.min(...vs), v1 = Math.max(...vs);
-  const row = { x: best[0].c.x + r[0] * (v0 + v1) / 2, y: best[0].c.y + r[1] * (v0 + v1) / 2, fx: f[0], fy: f[1], hr: (v1 - v0) / 2 + LOT.pitch / 2, hf: 6.6 };
+  // כל מקום — הולכי רגל עוקפים אותו מלפנים (graph.aroundBays); והשביל מהכביש עד החניון — אספלט (world.js, bayMesh)
+  const rows = best.map(({ c }) => ({ x: c.x, y: c.y, fx: c.fx, fy: c.fy, hr: 1.6, hf: 6.4 }));
   const drive = [];
   for (const p of best) { let run = [];
     for (let s = p.s1; s <= p.qJ + 1; s += 1) { const q = p.Q.at(s, [0, 0]); if (polyDist(q[0], q[1], A) > 0.5 && !W.road(q[0], q[1], 0.3)) run.push(q); else { if (run.length > 1) drive.push(run); run = []; } }
     if (run.length > 1) drive.push(run); }
-  return { stalls: best.sort((a, b) => a.cost - b.cost), lp, sS, A, row, drive };
+  return { stalls: best.sort((a, b) => a.cost - b.cost), lp, sS, A, rows, drive };
 }
-const sum = l => l.reduce((a, p) => a + p.cost, 0);
-// הדרך למקום אחד: מנסים כמה צמתים על הנתיב וכמה צורות קשת; הקשת חלקה (רדיוס LOT.minR לפחות), והאוטובוס כולו לאורכה —
-// בחניון או על הכביש והמדרכה, לא על בניין, עץ או מקום חניה אחר. הנבחרת — עם הכי מעט נסיעה לאחור
-function stallPath(c, lp, sS, xe, okJ, A, ob, W, others) {
-  let best = null;
-  for (let sJ = Math.max(2, xe - 40); sJ <= Math.min(lp.length - 30, xe + 40); sJ += 2) {
-    if (!okJ(sJ)) continue;
-    const J = lp.at(sJ, [0, 0]), [tx, ty] = dirAt(lp, sJ);
-    for (const out of [3, 6, 10]) for (const k of [0.3, 0.42, 0.55, 0.7]) {
-      const B0 = [c.x + c.fx * (6 + out), c.y + c.fy * (6 + out)], D = Math.hypot(J[0] - B0[0], J[1] - B0[1]); if (D < 4) continue;
-      const P1 = [B0[0] + c.fx * D * k, B0[1] + c.fy * D * k], P2 = [J[0] - tx * D * k, J[1] - ty * D * k], n = Math.max(4, Math.ceil(D * 1.2)), curve = [];
-      for (let i = 1; i < n; i++) { const t = i / n, a = (1 - t) ** 3, b = 3 * (1 - t) ** 2 * t, e = 3 * (1 - t) * t * t, f = t ** 3; curve.push([a * B0[0] + b * P1[0] + e * P2[0] + f * J[0], a * B0[1] + b * P1[1] + e * P2[1] + f * J[1]]); }
-      const tail = [J]; for (let i = 0; i < lp.pts.length; i++) if (lp.cum[i] > sJ + 0.05) tail.push(lp.pts[i]);
-      const Q = new Polyline(dedupe([[c.x - c.fx * 7, c.y - c.fy * 7], B0, ...curve, ...tail])), qJ = Q.length - (lp.length - sJ), s1 = 12.15;
-      if (!smoothPath(Q, 6 + 7 + out - 2, qJ + 3)) continue;
-      const fwd = sJ > sS - 11.5, q0 = qJ + (fwd ? 12.5 : sS - sJ), cost = (q0 - s1) + (fwd ? 2 * (sJ + 12.5 - sS) : 0);
-      if (best && cost >= best.cost) continue;
-      if (!clearPath(Q, s1, qJ + 12, A, ob, W, others)) continue;
-      best = { Q, s1, qJ, sJ, fwd, cost };
+// המעברים: דרכים צרות (עד 5 מ') שעוברות בחניון ← צמתים (נקודות שמתאחדות עד 1 מ') וקטעים
+function aisleNet(A, roads) {
+  const P = [], segs = [], nb = [], id = p => { let i = P.findIndex(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1); if (i < 0) { i = P.length; P.push([p[0], p[1]]); nb.push([]); } return i; };
+  for (const r of roads) { if (r.cls === 'f' || r.w > 5 || !r.pts.some(p => polyDist(p[0], p[1], A) < 2)) continue;
+    for (let k = 0; k + 1 < r.pts.length; k++) { const a = id(r.pts[k]), b = id(r.pts[k + 1]); if (a === b) continue; segs.push({ a, b, h: r.w / 2 }); nb[a].push(b); nb[b].push(a); } }
+  return { P, segs, nb, A };
+}
+function dijkstra(N, s) {
+  const n = N.P.length, dist = Array(n).fill(Infinity), prev = Array(n).fill(-1), done = Array(n).fill(false); dist[s] = 0;
+  for (;;) { let u = -1; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i; if (u < 0) break; done[u] = true;
+    for (const v of N.nb[u]) { const d = dist[u] + Math.hypot(N.P[u][0] - N.P[v][0], N.P[u][1] - N.P[v][1]); if (d < dist[v]) { dist[v] = d; prev[v] = u; } } }
+  return { dist, prev };
+}
+// שורות מקומות לאורך כל קטע של מעבר, בכל צד ובכל זווית: f — כיוון החזית (החוצה, אל המעבר ובכיוון הנסיעה ביציאה), a — הנקודה במרכז המעבר
+// שעליה ציר האוטובוס. מקומות רצופים (במרווח LOT.pitch זה מזה, לרוחב) — שורה; רק שורות של 3 ומעלה
+function lotRows(N, A, ob, W) {
+  const fits = c => { for (let u = -6.2; u <= 6.21; u += 1.24) for (let v = -1.45; v <= 1.46; v += 0.725) { const x = c.x + c.fx * u - c.fy * v, y = c.y + c.fy * u + c.fx * v; if (!inPoly(x, y, A) || W.road(x, y, 0.3) || ob.bld(x, y) || ob.crown(x, y)) return false; } return true; };
+  const rows = [];
+  for (const sg of N.segs) {
+    const [ax, ay] = N.P[sg.a], [bx, by] = N.P[sg.b], L = Math.hypot(bx - ax, by - ay), tx = (bx - ax) / L, ty = (by - ay) / L;
+    for (const side of [1, -1]) for (const dir of [1, -1]) for (const deg of LOT.ang) {
+      const al = deg * Math.PI / 180, nx = -ty * side, ny = tx * side, fx = -nx * Math.sin(al) + tx * dir * Math.cos(al), fy = -ny * Math.sin(al) + ty * dir * Math.cos(al);
+      const Lf = ((12.4 * Math.sin(al) + 2.9 * Math.cos(al)) / 2 + sg.h + 0.4) / Math.sin(al), step = LOT.pitch / Math.sin(al);
+      let run = [];
+      const flush = () => { if (run.length >= 3) rows.push(run); run = []; };
+      for (let u = 0; u <= L; u += 0.5) {
+        const a = [ax + tx * u, ay + ty * u], c = { x: a[0] - fx * Lf, y: a[1] - fy * Lf, fx, fy, a, Lf, seg: sg, dir };
+        if (run.length && u - run[run.length - 1].u < step - 1e-6) continue;
+        if (!fits(c)) { if (run.length && u - run[run.length - 1].u > step + 0.6) flush(); continue; }
+        if (run.length && u - run[run.length - 1].u > step + 0.6) flush();
+        c.u = u; run.push(c);
+      }
+      flush();
     }
   }
+  // הכי הרבה מקומות קודם; שורה ארוכה — רק LOT.max הראשונים
+  return rows.map(r => r.slice(0, LOT.max)).sort((a, b) => b.length - a.length);
+}
+// הדרך למקום אחד: מהמקום ישר החוצה אל המעבר, לאורך המעברים (הקצר ביותר) עד הכניסה, בשביל אל הנתיב ובנתיב — ומחליקים (Chaikin).
+// הדרך חלקה (רדיוס LOT.minR לפחות), והאוטובוס כולו לאורכה על המעברים (עד LOT.over מ' מעבר לשפה), בשביל או במקום שלו —
+// לא על מקומות החניה של המכוניות, בניין, עץ או מקום אחר בשורה. הנבחרת — עם הכי מעט נסיעה לאחור
+function stallPath(c, N, dist, prev, e, lp, sS, okJ, ob, W, others) {
+  const end = c.dir > 0 ? c.seg.b : c.seg.a; if (dist[end] === Infinity) return null;
+  const chain = []; for (let v = end; v >= 0; v = prev[v]) chain.push(N.P[v]);
+  if (chain.length > 1) { const [p, q] = chain, k = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, back = (q[0] - p[0]) / k * c.fx + (q[1] - p[1]) / k * c.fy; if (back < -0.2) return null; }
+  const E = N.P[e.i], raw0 = [[c.x - c.fx * 7, c.y - c.fy * 7], c.a, ...chain];
+  let best = null;
+  for (const rm of [12, 9, 7]) for (const Lj of [8, 12, 16, 22]) {
+    const sJ = e.x + Lj + 6; if (sJ > lp.length - 30 || !okJ(sJ)) continue;
+    const K = lp.at(sJ - 6, [0, 0]), sp = fillet(dedupe([...raw0, K, lp.at(sJ, [0, 0])]), rm, 10.6), tail = [];
+    for (let i = 0; i < lp.pts.length; i++) if (lp.cum[i] > sJ + 0.05) tail.push(lp.pts[i]);
+    const Q = new Polyline(dedupe([...sp, ...tail])), qJ = Q.length - (lp.length - sJ), s1 = 12.15;
+    if (!smoothPath(Q, 9, qJ + 3)) continue;
+    const fwd = sJ > sS - 11.5, q0 = qJ + (fwd ? 12.5 : sS - sJ), cost = (q0 - s1) + (fwd ? 2 * (sJ + 12.5 - sS) : 0);
+    if (best && cost >= best.cost) continue;
+    if (!clearPath(Q, s1, qJ + 12, c, E, K, ob, W, others, N.A)) continue;
+    best = { Q, s1, qJ, sJ, fwd, cost };
+  }
   return best;
+}
+// פינות מעוגלות: בכל פינה קשת ברדיוס הגדול ביותר (עד rmax) שנכנס בקטעים משני צדיה; keep — מטרים ישרים בתחילת הקו (האוטובוס במקום)
+function fillet(P, rmax, keep) {
+  P = P.filter((p, i) => !i || Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1]) > 0.05);
+  const n = P.length, L = [], U = [], tn = Array(n).fill(0);
+  for (let i = 0; i + 1 < n; i++) { const dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dy); L.push(l); U.push([dx / l, dy / l]); }
+  for (let i = 1; i + 1 < n; i++) { const [a, b] = [U[i - 1], U[i]]; tn[i] = Math.tan(Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))) / 2); }
+  const out = [P[0]];
+  for (let i = 1; i + 1 < n; i++) {
+    if (tn[i] < 0.02) { out.push(P[i]); continue; }
+    const R = Math.min(rmax, (L[i - 1] - (i === 1 ? keep : 0)) / (tn[i - 1] + tn[i]), L[i] / (tn[i] + tn[i + 1])), T = R * tn[i], [a, b] = [U[i - 1], U[i]];
+    const p0 = [P[i][0] - a[0] * T, P[i][1] - a[1] * T], sg = Math.sign(a[0] * b[1] - a[1] * b[0]), cx = p0[0] - a[1] * sg * R, cy = p0[1] + a[0] * sg * R;
+    const th = 2 * Math.atan(tn[i]), m = Math.max(2, Math.ceil(R * th / 0.5)), a0 = Math.atan2(p0[1] - cy, p0[0] - cx);
+    for (let k = 0; k <= m; k++) { const t = a0 + sg * th * k / m; out.push([cx + Math.cos(t) * R, cy + Math.sin(t) * R]); }
+  }
+  out.push(P[n - 1]);
+  return out;
 }
 function smoothPath(Q, a, b) {
   for (let s = a; s + 2 <= b; s += 1) { const [x0, y0] = dirAt(Q, s), [x1, y1] = dirAt(Q, s + 2), da = Math.abs(Math.atan2(x0 * y1 - y0 * x1, x0 * x1 + y0 * y1)); if (da > 2 / LOT.minR) return false; }
   return true;
 }
-function clearPath(Q, s1, s2, A, ob, W, others) {
+function clearPath(Q, s1, s2, c, E, K, ob, W, others, A) {
+  const own = (x, y) => { const dx = x - c.x, dy = y - c.y; return Math.abs(dx * c.fx + dy * c.fy) < 7.5 && Math.abs(-dx * c.fy + dy * c.fx) < 3; };
+  const L = Math.hypot(K[0] - E[0], K[1] - E[1]) || 1, path = (x, y) => { const k = Math.max(0, Math.min(1, ((x - E[0]) * (K[0] - E[0]) + (y - E[1]) * (K[1] - E[1])) / L / L)); return Math.hypot(E[0] + (K[0] - E[0]) * k - x, E[1] + (K[1] - E[1]) * k - y) < 3.5; };
   for (let s = s1; s <= s2; s += 1) {
     const B = busBox(Q, s), nx = -B.uy, ny = B.ux;
-    for (let a = -6; a <= 6; a += 1.5) for (const b of [-1.28, 0, 1.28]) { const x = B.x + B.ux * a + nx * b, y = B.y + B.uy * a + ny * b; if (ob.bld(x, y) || ob.crown(x, y) || !(W.road(x, y, 3) || polyDist(x, y, A) < LOT.yard)) return false; }
+    for (let a = -6; a <= 6; a += 1.5) for (const b of [-1.28, 0, 1.28]) { const x = B.x + B.ux * a + nx * b, y = B.y + B.uy * a + ny * b; if (ob.bld(x, y) || ob.crown(x, y) || !(W.road(x, y, LOT.over) || own(x, y) || path(x, y) || (!inPoly(x, y, A) && polyDist(x, y, A) < LOT.out))) return false; }
     if (others.some(o => boxHit(B, o, 0.15))) return false;
   }
   return true;

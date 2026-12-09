@@ -196,7 +196,7 @@ export class RoadGraph {
   }
   // מפרצי חניה שנחתכו במדרכה (sim.js, layPath — bayShapes): הולך רגל עוקף אותם על המדרכה שנשארת מאחוריהם.
   // נקודה שנופלת במפרץ (ועוד 0.5 מ') זזה החוצה אל השפה + העומק + 0.75 (באמצע המפרץ — 3.75 מ' מהשפה), וליד מפרץ מוסיפים נקודות כל מטר
-  // גם שורת מקומות בחניון (blocks — sim.js, lotFor): נקודה בתוך השורה זזה אל מול השורה (0.6 מ' לפני החזית)
+  // גם מקומות החניה בחניון (blocks — sim.js, lotFor): נקודה בתוך מקום זזה אל הצד הקרוב שלו (0.6 מ' מחוץ לו)
   aroundBays(pts) {
     const B = [...this.bays || [], ...this.blocks || []]; if (!B.length || !pts?.length) return pts;
     const near = (x, y) => B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1), out = [];
@@ -206,12 +206,21 @@ export class RoadGraph {
         if (n > 1 && (near(...q) || near(...p) || near((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))) for (let k = 1; k < n; k++) out.push(this.offBay([q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n])); }
       out.push(this.offBay(p.slice()));
     }
-    return out;
+    // קטע שחותך פינה של מקום חניה — נקודת אמצע מוזזת (עד שלוש פעמים)
+    const inBlk = (x, y) => (this.blocks || []).some(k => { const dx = x - k.x, dy = y - k.y; return Math.abs(dx * k.fx + dy * k.fy) < k.hf + 0.2 && Math.abs(dy * k.fx - dx * k.fy) < k.hr + 0.2; });
+    let res = out;
+    for (let r = 0; r < 3 && this.blocks?.length; r++) { const o = [res[0]];
+      for (let i = 1; i < res.length; i++) { const a = res[i - 1], b = res[i], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if ([0.25, 0.5, 0.75].some(t => inBlk(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))) o.push(this.offBay(m)); o.push(b); }
+      res = o; }
+    return res;
   }
   offBay(p) {
-    for (const k of this.blocks || []) {
+    for (let n = 0; n < 2; n++) for (const k of this.blocks || []) {
       const dx = p[0] - k.x, dy = p[1] - k.y, df = dx * k.fx + dy * k.fy, dr = dx * -k.fy + dy * k.fx;
-      if (Math.abs(dr) < k.hr + 0.3 && Math.abs(df) < k.hf + 0.3) { const m = k.hf + 0.6 - df; p[0] += k.fx * m; p[1] += k.fy * m; }
+      if (Math.abs(dr) < k.hr + 0.3 && Math.abs(df) < k.hf + 0.3) {
+        const mf = (df < 0 ? -1 : 1) * (k.hf + 0.6) - df, mr = (dr < 0 ? -1 : 1) * (k.hr + 0.6) - dr;
+        if (Math.abs(mf) < Math.abs(mr)) { p[0] += k.fx * mf; p[1] += k.fy * mf; } else { p[0] -= k.fy * mr; p[1] += k.fx * mr; } }
     }
     for (const b of this.bays || []) {
       if (p[0] < b.x0 || p[0] > b.x1 || p[1] < b.y0 || p[1] > b.y1) continue;
