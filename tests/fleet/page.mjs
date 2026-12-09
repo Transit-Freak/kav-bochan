@@ -19,7 +19,7 @@ const { chromium } = require('playwright');
 
 // מה שצפוי לפי הנתונים הקבועים (ראו make_fixtures.py). מחליפים נתונים — מעדכנים גם כאן
 const OP = { ref: 35, name: 'בית שמש אקספרס', total: 52, active: 22, moved: 28 };
-const KAB = { retired: '59', active: '39' };          // "ירדו מהשירות (צי סדיר)" ו"רכבי קבלן פעילים" במסך הראשי
+const KAB = { retired: '59', active: '39' };          // "לא נצפו מעל חודש (צי סדיר)" ו"רכבי קבלן פעילים" במסך הראשי
 const TOP_OP = ['נתיב אקספרס', '27'];                 // הכרטיס הראשון במסך הראשי: החברה עם הכי הרבה אוטובוסים פעילים
 // דגם של רכבי קו: שלושה רכבים שלו דווחו בכמה נסיעות בקוד של חברה אחרת ("נסיעות בודדות")
 const M1 = {
@@ -101,7 +101,7 @@ async function main() {
   // ── 1. המסך הראשי ──
   await open();
   await expect('המסך הראשי: המספרים למעלה', () => [...document.querySelectorAll('#view .kpis .kpi')].map((k) => [k.querySelector('b').textContent, k.querySelector('span').textContent]),
-    null, [[fmt(X.plates), 'רכבים במעקב'], [fmt(X.active), 'פעילים'], [KAB.retired, 'ירדו מהשירות (צי סדיר)'], [String(X.ops), 'מפעילים'], [KAB.active, 'רכבי קבלן פעילים']]);
+    null, [[fmt(X.plates), 'רכבים במעקב'], [fmt(X.active), 'פעילים'], [KAB.retired, 'לא נצפו מעל חודש (צי סדיר)'], [String(X.ops), 'מפעילים'], [KAB.active, 'רכבי קבלן פעילים']]);
   await expect('המסך הראשי: "השידורים עד"', (u) => ((document.querySelector('#view .upd') || {}).textContent || '').startsWith('השידורים עד ' + u + ' · עדכון '), X.updated);
   await expect('המסך הראשי: כרטיס לכל חברה', () => document.querySelectorAll('#view .cards a.card.op').length, null, X.ops);
   await expect('המסך הראשי: הכרטיס הראשון', () => { const c = document.querySelector('#view .cards a.card.op'); return c && [c.querySelector('h2').textContent, c.querySelector('.n').textContent]; }, null, TOP_OP);
