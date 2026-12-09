@@ -186,6 +186,24 @@ function busFloor(root, stripes = []) {
     gy.push(new THREE.BoxGeometry(0.018, 0.0065, L).translate(x - s * 0.009, top + 0.003, zc)); }
   const a = new THREE.Mesh(mergeGeometries(ga), al), y = new THREE.Mesh(mergeGeometries(gy), ye); a.name = 'FloorNosing'; y.name = 'FloorStripe'; root.add(a, y);
 }
+// כפתורי "עצור" בעמוד שיש עליו מכשיר תיקוף (M_Val*) — בדגם הם בתוך המכשיר. מורידים אותם מתחת למכשיר
+function stopBelowValidators(root) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), q = new THREE.Vector3(), vals = [], btns = [];
+  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m) return;
+    if (/^M_Val/.test(m.name)) vals.push(o); else if (m.name === 'M_StopBtn' || m.name === 'M_StopFace') btns.push(o); });
+  const boxes = [];
+  for (const o of vals) { const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(M);
+      let b = boxes.find(b => Math.abs(b.z0 - q.z) < 0.4 && Math.abs(b.x0 - q.x) < 0.4);
+      if (!b) boxes.push(b = { x0: q.x, z0: q.z, box: new THREE.Box3() }); b.box.expandByPoint(q); } }
+  if (!boxes.length) return;
+  for (const b of boxes) b.box.expandByScalar(0.04);
+  for (const o of btns) { const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(); let moved = false;
+    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(M); const b = boxes.find(b => b.box.containsPoint(q)); if (!b) continue;
+      q.y -= (b.box.max.y - b.box.min.y) + 0.06; q.applyMatrix4(Mi); P.setXYZ(i, q.x, q.y, q.z); moved = true; }
+    if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } }
+}
 const FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, 1.2, 2.7], [-AISLE_HALF, -5.3, -1.35], [AISLE_HALF, -5.3, -1.35]];
 const COACH_FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, -5.3, 4.2], [-AISLE_HALF, -5.3, -1.35]];   // בין-עירוני (coach.js)
 
@@ -305,6 +323,7 @@ export class BusLayer {
       // רצועות האחיזה (js/straps.js) — בדגם הרגיל ובחשמלי (אותו פנים). במיניבוס הגג נמוך יותר ובמפרקי יש קטע אחורי: בלי רצועות
       if (kind === 'std' || kind === 'elec') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
       if (kind === 'std') cutDoorPanels(asset.scene);       // בדגמים החדשים החיפוי כבר חתוך בפתחי הדלתות
+      try { stopBelowValidators(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
       // השלטים האלקטרוניים בפנים העירוני (citysigns.js): מסכי מידע בקיר מעל החלונות ופס לד מקדימה, במקום המסך התלוי
       if (kind === 'std' || kind === 'elec') try { addCitySigns(asset.scene); } catch (e) { console.warn('city signs failed', e); }
