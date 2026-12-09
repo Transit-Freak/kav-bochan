@@ -97,8 +97,9 @@ function buildCab(M) {
   add(M.trim, rod(new THREE.Vector3(0.22, 1.63, 5.07), new THREE.Vector3(0.2, 1.36, 5.3), 0.018, 10));
   add(M.trim, at(rbox(0.09, 0.02, 0.09, 0.008, 1), 0.2, 1.37, 5.3));
   // מתחת לשמשה בצד הדלת: לוח צר בלבד, כדי שהכניסה מהדלת הקדמית תישאר פנויה
-  add(M.dash, at(rbox(1.16, 0.34, 0.32, 0.04), -0.56, FL + 0.43, 5.79));
-  add(M.trim, at(rbox(1.18, 0.05, 0.34, 0.02), -0.56, FL + 0.62, 5.79));
+  // (מתחיל אחרי העמוד שליד הדלת, ב-z‏ 5.65 — אחרת העמוד עובר דרכו)
+  add(M.dash, at(rbox(1.16, 0.34, 0.24, 0.04), -0.56, FL + 0.43, 5.83));
+  add(M.trim, at(rbox(1.18, 0.05, 0.26, 0.02), -0.56, FL + 0.62, 5.83));
   // ההגה: טבעת, טבור ושלושה חישורים, עמוד הגה עד הלוח
   const ring = new THREE.TorusGeometry(WHEEL.r, WHEEL.tube, 10, 40);
   ring.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), WHEEL.n));

@@ -222,15 +222,19 @@ function raiseLowQr(root) {
 // מחיצה בין הדלת לנוסעים שיושבים מולה: קיר תחתון לבן ומעליו פרספקס (בדגם אין כלום מאחורי הדלת הקדמית, ובדלת האמצעית רק החלק התחתון)
 const DOOR_SCREENS = [[4.53, true], [0.67, false], [-0.62, false]];   // [z, גם קיר תחתון]
 function doorScreens(root) {
-  let plexi = null, wall = null;
-  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m) return; if (m.name === 'M_Plexi') plexi = plexi || m; if (m.name === 'M_Silver') wall = wall || m; });
-  if (!plexi || !wall) return;
-  const gp = [], gw = [], x0 = -1.2, x1 = -0.56, w = x1 - x0, xc = (x0 + x1) / 2;
+  let wall = null, frame = null;
+  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m) return; if (m.name === 'M_Silver') wall = wall || m; if (m.name === 'M_Trim') frame = frame || m; });
+  if (!wall) return;
+  // פרספקס מעט כחלחל ומבריק, עם מסגרת — כדי שרואים שיש שם מחיצה
+  const plexi = new THREE.MeshStandardMaterial({ name: 'M_DoorScreen', color: 0xcfe3ee, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0, depthWrite: false, side: THREE.DoubleSide });
+  const gp = [], gw = [], gf = [], x0 = -1.2, x1 = -0.56, w = x1 - x0, xc = (x0 + x1) / 2, y0 = 1.32, y1 = 2.02, f = 0.03;
   for (const [z, low] of DOOR_SCREENS) {
     if (low) gw.push(new THREE.BoxGeometry(w, 0.65, 0.025).translate(xc, 0.67 + 0.325, z));
-    gp.push(new THREE.BoxGeometry(w, 0.7, 0.012).translate(xc, 1.32 + 0.35, z));
+    gp.push(new THREE.BoxGeometry(w, y1 - y0, 0.01).translate(xc, (y0 + y1) / 2, z));
+    gf.push(new THREE.BoxGeometry(w + f, f, f).translate(xc, y1, z), new THREE.BoxGeometry(f, y1 - y0, f).translate(x1, (y0 + y1) / 2, z), new THREE.BoxGeometry(w + f, f, f).translate(xc, y0, z));
   }
-  const p = new THREE.Mesh(mergeGeometries(gp), plexi); p.name = 'DoorScreenPlexi'; root.add(p);
+  const p = new THREE.Mesh(mergeGeometries(gp), plexi); p.name = 'DoorScreenPlexi'; p.renderOrder = 2; root.add(p);
+  const fr = new THREE.Mesh(mergeGeometries(gf), frame || wall); fr.name = 'DoorScreenFrame'; root.add(fr);
   if (gw.length) { const q = new THREE.Mesh(mergeGeometries(gw), wall); q.name = 'DoorScreenWall'; root.add(q); }
 }
 const FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, 1.2, 2.7], [-AISLE_HALF, -5.3, -1.35], [AISLE_HALF, -5.3, -1.35]];
