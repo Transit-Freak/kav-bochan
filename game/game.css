@@ -545,6 +545,10 @@ table.isum tr.tot td{font-size:17px;border-top:2px solid var(--line2)}
 .paxcard button{pointer-events:auto;align-self:flex-start;margin-top:3px;padding:4px 9px;font-size:12px;border-radius:9px}
 .paxcard[hidden]{display:none}
 .paxcard b{font-size:14px}
+/* כרטיס אוטובוס (crew.js): רחב יותר, ובטלפון של 360 — עד שוליים של 8 פיקסלים */
+.paxcard.buscard{width:min(290px,calc(100vw - 16px));box-sizing:border-box;border-color:#2563eb}
+.paxcard .bnext{display:flex;flex-wrap:wrap;gap:3px 6px;align-items:center}
+.paxcard .bt{white-space:nowrap;font-variant-numeric:tabular-nums}
 /* התחל מחדש (מחיקת הכל) ואישור כללי */
 .link-del{display:block;margin:12px auto 0;background:none;border:0;color:#b91c1c;font-size:13px;text-decoration:underline;padding:6px}
 #wipeAsk .chk{display:flex;gap:8px;align-items:center;font-weight:700;margin-top:6px}

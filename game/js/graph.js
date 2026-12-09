@@ -84,7 +84,7 @@ export class RoadGraph {
       if (r.cls === 'f') continue;
       const h = r.w / 2, mid = h + (r.kind === 3 ? 1.27 : r.kind === 0 && r.w < 6 ? 0.58 : 1.07);
       for (let i = 0; i + 1 < r.pts.length; i++) {
-        const [x0, y0] = r.pts[i], [x1, y1] = r.pts[i + 1], q = [x0, y0, x1, y1, h, mid];
+        const [x0, y0] = r.pts[i], [x1, y1] = r.pts[i + 1], q = [x0, y0, x1, y1, h, mid, r.kind];
         for (let gx = Math.floor((Math.min(x0, x1) - h) / C); gx <= Math.floor((Math.max(x0, x1) + h) / C); gx++)
           for (let gy = Math.floor((Math.min(y0, y1) - h) / C); gy <= Math.floor((Math.max(y0, y1) + h) / C); gy++) { const k = gx * 65536 + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
       }
@@ -114,7 +114,9 @@ export class RoadGraph {
     });
     // חצי הרוחב של הרחוב שעובר בנקודה בכיוון (ux, uy) — 0 אם אין
     const half = (x, y, ux, uy) => { let v = 0; near(x, y, (q, d, tx, ty) => { if (d < q[4] && Math.abs(tx * ux + ty * uy) > 0.8) { v = Math.max(v, q[4]); } return false; }); return v; };
-    return (this.wn = { nb, side, road, signed, half });
+    // סוג הרחוב (rinfo: 0 שירות, 1 מקומי, 2 עורק, 3 ראשי) — לצבע האספלט של מפרץ חניה
+    const kind = (x, y, ux, uy) => { let v = 1, w = 0; near(x, y, (q, d, tx, ty) => { if (d < q[4] && Math.abs(tx * ux + ty * uy) > 0.8 && q[4] > w) { w = q[4]; v = q[6]; } return false; }); return v; };
+    return (this.wn = { nb, side, road, signed, half, kind });
   }
   // הקשת הקרובה לנקודה (בשני הכיוונים): { e, t, s } — s: ‎1 הנקודה מימין לכיוון הקשת, ‎-1 משמאל
   nearEdge(x, y) {
@@ -170,9 +172,9 @@ export class RoadGraph {
     if (n === 2 && s0 !== s1) {          // אותו קטע, צדדים שונים: חוצים מיד בהתחלה
       const [p, q] = center, l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, tx = (q[0] - p[0]) / l, ty = (q[1] - p[1]) / l, k = Math.min(l / 2, 2);
       const o = (x, y, d) => [x + ty * d, y - tx * d], m = [p[0] + tx * k, p[1] + ty * k];
-      return [o(...p, ds[0] * s0), o(...m, ds[0] * s0), o(...m, ds[0] * s1), o(...q, ds[0] * s1)];
+      return this.aroundBays([o(...p, ds[0] * s0), o(...m, ds[0] * s0), o(...m, ds[0] * s1), o(...q, ds[0] * s1)]);
     }
-    return offsetSegs(center, sg);
+    return this.aroundBays(offsetSegs(center, sg));
   }
   // הליכה מהתחנה לאורך הרחוב שלה (dir: 1 — בכיוון הקשת, ‎-1 — נגדו), על המדרכה של התחנה, מ-d0 עד d1 מטרים.
   // בצומת — ממשיכים ישר ככל האפשר (וחוצים את הרחוב הצדדי). הסוף לא על האספלט (ממשיכים עוד קצת אם צריך)
@@ -190,7 +192,44 @@ export class RoadGraph {
     const line = offsetSegs(center, W.signed(center, ds));
     let e = d1, out = cut(line, d0, e);
     while (out.length && e < d1 + 30 && W.road(...out[out.length - 1], 0)) { e += 2; out = cut(line, d0, e); }
-    return out;
+    return this.aroundBays(out);
+  }
+  // מפרצי חניה שנחתכו במדרכה (sim.js, layPath — bayShapes): הולך רגל עוקף אותם על המדרכה שנשארת מאחוריהם.
+  // נקודה שנופלת במפרץ (ועוד 0.5 מ') זזה החוצה אל השפה + העומק + 0.75 (באמצע המפרץ — 3.75 מ' מהשפה), וליד מפרץ מוסיפים נקודות כל מטר
+  // גם מקומות החניה בחניון (blocks — sim.js, lotFor): נקודה בתוך מקום זזה אל הצד הקרוב שלו (0.6 מ' מחוץ לו)
+  aroundBays(pts) {
+    const B = [...this.bays || [], ...this.blocks || []]; if (!B.length || !pts?.length) return pts;
+    const near = (x, y) => B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1), out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[i - 1];
+      if (q) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]), n = Math.floor(l);
+        if (n > 1 && (near(...q) || near(...p) || near((p[0] + q[0]) / 2, (p[1] + q[1]) / 2))) for (let k = 1; k < n; k++) out.push(this.offBay([q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n])); }
+      out.push(this.offBay(p.slice()));
+    }
+    // קטע שחותך פינה של מקום חניה — נקודת אמצע מוזזת (עד שלוש פעמים)
+    const inBlk = (x, y) => (this.blocks || []).some(k => { const dx = x - k.x, dy = y - k.y; return Math.abs(dx * k.fx + dy * k.fy) < k.hf + 0.2 && Math.abs(dy * k.fx - dx * k.fy) < k.hr + 0.2; });
+    let res = out;
+    for (let r = 0; r < 3 && this.blocks?.length; r++) { const o = [res[0]];
+      for (let i = 1; i < res.length; i++) { const a = res[i - 1], b = res[i], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if ([0.25, 0.5, 0.75].some(t => inBlk(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))) o.push(this.offBay(m)); o.push(b); }
+      res = o; }
+    return res;
+  }
+  offBay(p) {
+    for (let n = 0; n < 2; n++) for (const k of this.blocks || []) {
+      const dx = p[0] - k.x, dy = p[1] - k.y, df = dx * k.fx + dy * k.fy, dr = dx * -k.fy + dy * k.fx;
+      if (Math.abs(dr) < k.hr + 0.3 && Math.abs(df) < k.hf + 0.3) {
+        const mf = (df < 0 ? -1 : 1) * (k.hf + 0.6) - df, mr = (dr < 0 ? -1 : 1) * (k.hr + 0.6) - dr;
+        if (Math.abs(mf) < Math.abs(mr)) { p[0] += k.fx * mf; p[1] += k.fy * mf; } else { p[0] -= k.fy * mr; p[1] += k.fx * mr; } }
+    }
+    for (const b of this.bays || []) {
+      if (p[0] < b.x0 || p[0] > b.x1 || p[1] < b.y0 || p[1] > b.y1) continue;
+      let j = 0, bd = Infinity; for (let k = 0; k < b.pts.length; k++) { const d = (b.pts[k][0] - p[0]) ** 2 + (b.pts[k][1] - p[1]) ** 2; if (d < bd) { bd = d; j = k; } }
+      const [x, y, nx, ny, d] = b.pts[j], o = (p[0] - x) * nx + (p[1] - y) * ny, al = (p[0] - x) * -ny + (p[1] - y) * nx;
+      if ((j === 0 || j === b.pts.length - 1) && Math.abs(al) > 0.5) continue;
+      if (o > -0.5 && o < d + 0.5) { const k = d + 0.75 - o; p[0] += nx * k; p[1] += ny * k; }
+    }
+    return p;
   }
 }
 

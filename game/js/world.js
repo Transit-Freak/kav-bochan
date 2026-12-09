@@ -161,6 +161,13 @@ function groundMesh(city) {
   for (const r of drive) ribbon(asph[Math.min(3, r.kind)].pos, r.pts, r.w);
   for (const r of drive) if (r.kind === 3 || r.w >= 9) dashes(mark.pos, r.pts, 0.15);
 
+  const m = flatMesh(layers);
+  m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; m.frustumCulled = false;
+  return m;
+}
+// שכבות שטוחות ← רשת אחת (צבע לכל קודקוד), בחומר המשותף של הקרקע
+let groundMat = null;
+function flatMesh(layers) {
   let n = 0; for (const L of layers) n += L.pos.length;
   const pos = new Float32Array(n), col = new Float32Array(n), uv = new Float32Array(n / 3 * 2);
   let o = 0;
@@ -176,8 +183,34 @@ function groundMesh(city) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   const nor = new Float32Array(n); for (let i = 1; i < n; i += 3) nor[i] = 1;
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTexture(3, 226, 255, 0.35), depthWrite: false }));
-  m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; m.frustumCulled = false;
+  groundMat = groundMat || new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTexture(3, 226, 255, 0.35), depthWrite: false });
+  return new THREE.Mesh(g, groundMat);
+}
+
+// ---------- מפרצי חניה במסופים (sim.js, layPath — parkplan.js, bayShapes), והחניון המאושר (parkplan.js, lotPlan).
+// נבנים רק אחרי שהקווים נטענו, ולכן ברשת נפרדת שמצוירת מיד אחרי הקרקע (renderOrder ‎-9), באותה שיטה.
+// מפרץ: מדרכה (casing) עד 1.5 מ' מאחוריו, אבן שפה לאורך הקצה החדש, ואספלט בגוון של הרחוב (גם מעל אבן השפה הישנה)
+// בחניון: קווים לבנים בין המקומות, ודרך גישה (אספלט של דרך שירות) מהכביש עד החניון — drive: קווים שבורים, 4.5 מ' רוחב
+export function bayMesh(bays, stalls = [], drive = []) {
+  const cas = { pos: [], col: new THREE.Color(CASING) }, kerb = { pos: [], col: new THREE.Color(KERB) }, mark = { pos: [], col: new THREE.Color(MARK) };
+  const asph = ASPH.map(c => ({ pos: [], col: new THREE.Color(c) }));
+  const tri = (out, a, b, c) => { const ccw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0; for (const v of ccw ? [a, b, c] : [a, c, b]) out.push(v[0], 0, -v[1]); };
+  const strip = (out, P, inn, outer) => { for (let i = 0; i + 1 < P.length; i++) {
+    const at = (p, o) => [p[0] + p[2] * o, p[1] + p[3] * o], a = at(P[i], inn(P[i])), b = at(P[i], outer(P[i])), c = at(P[i + 1], outer(P[i + 1])), d = at(P[i + 1], inn(P[i + 1]));
+    tri(out, a, b, c); tri(out, a, c, d); } };
+  for (const B of bays) {
+    strip(cas.pos, B.pts, () => 0.3, p => 1.8 + p[4] * (1 + 0.05 / 3));
+    strip(kerb.pos, B.pts, () => 0, p => p[4] + 0.35);
+    strip(asph[Math.max(0, Math.min(3, B.kind ?? 1))].pos, B.pts, () => -0.1, p => p[4]);
+  }
+  // קווים לבנים בין המקומות: בשני הצדדים של כל מקום, לאורכו
+  for (const c of stalls) for (const sd of [-2.25, 2.25]) {
+    const nx = -c.fy, ny = c.fx, p = (a, b) => [c.x + c.fx * a + nx * (sd + b), c.y + c.fy * a + ny * (sd + b)];
+    tri(mark.pos, p(-6.3, -0.06), p(6.3, -0.06), p(6.3, 0.06)); tri(mark.pos, p(-6.3, -0.06), p(6.3, 0.06), p(-6.3, 0.06));
+  }
+  for (const d of drive) ribbon(asph[0].pos, d, 4.5);
+  const m = flatMesh([cas, kerb, ...asph, mark]);
+  m.name = 'bays'; m.receiveShadow = true; m.renderOrder = -9; m.frustumCulled = false;
   return m;
 }
 function polyTris(out, pts, h = 0) {

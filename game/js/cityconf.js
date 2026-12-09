@@ -13,6 +13,13 @@ export const cityKey = name => `busgame.${CITY_ID}.${name}`;
 // מפתח שהיה משותף לפני שהיו ערים (בלי מזהה עיר): בקריית מלאכי נשאר כמו שהיה, בעיר אחרת — לפי העיר
 export const legacyKey = name => CITY_ID === DEFAULT_CITY ? `busgame.${name}` : cityKey(name);
 
+// חניונים שאוטובוסים מורשים לחנות בהם במסוף (sim.js, parkplan.js): רשימה ידנית לכל עיר — מזהה OSM, שם, ונקודה בתוך החניון.
+// אדם אישר רק את החניון הזה (ליד מרכז ביג קסטינה, כ-15,500 מ"ר). לא להוסיף חניונים אחרים בלי אישור
+const BUS_LOTS = {
+  'kiryat-malachi': [{ osm: 84013230, name: 'חניון מרכז ביג קסטינה', lat: 31.72800, lon: 34.75507 }],
+};
+export const busLots = () => BUS_LOTS[CITY_ID] || [];
+
 // פרטי העיר הנוכחית (מתמלא ב-loadCities): name — השם להצגה, dir — תיקיית קבצי העולם (עם / בסוף)
 export const cityInfo = { id: CITY_ID, name: '', dir: 'world/', all: {} };
 export async function loadCities() {

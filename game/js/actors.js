@@ -368,8 +368,8 @@ export class BusLayer {
   // simDt — זמן המשחק שעבר, dt — זמן אמיתי (לנדנוד הרצועות)
   update(lines, simDt = 0, dt = 0) {
     const alive = new Set(); let monBus = null, monD = 0, monB = null;
-    // אוטובוסים שחונים בצד (sim.js, park): ברחוב צר הם לא יוצאים כולם מהנתיב — מי שעובר לידם עוקף אותם
-    const parked = []; for (const L of lines) for (const b of L.buses) if (b.park && b.park.side > 0.4) parked.push({ b, q: parkPose(b.park) });
+    // אוטובוסים שחונים בצד (sim.js, park): ברחוב צר הם לא יוצאים כולם מהנתיב — מי שעובר לידם עוקף אותם (לא במפרץ ולא בחניון)
+    const parked = []; for (const L of lines) for (const b of L.buses) if (b.park && b.park.side > 0.4 && !b.park.bay && !b.park.lot) parked.push({ b, q: parkPose(b.park) });
     for (const L of lines) for (const b of L.buses) {
       alive.add(b.id);
       const v = this.map.get(b.id) || this.make(b);
@@ -393,6 +393,9 @@ export class BusLayer {
       }
       v.label.visible = L.visible !== false && !this.hideLabels;
       v.warn.visible = !!b.broken && L.visible !== false;
+      // החלפת נהג (crew.js): בזמן שהנהג יורד והחדש עולה — הכיסא בתא ריק
+      if (v.cabDrv === undefined) v.cabDrv = v.obj.getObjectByName('Driver') || null;
+      if (v.cabDrv && v.cabDrv.visible === !!b.noDrv) v.cabDrv.visible = !b.noDrv;
       if (dt && v.obj.visible && (v.kind === 'std' || v.kind === 'elec')) swayStraps(v, b, p.yaw, simDt, dt);
       if (v.coach) coachTick(v.coach, b);
       if ((v.coach || v.city) && v.obj.visible && this.camera) { const d = this.camera.getWorldPosition(_camP).distanceTo(v.obj.position); if (d < 9 && (!monBus || d < monD)) { monBus = v; monD = d; monB = b; } }
@@ -1761,9 +1764,15 @@ reachPreview(pid, hasCard = true) {
         // מי שעומד בתוך הסככה או בצדדים — קודם יוצא קדימה, אל מול הסככה, ורק אז הולך לדלת (לא דרך הדופן או הספסל)
         const via = d > 1.8 ? [frameV(this.stopFrame(ev.stop), a, 1.15, 0.12)] : [];
         this.walkP(ev.p, [start, ...via, ...path.toIn], 'board', ev.bus, this.personYaw(ev.stop, i, ev.p.id), undefined, path.door);
+      } else if (ev.type === 'drvWalk') {
+        // נהג שבא ברגל להחליף נהג (crew.js): הולך על המדרכה מהרחוב שליד אל המקום שלו בתחנה
+        const along = this.graph.walkAlong?.(ev.stop, hash(ev.p.id) > 0.5 ? 1 : -1, 6, 6 + ev.dur * 1.35); if (!along || along.length < 2) continue;
+        const i = this.seatOf(ev.stop, ev.p.id), [x, y] = this.slot(ev.stop, i);
+        const pts = along.reverse().map(([a, b]) => new THREE.Vector3(a, 0.07, -b)); pts.push(new THREE.Vector3(x, 0.12, -y));
+        const w = this.walkP(ev.p, pts, 'drvwalk', null); if (w) { let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]); w.speed = Math.max(0.9, Math.min(1.8, len / Math.max(1, ev.dur))); }
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
-        const path = this.doorPath(busLayer, ev.bus, insp && ev.p.door ? ev.p.door : 'mid'); if (!path) continue;
+        const path = this.doorPath(busLayer, ev.bus, (insp || ev.drv) && ev.p.door ? ev.p.door : 'mid'); if (!path) continue;    // הנהג שמתחלף — בדלת הקדמית
         // פקח שנסע בתוך האוטובוס (ride): יוצא מהמקום שבו עמד
         const rw = insp && this.walkers.find(x => x.mode === 'ride' && x.pid === ev.p.id);
         const pre = rw ? [rw.obj.getWorldPosition(new THREE.Vector3())] : [];
@@ -1815,6 +1824,8 @@ reachPreview(pid, hasCard = true) {
       if (L.visible === false) continue;
       L.queues.forEach((q, k) => { if (!q.length) return; const s = L.stops[k]; const a = per.get(s) || []; for (const p of q) a.push(p); per.set(s, a); });
     }
+    // נהגים שמחכים בתחנה להחליף נהג (crew.js)
+    for (const w of sim.crew?.waiting() || []) { const a = per.get(w.stop) || []; a.push(w.p); per.set(w.stop, a); }
     // מי שכבר לא בתור בתחנה הזו (עלה, ויתר, קו שנמחק או הוסתר) — משחררים את המקום שלו, גם על הספסל
     // (גם בתחנה שבה כולם ישבו, ולכן אין לה רשימת מקומות עמידה)
     const ids = new Map(); for (const [s, list] of per) ids.set(s.id, new Set(list.map(p => p.id)));
