@@ -9,8 +9,8 @@ import { keep } from './texkeep.js';
 const FONT = 'Heebo, "IBM Plex Sans Hebrew", Arial, sans-serif';
 // הלוח: מעל החלון (ראש הזכוכית ב-2.72, הקשת מתחילה ב-2.84) — הלוח מכסה את החלק העליון של החלון, כמו באוטובוס אמיתי.
 // x — לפני הזכוכית (1.25) ולפני השלטים הקטנים שעל הקיר (1.18). z — בין העמודים, כדי שלא יסתירו אותו מהמושבים
-const SCR = { w: 1.05, h: 0.32, y: 2.635, x: 1.15, panel: [1.25, 0.43] };
-export const CITY_SCREENS = [[1, 0.06], [-1, -2.75]];   // [צד, z]: בצד הנהג מעל המקום לכיסא גלגלים (מול הדלת האמצעית — השלטים הקטנים של כיסא גלגלים ועגלה ב-z ‏-0.14..0.26), בצד הדלתות בין ‎-1.96 ל-‎-3.56
+const SCR = { w: 1.05, h: 0.40, y: 2.62, x: 1.15, panel: [1.25, 0.51] };
+export const CITY_SCREENS = [[1, -0.5], [-1, -2.75]];   // [צד, z]: בצד הנהג מעל המקום לכיסא גלגלים (מול הדלת האמצעית), במרכז החלון — לא מול העמוד שבין החלונות; בצד הדלתות בין ‎-1.96 ל-‎-3.56
 const LED = { w: 0.9, h: 0.075, y: 2.97, z: 4.62 };       // במקום המסך התלוי הישן
 // g במרכז, פונה ל-‎+Z → על הקיר בצד s, פונה אל המעבר, out מטרים מאחורי פני המסך
 const onWall = (g, s, z, out = 0) => g.rotateY(-s * Math.PI / 2).translate(s * (SCR.x + out), SCR.y, z);
@@ -29,6 +29,9 @@ const BLUE = '#0b3a7a';
 function drawScreen(x, W, H, d) {
   x.fillStyle = '#eef4fb'; x.fillRect(0, 0, W, H);
   if (!d) return;
+  x.save(); x.translate(0, (H - 488) / 2); drawScreenBody(x, W, 488, d); x.restore();
+}
+function drawScreenBody(x, W, H, d) {
   x.textBaseline = 'middle'; x.direction = 'rtl';
   // מספר הקו והיעד
   x.textAlign = 'right'; x.fillStyle = BLUE; x.font = `800 92px ${FONT}`; x.fillText(d.num, W - 34, 66);
@@ -72,7 +75,7 @@ function drawLed(x, W, H, d) {
 let idle = null;
 const idleMats = () => idle || (idle = (() => { const a = canvasMat(32, 16, 'M_CityDetScrIdle', drawScreen), b = canvasMat(64, 8, 'M_CityDetLedIdle', drawLed); a.draw(null); b.draw(null); return { scr: a.mat, led: b.mat }; })());
 // החיים — מסך אחד ופס אחד לכל המשחק (רק לאוטובוס שהמצלמה בתוכו)
-export function cityDisplays() { return { scr: canvasMat(1600, 488, 'M_CityDetScr', drawScreen), led: canvasMat(1024, 64, 'M_CityDetLed', drawLed) }; }
+export function cityDisplays() { return { scr: canvasMat(1600, 610, 'M_CityDetScr', drawScreen), led: canvasMat(1024, 64, 'M_CityDetLed', drawLed) }; }
 
 // פעם אחת לדגם: מוציאים את המסך התלוי ואת התושבת שלו, ומוסיפים את השלטים
 // במיניבוס החשמלי (emini.js): הגג נמוך יותר (y מעל 2.1 → 2.1 + (y − 2.1) × 0.762), מסך אחד בצד הנהג קרוב לחזית, ופס הלד באותו z
