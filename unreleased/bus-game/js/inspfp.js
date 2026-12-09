@@ -176,7 +176,7 @@ export class InspectorFP {
   // הדלתות — מתוך הדגם (הצמתים Door_<שם><מספר>, ובלעדיהם Leaf_...: כל כנף במקומה הסגור), לא ממספרים קבועים — כך גם באוטובוס
   // בין-עירוני עם דלת צרה של כנף אחת. לכל דלת: השם, מרכז ה-z, הרוחב (z0–z1) וה-x של הקיר (במערכת האוטובוס)
   doorsOf(o) {
-    if (o.userData.doors) return o.userData.doors;
+    if (o.userData.fpDoors) return o.userData.fpDoors;      // (לא userData.doors — בדגם החשמלי זה שם של נתון אחר מהקובץ)
     // הכנפיים מונפשות (נפתחות בהחלקה): מודדים אותן במצב סגור — האנימציה בזמן 0 — ומחזירים אחר כך
     const bus = o.userData.bus || this.bus, acts = bus && this.g.busDoorActs?.(bus), t0 = acts?.map(a => a.time);
     if (acts?.length) { for (const a of acts) a.time = 0; acts[0].getMixer().update(0); }
@@ -190,7 +190,7 @@ export class InspectorFP {
       return { name, z0, z1, zc: (z0 + z1) / 2, x: ps.reduce((a, p) => a + p.x, 0) / ps.length }; }).filter(d => Math.abs(d.x) > 0.8);
     if (acts?.length) { acts.forEach((a, i) => { a.time = t0[i]; }); acts[0].getMixer().update(0); o.updateMatrixWorld(true); }
     if (!out.length) out.push({ name: 'Front', z0: 4.57, z1: 5.73, zc: 5.15, x: -1.245 }, { name: 'Mid', z0: -0.58, z1: 0.63, zc: 0.03, x: -1.245 });
-    return (o.userData.doors = out);
+    return (o.userData.fpDoors = out);
   }
   doorOpen(d) { const b = this.bus, v = /front/i.test(d.name) ? b.dF : /mid/i.test(d.name) ? b.dM : null; return (v ?? b.door ?? 0) > 0.6; }
   // מסלול של המצלמה (נקודות במערכת האוטובוס): בלי לעבור דרך עמוד, מושב, מחיצה או אדם — בעיניים ובגובה החזה, כל 5 ס"מ (בתוך האוטובוס)
