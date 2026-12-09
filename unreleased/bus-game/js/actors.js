@@ -204,6 +204,35 @@ function stopBelowValidators(root) {
       q.y -= (b.box.max.y - b.box.min.y) + 0.06; q.applyMatrix4(Mi); P.setXYZ(i, q.x, q.y, q.z); moved = true; }
     if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } }
 }
+// מדבקת התיקוף בסלולרי (M_Sign1) בגובה מטר על החיפוי התחתון — כשיש לידה אחת בגובה העיניים מסתירים אותה, ואם אין — מרימים אותה לחלון
+function raiseLowQr(root) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), q = new THREE.Vector3();
+  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m || m.name !== 'M_Sign1') return;
+    const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(), pts = [];
+    for (let i = 0; i < P.count; i++) pts.push(q.fromBufferAttribute(P, i).applyMatrix4(M).clone());
+    const high = pts.filter(p => p.y > 1.5 && p.x < -1);
+    let moved = false, hide = null;
+    pts.forEach((p, i) => { if (p.y > 1.3 || p.x > -1) return;
+      if (high.some(h => Math.abs(h.z - p.z) < 0.4)) p.copy(hide = hide || p.clone());
+      else { p.y += 0.67; p.x = -1.27; }
+      q.copy(p).applyMatrix4(Mi); P.setXYZ(i, q.x, q.y, q.z); moved = true; });
+    if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } });
+}
+// מחיצה בין הדלת לנוסעים שיושבים מולה: קיר תחתון לבן ומעליו פרספקס (בדגם אין כלום מאחורי הדלת הקדמית, ובדלת האמצעית רק החלק התחתון)
+const DOOR_SCREENS = [[4.53, true], [0.67, false], [-0.62, false]];   // [z, גם קיר תחתון]
+function doorScreens(root) {
+  let plexi = null, wall = null;
+  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m) return; if (m.name === 'M_Plexi') plexi = plexi || m; if (m.name === 'M_Silver') wall = wall || m; });
+  if (!plexi || !wall) return;
+  const gp = [], gw = [], x0 = -1.2, x1 = -0.56, w = x1 - x0, xc = (x0 + x1) / 2;
+  for (const [z, low] of DOOR_SCREENS) {
+    if (low) gw.push(new THREE.BoxGeometry(w, 0.65, 0.025).translate(xc, 0.67 + 0.325, z));
+    gp.push(new THREE.BoxGeometry(w, 0.7, 0.012).translate(xc, 1.32 + 0.35, z));
+  }
+  const p = new THREE.Mesh(mergeGeometries(gp), plexi); p.name = 'DoorScreenPlexi'; root.add(p);
+  if (gw.length) { const q = new THREE.Mesh(mergeGeometries(gw), wall); q.name = 'DoorScreenWall'; root.add(q); }
+}
 const FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, 1.2, 2.7], [-AISLE_HALF, -5.3, -1.35], [AISLE_HALF, -5.3, -1.35]];
 const COACH_FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, -5.3, 4.2], [-AISLE_HALF, -5.3, -1.35]];   // בין-עירוני (coach.js)
 
@@ -321,9 +350,10 @@ export class BusLayer {
       // תא הנהג והנהג היושב (js/driver.js) — פעם אחת לדגם, וכל השכפולים חולקים אותם
       try { addCab(asset.scene, this.people); } catch (e) { console.warn('cab failed', e); }
       // רצועות האחיזה (js/straps.js) — בדגם הרגיל ובחשמלי (אותו פנים). במיניבוס הגג נמוך יותר ובמפרקי יש קטע אחורי: בלי רצועות
+      if (kind === 'std' || kind === 'elec' || kind === 'artic') try { doorScreens(asset.scene); } catch (e) { console.warn('door screens failed', e); }
       if (kind === 'std' || kind === 'elec') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
       if (kind === 'std') cutDoorPanels(asset.scene);       // בדגמים החדשים החיפוי כבר חתוך בפתחי הדלתות
-      try { stopBelowValidators(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
+      try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
       // השלטים האלקטרוניים בפנים העירוני (citysigns.js): מסכי מידע בקיר מעל החלונות ופס לד מקדימה, במקום המסך התלוי
       if (kind === 'std' || kind === 'elec') try { addCitySigns(asset.scene); } catch (e) { console.warn('city signs failed', e); }
