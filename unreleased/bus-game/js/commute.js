@@ -19,7 +19,7 @@ export class Commuters {
       const A = sa || G.nearEdge(ax, ay), B = sb || G.nearEdge(bx, by); if (!A || !B) return null;
       const mid = G.walkPath(A, B, MAXLEN); if (!mid) return null;
       // הבית או היעד — מהבניין אל המדרכה; התחנה — על המדרכה שלה
-      const pts = [...(sa ? [] : [[ax, ay]]), ...mid, ...(sb ? [] : [[bx, by]])].filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.6);
+      const pts = G.aroundBays([...(sa ? [] : [[ax, ay]]), ...mid, ...(sb ? [] : [[bx, by]])]).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.6);
       return pts.length > 1 ? pts : null;
     }
     const N = this.g.city.nodes, s = this.nearest(ax, ay), t = this.nearest(bx, by); if (s < 0 || t < 0) return null;

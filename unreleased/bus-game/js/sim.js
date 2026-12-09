@@ -8,6 +8,7 @@ import { Network, inHours, hoursOf, lineTimes } from './demand.js';
 import { Ops, ROLE } from './ops.js';
 import { DRIVER_WAGE } from './sched.js';
 import { dedupe, offsetRight, Polyline } from './graph.js';
+import { obstacles, bayAt, bayShapes, lotPlan, offLane, resolveLots, busBox, boxHit } from './parkplan.js';
 export const BUS = {
   capacity: 80,           // ברירת מחדל; הקיבולת האמיתית לפי סוג הרכב (fleet.js)
   doorTime: 1.1,          // פתיחה/סגירה (שנ')
@@ -24,7 +25,8 @@ const SAME_SLACK = 5 * 60;         // אותו קו באותה תחנה: עול�
 
 // חניה במסוף: אחרי התחנה האחרונה האוטובוס ממשיך ברחוב שאחריה ונעמד בצד, מחוץ לנתיב (side מ' ימינה), עד הנסיעה הבאה.
 // מקומות החניה: first מ' אחרי התחנה ועוד step לכל אוטובוס, עד n אוטובוסים לכל מסוף; ext — כמה רחוב ממשיכים (גם ליציאה).
-// הכניסה לצד וחזרה לנתיב — לאורך ramp מ' (כל סרן בתורו, כך שהאוטובוס נוטה בפנייה ולא זז הצידה בבת אחת)
+// הכניסה לצד וחזרה לנתיב — לאורך ramp מ' (כל סרן בתורו, כך שהאוטובוס נוטה בפנייה ולא זז הצידה בבת אחת).
+// ברחוב צר עם מקום על המדרכה — מפרץ, והאוטובוס כולו יוצא מהנתיב; ליד חניון מאושר — נכנסים אליו (parkplan.js)
 const PARK = { side: 2.8, first: 26, step: 26, n: 3, ext: 200, wide: 2.6, tail: 25, ramp: 14, lane: 1.8 };
 // אוטובוס לפני אוטובוס (האוטובוס של הנהג, ואוטובוס שנכנס לחניה או יוצא ממנה): רווח של gap מ' מהאחורי שלו; lat — כמה לצד עדיין "באותו נתיב"
 const FOLLOW = { gap: 10, lat: 2.3, look: 50 };
@@ -56,6 +58,7 @@ export class Sim {
     this.ops = new Ops(this);
     this.graph = null;                 // רשת הרחובות (main.js) — לחניה במסוף
     this.bays = new Map();             // מסוף (מזהה התחנה האחרונה) ← האוטובוסים שחונים בו, לפי מקום
+    this.city = null; this.lotList = null;   // העיר והחניונים המאושרים (cityconf.js) — main.js; onBay — מפרץ חדש לציור
   }
   resetToday() { this.today = emptyToday(this.demand?.Z || 1); }
   resetStops() { this.stopStats = new Map(this.stops.map(s => [s.id, { board: 0, alight: 0, left: 0, gaveUp: 0, xfer: 0 }])); }
@@ -507,18 +510,20 @@ export class Sim {
     // רכב שישן ליד הבית של הנהג (crew.js): בסוף היום נוסע לשם, ולא לחניה במסוף
     if (b.veh && !b.ctl?.drv && this.crew && this.homeIn(L, b)) return;
     const P = this.layPath(L); if (!P) return;
+    if (P.lot && !b.ctl?.drv && this.toLot(L, b, P.lot)) return;
     const z = L.stops[L.stops.length - 1], bay = this.bays.get(z.id) || [];
     this.bays.set(z.id, bay);
     const taken = o => o && o !== b && o.park && !o.park.leave && o.state === 'done' && this.lines.includes(o.line);
     // מקום שאוטובוס אחר כבר חונה בו (או בדרך אליו) — גם של קו אחר שהמסוף שלו קרוב ומשתמש באותו רחוב
     const spotXY = (Q, x) => atExt(Q.poly, x - 5), near = (x) => { const c = spotXY(P, x);
-      for (const M of this.lines) for (const o of M.buses) if (o !== b && o.park && !o.park.leave && o.state === 'done') { const d = spotXY(o.park, o.park.s1); if (Math.hypot(d[0] - c[0], d[1] - c[1]) < 14) return true; }
+      for (const M of this.lines) for (const o of M.buses) if (o !== b && o.park && !o.park.lot && !o.park.leave && o.state === 'done') { const d = spotXY(o.park, o.park.s1); if (Math.hypot(d[0] - c[0], d[1] - c[1]) < 14) return true; }
       return false; };
     let k = 0; while (k < P.spots.length && (taken(bay[k]) || near(P.spots[k]))) k++;
     const s1 = P.spots[k]; if (s1 == null) return;
     bay[k] = b;
     const nx = this.nextTrip(L, b);
-    b.park = { poly: P.poly, s: P.s0, s1, sd: P.sides[k], k, side: 0, t0: this.time, next: nx.L, at: nx.at, until: nx.until, depot: nx.depot, away: nx.away, key: nx.key, home: L.stops[0], lane: false };
+    const cut = P.cut[k] && !b.ctl?.drv;        // הנהג (מבט נהג) חונה כמו קודם
+    b.park = { poly: P.poly, s: P.s0, s1, sd: cut ? P.sides[k] : P.side0[k], bay: cut, k, side: 0, t0: this.time, next: nx.L, at: nx.at, until: nx.until, depot: nx.depot, away: nx.away, key: nx.key, home: L.stops[0], lane: false };
   }
   // סוף היום של רכב שישן ליד הבית (crew.js homeOf): אין לו עוד נסיעות היום — נוסע ריק מהמסוף לרחוב ליד הבית וחונה שם בצד
   // עד הבוקר (homeOut). הדרך: 25 המ' האחרונים של המסלול, ואחריהם הדרך ברשת (בנתיב הימני) עד המקום
@@ -621,11 +626,109 @@ export class Sim {
     }
     // אין מקום רחוק — מקום אחד קרוב יותר, מיד אחרי התחנה (רחוב קצר לפני כיכר)
     for (let x = s0 + PARK.ramp; !spots.length && x < s0 + PARK.first; x += 2) if (straight(x) && alone(x) && free(x)) { spots.push(x); sides.push(sideAt(x)); }
-    return (L._lay = lane.length < 2 || !spots.length ? null : { poly, s0, spots, sides });
+    const lot = lane.length < 2 ? null : this.lotFor(L, lane), side0 = sides.slice(), cut = spots.map(() => false);
+    if (lane.length < 2 || (!spots.length && !lot)) return (L._lay = null);
+    // בלי חניון: ברחוב צר — מפרץ במדרכה, אם יש מקום (parkplan.js, bayAt); האוטובוס באמצע המפרץ, כולו מחוץ לנתיב
+    const ob = !lot && this.city && this.obst();
+    if (ob) {
+      let kind = 1;
+      spots.forEach((x, k) => { if (sides[k] >= PARK.wide) return; const B = bayAt(poly, x, W, ob, this.stops); if (B) { sides[k] = B.sd; cut[k] = true; kind = B.kind; } });
+      if (cut.some(Boolean)) for (const B of bayShapes(poly, spots.filter((_, k) => cut[k]), W, kind)) this.addBay(B);
+    }
+    // מקומות עם מפרץ — ראשונים (שם האוטובוס לא מפריע לתנועה)
+    const o = spots.map((_, k) => k).sort((a, b) => cut[b] - cut[a] || a - b), by = A => o.map(k => A[k]);
+    return (L._lay = { poly, s0, spots: by(spots), sides: by(sides), side0: by(side0), cut: by(cut), lot });
+  }
+  // מפרץ חדש: הולכי הרגל עוקפים אותו (graph.aroundBays), והתצוגה מציירת אותו (onBay). אותו מפרץ משני קווים — פעם אחת
+  addBay(B) {
+    const g = this.graph; g.bays = g.bays || [];
+    const key = B.pts.map(p => Math.round(p[0]) + ',' + Math.round(p[1])).join(' ');
+    if (g.bays.some(o => o.key === key)) return;
+    const xs = B.pts.map(p => p[0]), ys = B.pts.map(p => p[1]), m = 6;
+    g.bays.push(Object.assign(B, { key, x0: Math.min(...xs) - m, x1: Math.max(...xs) + m, y0: Math.min(...ys) - m, y1: Math.max(...ys) + m }));
+    this.onBay?.(B);
+  }
+  obst() { return this._ob || (this._ob = obstacles(this.city)); }
+  // חניון מאושר ליד המסוף (parkplan.js, lotPlan): הנתיב מ-80 מ' לפני התחנה האחרונה ועד סוף הרחוב שאחריה (lane).
+  // התכנון נשמר לכל מסוף ולכל דרך הגעה (קווים שמגיעים מאותו כיוון — אותו תכנון)
+  lotFor(L, lane) {
+    if (!this.city || !this.lotList?.length) return null;
+    this.lots = this.lots || resolveLots(this.city, this.lotList);
+    const Pm = L.poly, t0 = Math.max(0, Pm.length - 80), head = [Pm.at(t0, [0, 0])];
+    for (let i = 0; i < Pm.pts.length; i++) if (Pm.cum[i] > t0 && Pm.cum[i] < Pm.length - 0.05) head.push(Pm.pts[i]);
+    head.push(lane[0]);
+    const z = L.stops[L.stops.length - 1], key = z.id + '|' + head.map(p => Math.round(p[0] * 2) + ',' + Math.round(p[1] * 2)).join(' ');
+    for (const lot of this.lots) {
+      if (Math.min(...lot.A.map(p => Math.hypot(p[0] - z.x, p[1] - z.y))) > 400) continue;
+      if (!lot.plans.has(key)) {
+        const lp = new Polyline(dedupe([...head, ...lane.slice(1)])), plan = lotPlan(lot.A, lp, new Polyline(dedupe(head)).length, this.obst(), this.graph.walkNet());
+        if (plan) for (const st of plan.stalls) { st.key = Math.round(st.c.x * 2) + ',' + Math.round(st.c.y * 2); st.off = offLane(st.Q, st.qJ, lp); }
+        lot.plans.set(key, plan);
+        if (plan) { const g = this.graph, R = plan.row, ext = Math.hypot(R.hr, R.hf) + 1;
+          if (!(g.blocks || []).some(o => Math.hypot(o.x - R.x, o.y - R.y) < 1)) (g.blocks = g.blocks || []).push({ ...R, x0: R.x - ext, x1: R.x + ext, y0: R.y - ext, y1: R.y + ext });
+          this.onBay?.(); }
+      }
+      const plan = lot.plans.get(key); if (plan) return { lot, plan };
+    }
+    return null;
+  }
+  // לחניון: מקום פנוי, אף אוטובוס לא נכנס או יוצא עכשיו, והנתיב מאחור פנוי (אחרת — חונה ברחוב כרגיל)
+  toLot(L, b, { lot, plan }) {
+    if (this.lotLive(lot, lot.busy)) return false;
+    lot.busy = null;
+    const st = plan.stalls.find(s => !this.lotLive(lot, lot.taken.get(s.key)));
+    if (!st || this.laneTaken(b, plan.lp, Math.min(st.sJ, plan.sS - 11.15) - 50, plan.sS + 13)) return false;
+    lot.taken.set(st.key, b); lot.busy = b;
+    const nx = this.nextTrip(L, b);
+    b.park = { lot, plan, st, poly: st.fwd ? plan.lp : st.Q, s: st.fwd ? plan.sS : st.qJ + plan.sS - st.sJ, s1: st.s1, sd: 9, side: 0, ph: st.fwd ? 'fwd' : 'rev',
+      t0: this.time, next: nx.L, at: nx.at, until: nx.until, depot: nx.depot, away: nx.away, key: nx.key, home: L.stops[0], lane: false };
+    return true;
+  }
+  lotLive(lot, o) { return !!o && o.state === 'done' && o.park?.lot === lot && this.lines.includes(o.line); }
+  // אוטובוס בנתיב lp בין a ל-z (ובאותו כיוון)?
+  laneTaken(b, lp, a, z) {
+    for (const M of this.lines) for (const o of M.buses) {
+      if (o === b || o.state === 'gone' || (o.state === 'done' && (!o.park || o.park.side > 2.4))) continue;
+      const q = this.poseOf(o), x = lp.project(q.x[1], q.y[1]); if (x < a || x > z) continue;
+      const p = lp.at(x, [0, 0]), c = lp.at(x + 1, [0, 0]), l = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1;
+      if (Math.hypot(q.x[1] - p[0], q.y[1] - p[1]) < 2.6 && (q.hx * (c[0] - p[0]) + q.hy * (c[1] - p[1])) / l > 0.3) return true;
+    }
+    return false;
+  }
+  // בחניון: fwd — קדימה בנתיב עד שהאוטובוס כולו עבר את הצומת; rev — ברוורס עד המקום (נעצר אם יש אוטובוס מאחוריו);
+  // in — חונה עד הנסיעה הבאה; out — קדימה החוצה לנתיב, ברחוב ונעלם בסופו (כמו בחניה ברחוב)
+  parkingLot(b, h) {
+    const P = b.park, st = P.st, lot = P.lot, step = w => { b.v += Math.max(-2.5 * h, Math.min(1.2 * h, w - b.v)); b.v = Math.max(0, b.v); P.s += b.v * h; };
+    if (P.ph === 'fwd') {
+      const goal = st.sJ + 12.5;
+      step(Math.min(5, Math.sqrt(2 * DECEL * Math.max(0, goal - P.s)) + 0.05, this.clearAhead(b)));
+      if (P.s >= goal - 0.02) { P.poly = st.Q; P.s = st.qJ + (P.s - st.sJ); P.ph = 'rev'; b.v = 0; }
+    } else if (P.ph === 'rev') {
+      let w = Math.min(2.2, Math.sqrt(2 * DECEL * Math.max(0, P.s - P.s1)) + 0.05), cur = -b.v || 0;
+      const B = busBox(P.poly, P.s - 2.5);
+      for (const M of this.lines) for (const o of M.buses) {
+        if (o === b || o.state === 'gone' || (o.state === 'done' && !o.park)) continue;
+        const q = this.poseOf(o); if (boxHit(B, { x: q.x[1], y: q.y[1], ux: q.hx, uy: q.hy, a: 6, b: 1.28 }, 0.25)) w = 0;
+      }
+      cur += Math.max(-2.5 * h, Math.min(1.2 * h, w - cur)); cur = Math.max(0, cur); b.v = -cur;
+      P.s = Math.max(P.s1, P.s - cur * h);
+      if (P.s <= P.s1 + 0.02) { P.s = P.s1; P.ph = 'in'; b.v = 0; if (lot.busy === b) lot.busy = null; }
+    } else if (P.ph === 'in') {
+      b.v = 0;
+      if (this.time >= P.until && !(this.lotLive(lot, lot.busy) && lot.busy !== b) && !this.laneTaken(b, P.plan.lp, st.sJ - 35, st.sJ + 14)) {
+        P.ph = 'out'; P.leave = true; lot.busy = b; lot.taken.delete(st.key);
+      }
+    } else {
+      step(Math.min(P.s < st.qJ + 12 ? 4 : 9, Math.sqrt(2 * DECEL * Math.max(0, P.poly.length - P.s)) + 2, this.clearAhead(b)));
+      if (lot.busy === b && P.s - 11.15 > st.qJ + 1) lot.busy = null;
+      if (P.s >= P.poly.length - 0.5) { if (lot.busy === b) lot.busy = null; b.park = null; b.state = 'gone'; return; }
+    }
+    P.side = P.ph === 'fwd' ? 0 : Math.min(st.off(P.s + 0.85), st.off(P.s - 5), st.off(P.s - 11.15));
   }
   // נסיעה למקום החניה ועמידה בצד; כשמגיע הזמן — חוזר לנתיב, נוסע ברחוב ונעלם בסופו
   parking(b, h) {
     const P = b.park;
+    if (P.lot) { this.parkingLot(b, h); return; }
     // הזמן עבר: חונה — יוצא; עוד בדרך למקום ולא התחיל לפנות לצד — ממשיך בנתיב; באמצע הכניסה לצד — קודם נעמד
     if (!P.leave && this.time >= P.until) {
       if (parkSide(P, P.s - 1.8) === 0) { P.leave = true; P.lane = true; }
@@ -892,7 +995,7 @@ function atExt(P, s) {
 // כמה מטרים ימינה מהנתיב נמצאת נקודה x על דרך החניה (P — b.park): נכנסים לצד עד שהסרן האחורי (7.75 מ' מאחורי s1) במקום,
 // ויוצאים מהמקום קדימה. lane — יצא עוד לפני שפנה לצד
 export function parkSide(P, x) {
-  if (P.lane) return 0;
+  if (P.lane || P.lot) return 0;
   return (P.sd || PARK.side) * (P.leave ? 1 - smooth((x - P.s1 + 1.8) / PARK.ramp) : smooth((x - (P.s1 - 8 - PARK.ramp)) / PARK.ramp));
 }
 // הסרנים של אוטובוס שחונה: [קדמי x,y, אחורי x,y], כל אחד מוזז לצד לפי parkSide

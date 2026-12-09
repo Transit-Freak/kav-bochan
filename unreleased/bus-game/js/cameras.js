@@ -170,7 +170,7 @@ function followMode(cm) {
       if (cm.current === 'follow') m.enter(); else cm.set('follow');
     },
     update() {
-      const P = m.bus?.park, parked = P && (P.leave || P.s >= P.s1 - 0.5);
+      const P = m.bus?.park, parked = P && (P.leave || Math.abs(P.s - P.s1) < 0.5);      // (בחניון נכנסים ברוורס: s יורד אל s1)
       if (!m.bus || m.bus.state === 'gone' || parked) {
         m.bus = cm.game.pickBus(m.bus);
         if (!m.bus) { cm.set('free'); return; }

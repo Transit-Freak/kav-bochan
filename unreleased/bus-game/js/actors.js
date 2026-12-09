@@ -368,8 +368,8 @@ export class BusLayer {
   // simDt — זמן המשחק שעבר, dt — זמן אמיתי (לנדנוד הרצועות)
   update(lines, simDt = 0, dt = 0) {
     const alive = new Set(); let monBus = null, monD = 0, monB = null;
-    // אוטובוסים שחונים בצד (sim.js, park): ברחוב צר הם לא יוצאים כולם מהנתיב — מי שעובר לידם עוקף אותם
-    const parked = []; for (const L of lines) for (const b of L.buses) if (b.park && b.park.side > 0.4) parked.push({ b, q: parkPose(b.park) });
+    // אוטובוסים שחונים בצד (sim.js, park): ברחוב צר הם לא יוצאים כולם מהנתיב — מי שעובר לידם עוקף אותם (לא במפרץ ולא בחניון)
+    const parked = []; for (const L of lines) for (const b of L.buses) if (b.park && b.park.side > 0.4 && !b.park.bay && !b.park.lot) parked.push({ b, q: parkPose(b.park) });
     for (const L of lines) for (const b of L.buses) {
       alive.add(b.id);
       const v = this.map.get(b.id) || this.make(b);

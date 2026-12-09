@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loadCity, buildWorld } from './world.js';
+import { loadCity, buildWorld, bayMesh } from './world.js';
 import { RoadGraph, speedProfile } from './graph.js';
 import { Line, loadLines, saveLines, computeRoute, routeMesh, labelSprite, COLORS } from './lines.js';
 import { Sim, clockText } from './sim.js';
@@ -13,7 +13,7 @@ import { refreshAll } from './texkeep.js';
 import { INSPECTOR_DAY, FINE, RESERVE_COST } from './ops.js';
 import { DispUI } from './dispui.js';
 import { Cloud, GOOGLE, userOk, hash } from './cloud.js';
-import { CITY_ID, DEFAULT_CITY, cityKey, legacyKey, cityInfo, loadCities, switchCity, backToDefault, ownKey } from './cityconf.js';
+import { CITY_ID, DEFAULT_CITY, cityKey, legacyKey, cityInfo, loadCities, switchCity, backToDefault, ownKey, busLots } from './cityconf.js';
 import { Coverage, Career, CoverageLayer, STAGES, newCareer, COVER_M } from './career.js';
 import { MODES, MODE_ORDER, modeOf, normMode, HARD_GONE } from './difficulty.js';
 import { setupLook, updateLook } from './look.js';
@@ -143,6 +143,7 @@ async function init() {
   demand = new Demand(dj, city.stops);
   residents = makeResidents();
   sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
+  sim.city = city; sim.lotList = busLots();        // חניה במסוף: מפרצים במדרכה ובחניונים המאושרים
   // סידור רכבים ונהגים לכל הקווים יחד (sched.js). נסיעה ריקה בין מסופים — לפי אורך הדרך ברשת
   sim.roster = new Scheduler(sim);
   sim.crew = new Crew(sim); sim.crew.noSwap = b => !!fp?.on && fp.bus === b; sim.crew.homes = () => homes || (demand?.stops ? (homes = new Homes(city, demand.stops)) : null);    // החלפת נהגים (crew.js) — לא באוטובוס שהפקח בתוכו
@@ -183,6 +184,9 @@ async function init() {
     if (L && d.fleet == null) { d.vtype = 'std'; d.fleet = vehiclesNeeded(L); gift += d.fleet; }
   }
   if (gift || hrs) saveLines(lineDefs);
+  // המפרצים והחניונים ידועים רק מהקווים (sim.js, layPath): מחשבים לכל הקווים עכשיו, וקו חדש — כשהוא נוסף
+  for (const L of sim.lines) sim.layPath(L);
+  drawBays(); sim.onBay = drawBays;
   // שמירה מלפני המאגר המשותף והנהגים: הרכבים של כל קו נכנסים למאגר (הם כבר נספרים לפי סוג), והנהגים שהקווים צריכים נרשמים
   sim.roster.ensure();
   if (bank.driversMigrated) { const n = bank.driversMigrated; bank.driversMigrated = 0; bank.save(t0); if (n) setTimeout(() => toast(`הרכבים של כל הקווים עברו למאגר משותף, ו-${n} הנהגים שלכם נרשמו בסידור (לשונית "סדרן")`), 900); }
@@ -707,10 +711,18 @@ function addLine(def, fresh) {
   const L = new Line(def, graph, stopsById);
   if (L.error !== undefined) { console.warn('line route failed', def); return null; }
   sim.addLine(L); lines.push(L);
+  if (sim.onBay) sim.layPath(L);
   const g = routeMesh(L.poly, def.color, L.stops.map(s => [s.world.x, -s.world.z]));
   if (dview.on || labelsFar) g.children.forEach(c => { if (c.isSprite) c.visible = false; });
   lineGroups.set(def.id, g); scene.add(g);
   return L;
+}
+// מפרצי החניה ומקומות החניה בחניונים (world.js, bayMesh) — רשת אחת, נבנית מחדש כשנוסף מפרץ או חניון
+let bayM = null;
+function drawBays() {
+  if (bayM) { scene.remove(bayM); bayM.geometry.dispose(); }
+  const st = new Map(), drive = []; for (const lot of sim.lots || []) for (const p of lot.plans.values()) if (p) { for (const s of p.stalls) st.set(s.key, s.c); drive.push(...p.drive); }
+  bayM = bayMesh(graph.bays || [], [...st.values()], drive); scene.add(bayM);
 }
 function removeLine(L, refund = true) {
   const got = refund ? fleetValue(L.def) : 0;
