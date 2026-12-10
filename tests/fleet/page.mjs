@@ -285,6 +285,23 @@ async function main() {
   await open('#m=moves');
   await expect('מעברים: בוחרים מאיפה ולאן, והחברה ברשימה', (n) => { const t = document.querySelector('#view').textContent; return /מאיפה ולאן/.test(t) && t.includes(n + ' · '); }, OP.name);
 
+  // ── 8ב. כמה סינונים יחד בכל הרכבים: חיפוש + מצב + קבלן + שנתון, והספירות לפי החיפוש ──
+  await open('#m=plate');
+  await expect('כל הרכבים: נטען', () => document.querySelectorAll('#view table tbody tr.v').length > 0);
+  await expect('סינון משולב: כל שורה עונה על כל התנאים, והספירות לפי החיפוש', () => {
+    Q = '1'; STATF = 1; KABF = 'l'; const y = gY(allPlates().map((x) => x[1]).find((v) => gY(v) && v[0].includes('1') && isActive(v) && !isKab(v)));
+    YRF = y; FSHEET = true; render();
+    const sheet = (document.querySelector('.ovl .modal') || document.body).textContent;
+    const hits = plateHits(Q);
+    const ok = hits.length > 0 && hits.every(([, v]) => v[0].replace(/-/g, '').includes('1') && isActive(v) && !isKab(v) && gY(v) === y);
+    const base = allPlates().map((x) => x[1]).filter((v) => v[0].replace(/-/g, '').includes('1') && gY(v) === y);
+    const nL = 'רכביקו' + fmt(base.filter((v) => !isKab(v)).length), nAll = 'רכביקו' + fmt(allPlates().filter((x) => !isKab(x[1])).length);
+    const txt = sheet.replace(/\s+/g, '');
+    STATF = null; KABF = null; YRF = null; Q = ''; FSHEET = false; render();
+    return [ok, base.length < allPlates().length, txt.includes(nL) && !txt.includes(nAll)];
+  }, null, [true, true, true]);
+  await expect('ניקוי: כל הסינונים חוזרים לריק', () => STATF === null && KABF === null && YRF === null);
+
   // ── 9. טלפון: המסך הראשי ודף דגם בלי גלילה לצדדים ──
   await pg.setViewportSize({ width: 390, height: 800 });
   for (const [what, hash] of [['המסך הראשי', ''], ['דף חברה', '#op=' + OP.ref], ['רכבי החברה', '#op=' + OP.ref + '&tab=veh'], ['רשימת הדגמים', '#m=type'], ['דף דגם', '#m=type&model=' + encodeURIComponent(M1.name)]]) {

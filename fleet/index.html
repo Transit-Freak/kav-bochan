@@ -551,7 +551,7 @@ function home(){
       return `<div class="panel"><p class="ptitle">שנתון ${YRF} · ${fmt(hits.length)} רכבים <button class="fchip" onclick="YRF=null;LIMIT=200;render()">כל השנתונים</button></p>
         ${top.length?`<p class="note" style="margin:0 0 6px">הדגמים הנפוצים</p><div class="types">${top.map(([k,n])=>`<a class="type" href="${nh({m:'type',model:mName(k),yr:YRF})}" onclick="if(nv(event))openModel(${JSON.stringify(mName(k)).replace(/"/g,'&quot;')},${YRF})"><b>${fmt(n)}</b><span>${esc(mName(k))}</span></a>`).join('')}</div>`:''}</div>`;})():'';
     return kpis()+yrH+`<div class="panel"><p class="ptitle">${clean?`תוצאות למספר רכב "${esc(f)}" · ${fmt(hits.length)}`:YRF?`הרכבים משנתון ${YRF} · ${fmt(hits.length)}`:`כל הרכבים במעקב · ${fmt(hits.length)}`}</p>
-      ${fbar(hits.length,()=>{const c=fcommon(allPlates().map(x=>x[1]),{kab:1,ar:1});
+      ${fbar(hits.length,()=>{const c=fcommon(allPlates().map(x=>x[1]).filter(v=>(!clean||v[0].replace(/-/g,'').includes(clean))&&(!YRF||gY(v)===YRF)),{kab:1,ar:1});
         return fgrp('מצב',c.st)+fgrp('רכבי קו או קבלן',c.kab)+fgrp('מיגון',c.ar)+fgrp('הנעה',c.el);})}${fhint(true)}
       ${hits.length?table(hits.map(h=>h[1]),hits.map(h=>h[0])):'<div class="empty">לא נמצא רכב מתאים</div>'}</div>`;
   }
@@ -1155,7 +1155,7 @@ function mName(t){
   return MKN[mKey(t)]||t;
 }
 // יצרן — כמו ב"לפי קו" (lnBrand), עם תיקון לכתיב כפול ולשם שמתחיל במילה שנראית כמו ארץ ("סי אר אר סי")
-const BRFIX={'ז\'ונגטונג':'זונגטונג','דאף-הולנד':'דאף'}, BRC={};
+const BRFIX={'ז\'ונגטונג':'זונגטונג','דאף-הולנד':'דאף','פולקסווגן פולי':'פולקסווגן'}, BRC={};
 function mBrand(m){
   if(!m) return 'לא ידוע';
   if(BRC[m]) return BRC[m];
