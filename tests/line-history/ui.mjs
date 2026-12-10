@@ -113,7 +113,7 @@ async function main() {
     ok((await text('header .stats')).includes('עודכן: ' + IDX.gen), 'בראש הדף חסר "עודכן: ' + IDX.gen + '"');
     // המסך הראשי: היום האחרון עם שינויים, והקו שלנו בתוכו
     await untilText('השינויים האחרונים במסך הראשי', '.card', LINE.last);
-    ok(await $('.card a.lrow[href="#' + LINE.rd + '"]').count() > 0, 'במסך הראשי אין שורה לקו ' + LINE.num + ' (שינוי מ-' + LINE.last + ')');
+    ok(await $('.card a.lrow[href^="#' + LINE.rd + '@"]').count() > 0, 'במסך הראשי אין שורה לקו ' + LINE.num + ' (שינוי מ-' + LINE.last + ')');
     ok(await $('input.search').count() === 1, 'אין שדה חיפוש קו במסך הראשי');
     ok(await $('#data-sources .srcitem').count() >= 4, 'ברשימת המקורות (בתחתית) פחות מ-4 מקורות');
   });
@@ -252,7 +252,7 @@ async function main() {
     const heads = async () => (await dayHeads()).map((t) => { const m = t.match(/^(\d\d\.\d\d\.\d{4}) · יום \S+ · ([\d,]+) שינויים/); return m ? [m[1], +m[2].replace(/,/g, '')] : [t, -1]; });
     const wantDays = (m) => Object.entries(perDay(m)).sort((a, b) => b[0].localeCompare(a[0])).map(([d, n]) => [dmy(d), n]);
     same(await heads(), wantDays(last), 'כותרות הימים של ' + last);
-    const r = $('.card a.lrow[href="#' + LINE.rd + '"]');
+    const r = $('.card a.lrow[href^="#' + LINE.rd + '@"]');
     ok(clean(await r.first().innerText()).includes(LINE.lastKind), 'בשורה של קו ' + LINE.num + ' חסר סוג השינוי');
     // שינויי לו"ז ודומיהם מקופלים לשורה אחת; לחיצה פותחת
     const low = $('.card button.lowgrp').first();
@@ -432,7 +432,7 @@ async function main() {
     await $('input.search').fill('');
     await $('button.kathead[aria-pressed]').click();
     await untilText('"שינויים לפי יום" בתצוגה הקודמת', '.card .dayhead', LINE.last);
-    ok(await $('.card a.lrow[href="#' + LINE.rd + '"] .lmeta').count() > 0, 'בתצוגה הקודמת חסרה שורת המפעיל והמק״ט (lmeta) בשורה של קו ' + LINE.num);
+    ok(await $('.card a.lrow[href^="#' + LINE.rd + '@"] .lmeta').count() > 0, 'בתצוגה הקודמת חסרה שורת המפעיל והמק״ט (lmeta) בשורה של קו ' + LINE.num);
     await $('button.dmore').click();
     ok(await $('.lmenu .lmitem', { hasText: 'לתצוגה החדשה' }).count() === 1, 'אחרי המעבר אין בתפריט "לתצוגה החדשה"');
   });
