@@ -258,8 +258,8 @@ function DayFeed({ idx, openLine, open12, onBack, kats, embedded, mode = "lines"
                 const m = meta[c.rd] || {};
                 const kk = <span className="k" title={kTip(evKind(c))} style={{ background: (KINDS[evKind(c)] || {}).color || "#64748b" }}>{(KINDS[evKind(c)] || { label: c.k }).label}</span>;
                 return (
-                  <a key={c.rd + c.k + i} className={"lrow" + (lite ? " lite-row" : "")} href={lineHref(c.rd)}
-                    onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(c.rd); }}>
+                  <a key={c.rd + c.k + i} className={"lrow" + (lite ? " lite-row" : "")} href={lineHref(c.rd, c.d)}
+                    onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(c.rd, c.d); }}>
                     <span className="badge sm">{c.line || TT_ICON[m.tt] || "—"}</span>
                     {lite ? <>
                       {/* כמו "החשובים של היום" בדף הראשי (שלמה 08.10): "עיר – עיר", החברה בקטן, סוג השינוי בסוף */}
@@ -271,7 +271,7 @@ function DayFeed({ idx, openLine, open12, onBack, kats, embedded, mode = "lines"
                       <span className="lmeta">{m.op || ""}{mkTag(c.rd)}</span>
                     </>}
                     {c.ap ? <TipTag cls="approxd foi-tag" tip={"מקור: משרד התחבורה (חופש מידע) — התאריך משוער"}>חופש מידע · ≈ תאריך</TipTag> : c.sd && gapDays(c.sd, c.d) > 3 ? <TipTag cls="approxd" tip={"אותר בין " + fmtD(c.sd) + " ל-" + fmtD(c.d) + " — היום המדויק אינו ידוע"}>≈ תאריך מקורב</TipTag> : null}
-                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 תוכנן ל-{fmtD(c.ps)} · בוטל ב-{fmtD(c.pc || c.d)}</span> : null}
+                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 {c.post ? "היה אמור להיכנס ב-" + fmtD(c.ps) + " אבל " + (c.post === c.ps ? "ירד מהרישום ופורסם שוב לאותו תאריך" : "נדחה ל-" + fmtD(c.post)) : "תוכנן ל-" + fmtD(c.ps) + " · בוטל ב-" + fmtD(c.pc || c.d)}</span> : null}
                     {c.note && withNote ? <span className="lnote">{noteFix(c.note)}</span> : null}
                   </a>
                 );
@@ -408,8 +408,8 @@ function RecentChanges({ idx, openLine, onAll, lite }) {
         {pick.map((c, i) => {
           const m = meta[c.rd] || {};
           return (
-            <a key={c.rd + c.k + i} className="lrow" href={lineHref(c.rd)}
-              onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(c.rd); }}>
+            <a key={c.rd + c.k + i} className="lrow" href={lineHref(c.rd, c.d)}
+              onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(c.rd, c.d); }}>
               <span className="badge sm">{c.line}</span>
               <span className="ldest">{m.dest ? routeTitle(m.dest, m) : idx ? rdTxt(c.rd) : "…"}<small className="lop">{m.op || ""}</small></span>
               <span className="k" title={kTip(evKind(c))} style={{ background: (KINDS[evKind(c)] || {}).color || "#64748b" }}>{(KINDS[evKind(c)] || { label: c.k }).label}</span>
@@ -432,14 +432,14 @@ function RecentChanges({ idx, openLine, onAll, lite }) {
           {byd.get(d).slice(0, 8).map((c, i) => {
             const m = meta[c.rd] || {};
             return (
-              <a key={c.rd + c.k + i} className="lrow" href={lineHref(c.rd)}
-                onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(c.rd); }}>
+              <a key={c.rd + c.k + i} className="lrow" href={lineHref(c.rd, c.d)}
+                onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(c.rd, c.d); }}>
                 <span className="badge sm">{c.line}</span>
                 <span className="k" title={kTip(evKind(c))} style={{ background: (KINDS[evKind(c)] || {}).color || "#64748b" }}>{(KINDS[evKind(c)] || { label: c.k }).label}</span>
                 <span className="ldest">{m.dest || (idx ? rdTxt(c.rd) : "…")}</span>
                 <span className="lmeta">{m.op || ""}{mkTag(c.rd)}</span>
                 {c.ap ? <TipTag cls="approxd" tip={"בערך — לפי נתוני משרד התחבורה (חופש מידע)"}>≈ תאריך מקורב</TipTag> : c.sd && gapDays(c.sd, c.d) > 3 ? <TipTag cls="approxd" tip={"אותר בין " + fmtD(c.sd) + " ל-" + fmtD(c.d) + " — היום המדויק אינו ידוע"}>≈ תאריך מקורב</TipTag> : null}
-                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 תוכנן ל-{fmtD(c.ps)} · בוטל ב-{fmtD(c.pc || c.d)}</span> : null}
+                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 {c.post ? "היה אמור להיכנס ב-" + fmtD(c.ps) + " אבל " + (c.post === c.ps ? "ירד מהרישום ופורסם שוב לאותו תאריך" : "נדחה ל-" + fmtD(c.post)) : "תוכנן ל-" + fmtD(c.ps) + " · בוטל ב-" + fmtD(c.pc || c.d)}</span> : null}
                     {c.note ? <span className="lnote">{noteFix(c.note)}</span> : null}
               </a>
             );

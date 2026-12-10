@@ -99,6 +99,8 @@ const KINDS = {
   "planned-dropped": { label: "תוכנן ולא נכנס לפעול", color: "#9f1239", tip: "פורסם בנתוני משרד התחבורה, וירד לפני שנכנס לפעול" },
   "planned-new": { label: "קו שפורסם ולא נכנס לפעול", color: "#9f1239", tip: "פורסם בנתוני משרד התחבורה, וירד לפני שנכנס לפעול" },
   "planned-route": { label: "שינוי תחנות שפורסם ולא נכנס לפעול", color: "#7f1d1d", tip: "פורסם בנתוני משרד התחבורה, וירד לפני שנכנס לפעול" },
+  // שלמה 10.12: תוכנית שירדה מהרישום ופורסמה שוב עם אותו מסלול — נדחתה, לא בוטלה (tools/repair_planned_entered.py)
+  "planned-postponed": { label: "שינוי שנדחה", color: "#b45309", tip: "פורסם, ירד מהרישום ואחר כך פורסם שוב עם אותו מסלול — נדחה ולא בוטל" },
   removed:     { label: "בוטל", color: "#dc2626" },
   "removed-year": { label: "בוטל — מעל שנה לא חזר", color: "#7f1d1d", tip: "בוטל ולא חזר יותר משנה" },
   freq:        { label: "שינוי מספר הרכבים באותה נסיעה", color: "#b45309", tip: "כמה אוטובוסים יוצאים יחד באותה שעה (תגבור)" },
@@ -113,6 +115,7 @@ const kTip = (k) => (KINDS[k] || {}).tip;
 function evKind(v) {
   // חלופה שחזרה לפיד אחרי ביטול או אחרי שנים בלי תיעוד (tools/linehistory.py, ret)
   if (v.k === "new" && v.ret) return "returned";
+  if (v.k === "planned-dropped" && v.post) return "planned-postponed";
   if (v.k === "freq" && !/תגבור/.test(v.note || "")) return "sched";
   return v.k;
 }
@@ -164,12 +167,17 @@ function plannedInfo(x, i, vs) {
   const last = vs[vs.length - 1];
   const goneAt = !entered && !changed && last && last.k === "removed" && last.d > x.d && soon(last.d) ? last.d : null;
   const vsBase = base ? stopsDiff(plan, base.stops) : null;
-  return { kind, plan, base, removedAt, entered, changed, goneAt, vsBase,
+  return { kind, plan, base, removedAt, entered, changed, goneAt, vsBase, ps: x.ps, post: x.post, pnow: !!x.pnow,
            sameAsBase: !!vsBase && !vsBase.add.length && !vsBase.rem.length,
            vsPlan: changed ? stopsDiff(changed.stops, plan) : null };
 }
 // שורת המצב של תוכנית שלא יצאה לפועל — מה קרה בסוף
 function PlanStatus({ p }) {
+  // נדחה (שלמה 10.12): אותו מסלול פורסם שוב אחרי שירד מהרישום
+  if (p.post && !p.entered) {
+    // שלמה 10.12: "השינוי היה אמור להיכנס בתאריך... אבל נדחה ל..."
+    return <>השינוי היה אמור להיכנס ב-<b>{fmtD(p.ps)}</b> אבל {p.post === p.ps ? <>ירד מהרישום ופורסם שוב לאותו תאריך</> : <>נדחה ל-<b>{fmtD(p.post)}</b></>}{p.pnow ? " (עדיין מתוכנן)" : ""}</>;
+  }
   if (p.kind === "new") {
     const w = p.entered || p.changed;
     if (w) return <>הווריאנט התחיל בסוף ב-<b>{fmtD(w.d)}</b>{p.entered ? " באותו מסלול" : " במסלול שונה"}</>;
@@ -207,6 +215,7 @@ function PlanLines({ p, max }) {
 function dispKind(x, i, vs) {
   // "האחרון" — בלי אירועים נגזרים (סוג רכב ברישוי) שעלולים לבוא אחרי הביטול
   if (x.k === "removed" && vs.slice(i + 1).every((v) => v.syn) && (Date.now() - new Date(x.d)) / 864e5 >= 365) return "removed-year";
+  if (x.k === "planned-dropped" && x.post) return "planned-postponed";
   if (x.k === "planned-dropped") return plKindOf(x) === "new" ? "planned-new" : "planned-route";
   return evKind(x);
 }
@@ -248,7 +257,7 @@ const CAT_GROUPS = [
   { title: "שינויי תחנות", items: ["stops", "stops-add", "stops-del"] },
   { title: "תדירות ולוח זמנים", items: ["freq", "sched"] },
   { title: "רישום ופרטים", items: ["new", "operator", "dest", "renum", "mode", "platform", "vehicle", "ltype"] },
-  { title: "שינויים שלא נכנסו לפעול", items: ["planned-new", "planned-route"] },
+  { title: "שינויים שלא נכנסו לפעול או נדחו", items: ["planned-new", "planned-route", "planned-postponed"] },
   { title: "שינויים טכניים", items: ["redraw"] },
   // הודעות משרד התחבורה (הקו המודיע) — עבודות, עקיפות ותחנות שבוטלו זמנית (שלמה 20.10)
   { title: "שינויים זמניים", items: ["temp"] },
@@ -278,6 +287,7 @@ const CAT_LABELS = {
   "planned-dropped": "תוכנן ולא נכנס לפעול — ירד מהרישום לפני תאריך ההתחלה",
   "planned-new": "קו שפורסם ולא נכנס לפעול — ירד מהרישום לפני שהתחיל",
   "planned-route": "שינוי תחנות שפורסם ולא נכנס לפעול — ירד מהרישום לפני שנכנס",
+  "planned-postponed": "שינוי שנדחה — ירד מהרישום ופורסם שוב עם אותו מסלול",
   freq: "שינוי מספר הרכבים באותה נסיעה (תגבור)",
   sched: "שינוי שעות היציאה (לו\"ז)",
   temp: "שינוי זמני — עבודות, עקיפות ותחנות שבוטלו זמנית",

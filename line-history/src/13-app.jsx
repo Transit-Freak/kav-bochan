@@ -80,8 +80,8 @@ function App() {
     window.addEventListener("hashchange", onHash);
     return () => { window.removeEventListener("popstate", onPop); window.removeEventListener("hashchange", onHash); };
   }, []);
-  const openLine = (r) => {
-    setDig(null); setK12(null); setRdDate(null); history.pushState({ rd: r }, "", "#" + encodeURIComponent(r)); setRd(r); };
+  const openLine = (r, d) => {
+    setDig(null); setK12(null); setRdDate(d || null); history.pushState({ rd: r }, "", lineHref(r, d)); setRd(r); };
   const open12 = (k) => { history.pushState({ k12: k }, "", "#2012/" + encodeURIComponent(k)); setK12(k); };
   const switchLine = (r) => { history.replaceState({ rd: r }, "", "#" + encodeURIComponent(r)); setRd(r); };
   // הכתובת חוזרת לשורש רק בטאב "קווים"; בכל טאב אחר נשאר ‎#t=<טאב>‎ —
