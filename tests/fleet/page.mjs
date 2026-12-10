@@ -300,7 +300,14 @@ async function main() {
     STATF = null; KABF = null; YRF = null; Q = ''; FSHEET = false; render();
     return [ok, base.length < allPlates().length, txt.includes(nL) && !txt.includes(nAll)];
   }, null, [true, true, true]);
-  await expect('ניקוי: כל הסינונים חוזרים לריק', () => STATF === null && KABF === null && YRF === null);
+  // לחיצות אמיתיות: "ניקוי" בגיליון מנקה רק את מה שבגיליון, ו"הכול" מנקה הכול
+  await pg.evaluate(() => { STATF = 1; KABF = 'l'; ELF = 0; YRF = gY(allPlates()[0][1]); FSHEET = true; render(); });
+  await click('ניקוי בגיליון הסינון', '.ovl .modal button.fchip:text-is("ניקוי")');
+  await expect('ניקוי בגיליון: רכבי קו והנעה מתאפסים, "פעילים" והשנתון נשארים', () => [KABF, ELF, STATF, !!YRF], null, [null, null, 1, true]);
+  await pg.evaluate(() => { KABF = 'k'; FSHEET = false; render(); });
+  await click('הכול', '#view .filters button.fchip:text-is("הכול")');
+  await expect('"הכול": כל הסינונים מתאפסים', () => [STATF, KABF, ELF, YRF], null, [null, null, null, null]);
+
 
   // ── 9. טלפון: המסך הראשי ודף דגם בלי גלילה לצדדים ──
   await pg.setViewportSize({ width: 390, height: 800 });
