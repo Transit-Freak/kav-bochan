@@ -62,6 +62,8 @@
   .nav button,.nav a{flex:1 0 auto;white-space:nowrap;text-align:center;text-decoration:none;border:none;background:none;box-shadow:none;border-radius:0;font:700 15px 'Rubik',sans-serif;padding:11px 10px;color:var(--mut);border-bottom:3px solid transparent;cursor:pointer}
   .nav button.on,.nav a.on{color:var(--ink);background:none;border-bottom-color:var(--ink)}
   .nav button[hidden],.nav a[hidden]{display:none}
+  table.ygen th,table.ygen td{padding:8px 7px;white-space:nowrap}
+  @media (max-width:640px){table.ygen{font-size:12.5px}table.ygen th,table.ygen td{padding:7px 4px}}
   @media (max-width:640px){.nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}.nav button,.nav a{font-size:13.5px;padding:9px 2px;white-space:normal;line-height:1.25}}
   body.inner .sub,body.inner #view .kpis,body.inner #view .upd{display:none}
   .crumb{font-size:13px;font-weight:700;color:var(--mut);margin:0 0 10px}
@@ -344,7 +346,7 @@
 <script src="moves.js?v=25"></script>
 <script src="../my-place.js?v=2"></script>
 <script>
-window.FLEET_BUILD='28';
+window.FLEET_BUILD='29';
 // ריפוי-עצמי של מטמון (בקשת שלמה — שלא יצטרך לנקות ידנית כל פעם):
 // GitHub Pages מחזיק את הדף במטמון עד ~10 דקות ובניידים לפעמים הרבה
 // יותר, ורענון רגיל לא תמיד מאמת מול השרת. לכן בכל טעינה הדף שואל את
@@ -1249,6 +1251,24 @@ function typePairs(all){
     if(key) pairs=pairs.slice().sort((a,b)=>{const x=key(a[1]),y=key(b[1]);return (x>y?1:x<y?-1:0)*SORTD;});}
   return pairs;
 }
+// השוואה בין דורות של אותו דגם (שלמה 10.12): שורה לכל שנתון, באותם חישובים כמו במדד האמינות — רק רכבי קו
+function yearGen(all){
+  const yr=new Date(DATA.updated).getFullYear(), G={};
+  for(const [,v] of all){const y=gY(v);if(!y||isKab(v))continue;
+    const g=G[y]||(G[y]={n:0,act:0,gp:0,el:0,kd:[],oy:[],r:[]});
+    g.n++;if(isActive(v))g.act++;if(v._gp)g.gp++;if(v._el)g.el++;
+    if(v._kd)g.kd.push(v._kd);if(v._ok)g.oy.push(v._ok/Math.max(1,yr-y));if(gR(v)!=null)g.r.push(gR(v));}
+  const ys=Object.keys(G).map(Number).sort((a,b)=>b-a);
+  if(ys.length<2) return '';
+  const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null, d=x=>x==null?'—':fmt(Math.round(x));
+  const med=a=>{if(!a.length)return null;a.sort((x,y)=>x-y);const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;};
+  const anyEl=ys.some(y=>G[y].el), cols=[['שנתון'],['רכבי קו'],['פעילים'],OFF?['נסיעות ביום']:null,KMOK?['ק"מ ביום']:null,OFCOK?['ק"מ בשנה']:null,GPOK?['נפלו וחזרו']:null,anyEl?['חשמליים']:null].filter(Boolean);
+  const row=y=>{const g=G[y],pc=x=>Math.round(100*x/g.n)+'%',r=avg(g.r);
+    return `<tr${g.n<10?' style="opacity:.5"':''}><td><b>${y}</b></td><td>${fmt(g.n)}</td><td>${fmt(g.act)}</td>${OFF?`<td>${r==null?'—':r.toFixed(1)}</td>`:''}${KMOK?`<td>${d(med(g.kd))}</td>`:''}${OFCOK?`<td>${d(med(g.oy))}</td>`:''}${GPOK?`<td>${pc(g.gp)}</td>`:''}${anyEl?`<td>${pc(g.el)}</td>`:''}</tr>`;};
+  return `<div class="panel"><p class="ptitle">לפי שנתון · השוואה בין הדורות</p>
+    <div class="tblbox"><table class="ygen"><thead><tr>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${ys.map(row).join('')}</tbody></table></div>
+    <p class="note" style="margin-bottom:0">רק רכבי קו. ק"מ — חציון לרכב. נסיעות ביום — ממוצע לרכב בימים שבהם נסע. שנתון עם פחות מ-10 רכבים בצבע חלש. רכב ישן נעלם יותר בלי קשר לדגם.</p></div>`;
+}
 function typeView(t){
   needDays();
   // רכב שעבר בין חברות = שורה אחת (שלמה 18.11). הגרף "אצל אילו חברות" — לפי הרשומות: רכב נספר בכל חברה שבה נסע
@@ -1294,6 +1314,7 @@ function typeView(t){
         <p class="note">${motOn?'לפי מאגרי משרד התחבורה. דגם ישן יותר מפורק יותר, בלי קשר לאמינות.':'לפי שידורי האוטובוסים. רכב יכול להיעלם גם כשעמד ברזרבה. מעבר לחברה אחרת לא נחשב.'} <a href="${nh({m:'type',ts:'r'})}" onclick="if(nv(event)){TYPESEL=null;TSORT='r';render();}">להשוואה לכל הדגמים</a></p></div>`;})()}
   </div>
   ${(()=>{const c=modelCities(all),l=modelLines(tk);return c||l?`<div class="cols2">${c}${l}</div>`:'';})()}
+  ${yearGen(all)}
   <div class="panel"><p class="ptitle">כל הרכבים מהדגם הזה</p>
     ${(()=>{if(!PH||!PH.p)return '';const seen=[],raw={};
       for(const [,v] of all){const c=v[0].replace(/\D/g,'').replace(/^0+/,'');
