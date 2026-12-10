@@ -346,15 +346,48 @@ input, select, textarea { scroll-margin-bottom: 96px; }
 .exp-how { margin: 0 0 12px; }
 .hint { flex-basis: 100%; font-size: 12.5px; color: var(--muted); margin: -2px 4px 0; }
 
-/* סימון אזור על המפה (שלמה 10.12) */
-.area-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-.chipf.area.on { background: #7c3aed; color: #fff; border-color: #7c3aed; }
-.area-box { border: 1px solid #ddd6fe; border-radius: 14px; padding: 10px; margin: 6px 0 10px; background: #faf5ff; }
-.area-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.area-map { height: 340px; border-radius: 10px; margin: 8px 0; }
-.area-r { display: flex; align-items: center; gap: 8px; }
-.area-r input[type=range] { flex: 1; min-width: 0; }
-.area-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.area-act button[disabled] { opacity: .5; cursor: default; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .area-box { background: #1e1b2e; border-color: #4c1d95; } }
-:root[data-theme="dark"] .area-box { background: #1e1b2e; border-color: #4c1d95; }
+/* עיצוב 4.0 (שלמה 10.12): מפה גדולה בראש, שלושת הבולטים, סינון מקופל */
+.ov { position: relative; margin: 18px 0 14px; border-radius: var(--r); background: var(--surface);
+  border: 1px solid var(--line); box-shadow: var(--shadow-lg); overflow: hidden; }
+.ov-map { height: 460px; background: #e5eef6; }
+.ov.drawing .ov-map { cursor: crosshair; }
+.ov-bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-top: 1px solid var(--line); }
+.ov-bar.draw { background: #faf5ff; }
+.ov-note { font-size: 13.5px; color: var(--muted); }
+.ov-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.ov-tools button[disabled] { opacity: .55; cursor: default; }
+.area-r { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; }
+.area-r input[type=range] { flex: 1; min-width: 0; accent-color: #7c3aed; }
+
+.controls { border-radius: var(--r); border-bottom: 1px solid var(--line); padding: 12px; margin-bottom: 12px; }
+.controls .search { min-width: 180px; }
+.chipf.ftog.on, .chipf.bystop.on { background: var(--ink2); border-color: var(--ink2); color: #fff; }
+.fpanel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -4px 0 14px; padding: 12px;
+  background: var(--surface2); border: 1px solid var(--line2); border-radius: 16px; }
+.fchk { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink2); padding: 0 4px; }
+.fchk input { width: 18px; height: 18px; accent-color: var(--brand); }
+
+.top3 { margin: 6px 0 18px; }
+.top3 h2 { font-family: var(--disp); font-size: 17px; margin: 0 0 10px; }
+.top3-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.pick { display: flex; flex-direction: column; text-align: start; padding: 0; overflow: hidden; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+  font: inherit; color: inherit; transition: border-color .15s, box-shadow .15s; }
+.pick:hover { border-color: rgba(14,165,233,.5); box-shadow: var(--shadow-lg); }
+.pick:focus-visible, .ov-tools button:focus-visible, .chipf:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.mini-map { height: 130px; pointer-events: none; background: #e5eef6; }
+.pick-txt { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; min-width: 0; }
+.pick-h { font-family: var(--disp); font-weight: 700; font-size: 15px; display: flex; gap: 6px; align-items: center; }
+.pick-s { font-size: 13px; color: var(--muted); }
+.line-badge.sm { min-width: 30px; font-size: 13px; padding: 2px 7px; border-radius: 8px; }
+.how-bottom { margin: 22px 4px 0; }
+
+@media (max-width: 640px) {
+  .ov { margin: 12px 0; border-radius: 16px; }
+  .ov-map { height: 340px; }
+  .top3-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 78%;
+    overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  .pick { scroll-snap-align: start; }
+  .controls .city-sel { flex: 1 1 100%; max-width: none; }
+}

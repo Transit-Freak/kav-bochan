@@ -249,77 +249,157 @@ function inArea(a, la, lo) {
   }
   return inside;
 }
-function AreaPicker({ area, pts, onApply, onClose }) {
+const TILES = () => L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
+});
+const DOT_COL = { r: ["#b91c1c", "#ef4444"], s: ["#475569", "#94a3b8"], x: ["#5b21b6", "#8b5cf6"] };
+
+/* ---------- המפה הגדולה בראש הדף: כל הדילוגים, וסימון אזור ---------- */
+// pts: [lat, lon, key, label, kind] — kind: r רגיל, s שלוש קווים ומעלה, x קו מהיר
+function OverviewMap({ pts, area, onArea, onPick, fitKey }) {
   const ref = useRef(null);
   const mapRef = useRef(null);
+  const dotsRef = useRef(null);
   const drawRef = useRef(null);
-  const [mode, setMode] = useState(area ? area.t : "c");
-  const [c, setC] = useState(area && area.t === "c" ? area.c : null);
-  const [r, setR] = useState(area && area.t === "c" ? area.r : 300);
-  const [poly, setPoly] = useState(area && area.t === "p" ? area.p : []);
+  const [mode, setMode] = useState(null);     // null = עיון, "c" עיגול, "p" שטח
+  const [c, setC] = useState(null);
+  const [r, setR] = useState(300);
+  const [poly, setPoly] = useState([]);
   const st = useRef({});
-  st.current = { mode };
+  st.current = { mode, onPick };
   useEffect(() => {
-    if (!ref.current) return;
-    const map = L.map(ref.current, { scrollWheelZoom: true });
+    const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    const map = L.map(ref.current, {
+      scrollWheelZoom: false, gestureHandling: coarse,
+      gestureHandlingOptions: { text: { touch: "להזזת המפה גללו בשתי אצבעות", scroll: "לזום: Ctrl + גלילה", scrollMac: "לזום: ⌘ + גלילה" } },
+    }).setView([31.9, 34.9], 8);
     mapRef.current = map;
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
-    }).addTo(map);
-    const ll = (pts || []).filter((x) => isFinite(x[0]) && isFinite(x[1]));
-    const llv = ll.filter((x) => !x[2]).map((x) => [x[0], x[1]]);
-    if (area && area.t === "c") map.fitBounds(L.latLng(area.c).toBounds(area.r * 2.4));
-    else if (area && area.t === "p") map.fitBounds(L.latLngBounds(area.p).pad(0.3));
-    else if (llv.length) map.fitBounds(L.latLngBounds(llv).pad(0.05));
-    else map.setView([31.9, 34.9], 8);
-    // התחנות שיש בהן דילוג — נקודות קטנות, כדי לראות איפה יש מה לסמן
-    const cv = L.canvas({ padding: 0.3 });
-    ll.filter((x) => !x[2]).forEach((x) => L.circleMarker([x[0], x[1]], { renderer: cv, radius: 3, color: "#b91c1c", weight: 1, fillColor: "#ef4444", fillOpacity: 0.8, interactive: false }).addTo(map));
+    TILES().addTo(map);
+    dotsRef.current = L.layerGroup().addTo(map);
     drawRef.current = L.layerGroup().addTo(map);
     map.on("click", (e) => {
       const p = [e.latlng.lat, e.latlng.lng];
-      if (st.current.mode === "c") setC(p); else setPoly((a) => [...a, p]);
+      if (st.current.mode === "c") setC(p);
+      else if (st.current.mode === "p") setPoly((a) => [...a, p]);
     });
-    setTimeout(() => map.invalidateSize(), 50);
     return () => { map.remove(); mapRef.current = null; };
   }, []);
+  // הנקודות
+  useEffect(() => {
+    const g = dotsRef.current;
+    if (!g) return;
+    g.clearLayers();
+    const cv = L.canvas({ padding: 0.3, tolerance: 6 });
+    (pts || []).forEach((x) => {
+      if (!isFinite(x[0]) || !isFinite(x[1])) return;
+      const [col, fill] = DOT_COL[x[4]] || DOT_COL.r;
+      const m = L.circleMarker([x[0], x[1]], { renderer: cv, radius: 4.5, color: col, weight: 1.2, fillColor: fill, fillOpacity: 0.85 }).addTo(g);
+      m.bindTooltip(x[3], { direction: "top", className: "sk-tip" });
+      m.on("click", (e) => { if (st.current.mode) return; L.DomEvent.stopPropagation(e); st.current.onPick(x[2]); });
+    });
+  }, [pts]);
+  // התאמת התצוגה כשמחליפים עיר / סוג קו
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (area && area.t === "c") return map.fitBounds(L.latLng(area.c).toBounds(area.r * 2.4));
+    if (area && area.t === "p") return map.fitBounds(L.latLngBounds(area.p).pad(0.3));
+    // בלי הנקודות הקיצוניות (אילת, למשל), כדי שהמפה לא תציג בעיקר שטח ריק
+    const ll = (pts || []).filter((x) => isFinite(x[0]) && isFinite(x[1]));
+    if (!ll.length) return;
+    const q = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor(f * (arr.length - 1))))];
+    const la = ll.map((x) => x[0]).sort((m, n) => m - n), lo = ll.map((x) => x[1]).sort((m, n) => m - n);
+    const t = ll.length > 40 ? 0.02 : 0;
+    map.fitBounds([[q(la, t), q(lo, t)], [q(la, 1 - t), q(lo, 1 - t)]], { maxZoom: 15, padding: [16, 16] });
+  }, [fitKey, pts.length > 0]);
+  // האזור: טיוטה בזמן סימון, או האזור שנבחר
   useEffect(() => {
     const g = drawRef.current;
     if (!g) return;
     g.clearLayers();
-    const sty = { color: "#7c3aed", weight: 3, fillColor: "#7c3aed", fillOpacity: 0.12 };
-    if (mode === "c" && c) { L.circle(c, { ...sty, radius: r, interactive: false }).addTo(g); L.circleMarker(c, { radius: 5, color: "#7c3aed", fillOpacity: 1, interactive: false }).addTo(g); }
-    if (mode === "p" && poly.length) {
-      if (poly.length >= 3) L.polygon(poly, { ...sty, interactive: false }).addTo(g);
-      else L.polyline(poly, { ...sty, interactive: false }).addTo(g);
-      poly.forEach((x) => L.circleMarker(x, { radius: 4, color: "#7c3aed", fillOpacity: 1, interactive: false }).addTo(g));
+    const sty = { color: "#7c3aed", weight: 3, fillColor: "#7c3aed", fillOpacity: 0.1, interactive: false };
+    const a = mode ? (mode === "c" ? (c ? { t: "c", c, r } : null) : { t: "p", p: poly }) : area;
+    if (!a) return;
+    if (a.t === "c") { L.circle(a.c, { ...sty, radius: a.r }).addTo(g); L.circleMarker(a.c, { radius: 5, color: "#7c3aed", fillOpacity: 1, interactive: false }).addTo(g); }
+    else if (a.p.length) {
+      (a.p.length >= 3 ? L.polygon(a.p, sty) : L.polyline(a.p, sty)).addTo(g);
+      if (mode) a.p.forEach((x) => L.circleMarker(x, { radius: 4, color: "#7c3aed", fillOpacity: 1, interactive: false }).addTo(g));
     }
-  }, [mode, c, r, poly]);
+  }, [mode, c, r, poly, area]);
+  const start = (m) => {
+    setMode(m);
+    if (m === "c") { setC(area && area.t === "c" ? area.c : null); setR(area && area.t === "c" ? area.r : 300); }
+    else setPoly(area && area.t === "p" ? area.p : []);
+  };
   const ready = mode === "c" ? !!c : poly.length >= 3;
-  const cand = ready ? { t: mode, ...(mode === "c" ? { c, r } : { p: poly }) } : null;
-  // אותו מספר כמו ברשימה: בלי הדילוגים השיטתיים כשהם מוסתרים (x[2])
-  const n = cand ? (pts || []).filter((x) => !x[2] && inArea(cand, x[0], x[1])).length : 0;
+  const cand = ready ? (mode === "c" ? { t: "c", c, r } : { t: "p", p: poly }) : null;
+  const n = cand ? (pts || []).filter((x) => inArea(cand, x[0], x[1])).length : 0;
   return (
-    <div className="area-box">
-      <div className="area-tabs" role="tablist">
-        <button role="tab" aria-selected={mode === "c"} className={"chip clk" + (mode === "c" ? " on" : "")} onClick={() => setMode("c")}>⭕ עיגול סביב נקודה</button>
-        <button role="tab" aria-selected={mode === "p"} className={"chip clk" + (mode === "p" ? " on" : "")} onClick={() => setMode("p")}>✏️ שטח חופשי</button>
-      </div>
-      <div className="hint">{mode === "c" ? "לחיצה על המפה קובעת את מרכז העיגול, למשל צומת." : "כל לחיצה על המפה מוסיפה נקודה בגבול השטח, למשל סביב שכונה. צריך לפחות 3 נקודות."}</div>
-      <div ref={ref} className="area-map" role="application" aria-label="מפה לסימון אזור" />
-      {mode === "c" && (
-        <label className="fnum area-r">רדיוס
-          <input type="range" min="100" max="3000" step="50" value={r} onChange={(e) => setR(+e.target.value)} />
-          <b>{fmtM(r)}</b>
-        </label>
+    <section className={"ov" + (mode ? " drawing" : "")}>
+      <div ref={ref} className="ov-map" role="application" aria-label="מפת כל הדילוגים" />
+      {!mode ? (
+        <div className="ov-bar">
+          <span className="ov-note">לחיצה על נקודה פותחת את הדילוג</span>
+          <span className="ov-tools">
+            <button className="chip clk" onClick={() => start("c")}>עיגול סביב צומת</button>
+            <button className="chip clk" onClick={() => start("p")}>סימון שטח</button>
+            {area && <button className="chip clk on" onClick={() => onArea(null)}>ביטול האזור</button>}
+          </span>
+        </div>
+      ) : (
+        <div className="ov-bar draw">
+          <span className="ov-note">{mode === "c" ? "לחצו על המפה במרכז העיגול, למשל על צומת." : "כל לחיצה מוסיפה נקודה בגבול השטח (לפחות 3)."}</span>
+          {mode === "c" && (
+            <label className="fnum area-r">רדיוס
+              <input type="range" min="100" max="3000" step="50" value={r} onChange={(e) => setR(+e.target.value)} />
+              <b>{fmtM(r)}</b>
+            </label>
+          )}
+          <span className="ov-tools">
+            <button className="chip clk on" disabled={!ready} onClick={() => { onArea(cand); setMode(null); }}>{ready ? "הצגת הדילוגים באזור (" + n + ")" : "סמנו אזור"}</button>
+            {mode === "p" && poly.length > 0 && <button className="chip clk" onClick={() => setPoly((a) => a.slice(0, -1))}>ביטול נקודה</button>}
+            <button className="chip clk" onClick={() => setMode(null)}>סגירה</button>
+          </span>
+        </div>
       )}
-      <div className="area-act">
-        <button className="chip clk on" disabled={!ready} onClick={() => onApply(cand)}>{ready ? "הצגת הדילוגים באזור (" + n + ")" : "סמנו אזור על המפה"}</button>
-        {mode === "p" && poly.length > 0 && <button className="chip clk" onClick={() => setPoly((a) => a.slice(0, -1))}>ביטול הנקודה האחרונה</button>}
-        {(c || poly.length > 0) && <button className="chip clk" onClick={() => { setC(null); setPoly([]); }}>ניקוי</button>}
-        <button className="chip clk" onClick={onClose}>סגירה</button>
+    </section>
+  );
+}
+
+/* ---------- שלושת הבולטים ---------- */
+function MiniMap({ it }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const map = L.map(ref.current, { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+      boxZoom: false, keyboard: false, touchZoom: false, attributionControl: false });
+    TILES().addTo(map);
+    const seg = (it.seg || []).filter((p) => p.length === 2);
+    if (seg.length > 1) L.polyline(seg, { color: "#d97706", weight: 4, opacity: 0.9, interactive: false }).addTo(map);
+    L.circleMarker([it.la, it.lo], { radius: 7, color: "#dc2626", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(map);
+    [it.bstop, it.astop].forEach((b) => { if (b && b.la) L.circleMarker([b.la, b.lo], { radius: 5, color: "#16a34a", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(map); });
+    map.fitBounds(L.latLngBounds(seg.length > 1 ? seg : [[it.la, it.lo]]).pad(0.2));
+    return () => map.remove();
+  }, [it]);
+  return <div ref={ref} className="mini-map" aria-hidden="true" />;
+}
+function TopPicks({ groups, onPick }) {
+  const top = groups.slice(0, 3).map((g) => g[0]);
+  if (top.length < 3) return null;
+  return (
+    <section className="top3">
+      <h2>הבולטים ביותר</h2>
+      <div className="top3-row">
+        {top.map((it) => (
+          <button key={it._k} className="pick" onClick={() => onPick(it._k)}>
+            <MiniMap it={it} />
+            <span className="pick-txt">
+              <span className="pick-h"><span className="line-badge sm">{it.line}</span> מדלג על {it.stop}</span>
+              <span className="pick-s">{it.city} · {it.onum} קווים אחרים עוצרים בה</span>
+            </span>
+          </button>
+        ))}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -429,7 +509,7 @@ const Row = React.memo(function Row({ it, open, onToggle, db, inner, onLine }) {
         {!inner && <span className="line-badge">{it.line}</span>}
         <span className="it-main">
           <span className="it-title">{it.exp ? "חולף בלי לעצור ב:" : "מדלג על:"} {it.stop} <span className="code">({it.code})</span></span>
-          <span className="it-sub">{it.city} · עוצר {fmtM(it.before)} לפני ו-{fmtM(it.after)} אחרי · {it.onum} קווים כן עוצרים{it._new ? <span className="tag-sys new" title="לא היה בביקור הקודם שלך">חדש</span> : null}{it.ty && it.ty !== "עירוני" ? <span className="tag-sys ty" title="סוג הקו">{it.ty}</span> : null}{it._sys ? <span className="tag-sys" title="3 קווים או יותר מדלגים על התחנה הזו">שיטתי</span> : null}</span>
+          <span className="it-sub">{it.city} · עוצר {fmtM(it.before)} לפני ו-{fmtM(it.after)} אחרי · {it.onum} קווים כן עוצרים{it._new ? <span className="tag-sys new" title="לא היה בביקור הקודם שלך">חדש</span> : null}{it.ty && it.ty !== "עירוני" ? <span className="tag-sys ty" title="סוג הקו">{it.ty}</span> : null}{it._sys ? <span className="tag-sys" title="3 קווים או יותר מדלגים על התחנה הזו">3+ קווים מדלגים</span> : null}</span>
         </span>
         <span className="arrow">{open ? "▲" : "▼"}</span>
       </button>
@@ -492,7 +572,7 @@ function App() {
   const [fGap, setFGap] = useState(+h0("gap", 0) || 0);      // מרחק מזערי מהעצירה הקרובה
   const [fSkips, setFSkips] = useState(+h0("skips", 0) || 0); // כמה תחנות הקו מדלג (לפחות)
   const [area, setArea] = useState(() => areaParse(h0("area", "")));   // אזור שסומן על המפה
-  const [areaOpen, setAreaOpen] = useState(false);
+  const [fOpen, setFOpen] = useState(false);
   // קו מהיר שחולף בצומת חשוב בלי לעצור (בלי עצירה 800 מ' לפני ואחרי) — רשימה נפרדת, מוצגת רק לפי בקשה
   const showExp = fType === "exp";
   const [openExp, setOpenExp] = useState(null);
@@ -625,9 +705,10 @@ function App() {
     return raw;
   }, [db, fresh]);
 
-  const { filtered, sysHidden } = useMemo(() => {
+  const { filtered, sysHidden, pre } = useMemo(() => {
     const needle = dq.trim().toLowerCase();
     let sysHidden = 0;
+    const pre = [];
     const filtered = items.filter((it) => {
       if (showOnlyNew && !it._new) return false;
       if (fType !== "all" && (it.ty || "עירוני") !== fType) return false;
@@ -638,14 +719,15 @@ function App() {
       if (fGap && Math.min(it.before, it.after) < fGap) return false;
       if (fSkips > 0 && it._lt >= fSkips) return false;
       if (needle && it.line !== needle && !it._q.includes(needle)) return false;
-      if (area && !inArea(area, it.la, it.lo)) return false;
+      const inA = !area || inArea(area, it.la, it.lo);
       // במצב "רק חדשים" גם השיטתיים מוצגים — אחרת הבאנר מבטיח N
       // והרשימה מציגה פחות בלי הסבר (ציד הבאגים, סבב ב).
       // נבדק אחרון, כדי לספור כמה שיטתיים הוסתרו מתוך מה שעבר את שאר המסננים
-      if (!byStop && !showSys && it._sys && !showOnlyNew) { sysHidden++; return false; }
-      return true;
+      if (!byStop && !showSys && it._sys && !showOnlyNew) { if (inA) sysHidden++; return false; }
+      pre.push(it);
+      return inA;
     });
-    return { filtered, sysHidden };
+    return { filtered, sysHidden, pre };
   }, [items, city, dq, showSys, byStop, fOp, fMahoz, fUniq, fGap, fSkips, fType, showOnlyNew, area]);
 
   useEffect(() => { setPage(1); }, [city, dq, showSys, byStop, fOp, fMahoz, fUniq, fGap, fSkips, fType, showOnlyNew, area]);
@@ -723,6 +805,12 @@ function App() {
     return out;
   }, [showExp, expAll, dq, city, fOp, fMahoz, fUniq, area]);
   const expDb = expD;
+  const expPre = useMemo(() => {
+    if (!showExp) return [];
+    const needle = dq.trim().toLowerCase();
+    return expAll.filter((it) => (!city || it.city === city) && (!fOp || it.op === fOp) && (!fMahoz || it.mahoz === fMahoz)
+      && (!fUniq || (it.uniq || "סדיר") === fUniq) && (!needle || it.line === needle || it._q.includes(needle)));
+  }, [showExp, expAll, dq, city, fOp, fMahoz, fUniq]);
 
   // כשאין תוצאות בגלל סינון — אומרים איזה, עם כפתור להסרה (אחרת נדמה שאין ממצאים בכלל)
   const activeF = (main) => [area && "אזור שסומן על המפה", city && "עיר: " + city, fOp && "מפעיל: " + fOp, fMahoz && "מחוז: " + fMahoz, fUniq && "רישוי: " + fUniq,
@@ -739,6 +827,32 @@ function App() {
   if (!data) return <div className="boot">טוען נתונים…</div>;
 
   const shown = groups.slice(0, page * PAGE);
+  const nF = [fType !== "עירוני", fOp, fMahoz, fUniq, fGap, fSkips, showSys].filter(Boolean).length;
+  // הנקודות במפה: כל מה שהרשימה מציגה, בלי סינון האזור (כדי שיהיה מה לסמן מסביב)
+  const mapPts = (() => {
+    if (showExp) return expPre.map((it) => [it.la, it.lo, it._k, "קו " + it.line + " חולף ב" + it.stop, "x"]);
+    let src = pre;
+    if (byStop) { const c = {}; pre.forEach((it) => { c[it.code] = (c[it.code] || 0) + 1; }); src = pre.filter((it) => c[it.code] >= 2); }
+    return src.map((it) => [it.la, it.lo, it._k, "קו " + it.line + " מדלג על " + it.stop, it._sys ? "s" : "r"]);
+  })();
+  // לחיצה על נקודה במפה או על אחד הבולטים: פותחים את הכרטיס שלה וגוללים אליו
+  const pick = (k) => {
+    const gl = showExp ? expGroups : groups;
+    const gi = gl.findIndex((g) => g.some((x) => x._k === k));
+    if (gi < 0) return;
+    const g = gl[gi];
+    let ck;
+    if (showExp) { ck = "x:" + g[0].line + "@" + (g[0].dest || "") + "@" + (g[0].ty || ""); setOpenExp(ck); setOpenExpSub(k); }
+    else {
+      if (gi >= page * PAGE) setPage(Math.floor(gi / PAGE) + 1);
+      ck = byStop ? "s:" + g[0].code : g.length === 1 ? g[0]._k : "g:" + g[0].line + "@" + g[0].city + "@" + (g[0].ty || "");
+      setOpenKey(ck); if (!byStop && g.length > 1) setOpenSub(k);
+    }
+    setTimeout(() => {
+      const el = document.querySelector('[data-k="' + CSS.escape(ck) + '"]');
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  };
 
   return (
     <LineHrefCtx.Provider value={lineHref}>
@@ -763,73 +877,37 @@ function App() {
         )}
       </header>
 
-      <div className="explain">
-        <p>קו שעובר צמוד לתחנה ולא עוצר בה. דילוגים של כמה קווים יחד מוסתרים. הרשימה מתחילה מהחשודים ביותר.</p>
-        <details className="how">
-          <summary>איך זה מחושב</summary>
-          <p>
-            משווים את מסלול הנסיעה של כל קו (GTFS של משרד התחבורה) לתחנות שהוא עוצר בהן. תחנה נחשבת
-            "מדולגת" רק אם הקו עובר עד 10 מ' ממנה, בצד הנכון של הכביש, נוסע לאורך הרחוב (לא רק חוצה אותו),
-            ועוצר בתחנות משני צדדיה במרחק סביר.
-          </p>
-          <p>לא נבדקים: קווי תלמידים, שאטלים (חנה וסע), רציפי מסופים ותחנות מרכזיות.</p>
-          <p>
-            "דילוג שיטתי": 3 קווים או יותר מדלגים על אותה תחנה. כנראה מכוון, ולכן מוסתר כברירת מחדל.
-            קו שמדלג על 8 תחנות או יותר באותה עיר מסומן בהערה בכרטיס.
-          </p>
-          <p>הרשימה ממוינת מהחשוד ביותר: תחנה שקו בודד מדלג עליה בזמן שהרבה קווים אחרים עוצרים.</p>
-          <p>ייתכן שיש סיבה טובה לדילוג: נתיב, מפרץ עמוס או תכנון.</p>
-        </details>
-      </div>
+      <OverviewMap pts={mapPts} area={area} onArea={setArea} onPick={pick} fitKey={city + "|" + fType + "|" + byStop} />
 
       <div className="controls">
-        <div className="chips">
-          <select aria-label="בחירת עיר" className="city-sel" value={city} onChange={(e) => setCity(e.target.value)}>
-            <option value="">כל הארץ ({items.length})</option>
-            {cities.map((c) => (
-              <option key={c} value={c}>{c} ({byCity[c] || 0}){c === MYC ? " · 📍 העיר שלי" : ""}</option>
-            ))}
-          </select>
-          <button className={"chipf sys" + (showSys ? " on" : "")} onClick={() => setShowSys(!showSys)}
-            title="דילוג שיטתי: 3 קווים או יותר מדלגים על אותה תחנה — כנראה מכוון">
-            {showSys ? "מוצגים" : "מוסתרים"} {sysN} דילוגים שיטתיים · {showSys ? "הסתרה" : "הצגה"} ›
-          </button>
-          <button className={"chipf bystop" + (byStop ? " on" : "")} onClick={() => setByStop(!byStop)}
-            title="כרטיס אחד לכל תחנה שכמה קווים מדלגים עליה — כל המסלולים על מפה אחת, בצבע שונה לכל קו">
-            🚏 לפי תחנה ({stopN})
-          </button>
-        </div>
-        <div className="hint">
-          {byStop
-            ? "תחנות ש-2 קווים או יותר מדלגים עליהן, על מפה אחת."
-            : "דילוג שיטתי — 3 קווים או יותר מדלגים על אותה תחנה, כנראה בכוונה."}
-        </div>
-        <div className="area-row">
-          <button className={"chipf area" + (area ? " on" : "")} onClick={() => setAreaOpen(!areaOpen)} aria-expanded={areaOpen}
-            title="סימון צומת, שכונה או עיר על המפה — ורק הדילוגים בתוך האזור">
-            🗺️ {area ? (area.t === "c" ? "אזור: עיגול של " + fmtM(area.r) : "אזור: שטח שסומן") + " · שינוי" : "סימון אזור על המפה"}
-          </button>
-          {area && <button className="chip clk" onClick={() => { setArea(null); setAreaOpen(false); }}>✕ בלי אזור</button>}
-        </div>
-        {areaOpen && (
-          <AreaPicker area={area}
-            pts={(showExp ? expAll : items).filter((it) => (fType === "all" || fType === "exp" || (it.ty || "עירוני") === fType)).map((it) => [it.la, it.lo, !byStop && !showSys && !showExp && it._sys])}
-            onApply={(a) => { setArea(a); setAreaOpen(false); }} onClose={() => setAreaOpen(false)} />
-        )}
+        <select aria-label="בחירת עיר" className="city-sel" value={city} onChange={(e) => setCity(e.target.value)}>
+          <option value="">כל הארץ ({items.length})</option>
+          {cities.map((c) => (
+            <option key={c} value={c}>{c} ({byCity[c] || 0}){c === MYC ? " · 📍 העיר שלי" : ""}</option>
+          ))}
+        </select>
         <input
           className="search" type="search" dir="rtl"
-          placeholder="חיפוש: מספר קו, שם תחנה, עיר או מק״ט…"
+          placeholder="קו, תחנה, עיר או מק״ט"
+          aria-label="חיפוש"
           value={q} onChange={(e) => setQ(e.target.value)}
         />
+        <button className={"chipf bystop" + (byStop ? " on" : "")} onClick={() => setByStop(!byStop)} aria-pressed={byStop}
+          title="כרטיס אחד לכל תחנה שכמה קווים מדלגים עליה">
+          לפי תחנה ({stopN})
+        </button>
+        <button className={"chipf ftog" + (fOpen ? " on" : "")} onClick={() => setFOpen(!fOpen)} aria-expanded={fOpen}>
+          סינון{nF ? " (" + nF + ")" : ""} {fOpen ? "▴" : "▾"}
+        </button>
       </div>
 
-      {(() => {
+      {fOpen && (() => {
         const uniqVals = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, "he"));
         const ops = uniqVals(items.map((it) => it.op));
         const mahozs = uniqVals(items.map((it) => it.mahoz));
         const uniqs = uniqVals(items.map((it) => it.uniq || "סדיר"));
         return (
-          <div className="controls2">
+          <div className="fpanel">
             <select aria-label="סינון לפי סוג הקו" className="fsel" value={fType} onChange={(e) => setFType(e.target.value)}>
               <option value="עירוני">קווים עירוניים</option>
               <option value="בינעירוני">קווים בין-עירוניים</option>
@@ -867,9 +945,16 @@ function App() {
                 value={fSkips || ""} onChange={(e) => setFSkips(Math.max(0, +e.target.value || 0))} />
               תחנות או יותר בעיר
             </label>}
+            {!showExp && <label className="fchk">
+              <input type="checkbox" checked={showSys} onChange={(e) => setShowSys(e.target.checked)} />
+              גם תחנות ש-3 קווים או יותר מדלגים עליהן ({sysN}) — בדרך כלל זה מכוון
+            </label>}
+            {nF > 0 && <button className="chip clk" onClick={() => { clearF(); setFType("עירוני"); setShowSys(false); }}>איפוס הסינון</button>}
           </div>
         );
       })()}
+
+      {!q && !area && !byStop && !showExp && !showOnlyNew && !nF && <TopPicks groups={groups} onPick={pick} />}
 
       {interErr && fType !== "עירוני" && (
         <div className="count" style={{ color: "#b91c1c", fontWeight: 700 }}>
@@ -881,7 +966,7 @@ function App() {
         {interBusy ? "טוען קווים לא-עירוניים… " : ""}
         {byStop
           ? groups.length.toLocaleString() + " תחנות"
-          : filtered.length.toLocaleString() + " מוצגים (" + groups.length.toLocaleString() + " קווים)" + (sysHidden ? " · " + sysHidden.toLocaleString() + " שיטתיים מוסתרים" : "")}
+          : filtered.length.toLocaleString() + " מוצגים (" + groups.length.toLocaleString() + " קווים)" + (sysHidden ? " · עוד " + sysHidden.toLocaleString() + " מוסתרים (3 קווים או יותר באותה תחנה)" : "")}
       </div>}
 
       {!showExp && <div className="list">
@@ -889,18 +974,18 @@ function App() {
           if (byStop) {
             const sk = "s:" + g[0].code;
             return (
-              <StopGroup key={sk} items={g} open={openKey === sk} db={db} onLine={(ln) => { setByStop(false); goLine(ln); }}
-                onToggle={() => setOpenKey(openKey === sk ? null : sk)} />
+              <div key={sk} data-k={sk}><StopGroup items={g} open={openKey === sk} db={db} onLine={(ln) => { setByStop(false); goLine(ln); }}
+                onToggle={() => setOpenKey(openKey === sk ? null : sk)} /></div>
             );
           }
           const gk = "g:" + g[0].line + "@" + g[0].city + "@" + (g[0].ty || "");
           return g.length === 1 ? (
-            <Row key={g[0]._k} it={g[0]} open={openKey === g[0]._k} db={db} onLine={goLine}
-              onToggle={() => setOpenKey(openKey === g[0]._k ? null : g[0]._k)} />
+            <div key={g[0]._k} data-k={g[0]._k}><Row it={g[0]} open={openKey === g[0]._k} db={db} onLine={goLine}
+              onToggle={() => setOpenKey(openKey === g[0]._k ? null : g[0]._k)} /></div>
           ) : (
-            <LineGroup key={gk} items={g} open={openKey === gk} db={db} onLine={goLine}
+            <div key={gk} data-k={gk}><LineGroup items={g} open={openKey === gk} db={db} onLine={goLine}
               openSub={openSub} setOpenSub={setOpenSub}
-              onToggle={() => setOpenKey(openKey === gk ? null : gk)} />
+              onToggle={() => setOpenKey(openKey === gk ? null : gk)} /></div>
           );
         })}
         {shown.length === 0 && (showOnlyNew
@@ -931,15 +1016,31 @@ function App() {
             {expGroups.map((g) => {
               const gk = "x:" + g[0].line + "@" + (g[0].dest || "") + "@" + (g[0].ty || "");
               return (
-                <LineGroup key={gk} exp items={g} open={openExp === gk} db={expDb} onLine={goLine}
+                <div key={gk} data-k={gk}><LineGroup exp items={g} open={openExp === gk} db={expDb} onLine={goLine}
                   openSub={openExpSub} setOpenSub={setOpenExpSub}
-                  onToggle={() => setOpenExp(openExp === gk ? null : gk)} />
+                  onToggle={() => setOpenExp(openExp === gk ? null : gk)} /></div>
               );
             })}
             {expD && expGroups.length === 0 && emptyMsg("אין קווים מהירים", false)}
           </div>
         </section>
       )}
+
+      <details className="how how-bottom">
+        <summary>איך זה מחושב</summary>
+        <p>
+          משווים את מסלול הנסיעה של כל קו (GTFS של משרד התחבורה) לתחנות שהוא עוצר בהן. תחנה נחשבת
+          "מדולגת" רק אם הקו עובר עד 10 מ' ממנה, בצד הנכון של הכביש, נוסע לאורך הרחוב (לא רק חוצה אותו),
+          ועוצר בתחנות משני צדדיה במרחק סביר.
+        </p>
+        <p>לא נבדקים: קווי תלמידים, שאטלים (חנה וסע), רציפי מסופים ותחנות מרכזיות.</p>
+        <p>
+          כש-3 קווים או יותר מדלגים על אותה תחנה, זה כנראה מכוון, ולכן זה מוסתר כברירת מחדל (אפשר להציג ב"סינון").
+          קו שמדלג על 8 תחנות או יותר באותה עיר מסומן בהערה בכרטיס.
+        </p>
+        <p>הרשימה ממוינת מהחשוד ביותר: תחנה שקו בודד מדלג עליה בזמן שהרבה קווים אחרים עוצרים.</p>
+        <p>ייתכן שיש סיבה טובה לדילוג: נתיב, מפרץ עמוס או תכנון.</p>
+      </details>
 
       <footer>
         במסגרת <a href="../">הקו הבוחן</a> · נתונים: משרד התחבורה (GTFS)
