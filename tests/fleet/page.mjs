@@ -180,11 +180,11 @@ async function main() {
   await expect('יצרן: הכותרת, "איפה אני" והכתובת', (b) => [(document.querySelector('#view .ophead h2') || {}).textContent, (document.querySelector('#view .crumb') || {}).textContent, new URLSearchParams(location.hash.slice(1)).get('br')], M1.brand, [M1.brand, 'צי הרכבים ‹ דגמים ‹ ' + M1.brand, M1.brand]);
   await expect('יצרן: כרטיס לכל דגם שלו, מהגדול לקטן, ומספר הדגמים בכותרת', () => { const n = [...document.querySelectorAll('#view .cards a.card .n')].map((x) => +x.textContent.replace(/\D/g, '')); const m = /(\d+) דגמים|דגם אחד/.exec(document.querySelector('#view .ophead .sub2').textContent); return n.length > 0 && !!m && n.length === (m[1] ? +m[1] : 1) && n.every((x, i) => !i || n[i - 1] >= x); });
   await expect('יצרן: בכרטיס של ' + M1.name + ' — בלי החברות של הנסיעות הבודדות', (m) => { const c = [...document.querySelectorAll('#view .cards a.card')].find((x) => x.querySelector('h2').textContent === m); return c && [...c.querySelectorAll('.pills span')].map((x) => x.textContent); }, M1.name, ['11 פעילים', '2 חברות']);
-  await click('"הכי מקולקלים"', '#view .filters button.fchip:text-is("הכי מקולקלים")');
+  await click('"הכי מקולקלים"', '#view .vseg button:text-is("הכי מקולקלים")');
   await expect('דגמים, "הכי מקולקלים": אחוזים בכרטיסים', () => { const c = [...document.querySelectorAll('#view .cards a.card .n')].map((x) => x.textContent); return c.length > 0 && c.every((x) => /^\d+%$/.test(x)); });
-  await click('"מדד אמינות הדגמים"', '#view .filters button.fchip:text-is("מדד אמינות הדגמים")');
-  await expect('דגמים, "מדד אמינות הדגמים": נטען', () => document.querySelector('#view .filters button.fchip.on').textContent === 'מדד אמינות הדגמים' && document.querySelector('#view').textContent.length > 400);
-  await click('"הדגמים הגדולים"', '#view .filters button.fchip:text-is("הדגמים הגדולים")');
+  await click('"מדד אמינות הדגמים"', '#view .vseg button:text-is("מדד אמינות")');
+  await expect('דגמים, "מדד אמינות הדגמים": נטען', () => document.querySelector('#view .vseg button.on').textContent === 'מדד אמינות' && document.querySelector('#view').textContent.length > 400);
+  await click('"הדגמים הגדולים"', '#view .vseg button:text-is("הדגמים הגדולים")');
   await expect('דגמים: חזרה ל"הדגמים הגדולים" — כרטיסי היצרנים', () => document.querySelectorAll('#view .cards a.card.brc').length > 5);
   await pg.fill('#q', 'TFGBW');
   await expect('דגמים: חיפוש של דגם מציג את הדגם', cardsN, null, [11]);
@@ -283,7 +283,7 @@ async function main() {
     await expect(name + ': המצב נטען (הלשונית מסומנת ויש תוכן)', (n) => { const v = document.querySelector('#view'); return [...document.querySelectorAll('.nav .mode.on')].map((x) => x.textContent).join() === n && v.textContent.trim().length > 30 && !/טוען/.test(v.textContent); }, name);
   }
   await open('#m=moves');
-  await expect('מעברים: בוחרים מאיפה ולאן, והחברה ברשימה', (n) => { const t = document.querySelector('#view').textContent; return /מאיפה ולאן/.test(t) && t.includes(n + ' · '); }, OP.name);
+  await expect('מעברים: בוחרים מאיפה ולאן, והחברה ברשימה', (n) => { return document.querySelectorAll('#view input.mvin').length === 2 && [...document.querySelectorAll('#mvf-l option')].some((o) => o.value === n); }, OP.name);
 
   // ── 8ב. כמה סינונים יחד בכל הרכבים: חיפוש + מצב + קבלן + שנתון, והספירות לפי החיפוש ──
   await open('#m=plate');
