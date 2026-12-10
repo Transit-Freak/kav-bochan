@@ -124,6 +124,9 @@ for fn in os.listdir(f'{OUTDIR}/lines'):
     if 'planned-dropped' in ks:
         for v in vs:
             if v.get('k') == 'planned-dropped':
+                if v.get('post'):   # נדחה ולא בוטל (repair_planned_entered.py, שלמה 10.12)
+                    ks.add('planned-postponed')
+                    continue
                 ks.add('planned-new' if (v.get('pk') or ('new' if 'הווריאנט' in (v.get('note') or '') else 'route')) == 'new' else 'planned-route')
     # שינוי סוג הרכב ברישוי (linehistory_rishui.py): קטגוריה כשיש יותר ממצב אחד
     if len(lf.get('veh') or []) >= 2:

@@ -271,7 +271,7 @@ function DayFeed({ idx, openLine, open12, onBack, kats, embedded, mode = "lines"
                       <span className="lmeta">{m.op || ""}{mkTag(c.rd)}</span>
                     </>}
                     {c.ap ? <TipTag cls="approxd foi-tag" tip={"מקור: משרד התחבורה (חופש מידע) — התאריך משוער"}>חופש מידע · ≈ תאריך</TipTag> : c.sd && gapDays(c.sd, c.d) > 3 ? <TipTag cls="approxd" tip={"אותר בין " + fmtD(c.sd) + " ל-" + fmtD(c.d) + " — היום המדויק אינו ידוע"}>≈ תאריך מקורב</TipTag> : null}
-                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 תוכנן ל-{fmtD(c.ps)} · בוטל ב-{fmtD(c.pc || c.d)}</span> : null}
+                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 תוכנן ל-{fmtD(c.ps)} · {c.post ? (c.post === c.ps ? "ירד מהרישום ופורסם שוב" : "נדחה ל-" + fmtD(c.post)) : "בוטל ב-" + fmtD(c.pc || c.d)}</span> : null}
                     {c.note && withNote ? <span className="lnote">{noteFix(c.note)}</span> : null}
                   </a>
                 );
@@ -439,7 +439,7 @@ function RecentChanges({ idx, openLine, onAll, lite }) {
                 <span className="ldest">{m.dest || (idx ? rdTxt(c.rd) : "…")}</span>
                 <span className="lmeta">{m.op || ""}{mkTag(c.rd)}</span>
                 {c.ap ? <TipTag cls="approxd" tip={"בערך — לפי נתוני משרד התחבורה (חופש מידע)"}>≈ תאריך מקורב</TipTag> : c.sd && gapDays(c.sd, c.d) > 3 ? <TipTag cls="approxd" tip={"אותר בין " + fmtD(c.sd) + " ל-" + fmtD(c.d) + " — היום המדויק אינו ידוע"}>≈ תאריך מקורב</TipTag> : null}
-                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 תוכנן ל-{fmtD(c.ps)} · בוטל ב-{fmtD(c.pc || c.d)}</span> : null}
+                    {c.k === "planned-dropped" && c.ps ? <span className="lnote">📅 תוכנן ל-{fmtD(c.ps)} · {c.post ? (c.post === c.ps ? "ירד מהרישום ופורסם שוב" : "נדחה ל-" + fmtD(c.post)) : "בוטל ב-" + fmtD(c.pc || c.d)}</span> : null}
                     {c.note ? <span className="lnote">{noteFix(c.note)}</span> : null}
               </a>
             );

@@ -19,6 +19,7 @@ planned-dropped בקובץ קו בודקים מה קרה אחריה באותו �
 יומן ב-repair-planned-entered.json. DRY=1 = ספירה בלי כתיבה.
 """
 import datetime
+import glob
 import json
 import os
 import sys
@@ -59,8 +60,44 @@ def entered_later(vs, i):
     return any([str(s[0]) for s in w['stops']] == codes for w in later)
 
 
+def codes_of(st):
+    return [str(s[0]) for s in (st or [])]
+
+
+def mark_postponed(vs, rd, pstate):
+    """שלמה 10.12: תוכנית שירדה מהרישום ואחר כך פורסמה שוב (אותו וריאנט, אותו רצף תחנות) לא בוטלה — היא נדחתה.
+    post = תאריך ההתחלה החדש, pnow = 1 כשהתוכנית החדשה עדיין מפורסמת היום (planned-state.json). אידמפוטנטי."""
+    changed = False
+    st = pstate.get(rd) or {}
+    for i, v in enumerate(vs):
+        if v.get('k') != KIND:
+            continue
+        mine = codes_of(v.get('pstops'))
+        new = plan_kind(v) == 'new'
+        post = pnow = None
+        for w in vs[i + 1:]:
+            if w.get('k') == KIND and (new and plan_kind(w) == 'new' or (mine and codes_of(w.get('pstops')) == mine)):
+                post = w.get('ps') or w.get('d')
+                break
+        if post is None and st and (new and st.get('kind') == 'new' or (mine and [str(c) for c in st.get('codes') or []] == mine)):
+            post, pnow = st.get('start') or None, 1
+        for key, val in (('post', post), ('pnow', pnow)):
+            if val is None:
+                if key in v:
+                    del v[key]
+                    changed = True
+            elif v.get(key) != val:
+                v[key] = val
+                changed = True
+    return changed
+
+
 def main():
     ld = f'{OUTDIR}/lines'
+    pstate = jload(f'{OUTDIR}/planned-state.json', {}) or {}
+    pstate = pstate.get('plans', pstate) if isinstance(pstate, dict) else {}
+    n_post = 0
+    post_rows = {}
     deleted, n_files_gone, samples = [], 0, []
     by_kind = {'new': 0, 'route': 0}
     for f in sorted(os.listdir(ld)):
@@ -84,6 +121,12 @@ def main():
                 changed = True
                 continue
             keep.append(v)
+        if mark_postponed(keep, lf.get('rd'), pstate):
+            changed = True
+        for v in keep:
+            if v.get('k') == KIND and v.get('post'):
+                n_post += 1
+                post_rows[(lf.get('rd'), v['d'])] = v['post']
         if changed and not DRY:
             if keep:
                 lf['versions'] = keep
@@ -91,6 +134,26 @@ def main():
             else:
                 os.remove(p)
                 n_files_gone += 1
+    # השורות בפיד החודשי — אותו סימון, כדי שגם שם יופיע "נדחה" ולא "בוטל"
+    if not DRY:
+        for mp in sorted(glob.glob(f'{OUTDIR}/changes/*.json')):
+            m = jload(mp, None)
+            if not m or not any(c.get('k') == KIND for c in m.get('changes', [])):
+                continue
+            dirty = False
+            for c in m['changes']:
+                if c.get('k') != KIND:
+                    continue
+                pv = post_rows.get((c.get('rd'), c.get('d')))
+                if pv and c.get('post') != pv:
+                    c['post'] = pv
+                    dirty = True
+                elif not pv and 'post' in c:
+                    del c['post']
+                    dirty = True
+            if dirty:
+                jdump(m, mp)
+    print(f'תוכניות שנדחו (פורסמו שוב אחרי שירדו): {n_post}', file=sys.stderr)
     n_rows = 0
     if not DRY and deleted:
         by_month = {}

@@ -139,7 +139,8 @@ function LinePage({ rd, lineGone, sibs, onSwitch, onBack, initDate, initCats, ba
           vs2.forEach((x, i) => { if (!x.hid) all.add(dispKind(x, i, vs2)); });
           const low = new Set([...all].filter((k) => LOW_KINDS.has(k)));
           if (initDate && s != null && vs2[s]) low.delete(dispKind(vs2[s], s, vs2));
-          if (low.size && low.size < all.size) setOffK(low);
+          // השינויים הזמניים כבויים כברירת מחדל (שלמה 10.12) — לחיצה על הקטגוריה מדליקה אותם
+          setOffK(new Set([...(low.size && low.size < all.size ? low : []), "temp"]));
         } })
       .catch((e) => { if (ok) setErr(e); });
     return () => { ok = false; };
@@ -559,13 +560,14 @@ function LinePage({ rd, lineGone, sibs, onSwitch, onBack, initDate, initCats, ba
   const mainEl = (
       <div className="card main" ref={detailRef}>
         <div className="vhead">
-          {plannedV ? (plKind === "new" ? <>קו שפורסם להתחלה ב-<b>{fmtD(v.ps)}</b> ולא נכנס לפעול</> : <>שינוי תחנות שפורסם ל-<b>{fmtD(v.ps)}</b> ולא נכנס לפעול</>)
+          {plannedV ? (v.post ? <>{plKind === "new" ? "קו שפורסם להתחלה ב-" : "שינוי תחנות שפורסם ל-"}<b>{fmtD(v.ps)}</b> — {v.post === v.ps ? "ירד מהרישום ופורסם שוב" : <>נדחה ל-<b>{fmtD(v.post)}</b></>}</>
+              : plKind === "new" ? <>קו שפורסם להתחלה ב-<b>{fmtD(v.ps)}</b> ולא נכנס לפעול</> : <>שינוי תחנות שפורסם ל-<b>{fmtD(v.ps)}</b> ולא נכנס לפעול</>)
             : cmpOn ? <>השוואה שביקשת: <b>{evDate(v).txt}</b> מול <b>{evDate(pv).txt}</b></>
             : <>גרסת <b>{evDate(v).txt}</b>{prev ? <> מול הגרסה שלפניה (<b>{evDate(pv).txt}</b>)</> : pv ? "" : " — הגרסה המתועדת הראשונה"}</>}
         </div>
         {plannedV && (
           <div className="mut">
-            {v.pc && v.ps && v.pc >= v.ps ? <>ירד מהרישום ב-<b>{fmtD(v.pc)}</b></> : <>בוטל ב-<b>{fmtD(v.pc || v.d)}</b>, לפני המועד</>}
+            {v.post || (v.pc && v.ps && v.pc >= v.ps) ? <>ירד מהרישום ב-<b>{fmtD(v.pc || v.d)}</b></> : <>בוטל ב-<b>{fmtD(v.pc || v.d)}</b>, לפני המועד</>}
             {v.pf ? <> · פורסם לראשונה ב-{fmtD(v.pf)}</> : null}
             {" · "}המסלול שתוכנן במקווקו{actualV
               ? (actualV === plInfo.base
@@ -1022,7 +1024,7 @@ function LinePage({ rd, lineGone, sibs, onSwitch, onBack, initDate, initCats, ba
               {x.k === "planned-dropped" && (x.ps || x.pc) && (() => { const p = plannedInfo(x, i, vs); return (
                 <div className="sub">
                   <div><PlanStatus p={p} /> · 📅 היה אמור להיכנס ב-<b>{fmtD(x.ps)}</b>
-                    {x.pc && x.ps && x.pc >= x.ps ? <> · ירד מהרישום ב-<b>{fmtD(x.pc)}</b></> : <> · בוטל ב-<b>{fmtD(x.pc || x.d)}</b>, לפני המועד</>}
+                    {x.post || (x.pc && x.ps && x.pc >= x.ps) ? <> · ירד מהרישום ב-<b>{fmtD(x.pc || x.d)}</b></> : <> · בוטל ב-<b>{fmtD(x.pc || x.d)}</b>, לפני המועד</>}
                     {x.sd && gapDays(x.sd, x.pc || x.d) > 1 ? <> (נראה לאחרונה ב-{fmtD(x.sd)})</> : null}
                     {x.pf ? <> · פורסם לראשונה ב-{fmtD(x.pf)}</> : null}</div>
                   <PlanLines p={p} max={8} />

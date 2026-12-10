@@ -411,6 +411,15 @@ function DiffMap({ cur, prev, approx, prevApprox, curStops, prevStops, addedCode
       // שם מנתוני משרד התחבורה (חופש מידע) — השם של היום, לא של התקופה
       (nowNames && nowNames.has(String(s[0])) ? `<br><span class="pcode">שם עדכני — שם התחנה כפי שהוא רשום היום; השם בתקופה הזו לא ידוע</span>` : "") +
       `<br><span class="pcode">${String(s[0]).startsWith('website:')?'מזהה פנימי במקור':'מק״ט תחנה'} ${esc(s[0])}</span>`;
+    // מספר העצירה (שלמה 10.12): בחלון של התחנה כתוב באיזו עצירה היא לפי הסדר. קו שעוצר באותה תחנה
+    // כמה פעמים (מעגלי או לא) — כל העצירות שלה
+    const order = new Map();
+    (curStops || []).forEach((s, i) => { const k = String(s[0]); order.set(k, [...(order.get(k) || []), i + 1]); });
+    const orderTxt = (s) => {
+      const a = order.get(String(s[0])) || [];
+      if (a.length > 1) return `🔁 עוצר כאן ${a.length === 2 ? "פעמיים" : a.length + " פעמים"} — עצירה ${a.slice(0, -1).join(", ")} ו-${a[a.length - 1]}`;
+      return a.length ? `עצירה ${a[0]}` : "";
+    };
     (curStops || []).forEach((s) => {
       // הגרסה הקודמת עשויה להיות שינוי תדירות בלי רצף תחנות, ואז אין מול מה
       // להשוות. רשימת התחנות שנוספו כבר חושבה בצנרת ונשמרה על הגרסה — היא
@@ -420,7 +429,7 @@ function DiffMap({ cur, prev, approx, prevApprox, curStops, prevStops, addedCode
         radius: isNew ? 8 : 5, color: isNew ? "#fff" : "#4c1d95", weight: 2,
         fillColor: isNew ? "#16a34a" : "#fff", fillOpacity: 1, opacity: focused && !isNew ? 0.4 : 1,
       }).addTo(map)
-        .bindPopup(popHtml(s, isNew ? "🟢 תחנה שנוספה בגרסה זו" : renumNew.has(s[0]) ? "מק״ט חדש לתחנה (קודם " + esc(String(renumNew.get(s[0]))) + ")" : ""), { className: "lh-pop", offset: [0, -4] });
+        .bindPopup(popHtml(s, [isNew ? "🟢 תחנה שנוספה בגרסה זו" : renumNew.has(s[0]) ? "מק״ט חדש לתחנה (קודם " + esc(String(renumNew.get(s[0]))) + ")" : "", orderTxt(s)].filter(Boolean).join("<br>")), { className: "lh-pop", offset: [0, -4] });
       // שם התחנה מוצג רק בלחיצה (popup צמוד לתחנה) — תוויות ריחוף בוטלו
       // לגמרי: הן נתקעו פתוחות והציגו שם כפול/ישן במקום אחר על המפה
     });
