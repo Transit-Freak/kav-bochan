@@ -270,8 +270,8 @@ async function main() {
   await open();
   await expect('המסך הראשי נטען', () => document.querySelectorAll('#view .kpis .kpi').length, null, 5);
   await expect('כל המצבים בשורת הלשוניות', () => [...document.querySelectorAll('.nav .mode')].map((x) => x.textContent), null, ['חברות', 'ערים', 'דגמים', 'לפי קו', 'כל הרכבים', 'מעברים', 'אשכול ביום', 'נתונים חשודים']);
-  await click('"⋯"', '.dmore');
-  await expect('התפריט "⋯": רק פעולות על המסך', () => [...document.querySelectorAll('#menu .mitem')].map((x) => x.childNodes[0].textContent), null, ['🔗 שיתוף', '⬇ הורדה לאקסל', 'על המקורות']);
+  await click('"עוד"', '.dmore');
+  await expect('התפריט "עוד": רק פעולות על המסך', () => [...document.querySelectorAll('#menu .mitem')].map((x) => x.childNodes[0].textContent), null, ['🔗 שיתוף', '⬇ הורדה לאקסל', 'על המקורות']);
   await click('סגירת התפריט', '#menu .x');
   await click('הלשונית "כל הרכבים"', '.nav .mode[data-m="plate"]');
   await expect('כל הרכבים: הכותרת, 200 שורות ראשונות וכפתור "הצגת עוד"', () => [(document.querySelector('#view .ptitle') || {}).textContent, document.querySelectorAll('#view table tbody tr.v').length, !!document.querySelector('#view button.more'), !!document.querySelector('#menu')],
