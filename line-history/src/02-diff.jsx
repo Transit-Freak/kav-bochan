@@ -417,7 +417,7 @@ function DiffMap({ cur, prev, approx, prevApprox, curStops, prevStops, addedCode
     (curStops || []).forEach((s, i) => { const k = String(s[0]); order.set(k, [...(order.get(k) || []), i + 1]); });
     const orderTxt = (s) => {
       const a = order.get(String(s[0])) || [];
-      if (a.length > 1) return `🔁 עוצר כאן ${a.length === 2 ? "פעמיים" : a.length + " פעמים"} — עצירה ${a.slice(0, -1).join(", ")} ו-${a[a.length - 1]}`;
+      if (a.length > 1) return `עוצר כאן ${a.length === 2 ? "פעמיים" : a.length + " פעמים"} — עצירה ${a.slice(0, -1).join(", ")} ו-${a[a.length - 1]}`;
       return a.length ? `עצירה ${a[0]}` : "";
     };
     (curStops || []).forEach((s) => {

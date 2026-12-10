@@ -560,7 +560,7 @@ function LinePage({ rd, lineGone, sibs, onSwitch, onBack, initDate, initCats, ba
   const mainEl = (
       <div className="card main" ref={detailRef}>
         <div className="vhead">
-          {plannedV ? (v.post ? <>{plKind === "new" ? "קו שפורסם להתחלה ב-" : "שינוי תחנות שפורסם ל-"}<b>{fmtD(v.ps)}</b> — {v.post === v.ps ? "ירד מהרישום ופורסם שוב" : <>נדחה ל-<b>{fmtD(v.post)}</b></>}</>
+          {plannedV ? (v.post ? <>{plKind === "new" ? "הקו" : "השינוי"} היה אמור להיכנס ב-<b>{fmtD(v.ps)}</b> אבל {v.post === v.ps ? "ירד מהרישום ופורסם שוב לאותו תאריך" : <>נדחה ל-<b>{fmtD(v.post)}</b></>}</>
               : plKind === "new" ? <>קו שפורסם להתחלה ב-<b>{fmtD(v.ps)}</b> ולא נכנס לפעול</> : <>שינוי תחנות שפורסם ל-<b>{fmtD(v.ps)}</b> ולא נכנס לפעול</>)
             : cmpOn ? <>השוואה שביקשת: <b>{evDate(v).txt}</b> מול <b>{evDate(pv).txt}</b></>
             : <>גרסת <b>{evDate(v).txt}</b>{prev ? <> מול הגרסה שלפניה (<b>{evDate(pv).txt}</b>)</> : pv ? "" : " — הגרסה המתועדת הראשונה"}</>}
@@ -1023,7 +1023,7 @@ function LinePage({ rd, lineGone, sibs, onSwitch, onBack, initDate, initCats, ba
                   התחנות (שלמה 05.09) */}
               {x.k === "planned-dropped" && (x.ps || x.pc) && (() => { const p = plannedInfo(x, i, vs); return (
                 <div className="sub">
-                  <div><PlanStatus p={p} /> · 📅 היה אמור להיכנס ב-<b>{fmtD(x.ps)}</b>
+                  <div><PlanStatus p={p} />{x.post ? null : <> · 📅 היה אמור להיכנס ב-<b>{fmtD(x.ps)}</b></>}
                     {x.post || (x.pc && x.ps && x.pc >= x.ps) ? <> · ירד מהרישום ב-<b>{fmtD(x.pc || x.d)}</b></> : <> · בוטל ב-<b>{fmtD(x.pc || x.d)}</b>, לפני המועד</>}
                     {x.sd && gapDays(x.sd, x.pc || x.d) > 1 ? <> (נראה לאחרונה ב-{fmtD(x.sd)})</> : null}
                     {x.pf ? <> · פורסם לראשונה ב-{fmtD(x.pf)}</> : null}</div>

@@ -175,8 +175,8 @@ function plannedInfo(x, i, vs) {
 function PlanStatus({ p }) {
   // נדחה (שלמה 10.12): אותו מסלול פורסם שוב אחרי שירד מהרישום
   if (p.post && !p.entered) {
-    const when = p.post === p.ps ? <>פורסם שוב לאותו תאריך, <b>{fmtD(p.post)}</b></> : <>נדחה ל-<b>{fmtD(p.post)}</b></>;
-    return <>השינוי לא בוטל: {when}{p.pnow ? " — ועדיין מתוכנן" : ""}</>;
+    // שלמה 10.12: "השינוי היה אמור להיכנס בתאריך... אבל נדחה ל..."
+    return <>השינוי היה אמור להיכנס ב-<b>{fmtD(p.ps)}</b> אבל {p.post === p.ps ? <>ירד מהרישום ופורסם שוב לאותו תאריך</> : <>נדחה ל-<b>{fmtD(p.post)}</b></>}{p.pnow ? " (עדיין מתוכנן)" : ""}</>;
   }
   if (p.kind === "new") {
     const w = p.entered || p.changed;
