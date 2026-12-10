@@ -195,6 +195,9 @@
   @media (max-width:640px){.mvax span:nth-child(2){display:none}}
   .fcount{margin-inline-start:auto;align-self:center;font:700 12.5px 'Rubik',sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
   .fchip{border:none;cursor:pointer;background:var(--chipbg);color:var(--mut);border-radius:999px;padding:6px 13px;font:700 11.5px 'Rubik',sans-serif}
+  .vseg{display:flex;gap:4px;background:var(--chipbg);border-radius:12px;padding:4px;margin-bottom:10px}.vseg button{flex:1;border:0;border-radius:9px;padding:9px 4px;font:800 13px 'Rubik',sans-serif;cursor:pointer;background:transparent;color:var(--mut)}.vseg button.on{background:var(--ink);color:#fff}
+  .mvpick{display:flex;align-items:center;gap:8px}.mvpick+.mvpick{margin-top:8px}.mvpick label{width:46px;font-weight:800;font-size:14px;color:var(--mut)}
+  .mvin{flex:1;min-width:0;border-radius:12px;padding:11px 14px;font-size:14.5px;cursor:text}.mvsw{width:44px;height:44px;padding:0;flex:none;font-size:17px}
   .mselect{border:none;background:var(--chipbg);color:var(--ink);border-radius:999px;padding:8px 14px;font:700 12.5px 'Rubik',sans-serif;cursor:pointer}
   .fchip.on{background:var(--ink);color:#fff}
   .tblbox{overflow-x:auto}
@@ -346,7 +349,7 @@
 <script src="moves.js?v=25"></script>
 <script src="../my-place.js?v=2"></script>
 <script>
-window.FLEET_BUILD='29';
+window.FLEET_BUILD='30';
 // ריפוי-עצמי של מטמון (בקשת שלמה — שלא יצטרך לנקות ידנית כל פעם):
 // GitHub Pages מחזיק את הדף במטמון עד ~10 דקות ובניידים לפעמים הרבה
 // יותר, ורענון רגיל לא תמיד מאמת מול השרת. לכן בכל טעינה הדף שואל את
@@ -1009,6 +1012,8 @@ function mvWhenHtml(pre){
 }
 function mvPick(el){const k=el.dataset.k||null;if(el.dataset.mv==='to')MVT=k;else MVF=k;LIMIT=200;render();window.scrollTo({top:0});}
 function mvPair(el){MVF=el.dataset.a;MVT=el.dataset.b;LIMIT=200;render();window.scrollTo({top:0});}
+let MVSHEET=false,MVLBL={};
+function mvTxt(side,v){v=v.trim();const k=v?(MVLBL[v]||null):null;if(v&&!k)return;if(side==='f')MVF=k;else MVT=k;LIMIT=200;render();}
 function mvSwap(){const t=MVF;MVF=MVT;MVT=t;LIMIT=200;render();}
 // ספירת לוחיות שונות לכל מפתח
 const mvCount=(list,fn)=>{const s={};for(const m of list){const k=fn(m);(s[k]=s[k]||new Set()).add(m.plate);}return Object.entries(s).map(([k,v])=>[k,v.size]).sort((a,b)=>b[1]-a[1]);};
@@ -1028,26 +1033,29 @@ function movesHome(){
   const cov=MOVES.cov||[];
   const covTxt=cov.length?`מעבר מעיר לעיר בתוך אותה חברה נראה רק בימים שכבר נסרקו עם רישום החודשים של כל קו: ${cov.map(r=>fd(r[0])+(r[1]!==r[0]?'–'+fd(r[1]):'')).join(', ')}. השאר מתמלא בסריקות הבאות.`
     :'מעבר מעיר לעיר בתוך אותה חברה עוד לא נראה — הסריקה התחילה לרשום רק עכשיו באילו חודשים כל רכב שירת כל קו, וזה יתמלא בסריקות הבאות.';
-  const head=`<div class="kpis">
-    <div class="kpi"><b>${fmt(opMovers)}</b><span>רכבים שעברו בין חברות מאז ${fd(MOVES.since)}</span></div>
-    <div class="kpi"><b>${fmt(new Set(sel.map(m=>m.plate)).size)}</b><span>רכבים בבחירה הנוכחית</span></div>
-    <div class="kpi"><b style="font-size:15px">${fd(MOVES.updated)}</b><span>עדכון נתוני המעברים</span></div>
-  </div>
-  <div class="panel"><p class="ptitle">מאיפה ולאן — בוחרים חברה או עיר בכל צד</p>
-    <div class="filters" style="align-items:center;gap:10px">
-      <label style="font-size:13px;font-weight:700;color:var(--mut)">מאיפה: <select class="mselect" onchange="MVF=this.value||null;LIMIT=200;render()">${optHtml(fromOpts,MVF)}</select></label>
-      <button class="fchip" onclick="mvSwap()" title="החלפת כיוון">⇄</button>
-      <label style="font-size:13px;font-weight:700;color:var(--mut)">לאן: <select class="mselect" onchange="MVT=this.value||null;LIMIT=200;render()">${optHtml(toOpts,MVT)}</select></label>
-      ${MVF||MVT?`<button class="fchip" onclick="MVF=null;MVT=null;LIMIT=200;render()">✕ ניקוי</button>`:''}
-    </div>
-    <div class="filters" style="margin-top:8px;align-items:center">
-      <b style="font-size:13px;color:var(--mut)">סוג הרכב:</b><button class="fchip ${MVK===null?'on':''}" onclick="MVK=null;LIMIT=200;render()">כל הסוגים</button>
-      ${types.map(([t,n])=>`<button class="fchip ${MVK===t?'on':''}" data-k="${esc(t)}" onclick="MVK=MVK===this.dataset.k?null:this.dataset.k;LIMIT=200;render()">${esc(t)} · ${fmt(n)}</button>`).join('')}
-      <button class="fchip ${MVREAL?'on':''}" style="margin-inline-start:auto" onclick="MVREAL=MVREAL?0:1;LIMIT=200;render()" title="מעבר של ממש פירושו שהרכב שידר לפחות 5 ימי פעילות גם במקור וגם ביעד. בלי הסינון נראים גם שידורים של יום-יומיים אצל חברה אחות">${MVREAL?'✓ ':''}רק מעברים של ממש (5+ ימים בכל צד)</button>
-    </div>
-    ${mvWhenHtml(pre)}
-    <p class="note">"מעבר" — הרכב התחיל לנסוע ביעד אחרי שנסע במקור. בין חברות: מאז ${fd(MOVES.since)}. בין ערים: רק בחלק מהתקופה.</p>${fold(`רכב "עבר" כשתקופת השידור שלו ביעד התחילה אחרי שהתחילה במקור ונמשכה אחריה. רכב משויך לעיר לפי הקווים שבהם שידר. ${covTxt}`)}
-  </div>`;
+  // מאיפה ולאן: שדות שאפשר להקליד בהם (שלמה 10.12), וסוג הרכב / הזמן בגיליון "סינון"
+  const lbl=k=>mvLabel(k)+(mvIsOp(k)?'':' (עיר)');
+  MVLBL={};for(const [k] of fromOpts.concat(toOpts))MVLBL[lbl(k)]=k;
+  const dl=(id,opts)=>`<datalist id="${id}">${opts.map(([k,n])=>`<option value="${esc(lbl(k))}" label="${fmt(n)} רכבים"></option>`).join('')}</datalist>`;
+  const pick=(side,cur,ph,id)=>`<input class="mselect mvin" list="${id}" value="${cur?esc(lbl(cur)):''}" placeholder="${ph}" autocomplete="off"
+      onfocus="this.select()" onchange="mvTxt('${side}',this.value)" aria-label="${side==='f'?'מאיפה':'לאן'}">`;
+  const nF=(MVK?1:0)+(MVD?1:0)+(MVREAL?0:1);
+  const sum=[MVK||'כל הסוגים',MVD?(mvIsDay()?fd(MVD):MVD+' ימים אחרונים'):'מאז '+fd(MOVES.since)].concat(MVREAL?[]:['כולל מעברים קצרים']).join(' · ');
+  const sheet=MVSHEET?`<div class="ovl" onclick="if(event.target===this){MVSHEET=false;render()}"><div class="modal" role="dialog" aria-modal="true" aria-label="סינון המעברים"><div class="mhead"><b style="font-size:17px">סינון המעברים</b><button class="x" onclick="MVSHEET=false;render()" aria-label="סגירה">✕</button></div>
+      ${fgrp('סוג הרכב',`<button class="fchip ${MVK===null?'on':''}" onclick="MVK=null;LIMIT=200;render()">כל הסוגים</button>${types.map(([t,n])=>`<button class="fchip ${MVK===t?'on':''}" data-k="${esc(t)}" onclick="MVK=MVK===this.dataset.k?null:this.dataset.k;LIMIT=200;render()">${esc(t)} · ${fmt(n)}</button>`).join('')}`)}
+      ${fgrp('אילו מעברים',`<button class="fchip ${MVREAL?'on':''}" onclick="MVREAL=1;LIMIT=200;render()">רק מעברים של ממש</button><button class="fchip ${MVREAL?'':'on'}" onclick="MVREAL=0;LIMIT=200;render()">גם מעברים קצרים</button>`)}
+      <p class="note" style="margin:4px 0 0">מעבר של ממש: הרכב נסע לפחות 5 ימים גם במקור וגם ביעד.</p>
+      ${mvWhenHtml(pre)}
+      <div style="display:flex;gap:8px;margin-top:16px">${nF?`<button class="fchip" onclick="MVK=null;MVD=null;MVREAL=1;LIMIT=200;render()">ניקוי</button>`:''}<button class="fbtn" style="flex:1" onclick="MVSHEET=false;render()">הצגת ${fmt(new Set(sel.map(m=>m.plate)).size)} רכבים</button></div></div></div>`:'';
+  const head=`<div class="panel">
+    <div class="mvpick"><label>מאיפה</label>${pick('f',MVF,'כל החברות והערים','mvf-l')}${dl('mvf-l',fromOpts)}
+      <button class="fchip mvsw" onclick="mvSwap()" title="החלפת כיוון" aria-label="החלפת כיוון">⇅</button></div>
+    <div class="mvpick"><label>לאן</label>${pick('t',MVT,'כל החברות והערים','mvt-l')}${dl('mvt-l',toOpts)}
+      ${MVF||MVT?`<button class="fchip mvsw" onclick="MVF=null;MVT=null;LIMIT=200;render()" aria-label="ניקוי">✕</button>`:'<span class="mvsw"></span>'}</div>
+    <div class="filters" style="align-items:center;margin-top:10px"><button class="fbtn" onclick="MVSHEET=true;render()" aria-haspopup="dialog">סינון ▾${nF?` (${nF})`:''}</button>
+      <span class="fcount" style="font-weight:600">${esc(sum)}</span></div>
+  </div>${sheet}`;
+  const foot=`<div class="panel"><p class="note" style="margin:0">"מעבר" — הרכב התחיל לנסוע ביעד אחרי שנסע במקור. בין חברות: מאז ${fd(MOVES.since)} · ${fmt(opMovers)} רכבים. בין ערים: רק בחלק מהתקופה. עדכון: ${fd(MOVES.updated)}.</p>${fold(`רכב "עבר" כשתקופת השידור שלו ביעד התחילה אחרי שהתחילה במקור ונמשכה אחריה. רכב משויך לעיר לפי הקווים שבהם שידר. ${covTxt}`)}</div>`;
   const cards=(title,opts,side)=>`<div class="panel"><p class="ptitle">${title}</p>${opts.length?`<div class="types">${opts.slice(0,40).map(([k,n])=>`<a class="type" data-mv="${side}" data-k="${esc(k)}" href="${sh(side==='to'?{mt:k}:{mf:k})}" onclick="if(nv(event))mvPick(this)"><b>${fmt(n)}</b><span>${mvIsOp(k)?'🏢':'📍'} ${esc(mvLabel(k))}</span></a>`).join('')}</div>`:'<div class="empty">אין מעברים כאלה</div>'}</div>`;
   let body='';
   if(mvIsDay()&&!(MVF&&MVT)){
@@ -1067,15 +1075,15 @@ function movesHome(){
       </tbody></table></div>${rows.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,rows.length-LIMIT))} מתוך ${fmt(rows.length-LIMIT)} שנותרו</button>`:''}
       <p class="note">התאריכים הם של השידורים: היום האחרון שהרכב נצפה במקור והיום הראשון שנצפה ביעד. חפיפה של כמה שבועות רגילה — בהחלפת חברה הרכב משדר זמן-מה תחת שתי החברות. לחיצה על רכב פותחת את כל פרטיו.</p>`:'<div class="empty">אין מעברים כאלה בסינון הנוכחי</div>'}</div>`;
   }else if(MVF){
-    body=cards(`לאילו חברות עברו רכבים מ${esc(mvFull(MVF))} — לחיצה מציגה את הרכבים`,toOpts.filter(([k])=>mvIsOp(k)),'to')+cards(`לאילו ערים עברו רכבים מ${esc(mvFull(MVF))}`,toOpts.filter(([k])=>!mvIsOp(k)),'to');
+    body=cards(`לאילו חברות עברו רכבים מ${esc(mvFull(MVF))}`,toOpts.filter(([k])=>mvIsOp(k)),'to')+cards(`לאילו ערים עברו רכבים מ${esc(mvFull(MVF))}`,toOpts.filter(([k])=>!mvIsOp(k)),'to');
   }else if(MVT){
-    body=cards(`מאילו חברות הגיעו רכבים ל${esc(mvFull(MVT))} — לחיצה מציגה את הרכבים`,fromOpts.filter(([k])=>mvIsOp(k)),'from')+cards(`מאילו ערים הגיעו רכבים ל${esc(mvFull(MVT))}`,fromOpts.filter(([k])=>!mvIsOp(k)),'from');
+    body=cards(`מאילו חברות הגיעו רכבים ל${esc(mvFull(MVT))}`,fromOpts.filter(([k])=>mvIsOp(k)),'from')+cards(`מאילו ערים הגיעו רכבים ל${esc(mvFull(MVT))}`,fromOpts.filter(([k])=>!mvIsOp(k)),'from');
   }else{
     const pairs=pred=>mvCount(base.filter(pred),m=>m.from+'|'+m.to).slice(0,24);
-    const pairCards=(title,ps)=>`<div class="panel"><p class="ptitle">${title}</p>${ps.length?`<div class="types">${ps.map(([k,n])=>{const [a,b]=k.split('|');return `<a class="type" data-a="${esc(a)}" data-b="${esc(b)}" href="${sh({mf:a,mt:b})}" onclick="if(nv(event))mvPair(this)"><b>${fmt(n)}</b><span>מ${esc(mvFull(a))}<br>ל${esc(mvFull(b))}</span></a>`;}).join('')}</div>`:'<div class="empty">אין</div>'}</div>`;
-    body=pairCards('המעברים הגדולים בין חברות — לחיצה מציגה את הרכבים',pairs(m=>mvIsOp(m.from)&&mvIsOp(m.to)))+pairCards('המעברים הגדולים בין ערים',pairs(m=>!mvIsOp(m.from)&&!mvIsOp(m.to)));
+    const pairCards=(title,ps)=>`<div class="panel"><p class="ptitle">${title}</p>${ps.length?`<div class="types">${ps.map(([k,n])=>{const [a,b]=k.split('|');return `<a class="type" data-a="${esc(a)}" data-b="${esc(b)}" href="${sh({mf:a,mt:b})}" onclick="if(nv(event))mvPair(this)"><b>${fmt(n)}</b><span>${esc(mvLabel(a))} ← ${esc(mvLabel(b))}</span></a>`;}).join('')}</div>`:'<div class="empty">אין</div>'}</div>`;
+    body=pairCards('המעברים הגדולים בין חברות',pairs(m=>mvIsOp(m.from)&&mvIsOp(m.to)))+pairCards('המעברים הגדולים בין ערים',pairs(m=>!mvIsOp(m.from)&&!mvIsOp(m.to)));
   }
-  return head+body;
+  return head+body+foot;
 }
 
 /* מצב "דגם": כל דגמי האוטובוסים בארץ (יצרן+דגם מהרישוי), ובלחיצה —
@@ -1114,14 +1122,17 @@ function typeHome(f){
   const seg=(k,l)=>`<button onclick="RSRC='${k}';render()" style="flex:1;border:0;border-radius:10px;padding:8px;font:inherit;font-weight:800;font-size:13px;cursor:pointer;background:${(k==='m')===motOn?'var(--ink)':'transparent'};color:${(k==='m')===motOn?'#fff':'var(--mut)'}">${l}</button>`;
   const segBar=MOT&&TSORT!=='r'?`<div style="display:flex;gap:4px;background:var(--chipbg);border-radius:12px;padding:4px;margin-bottom:4px;max-width:440px">${seg('b','לפי השידורים שלנו')}${seg('m','לפי משרד התחבורה')}</div><p class="note" style="margin:0 0 10px">${motOn?'משרד התחבורה: כמה בוטלו סופית או הורדו מהכביש':'השידורים שלנו: כמה לא נצפו מעל חודש, וכמה נפלו וחזרו (נעלמו חודש או יותר וחזרו)'}</p>`:'';
   const tHint=TSORT==='g'?'אחוז הרכבים שנעלמו חודש או יותר וחזרו. רק דגמים עם 20 רכבים ומעלה, בלי רכבי קבלן':TSORT==='r'?'נפילות לעומת רכבים בני אותו גיל · רק רכבי קו':'';
-  return (BRF?brandHead(brands):kpis())+`<div class="filters" style="margin-bottom:10px">
-    <button class="fchip ${TSORT==='n'?'on':''}" onclick="TSORT='n';render()">הדגמים הגדולים</button>
-    <button class="fchip ${TSORT==='r'?'on':''}" onclick="TSORT='r';BRF=null;render()" title="לכל דגם: נפילות, ק&quot;מ ונסיעות — רק רכבי קו">מדד אמינות הדגמים</button>
-    <button class="fchip ${TSORT==='g'?'on':''}" onclick="TSORT='g';BRF=null;render()" title="דגמים לפי אחוז הרכבים שנעלמו חודש+ וחזרו (תקלה אפשרית) — מ-20 רכבים ומעלה">הכי מקולקלים</button>
-    ${OFCOK?`<button class="fchip ${ELF===1?'on':''}" onclick="ELF=ELF===1?null:1;render()">חשמליים</button>
-    <button class="fchip ${ELF===0?'on':''}" onclick="ELF=ELF===0?null:0;render()">לא חשמליים</button>`:''}
-    ${GPOK&&GAPS.from?`<span style="font-size:12px;color:var(--mut);align-self:center">נתוני הנפילות נבדקים בטווח ${GAPS.from.slice(5)+'.'+GAPS.from.slice(0,4)}–${GAPS.to.slice(5)+'.'+GAPS.to.slice(0,4)} · מתרחב אחורה מדי לילה</span>`:''}
-  </div>${tHint?`<p class="note" style="margin:-4px 0 10px">${tHint}</p>`:''}${segBar}${TSORT==='r'?modelRel(f):''}${TSORT==='r'?'':`${TSORT==='g'&&!GPOK?`<div class="panel"><div class="empty">נתוני הנפילות עדיין נטענים או לא זמינים — נסו לרענן</div></div>`:''}${brandCards(brands,byBr)}${byBr&&brands.length&&rows.length?'<p class="ptitle" style="margin:14px 0 8px">דגמים</p>':''}<div class="cards">${rows.map(([t,g],i)=>
+  // שלוש התצוגות כמתג אחד, וחשמליים בגיליון "סינון" (שלמה 10.12: פחות כפתורים ופחות טקסט)
+  const vseg=(k,l,x)=>`<button onclick="TSORT='${k}';${x||''}render()" class="${TSORT===k?'on':''}">${l}</button>`;
+  const elN=ELF!==null?1:0;
+  const elSheet=TSHEET?`<div class="ovl" onclick="if(event.target===this){TSHEET=false;render()}"><div class="modal" role="dialog" aria-modal="true" aria-label="סינון הדגמים"><div class="mhead"><b style="font-size:17px">סינון הדגמים</b><button class="x" onclick="TSHEET=false;render()" aria-label="סגירה">✕</button></div>
+      ${fgrp('הנעה',`<button class="fchip ${ELF===null?'on':''}" onclick="ELF=null;render()">הכול</button><button class="fchip ${ELF===1?'on':''}" onclick="ELF=ELF===1?null:1;render()">חשמליים</button><button class="fchip ${ELF===0?'on':''}" onclick="ELF=ELF===0?null:0;render()">לא חשמליים</button>`)}
+      <div style="display:flex;gap:8px;margin-top:16px"><button class="fbtn" style="flex:1" onclick="TSHEET=false;render()">הצגה</button></div></div></div>`:'';
+  const gapNote=GPOK&&GAPS.from&&TSORT!=='n'?`נתוני הנפילות: ${GAPS.from.slice(5)+'.'+GAPS.from.slice(0,4)}–${GAPS.to.slice(5)+'.'+GAPS.to.slice(0,4)}`:'';
+  return (BRF?brandHead(brands):kpis())+`<div class="vseg">${vseg('n','הדגמים הגדולים')}${vseg('r','מדד אמינות','BRF=null;')}${vseg('g','הכי מקולקלים','BRF=null;')}</div>
+    <div class="filters" style="align-items:center;margin-bottom:10px">${OFCOK?`<button class="fbtn" onclick="TSHEET=true;render()" aria-haspopup="dialog">סינון ▾${elN?' (1)':''}</button>`:''}
+    ${elN?`<span class="fcount" style="font-weight:600">${ELF?'חשמליים':'לא חשמליים'}</span>`:''}</div>${elSheet}
+  ${tHint||gapNote?`<p class="note" style="margin:-4px 0 10px">${[tHint,gapNote].filter(Boolean).join(' · ')}</p>`:''}${byBr?'':segBar}${TSORT==='r'?modelRel(f):''}${TSORT==='r'?'':`${TSORT==='g'&&!GPOK?`<div class="panel"><div class="empty">נתוני הנפילות עדיין נטענים או לא זמינים — נסו לרענן</div></div>`:''}${brandCards(brands,byBr)}${byBr&&brands.length&&rows.length?'<p class="ptitle" style="margin:14px 0 8px">דגמים</p>':''}<div class="cards">${rows.map(([t,g],i)=>
     `<a class="card" style="--c:${TCOLORS[i%TCOLORS.length]}" href="${nh({m:'type',model:t})}" onclick="if(nv(event)){history.pushState({sub:1},'');TYPESEL=${JSON.stringify(t).replace(/"/g,'&quot;')};STATF=null;SORTK=null;YRF=null;LIMIT=200;render();window.scrollTo({top:0})}">
       <h2 style="font-size:1.05rem;word-break:break-word">${esc(t)}</h2><div class="n">${TSORT==='g'?Math.round(100*g.gp/g.n)+'%':fmt(g.n)}</div>
       ${TSORT==='g'?`<div class="lbl">נפלו וחזרו — תקלה אפשרית</div>`:''}
@@ -1140,14 +1151,13 @@ function brandCards(brands,byBr){
   if(BRF||!byBr||!brands.length) return '';
   return `<div class="cards">${brands.map(([b,g],i)=>`<a class="card brc" style="--c:${TCOLORS[i%TCOLORS.length]}" href="${nh({m:'type',br:b})}" onclick="if(nv(event))openBrand(${JSON.stringify(b).replace(/"/g,'&quot;')})">
       <h2 style="font-size:1.05rem;word-break:break-word">${esc(b)}</h2><div class="n">${fmt(g.n)}</div>
-      <div class="lbl">${g.ms.sort((x,y)=>y.n-x.n).slice(0,3).map(m=>esc(lnModel(m.name).replace(b,'').trim()||m.name)).join(' · ')}${g.ms.length>3?' ועוד':''}</div>
       <div class="pills"><span>${fmt(g.act)} פעילים</span><span>${g.ms.length===1?'דגם אחד':fmt(g.ms.length)+' דגמים'}</span><span>${g.ops.size} חברות</span></div>
     </a>`).join('')}</div>`;
 }
 function openBrand(b){history.pushState({sub:1},'');BRF=b;TYPESEL=null;if(Q){Q='';$('#q').value='';}closeSugg();LIMIT=200;render();window.scrollTo({top:0});}
 // מדד אמינות הדגמים (יצחק 22.10): רק רכבי קו — רכבי קבלן נעלמים וחוזרים לפי עבודה ולא לפי תקלה.
 // "OC500RF"/"OC500 RF", "NL323F"/"N.L.323F" הם אותו דגם — מאחדים לפי השם בלי רווחים, נקודות ומקפים
-let RSORT='x', RSRC='b';
+let RSORT='x', RSRC='b', TSHEET=false;
 const mKey=t=>String(t||'').replace(/[\s.\-]/g,'');
 // השם המוצג של דגם — הכתיב הנפוץ מבין הכתיבים שמתאחדים לאותו מפתח
 let MKN=null;
