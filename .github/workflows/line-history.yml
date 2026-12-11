@@ -167,11 +167,15 @@ jobs:
       # שרת ניווט מקומי (OSRM) ממפת ישראל של OpenStreetMap (Geofabrik) — כך קו באג בודק
       # לבד את כל המקטעים בכל הקווים, בלי הגבלת הקצב של שרת-ההדגמה הציבורי.
       # נתוני OSM ברישיון ODbL (ייחוס "© OpenStreetMap" כבר מופיע במפות); OSRM ברישיון BSD.
+      # המפה מתעדכנת פעם בשבוע (שלמה 11.12): המטמון לפי שבוע, וכשיש מפה מהשבוע הזה לא מורידים שוב
+      - id: osmweek
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - name: מטמון מפת ישראל לניווט
+        id: osmcache
         uses: actions/cache@v4
         with:
           path: /tmp/osrm/il.osm.pbf
-          key: kavbug-osm-${{ github.run_id }}
+          key: kavbug-osm-w${{ steps.osmweek.outputs.w }}
           restore-keys: kavbug-osm-
 
       - name: שרת ניווט מקומי (OSRM, מפת ישראל)
@@ -181,7 +185,10 @@ jobs:
           mkdir -p /tmp/osrm && cd /tmp/osrm
           # הורדה אטומית: קובץ קודם נשמר גם אם ההורדה נקטעת או השרת מחזיר 404/502.
           fetched=0
-          for suffix in latest $(for n in 1 2 3 4 5 6 7; do date -u -d "$n days ago" +%y%m%d; done); do
+          if [ "${{ steps.osmcache.outputs.cache-hit }}" = "true" ] && [ -s il.osm.pbf ]; then
+            echo "מפה מהשבוע הזה כבר במטמון — לא מורידים"; fetched=1
+          fi
+          [ "$fetched" = 1 ] || for suffix in latest $(for n in 1 2 3 4 5 6 7; do date -u -d "$n days ago" +%y%m%d; done); do
             if curl -fsSL --connect-timeout 20 --max-time 180 --retry 2 --retry-all-errors --retry-delay 3 \
               -o il.osm.pbf.new "https://download.geofabrik.de/asia/israel-and-palestine-$suffix.osm.pbf" \
               && [ "$(stat -c%s il.osm.pbf.new)" -gt 1000000 ]; then

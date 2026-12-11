@@ -49,17 +49,23 @@ jobs:
           python -m unittest discover -s tests -p 'test_website*.py' -v
           python tools/enrich_website_maps.py
           python tools/publish_website_history.py
-      # Geofabrik לפעמים לא עונה שעות (10.12) — אז משתמשים במפה שהסריקה של הקו בזמן שמרה (מטמון kavbug-osm-)
-      - uses: actions/cache/restore@v4
+      # מפת ישראל מהמטמון של הקו בזמן (kavbug-osm-, מתעדכן פעם בשבוע). מורידים רק כשאין מפה מהשבוע הזה,
+      # וכש-Geofabrik לא עונה (10.12) — המפה השמורה האחרונה
+      - id: osmweek
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: osmcache
+        uses: actions/cache/restore@v4
         with:
           path: /tmp/osrm/il.osm.pbf
-          key: kavbug-osm-none
+          key: kavbug-osm-w${{ steps.osmweek.outputs.w }}
           restore-keys: kavbug-osm-
       - name: OSRM — פרופיל אוטובוס, מפת ישראל
         run: |
           set -euo pipefail
           mkdir -p osrm && cd osrm
-          if ! curl -fSL --connect-timeout 20 --max-time 600 --retry 5 --retry-all-errors --retry-delay 60 \
+          if [ "${{ steps.osmcache.outputs.cache-hit }}" = "true" ] && [ -s /tmp/osrm/il.osm.pbf ]; then
+            echo "מפה מהשבוע הזה במטמון — לא מורידים"; cp /tmp/osrm/il.osm.pbf map.osm.pbf
+          elif ! curl -fSL --connect-timeout 20 --max-time 600 --retry 5 --retry-all-errors --retry-delay 60 \
                -o map.osm.pbf "https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf" \
              || [ "$(stat -c%s map.osm.pbf 2>/dev/null || echo 0)" -lt 1000000 ]; then
             [ -s /tmp/osrm/il.osm.pbf ] || { echo "::error::Geofabrik לא עונה ואין מפה שמורה"; exit 1; }
