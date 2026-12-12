@@ -222,7 +222,7 @@ export class InspectorFP {
   // ומסתכלים על האוטובוס שיוצא; אחר כך המצלמה הרגילה (exit). בנסיעה, או בלי דלת פתוחה — יוצאים כמו קודם
   leave() {
     const b = this.bus; if (!b || this.cine) return;
-    const o = this.obj, D = this.doorsOf(o).filter(d => this.doorOpen(d));
+    const o = this.obj, D0 = this.doorsOf(o), D = b.state === 'dwell' && !b.ctl?.drv && b.ph === 'close' ? D0 : D0.filter(d => this.doorOpen(d));
     if (reducedMotion() || b.state !== 'dwell' || !D.length) { this.exit(); return; }
     this.anim = null; this.g.people.reach = null; this.g.ui.decide.hidden = true;
     // יורדים בדלת הפתוחה הקרובה לפקח — גם בקדמית, אם הוא לידה
@@ -327,7 +327,9 @@ export class InspectorFP {
     this.prevState = b.state;
     // האוטובוס מחכה בתחנה עד שהפקח עלה (או ירד)
     const outside = C.kind === 'alight' && C.M;
-    if (!outside && b.state === 'dwell') b.hold = Math.max(b.hold || 0, sim.time + 1);
+    if (!outside && b.state === 'dwell') { b.hold = Math.max(b.hold || 0, sim.time + 1);
+      // הדלתות כבר התחילו להיסגר — נפתחות שוב (לא כשהשחקן עצמו נוהג ומחזיק את הדלתות)
+      if (b.ph === 'close' && !b.ctl?.drv) b.ph = 'open'; }
     if (C.skip) { C.t = C.dur; C.watch = 99; }
     // ההולכים (עולים, יורדים, ועל המדרכה) — במערכת של המסלול (האוטובוס, או אחרי הירידה — המקום הקפוא בעולם)
     const W = C.M || o.matrixWorld, Wi = C.M ? C.M.clone().invert() : inv;

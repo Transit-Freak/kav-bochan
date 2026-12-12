@@ -1548,6 +1548,7 @@ addEventListener('resize', () => { if (!$('#inspHud').hidden) placeInspHud(); })
 // הכפתור "פקח" בכל תפקיד: עולים כפקח לאוטובוס ברשת הנוכחית — בלי להחליף תפקיד ובלי לאבד את המשחק.
 // אוטובוס שעומד בתחנה — עולים מיד; אחרת מחכים לו בתחנה הבאה שלו (startWait)
 function quickInspect() {
+  if (fp?.bus || sw) return;                     // כבר באוטובוס או מחכים בתחנה
   const all = lines.flatMap(L => L.buses.filter(b => (b.state === 'drive' || b.state === 'dwell') && b.next < L.stops.length - 1));
   if (!all.length) { toast('אין אוטובוסים בדרך. צריך קו פעיל כדי לעלות כפקח'); return; }
   const pref = selectedLine ? all.filter(b => b.line === selectedLine) : [];
@@ -1556,6 +1557,7 @@ function quickInspect() {
   cams.modes.follow.bus = b; boardFP();
 }
 function boardFP() {
+  if (fp?.bus) return;
   const b = cams.modes.follow.bus; if (!b) { toast('אין אוטובוס'); return; }
   if (b.state !== 'dwell') { startWait(b); return; }
   cams.set('free'); $('#inspHud').hidden = true; document.body.classList.add('fpview'); plannerLayers(false);
@@ -1606,6 +1608,9 @@ function stepWait() {
   camera.lookAt(sw.eye.x + Math.sin(sw.yaw) * c, sw.eye.y + Math.sin(sw.pitch), sw.eye.z + Math.cos(sw.yaw) * c);
   const t = Math.ceil(swEta(b, k)), txt = t < 5 ? 'מגיע' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   if ($('#swEta').textContent !== txt) $('#swEta').textContent = txt;
+  // השעה שבה הקו מגיע (לפי שעון המשחק)
+  const m = Math.floor((sim.time + t) / 60) % 1440, at = t < 5 ? 'הקו בתחנה עכשיו' : `בשעה ${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  if ($('#swAt').textContent !== at) $('#swAt').textContent = at;
 }
 { let d = null;
   canvas.addEventListener('pointerdown', e => { if (sw && e.isPrimary) { d = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture?.(e.pointerId); } });
