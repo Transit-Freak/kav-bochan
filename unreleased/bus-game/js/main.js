@@ -157,7 +157,7 @@ async function init() {
   fp = new InspectorFP({ camera, controls, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), busDoorActs: b => buses.map.get(b.id)?.action || null, useStd: (b, on) => { buses.useStd(b, on); if (!buses.objectOf(b)) buses.update(sim.lines, 0, 0); }, toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
     ui: { root: $('#ifp'), top: $('#ifpTop'), num: $('#ifpNum'), next: $('#ifpNext'), stat: $('#ifpStat'), up: $('#ifpUp'), down: $('#ifpDown'), exit: $('#ifpExit'),
       decide: $('#ifpDecide'), hist: $('#ifpHist'), sum: $('#ifpSum'), sumBody: $('#ifpSumBody'), sumStay: $('#ifpStay'), sumLeave: $('#ifpLeave') },
-    onExit: pose => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector'; if (bank.role === 'inspector') cams.set('follow');
+    onExit: pose => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector'; cams.set('follow'); if (bank.role !== 'inspector') plannerLayers(cams.current !== 'driver');
       // מהמבט האחרון של הפקח (אחרי הירידה) אל המבט הרגיל — בתנועה רכה, לא בקפיצה
       // המצלמה עולה מאחורי הפקח ומעליו (קשת), והמבט עובר בהדרגה מהנקודה שלפניו אל האוטובוס — בלי סיבוב חד. היעד זז עם האוטובוס
       if (pose && cams.current === 'follow') { const o = buses.objectOf(cams.modes.follow.bus), f1 = camera.fov;
@@ -870,7 +870,7 @@ function buildCamButtons() {
     if (!m.ready) { b.className = 'soon'; b.title = m.soon; b.onclick = () => toast(m.soon); }
     // בתפקיד הפקח "פקח" הוא המבט מהעיניים של הפקח — עולים לאוטובוס שעוקבים אחריו (applyRoleUI)
     // "פקח" כבר קיים כתפקיד (שלמה 12.12: הכפתור נראה כמו "בקרוב"): מחוץ לתפקיד הלחיצה פותחת את בחירת התפקיד
-    if (id === 'inspector') { b.className = ''; b.onclick = () => bank.role === 'inspector' ? boardFP() : askRole(); }
+    if (id === 'inspector') { b.className = ''; b.onclick = () => bank.role === 'inspector' ? boardFP() : quickInspect(); }
     else if (m.ready) b.onclick = () => { if (id === 'follow' && cams.current === 'follow') cams.modes.follow.next(); else cams.set(id); };
     box.appendChild(b);
   }
@@ -1414,7 +1414,7 @@ function applyRoleUI(fresh) {
   const r = bank.role || 'planner';
   for (const k of Object.keys(ROLE_NAME)) document.body.classList.toggle('role-' + k, r === k);
   $('#inspHud').hidden = r !== 'inspector';
-  { const b = $('#cams [data-cam="inspector"]'); if (b) { b.classList.remove('soon'); b.title = r === 'inspector' ? 'מבט מהעיניים של הפקח (כשהאוטובוס בתחנה)' : 'לשחק כפקח — בחירת תפקיד'; } }
+  { const b = $('#cams [data-cam="inspector"]'); if (b) { b.classList.remove('soon'); b.title = 'עלייה לאוטובוס כפקח ובדיקת כרטיסים'; } }
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); dispUI.enter(); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');
@@ -1508,6 +1508,26 @@ function inspCheck() {
 function placeInspHud() { const r = document.querySelector('.bar')?.getBoundingClientRect(); $('#inspHud').style.top = `${Math.round((r?.bottom || 60) + 8)}px`; }
 addEventListener('resize', () => { if (!$('#inspHud').hidden) placeInspHud(); });
 // עלייה לאוטובוס במבט פקח (js/inspfp.js) — כשהאוטובוס עומד בתחנה
+// הכפתור "פקח" בכל תפקיד: עולים כפקח לאוטובוס ברשת הנוכחית — בלי להחליף תפקיד ובלי לאבד את המשחק.
+// אוטובוס שעומד בתחנה — עולים מיד; אחרת עוקבים אחרי אוטובוס ועולים בתחנה הבאה שלו
+let inspWait = 0;
+function quickInspect() {
+  clearInterval(inspWait); inspWait = 0;
+  const all = lines.flatMap(L => L.buses.filter(b => b.state === 'drive' || b.state === 'dwell'));
+  if (!all.length) { toast('אין אוטובוסים בדרך. צריך קו פעיל כדי לעלות כפקח'); return; }
+  const pref = selectedLine ? all.filter(b => b.line === selectedLine) : [];
+  const list = pref.length ? pref : all;
+  const now = list.find(b => b.state === 'dwell');
+  const b = now || cams.modes.follow.bus && list.includes(cams.modes.follow.bus) && cams.modes.follow.bus || pickBus();
+  if (!b) return;
+  cams.modes.follow.bus = b; cams.current === 'follow' ? cams.modes.follow.enter() : cams.set('follow');
+  if (b.state === 'dwell') { boardFP(); return; }
+  toast(`עוקבים אחרי קו ${b.line?.def?.number ?? ''} — עולים כפקח בתחנה הבאה`);
+  inspWait = setInterval(() => {
+    if (cams.current !== 'follow' || cams.modes.follow.bus !== b || !lines.some(L => L.buses.includes(b))) { clearInterval(inspWait); inspWait = 0; return; }
+    if (b.state === 'dwell') { clearInterval(inspWait); inspWait = 0; boardFP(); }
+  }, 250);
+}
 function boardFP() {
   const b = cams.modes.follow.bus; if (!b) { toast('אין אוטובוס'); return; }
   if (b.state !== 'dwell') { toast('עולים כשהאוטובוס עומד בתחנה'); return; }
@@ -1797,7 +1817,7 @@ function renderOps() {
   const box = $('#opsBox'); if (!box) return;
   const n = bank.inspectors || 0, M = modeOf(bank), cre = M.toggles, S = bank.settings;
   box.innerHTML = `${M.inspectors ? `<h4>פקחים</h4>
-    <div class="fcount"><span class="flabel">כמה פקחים</span><div class="stepper"><button type="button" data-insp="-1" aria-label="פחות" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button type="button" data-insp="1" aria-label="עוד">+</button></div>
+    <div class="fcount"><span class="flabel">כמה פקחים</span><div class="stepper"><button type="button" data-insp="-1" aria-label="פחות" ${n ? '' : 'disabled'}>−</button><b>${n}</b><button type="button" data-insp="1" aria-label="עוד" ${n < sim.ops.inspRange[1] ? '' : 'disabled'}>+</button></div>
       <span class="fneed">${money(INSPECTOR_DAY)} ליום לפקח</span></div>
     <p class="hint">בלי פקחים כ-6% מהנוסעים לא משלמים. כל פקח מוריד את זה ב-1.2%, ומי שנתפס משלם קנס של ${money(FINE)}. הפקחים עולים לאוטובוסים באפוד צהוב.</p>` : ''}
     <h4>הגדרות</h4>
@@ -1826,7 +1846,7 @@ function bindReset() {
   document.querySelectorAll('.modepick').forEach(g => g.onclick = e => { const b = e.target.closest('[data-mode]'); if (b) { modePick = b.dataset.mode; syncModePick(); } });
   $('#modeGo').onclick = () => { $('#modeAsk').hidden = true; if (modePick !== bank.mode || !$('#modeAsk').dataset.fresh) resetGame(false, modePick); };
   $('#stageClose').onclick = () => { $('#stageModal').hidden = true; flushToasts(); };
-  $('#opsBox').onclick = e => { const b = e.target.closest('[data-insp]'); if (!b) return; bank.inspectors = Math.max(0, Math.min(20, (bank.inspectors || 0) + +b.dataset.insp)); bank.save(sim.time); renderOps(); };
+  $('#opsBox').onclick = e => { const b = e.target.closest('[data-insp]'); if (!b) return; bank.inspectors = Math.max(0, Math.min(sim.ops.inspRange[1], (bank.inspectors || 0) + +b.dataset.insp)); bank.save(sim.time); renderOps(); };
   $('#opsBox').onchange = e => { const c = e.target.closest('[data-set]'); if (!c) return; bank.settings[c.dataset.set] = c.checked; bank.save(sim.time); renderOps(); };
   $('#dispBody').onclick = e => dispatchAction(e);
   $('#dhExit').onclick = () => { shift.trips = null; $('#dhDuty').hidden = true; cams.set('free'); if (bank.role === 'driver') askRole(); };

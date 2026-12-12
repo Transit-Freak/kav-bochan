@@ -5,6 +5,7 @@ import { FARE, dayOf } from './fleet.js';
 import { lineTimes } from './demand.js';
 import { modeOf } from './difficulty.js';
 import { DispShift } from './dispshift.js';
+import { cityInfo } from './cityconf.js';
 
 export const INSPECTOR_DAY = 350;          // ₪ ליום לפקח
 export const FINE = 60;                    // ₪ קנס למי שנתפס בלי כרטיס
@@ -157,13 +158,24 @@ export class Ops {
     const R = this.bank.reports || (this.bank.reports = []); R.unshift(r); if (R.length > 30) R.length = 30;
     this.note('report', L, `דוח ביקורת: ${grade}`, b);
   }
-  // פקחים: מדי פעם פקח (באפוד צהוב) עולה לאוטובוס של קו אקראי
-  spawnInspectors(h) {
-    if (!this.inspectors) return;
-    this.inspT -= h; if (this.inspT > 0) return;
-    this.inspT = 2400 / this.inspectors;
+  // פקחים: כמה פעמים ביום (לפי העיר — cities.json, inspectors_day: בקריית מלאכי 1–3, בקרית גת 1–5) קבוצת פקחים
+  // באפוד צהוב מחכה בתחנה של קו אקראי ועולה לאוטובוס. בכל תפקיד ובכל רמה. המתכנן שקנה פקחים בלשונית "קופה" — מספר הפעמים
+  // ביום הוא מספר הפקחים שקנה (עד המקסימום של העיר)
+  get inspRange() { const r = cityInfo.inspDay || [1, 3]; return [r[0] | 0, Math.max(r[0] | 0, r[1] | 0)]; }
+  inspPlan(day) {
+    const [lo, hi] = this.inspRange, k = this.inspectors;
+    const n = k ? Math.min(k, hi) : lo + Math.floor(this.rand() * (hi - lo + 1));
+    // שעות אקראיות בין 07:00 ל-20:00
+    const ts = Array.from({ length: n }, () => (day - 1) * DAY + (7 + this.rand() * 13) * 3600).sort((a, b) => a - b);
+    this.inspDay = { day, ts };
+  }
+  spawnInspectors() {
+    const t = this.sim.time, day = dayOf(t);
+    if (!this.inspDay || this.inspDay.day !== day) this.inspPlan(day);
+    const P = this.inspDay; if (!P.ts.length || t < P.ts[0]) return;
     const act = this.sim.lines.filter(L => !L.off && this.sim.inService(L) && L.stops.length > 2);
-    if (!act.length) return;
+    if (!act.length) { P.ts[0] = t + 600; return; }     // אין קו פעיל — מנסים שוב בעוד 10 דקות
+    P.ts.shift();
     const L = act[Math.floor(this.rand() * act.length)], k = Math.floor(this.rand() * (L.stops.length - 2));
     // קבוצה: עד פקח אחד לכל דלת (מיניבוס — 1, רגיל וחשמלי — 2, מפרקי — 3), וכל אחד עולה בדלת אחרת
     const n = 1 + Math.floor(this.rand() * (DOORS[L.def.vtype] || 2)), to = Math.min(L.stops.length - 1, k + 2 + Math.floor(this.rand() * 3));
