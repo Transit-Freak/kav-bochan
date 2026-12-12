@@ -220,8 +220,9 @@ export function zebraMesh(list) {
   for (const c of list) {
     const nx = -c.uy, ny = c.ux, p = (a, b) => [c.x + c.ux * a + nx * b, c.y + c.uy * a + ny * b];
     // מתחת לפסים — אספלט בגוון של הרחוב, כדי שקו ההפרדה של הנתיבים לא יעבור דרך המעבר
-    quad(asph[Math.max(0, Math.min(3, c.k ?? 1))].pos, p(-1.7, -c.h + 0.1), p(1.7, -c.h + 0.1), p(1.7, c.h - 0.1), p(-1.7, c.h - 0.1));
-    for (let b = -c.h + 0.5; b + 0.5 <= c.h - 0.4; b += 1) quad(mark.pos, p(-1.5, b), p(1.5, b), p(1.5, b + 0.5), p(-1.5, b + 0.5));
+    const w = (c.w ?? 3) / 2;          // רוחב המעבר (אורך הפסים)
+    quad(asph[Math.max(0, Math.min(3, c.k ?? 1))].pos, p(-w - 0.2, -c.h + 0.1), p(w + 0.2, -c.h + 0.1), p(w + 0.2, c.h - 0.1), p(-w - 0.2, c.h - 0.1));
+    for (let b = -c.h + 0.5; b + 0.5 <= c.h - 0.4; b += 1) quad(mark.pos, p(-w, b), p(w, b), p(w, b + 0.5), p(-w, b + 0.5));
   }
   const m = flatMesh([...asph, mark]);
   m.name = 'zebras'; m.receiveShadow = true; m.renderOrder = -8; m.frustumCulled = false;
