@@ -45,6 +45,30 @@ export class RoadGraph {
     }
     return rings;
   }
+  // מעברי חציה: בכל צומת (3 רחובות ומעלה, גם כניסה לכיכר) — על כל רחוב שנכנס אליה, קצת לפני הצומת, לרוחב הכביש.
+  // לא על הטבעת של הכיכר, לא בדרך שירות (חניון), ולא כשהצומת הבאה קרובה מדי (שני מסלולים של שדרה)
+  crossings() {
+    const W = this.walkNet(), RN = this.ringNode || [], out = [];
+    for (let J = 0; J < this.N; J++) {
+      const nb = W.nb[J]; if (nb.length < 3) continue;
+      const [jx, jy] = this.xy(J);
+      const legs = nb.map(n => { const [nx, ny] = this.xy(n), l = Math.hypot(nx - jx, ny - jy) || 1, ux = (nx - jx) / l, uy = (ny - jy) / l, q = Math.min(l * 0.5, 2.5);
+        return { n, ux, uy, h: W.half(jx + ux * q, jy + uy * q, ux, uy), k: W.kind(jx + ux * q, jy + uy * q, ux, uy) }; });
+      const hmax = Math.max(...legs.map(g => g.h));
+      for (const g of legs) {
+        if ((RN[J] && RN[g.n] === RN[J]) || g.h < 2.5 || g.k === 0) continue;
+        const set = hmax + 2, need = set + 4;
+        let prev = J, cur = g.n, ok = true;
+        while (Math.hypot(this.xy(cur)[0] - jx, this.xy(cur)[1] - jy) < need) { const o = W.nb[cur]; if (o.length !== 2) { ok = false; break; } const nx = o[0] === prev ? o[1] : o[0]; prev = cur; cur = nx; }
+        if (!ok) continue;
+        const [cx, cy] = this.xy(cur), l = Math.hypot(cx - jx, cy - jy), ux = (cx - jx) / l, uy = (cy - jy) / l, x = jx + ux * (set + 1.5), y = jy + uy * (set + 1.5);
+        const h = W.half(x, y, ux, uy); if (h < 2.5) continue;
+        if (out.some(c => Math.hypot(c.x - x, c.y - y) < 6)) continue;
+        out.push({ x, y, ux, uy, h });
+      }
+    }
+    return out;
+  }
   // בתוך כיכר או צמוד אליה (עד pad מ' מהטבעת)
   inRing(x, y, pad = 0) { return this.rings.some(R => Math.hypot(x - R.x, y - R.y) < R.r + pad); }
   // איפה מותר לאוטובוס להסתובב (פרסה): רק בצומת גדולה — 3 רחובות או יותר שאחד מהם ראשי או רחב (9 מ' ומעלה).

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { loadCity, buildWorld, bayMesh } from './world.js';
+import { loadCity, buildWorld, bayMesh, zebraMesh } from './world.js';
 import { RoadGraph, speedProfile } from './graph.js';
 import { Line, loadLines, saveLines, computeRoute, routeMesh, labelSprite, COLORS } from './lines.js';
 import { Sim, clockText, DRIVE } from './sim.js';
@@ -129,6 +129,7 @@ async function init() {
   buildWorld(scene, city);
   graph = new RoadGraph(city);
   assignRoadWidths(city, graph);
+  try { scene.add(zebraMesh(graph.crossings())); } catch (e) { console.warn('crossings', e); }
   stopsById = new Map(city.stops.map(s => [s.id, s]));
   msg.textContent = 'טוען את האוטובוס והנוסעים…';
   const assets = params.has('placeholders') ? { bus: null, person: null, people: [] } : await loadAssets('assets/');
