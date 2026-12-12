@@ -728,6 +728,7 @@ function drawBays() {
   if (bayM) { scene.remove(bayM); bayM.geometry.dispose(); }
   const st = new Map(), drive = []; for (const lot of sim.lots || []) for (const p of lot.plans.values()) if (p) { for (const s of p.stalls) st.set(s.key, s.c); drive.push(...p.drive); }
   bayM = bayMesh(graph.bays || [], [...st.values()], drive); scene.add(bayM);
+  const tg = scene.getObjectByName('trees'); if (tg?.userData.hide) for (const B of graph.bays || []) for (const i of B.trees || []) tg.userData.hide(i);
 }
 function removeLine(L, refund = true) {
   const got = refund ? fleetValue(L.def) : 0;

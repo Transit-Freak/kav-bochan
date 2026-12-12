@@ -780,7 +780,7 @@ export class InspectorFP {
       if (this.cine) return;
       if (pts.size > 1) { tilt(-dy * 0.0025); return; }
       if (!d || (d.moved += Math.hypot(dx, dy)) < 8) return;
-      this.yawHome = false; this.yaw -= dx * 0.006; this.dragS = (this.dragS || 0) - dy * 0.012 * (Math.cos(this.yaw) < -0.17 ? -1 : 1); });
+      this.yawHome = false; this.yaw -= dx * 0.006; tilt(dy * 0.003); });      // גרירה רק מסובבת את המבט; הולכים בכפתורים ▲▼
     const up = e => { if (!pts.delete(e.pointerId)) return; const t = d; d = null; if (this.bus && t && t.moved < 8 && e.type === 'pointerup') this.tap(e.clientX, e.clientY); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { if (!this.bus) return; e.preventDefault(); tilt(-e.deltaY * 0.0012); }, { passive: false });

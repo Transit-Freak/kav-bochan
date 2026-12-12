@@ -27,7 +27,7 @@ const SAME_SLACK = 5 * 60;         // אותו קו באותה תחנה: עול�
 // מקומות החניה: first מ' אחרי התחנה ועוד step לכל אוטובוס, עד n אוטובוסים לכל מסוף; ext — כמה רחוב ממשיכים (גם ליציאה).
 // הכניסה לצד וחזרה לנתיב — לאורך ramp מ' (כל סרן בתורו, כך שהאוטובוס נוטה בפנייה ולא זז הצידה בבת אחת).
 // ברחוב צר עם מקום על המדרכה — מפרץ, והאוטובוס כולו יוצא מהנתיב; ליד חניון מאושר — נכנסים אליו (parkplan.js)
-const PARK = { side: 2.8, first: 26, step: 26, n: 3, ext: 200, wide: 2.6, tail: 25, ramp: 14, lane: 1.8 };
+const PARK = { side: 2.8, first: 26, step: 15, n: 6, ext: 200, wide: 2.6, tail: 25, ramp: 14, lane: 1.8 };
 // אוטובוס לפני אוטובוס (האוטובוס של הנהג, ואוטובוס שנכנס לחניה או יוצא ממנה): רווח של gap מ' מהאחורי שלו; lat — כמה לצד עדיין "באותו נתיב"
 const FOLLOW = { gap: 10, lat: 2.3, look: 50 };
 const hourOf = t => Math.floor((t / 3600) % 24);
@@ -602,11 +602,24 @@ export class Sim {
     if (L._lay !== undefined) return L._lay;
     const g = this.graph, z = L.stops[L.stops.length - 1], [a, b0] = g.edge(z.e), c = [g.stopPoint(z), g.xy(b0)];
     let prev = a, cur = b0, len = g.len(a, b0) * (1 - z.t);
+    const vis = new Set([a, b0]), RN = g.ringNode || [], ang = (p, q) => { let d = Math.abs(p - q); return d > Math.PI ? 2 * Math.PI - d : d; };
+    let hIn = null, pIn = null;          // בכיכר: הכיוון שבו נכנסו — יוצאים ביציאה שממשיכה בערך ישר, לא מקיפים וחוזרים
     while (len < PARK.ext) {
       const [px, py] = g.xy(prev), [cx, cy] = g.xy(cur), h0 = Math.atan2(cy - py, cx - px);
       let nx = -1, bd = 2.2;
-      for (const [w] of g.out[cur]) { if (w === prev) continue; const [wx, wy] = g.xy(w); let da = Math.abs(Math.atan2(wy - cy, wx - cx) - h0); if (da > Math.PI) da = 2 * Math.PI - da; if (da < bd) { bd = da; nx = w; } }
+      if (RN[cur]) {
+        if (hIn == null) { hIn = h0; pIn = [px, py]; }
+        // יציאה מהכיכר: הכי ישרה, ולא זו שחוזרת אל הכביש שממנו נכנסו (המסלול השני של השדרה)
+        let ex = -1, eb = 2.6, ring = -1;
+        for (const [w] of g.out[cur]) { if (vis.has(w)) continue; const [wx, wy] = g.xy(w);
+          if (RN[w] === RN[cur]) ring = w; else if (Math.hypot(wx - pIn[0], wy - pIn[1]) > 14) { const d = ang(Math.atan2(wy - cy, wx - cx), hIn); if (d < eb) { eb = d; ex = w; } } }
+        nx = ex >= 0 ? ex : ring;
+      } else {
+        hIn = null;
+        for (const [w] of g.out[cur]) { if (w === prev || vis.has(w)) continue; const [wx, wy] = g.xy(w); const da = ang(Math.atan2(wy - cy, wx - cx), h0); if (da < bd) { bd = da; nx = w; } }
+      }
       if (nx < 0) break;
+      vis.add(nx);
       len += g.len(cur, nx); prev = cur; cur = nx; c.push(g.xy(cur));
     }
     const lane = offsetRight(dedupe(c), PARK.lane), Pm = L.poly, t0 = Math.max(0, Pm.length - PARK.tail);
@@ -619,7 +632,11 @@ export class Sim {
     const alone = x => { const c = atExt(poly, x - 5); for (let y = 0; y < poly.length; y += 3) if (Math.abs(y - (x - 5)) > 25) { const q = poly.at(y, [0, 0]); if (Math.hypot(q[0] - c[0], q[1] - c[1]) < 12) return false; } return true; };
     // ולא ליד תחנה (גם לא של הכיוון השני) — לא חוסמים אותה ולא עומדים על הסככה
     // ולא בכיכר או בכניסה אליה (graph.js, findRings)
-    const free = x => { const c = atExt(poly, x - 5), e = atExt(poly, x - 11), f = atExt(poly, x + 1); return !this.stops.some(t => Math.hypot(t.x - c[0], t.y - c[1]) < 22) && ![c, e, f].some(q => g.inRing(q[0], q[1], 14)); };
+    // (התחנה האחרונה עצמה — מותר 12 מ' אחריה; תחנה בצד השני של הכביש — לא חוסמים אותה)
+    const free = x => { const c = atExt(poly, x - 5), e = atExt(poly, x - 11), f = atExt(poly, x + 1), dx = f[0] - e[0], dy = f[1] - e[1];
+      const block = t => { const d = Math.hypot(t.x - c[0], t.y - c[1]); if (d >= 22) return false; if (t === z) return d < 12;
+        const left = dx * (t.y - c[1]) - dy * (t.x - c[0]) > 0; return !left; };
+      return !this.stops.some(block) && ![c, e, f].some(q => g.inRing(q[0], q[1], 6)); };
     // כמה לצד: עד שהאוטובוס כולו על האספלט (רחוב רחב), ובכל מקרה לפחות 1.6 מ' (ברחוב צר — קצת על המדרכה)
     const W = g.walkNet(), sideAt = x => { const a = atExt(poly, x - 8), c = atExt(poly, x - 2), l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, h = W.half(c[0], c[1], (c[0] - a[0]) / l, (c[1] - a[1]) / l);
       return Math.max(1.6, Math.min(PARK.side, (h || 4) - 2.2)); };
@@ -630,7 +647,7 @@ export class Sim {
       if (spots.length) break;
     }
     // אין מקום רחוק — מקום אחד קרוב יותר, מיד אחרי התחנה (רחוב קצר לפני כיכר)
-    for (let x = s0 + PARK.ramp; !spots.length && x < s0 + PARK.first; x += 2) if (straight(x) && alone(x) && free(x)) { spots.push(x); sides.push(sideAt(x)); }
+    if (!spots.length) for (let x = s0 + PARK.ramp; x < s0 + PARK.first && spots.length < PARK.n; x += 2) if (straight(x) && alone(x) && free(x)) { spots.push(x); sides.push(sideAt(x)); x += PARK.step - 2; }
     const lot = lane.length < 2 ? null : this.lotFor(L, lane);
     // ליד חניון: לא חונים ברחוב בקטע שבו האוטובוס נוסע קדימה ואחורה בדרך לחניון (מהתחנה עד אחרי הצומת)
     if (lot) { const { lp, sS, stalls } = lot.plan, hi = Math.max(...stalls.map(t => t.sJ)) + 16, on = x => lp.project(...atExt(poly, x));
@@ -641,8 +658,8 @@ export class Sim {
     const ob = !lot && this.city && this.obst();
     if (ob) {
       let kind = 1;
-      spots.forEach((x, k) => { if (sides[k] >= PARK.wide) return; const B = bayAt(poly, x, W, ob, this.stops); if (B) { sides[k] = B.sd; cut[k] = true; kind = B.kind; } });
-      if (cut.some(Boolean)) for (const B of bayShapes(poly, spots.filter((_, k) => cut[k]), W, kind)) this.addBay(B);
+      const moved = []; spots.forEach((x, k) => { if (sides[k] >= PARK.wide) return; const B = bayAt(poly, x, W, ob, this.stops.filter(t => t !== z)); if (B) { sides[k] = B.sd; cut[k] = true; kind = B.kind; for (const i of B.trees) { ob.gone.add(i); moved.push(i); } } });
+      if (cut.some(Boolean)) for (const B of bayShapes(poly, spots.filter((_, k) => cut[k]), W, kind)) { B.trees = moved; this.addBay(B); }
     }
     // מקומות עם מפרץ — ראשונים (שם האוטובוס לא מפריע לתנועה)
     const o = spots.map((_, k) => k).sort((a, b) => cut[b] - cut[a] || a - b), by = A => o.map(k => A[k]);

@@ -20,7 +20,7 @@ export class RoadGraph {
   findRings() {
     const N = this.N, has = new Set(), one = (a, b) => !this.out[b].some(([w]) => w === a);
     for (let e = 0; e < this.E; e++) has.add(this.edges[2 * e] + ',' + this.edges[2 * e + 1]);
-    const rings = [], seen = new Set();
+    const rings = [], seen = new Set(); this.ringNode = new Uint16Array(N);
     for (let a = 0; a < N; a++) {
       if (seen.has(a)) continue;
       let found = null;
@@ -40,7 +40,7 @@ export class RoadGraph {
       for (let i = 0; i < n; i++) { const [x0, y0] = P[i], [x1, y1] = P[(i + 1) % n]; A += x0 * y1 - x1 * y0; per += Math.hypot(x1 - x0, y1 - y0); cx += x0; cy += y0; }
       A = Math.abs(A) / 2; cx /= n; cy /= n;
       if (A < 20 || per * per / (4 * Math.PI * A) > 1.5) continue;      // לא עגול (בלוק, לולאה של רחובות)
-      for (const i of found) seen.add(i);
+      for (const i of found) { seen.add(i); this.ringNode[i] = rings.length + 1; }
       rings.push({ x: cx, y: cy, r: per / (2 * Math.PI) });
     }
     return rings;
