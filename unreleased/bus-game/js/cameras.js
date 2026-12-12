@@ -12,7 +12,7 @@ export class CameraModes {
       follow: followMode(this),
       // הכנה לשלב הבא: מבט מתוך האוטובוס/מהרחוב
       driver: driverMode(this),
-      inspector: { label: 'פקח', ready: false, soon: 'בקרוב: פקח שעולה לאוטובוס' },
+      inspector: { label: 'פקח', ready: false, soon: 'לשחק כפקח — בחירת תפקיד' },
       passenger: { label: 'נוסע', ready: false, soon: 'בקרוב: נסיעה כנוסע' },
     };
     this.current = 'free';

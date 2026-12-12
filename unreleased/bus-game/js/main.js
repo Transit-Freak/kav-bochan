@@ -869,7 +869,8 @@ function buildCamButtons() {
     const b = document.createElement('button'); b.dataset.cam = id; b.textContent = m.label;
     if (!m.ready) { b.className = 'soon'; b.title = m.soon; b.onclick = () => toast(m.soon); }
     // בתפקיד הפקח "פקח" הוא המבט מהעיניים של הפקח — עולים לאוטובוס שעוקבים אחריו (applyRoleUI)
-    if (id === 'inspector') b.onclick = () => bank.role === 'inspector' ? boardFP() : toast(m.soon);
+    // "פקח" כבר קיים כתפקיד (שלמה 12.12: הכפתור נראה כמו "בקרוב"): מחוץ לתפקיד הלחיצה פותחת את בחירת התפקיד
+    if (id === 'inspector') { b.className = ''; b.onclick = () => bank.role === 'inspector' ? boardFP() : askRole(); }
     else if (m.ready) b.onclick = () => { if (id === 'follow' && cams.current === 'follow') cams.modes.follow.next(); else cams.set(id); };
     box.appendChild(b);
   }
@@ -1413,7 +1414,7 @@ function applyRoleUI(fresh) {
   const r = bank.role || 'planner';
   for (const k of Object.keys(ROLE_NAME)) document.body.classList.toggle('role-' + k, r === k);
   $('#inspHud').hidden = r !== 'inspector';
-  { const b = $('#cams [data-cam="inspector"]'); if (b) { b.classList.toggle('soon', r !== 'inspector'); b.title = r === 'inspector' ? 'מבט מהעיניים של הפקח (כשהאוטובוס בתחנה)' : cams.modes.inspector.soon; } }
+  { const b = $('#cams [data-cam="inspector"]'); if (b) { b.classList.remove('soon'); b.title = r === 'inspector' ? 'מבט מהעיניים של הפקח (כשהאוטובוס בתחנה)' : 'לשחק כפקח — בחירת תפקיד'; } }
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); dispUI.enter(); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');
