@@ -98,6 +98,11 @@ export class RoadGraph {
       const m = (e1 - e2) / 2; c.x += nx * m; c.y += ny * m; c.h = (e1 + e2) / 2 - 0.1;
       c.w = c.h >= 5 ? 5 : 4;          // מעבר רחב בצומת: 5 מ' בכביש רחב, 4 מ' ברחוב רגיל
     }
+    // שני מעברים על אותו רחוב, זה ליד זה (צומת שבנויה משתי צמתים סמוכות) — נשאר אחד
+    for (let i = out.length - 1; i >= 0; i--) {
+      const c = out[i];
+      if (out.some((d, j) => j < i && Math.abs(c.ux * d.ux + c.uy * d.uy) > 0.9 && Math.abs((c.x - d.x) * -d.uy + (c.y - d.y) * d.ux) < Math.min(c.h, d.h) * 0.6 && Math.abs((c.x - d.x) * d.ux + (c.y - d.y) * d.uy) < 16)) out.splice(i, 1);
+    }
     // כביש עם שני מסלולים (ואי באמצע): שני המעברים בקו ישר אחד, כדי שהחצייה תהיה רציפה — המעבר השני זז על המסלול שלו אל הקו של הראשון
     const done = new Set();
     for (const c of out) {
