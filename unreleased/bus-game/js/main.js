@@ -313,7 +313,7 @@ canvas.addEventListener('pointerup', e => {
   if (!down || !e.isPrimary) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null;
   if (moved > 8 || dt > 600) return;
-  if (cams?.current === 'driver' || fp?.on) return;        // במבט נהג / פקח הקשה על המסך היא על התא או על הנוסעים
+  if (cams?.current === 'driver' || fp?.on || sw) return;        // במבט נהג / פקח הקשה על המסך היא על התא או על הנוסעים
   // אוטובוס ממש מתחת לאצבע — הכרטיס שלו (גם כשמישהו עולה או יורד לידו); אחרת קודם נוסע, ואז אוטובוס קרוב
   const bp = planning ? null : busPick(e.clientX, e.clientY);
   if (bp && bp.d < 18 && busCardAt(e.clientX, e.clientY, bp)) return;
@@ -1509,33 +1509,74 @@ function placeInspHud() { const r = document.querySelector('.bar')?.getBoundingC
 addEventListener('resize', () => { if (!$('#inspHud').hidden) placeInspHud(); });
 // עלייה לאוטובוס במבט פקח (js/inspfp.js) — כשהאוטובוס עומד בתחנה
 // הכפתור "פקח" בכל תפקיד: עולים כפקח לאוטובוס ברשת הנוכחית — בלי להחליף תפקיד ובלי לאבד את המשחק.
-// אוטובוס שעומד בתחנה — עולים מיד; אחרת עוקבים אחרי אוטובוס ועולים בתחנה הבאה שלו
-let inspWait = 0;
+// אוטובוס שעומד בתחנה — עולים מיד; אחרת מחכים לו בתחנה הבאה שלו (startWait)
 function quickInspect() {
-  clearInterval(inspWait); inspWait = 0;
-  const all = lines.flatMap(L => L.buses.filter(b => b.state === 'drive' || b.state === 'dwell'));
+  const all = lines.flatMap(L => L.buses.filter(b => (b.state === 'drive' || b.state === 'dwell') && b.next < L.stops.length - 1));
   if (!all.length) { toast('אין אוטובוסים בדרך. צריך קו פעיל כדי לעלות כפקח'); return; }
   const pref = selectedLine ? all.filter(b => b.line === selectedLine) : [];
-  const list = pref.length ? pref : all;
-  const now = list.find(b => b.state === 'dwell');
-  const b = now || cams.modes.follow.bus && list.includes(cams.modes.follow.bus) && cams.modes.follow.bus || pickBus();
-  if (!b) return;
-  cams.modes.follow.bus = b; cams.current === 'follow' ? cams.modes.follow.enter() : cams.set('follow');
-  if (b.state === 'dwell') { boardFP(); return; }
-  toast(`עוקבים אחרי קו ${b.line?.def?.number ?? ''} — עולים כפקח בתחנה הבאה`);
-  inspWait = setInterval(() => {
-    if (cams.current !== 'follow' || cams.modes.follow.bus !== b || !lines.some(L => L.buses.includes(b))) { clearInterval(inspWait); inspWait = 0; return; }
-    if (b.state === 'dwell') { clearInterval(inspWait); inspWait = 0; boardFP(); }
-  }, 250);
+  const list = pref.length ? pref : all, f = cams.modes.follow.bus;
+  const b = list.find(b => b.state === 'dwell') || (list.includes(f) ? f : list[Math.floor(Math.random() * list.length)]);
+  cams.modes.follow.bus = b; boardFP();
 }
 function boardFP() {
   const b = cams.modes.follow.bus; if (!b) { toast('אין אוטובוס'); return; }
-  if (b.state !== 'dwell') { toast('עולים כשהאוטובוס עומד בתחנה'); return; }
+  if (b.state !== 'dwell') { startWait(b); return; }
   cams.set('free'); $('#inspHud').hidden = true; document.body.classList.add('fpview'); plannerLayers(false);
   sim.ops.noteInspection(b.line);
   if (!fp.enter(b)) { toast('לא הצלחתי לעלות'); fp.g.onExit(); }
   else warmView();
   const r = document.querySelector('.bar')?.getBoundingClientRect(); $('#ifp').style.setProperty('--ifp-top', `${Math.round((r?.bottom || 60) + 8)}px`);
+}
+// המתנה בתחנה (פקח): עומדים על המדרכה בתחנה הבאה של האוטובוס, בגובה העיניים, עם טיימר עד שהוא מגיע.
+// גרירה — מבט מסביב (360°) ולמעלה-למטה. האוטובוס עוצר בתחנה גם אם אף אחד לא מחכה בה (b.inspStop, sim.needStop),
+// וכשהוא עומד — עולים אליו (boardFP). "מהר" — הזמן עובר פי 10 עד שהוא מגיע
+let sw = null;
+const swEta = (b, k) => b.state === 'dwell' && b.next === k ? 0 : Math.max(0, b.line.stopS[k] - b.s) / 7 + (b.state === 'dwell' ? 15 : 0);
+function startWait(b) {
+  const L = b.line; let k = b.next;
+  if (k < L.stops.length - 1 && swEta(b, k) < 12) k++;          // כבר כמעט בתחנה — מחכים בתחנה שאחריה
+  if (k >= L.stops.length - 1) { toast('האוטובוס בדרך לתחנה האחרונה. בחרו אוטובוס אחר'); return; }
+  const S = L.stops[k], f = people.stopFrame(S); if (!f) { toast('לא מצאתי את התחנה'); return; }
+  const eye = frameV(f, 1.0, 1.3, 0.12 + 1.57), look = frameV(f, -30, -1.5, 1.4).sub(eye);
+  b.inspStop = k;
+  sw = { b, k, S, eye, yaw: Math.atan2(look.x, look.z), pitch: 0, speed0: sim.speed || G.lastSpeed || 1, fast: false,
+    cam: { near: camera.near, far: camera.far, fov: camera.fov } };
+  cams.set('free'); controls.enabled = false; camAnim = null;
+  $('#inspHud').hidden = true; document.body.classList.add('fpview'); plannerLayers(false);
+  camera.near = 0.05; camera.far = 2500; camera.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / camera.aspect)), 70, 100); camera.updateProjectionMatrix();
+  setSpeed(1);
+  $('#swNum').textContent = L.def.number; $('#swNum').style.background = L.color;
+  $('#swTxt').textContent = `מחכים לקו ${L.def.number} בתחנה: ${S.name || ''}`;
+  $('#swFast').setAttribute('aria-pressed', 'false');
+  const r = document.querySelector('.bar')?.getBoundingClientRect(); $('#swait').style.setProperty('--ifp-top', `${Math.round((r?.bottom || 60) + 8)}px`);
+  $('#swait').hidden = false; stepWait(0); warmView();
+}
+function endWait(board) {
+  if (!sw) return;
+  const W = sw; sw = null; W.b.inspStop = null; $('#swait').hidden = true;
+  camera.near = W.cam.near; camera.far = W.cam.far; camera.fov = W.cam.fov; camera.updateProjectionMatrix();
+  setSpeed(W.speed0);
+  if (board) { cams.modes.follow.bus = W.b; boardFP(); return; }
+  controls.enabled = true; fp.g.onExit(null);
+}
+function stepWait() {
+  if (!sw) return;
+  const { b, k } = sw;
+  if (!lines.some(L => L.buses.includes(b)) || b.next > k || b.state === 'park') { endWait(false); toast('האוטובוס לא הגיע לתחנה'); return; }
+  if (b.state === 'dwell' && b.next === k) { endWait(true); return; }
+  camera.position.copy(sw.eye);
+  const c = Math.cos(sw.pitch);
+  camera.lookAt(sw.eye.x + Math.sin(sw.yaw) * c, sw.eye.y + Math.sin(sw.pitch), sw.eye.z + Math.cos(sw.yaw) * c);
+  const t = Math.ceil(swEta(b, k)), txt = t < 5 ? 'מגיע' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  if ($('#swEta').textContent !== txt) $('#swEta').textContent = txt;
+}
+{ let d = null;
+  canvas.addEventListener('pointerdown', e => { if (sw && e.isPrimary) { d = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture?.(e.pointerId); } });
+  canvas.addEventListener('pointermove', e => { if (!sw || !d || !e.isPrimary) return;
+    sw.yaw += (e.clientX - d.x) * 0.006; sw.pitch = THREE.MathUtils.clamp(sw.pitch + (e.clientY - d.y) * 0.005, -1.1, 1.1); d = { x: e.clientX, y: e.clientY }; });
+  addEventListener('pointerup', () => { d = null; });
+  addEventListener('keydown', e => { if (!sw) return; if (e.key === 'Escape') endWait(false);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') sw.yaw += e.key === 'ArrowLeft' ? 0.15 : -0.15; });
 }
 function renderInsp() {
   if ($('#inspHud').hidden) return;
@@ -1867,6 +1908,8 @@ function bindReset() {
   $('#roleAsk').onclick = e => { const b = e.target.closest('[data-role]'); if (b) chooseRole(b.dataset.role); };
   $('#ihCheck').onclick = () => boardFP();
   $('#ihNext').onclick = () => cams.modes.follow.next();
+  $('#swExit').onclick = () => endWait(false);
+  $('#swFast').onclick = () => { if (!sw) return; sw.fast = !sw.fast; setSpeed(sw.fast ? 10 : 1); $('#swFast').setAttribute('aria-pressed', String(sw.fast)); };
   $('#ihExit').onclick = () => { cams.set('free'); askRole(); };
   $('#accountBox').onclick = e => { const b = e.target.closest('[data-acc]'); if (b) accountAction(b.dataset.acc); };
   $('#accountBox').addEventListener('submit', e => { e.preventDefault(); accountSubmit(e.target); });
@@ -2262,6 +2305,7 @@ function tick(dt) {
     sim.events.length = 0;
     cams.update(dt);
     if (fp?.on) fp.update(dt);
+    if (sw) stepWait(dt);
     if (drive?.on) { const o = buses.objectOf(drive.bus); if (o && o !== drive.obj) drive.attach(drive.bus, o); drive.update(dt); }
     updatePins();
     stopView.update(camera, lines, dt);
@@ -2273,7 +2317,7 @@ function tick(dt) {
   touch.update(dt);
   stepCamAnim(dt);
   // שומרים את המצלמה מעל העיר (במבט נהג המצלמה צמודה לאוטובוס — בלי OrbitControls)
-  if (cams?.current !== 'driver' && !fp?.on) {
+  if (cams?.current !== 'driver' && !fp?.on && !sw) {
     const t = controls.target, H = city ? city.meta.half : [3000, 3000];
     const cx = THREE.MathUtils.clamp(t.x, -H[0], H[0]) - t.x, cz = THREE.MathUtils.clamp(t.z, -H[1], H[1]) - t.z;
     t.x += cx; t.z += cz; camera.position.x += cx; camera.position.z += cz; t.y = Math.max(0, Math.min(t.y, 20));

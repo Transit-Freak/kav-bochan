@@ -352,6 +352,7 @@ export class Sim {
     if (k === 0 || k === L.stops.length - 1) return true;
     if (b.pax.some(p => p.to === k)) return true;
     if (b.holdNext) return true;                       // הסדרן ביקש להחזיק בתחנה הבאה
+    if (b.inspStop === k) return true;                 // פקח מחכה בתחנה הזו (main.js: startWait)
     if (b.pax.length >= b.cap || b.express) return false;
     return L.queues[k].length > 0 || !!this.sameRider(L, b, k, false) || !!this.altRider(L, k, L.stops[k], false);
   }
