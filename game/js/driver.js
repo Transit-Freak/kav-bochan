@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { keep } from './texkeep.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { addCabDetails, gaugeTexture as gaugeTextureHD } from './cabdetails.js';
+import { addCabDetails, gaugeTexture as gaugeTextureHD, GAUGE } from './cabdetails.js';
 
 const FL = 0.66;                 // גובה הרצפה בפנים
 const DX = 0.74;                 // קו האמצע של הנהג, ההגה והמושב
@@ -86,8 +86,8 @@ function buildCab(M) {
   add(M.trim, at(rbox(0.92, 0.03, 0.72, 0.012), 0.77, 1.255, 5.6));                    // משטח עליון כהה
   add(M.dash, at(box(0.9, 0.29, 0.05), 0.77, FL + 0.145, 5.52));                     // הקיר הקדמי של גומחת הרגליים
   add(M.dash, at(rbox(0.5, 0.16, 0.24, 0.05), DX, 1.32, 5.34));                       // מכסה השעונים
-  const gp = new THREE.PlaneGeometry(0.44, 0.1375); gp.rotateY(Math.PI); gp.rotateX(0.12);
-  add(M.gauges, gp.translate(DX - 0.03, 1.325, 5.214));
+  const gp = new THREE.PlaneGeometry(GAUGE.w, GAUGE.h); gp.rotateY(Math.PI); gp.rotateX(GAUGE.tilt);
+  add(M.gauges, gp.translate(GAUGE.x, GAUGE.y, GAUGE.z));
   // הקונסולה האמצעית בין הנהג לדלת (מתגים, מסך קטן), עד הרצפה
   add(M.dash, at(rbox(0.3, 0.7, 0.74, 0.035), 0.17, FL + 0.35, 5.59));
   add(M.trim, at(rbox(0.32, 0.03, 0.75, 0.012), 0.17, FL + 0.705, 5.59));
@@ -97,8 +97,9 @@ function buildCab(M) {
   add(M.trim, rod(new THREE.Vector3(0.22, 1.63, 5.07), new THREE.Vector3(0.2, 1.36, 5.3), 0.018, 10));
   add(M.trim, at(rbox(0.09, 0.02, 0.09, 0.008, 1), 0.2, 1.37, 5.3));
   // מתחת לשמשה בצד הדלת: לוח צר בלבד, כדי שהכניסה מהדלת הקדמית תישאר פנויה
-  add(M.dash, at(rbox(1.16, 0.34, 0.32, 0.04), -0.56, FL + 0.43, 5.79));
-  add(M.trim, at(rbox(1.18, 0.05, 0.34, 0.02), -0.56, FL + 0.62, 5.79));
+  // (מתחיל אחרי העמוד שליד הדלת, ב-z‏ 5.65 — אחרת העמוד עובר דרכו)
+  add(M.dash, at(rbox(1.16, 0.34, 0.24, 0.04), -0.56, FL + 0.43, 5.83));
+  add(M.trim, at(rbox(1.18, 0.05, 0.26, 0.02), -0.56, FL + 0.62, 5.83));
   // ההגה: טבעת, טבור ושלושה חישורים, עמוד הגה עד הלוח
   const ring = new THREE.TorusGeometry(WHEEL.r, WHEEL.tube, 10, 40);
   ring.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), WHEEL.n));

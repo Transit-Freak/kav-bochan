@@ -23,6 +23,7 @@ export class CameraModes {
     if (!m || !m.ready || id === this.current) return false;
     this.modes[this.current].exit?.();
     this.current = id; m.enter?.();
+    if (id === 'driver') this.game.warmView?.();
     this.listeners.forEach(f => f(id));
     return true;
   }
@@ -80,11 +81,14 @@ function driverMode(cm) {
       if (!alive(m.bus)) {
         // סידור עבודה (duty.js): הנסיעה הבאה — או הפסקה (נשארים במקום עד שהאוטובוס הבא יוצא)
         const nx = cm.game.nextDriverBus?.(m.bus);
-        if (nx === false) return;
-        if (nx) { m.bus = nx; cm.game.onDriver?.(true, m.bus); return; }
-        const L = m.bus?.line, next = L?.buses.find(alive) || cm.game.pickBus();
-        if (!next) { cm.set('free'); return; }
-        m.bus = next; cm.game.onDriver?.(true, m.bus);
+        // הפסקה: נשארים בתא בזמן שהאוטובוס נכנס לחניה במסוף (sim.js, park) וחונה שם
+        if (nx === false) { if (!m.bus?.park) return; }
+        else if (nx) { m.bus = nx; cm.game.onDriver?.(true, m.bus); return; }
+        else {
+          const L = m.bus?.line, next = L?.buses.find(alive) || cm.game.pickBus();
+          if (!next) { cm.set('free'); return; }
+          m.bus = next; cm.game.onDriver?.(true, m.bus);
+        }
       }
       const o = cm.game.busObject(m.bus); if (!o) return;
       if (o !== m.obj) m.use(o);
@@ -132,7 +136,7 @@ function liveMirrors(cm) {
     off(o) { o.traverse(c => { if (c.name === 'Cab_Windshield' && c.material.userData.op0 != null) { c.material.opacity = c.material.userData.op0; delete c.material.userData.op0; } });
       for (const k of ['L', 'R']) { const f = o.getObjectByName('Mirror_' + k); if (f && side[k].saved) f.material = side[k].saved; } },
     render(o) {
-      if (!R || !S) return;
+      if (!R || !S || cm.game.hold?.()) return;
       const k = ['L', 'R', null][n++ % 3]; if (!k) return;
       const s = side[k], x = MIRRORS[k].x, sd = Math.sign(x);
       // מהמראה אחורה, קצת החוצה מהדופן — רואים את צד האוטובוס בשולי המראה ואת הכביש מאחור
@@ -166,7 +170,8 @@ function followMode(cm) {
       if (cm.current === 'follow') m.enter(); else cm.set('follow');
     },
     update() {
-      if (!m.bus || m.bus.state === 'gone') {
+      const P = m.bus?.park, parked = P && (P.leave || Math.abs(P.s - P.s1) < 0.5);      // (בחניון נכנסים ברוורס: s יורד אל s1)
+      if (!m.bus || m.bus.state === 'gone' || parked) {
         m.bus = cm.game.pickBus(m.bus);
         if (!m.bus) { cm.set('free'); return; }
         m.enter(); return;

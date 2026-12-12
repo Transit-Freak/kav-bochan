@@ -25,6 +25,8 @@ export class Strollers {
     const dir = hash(id + 0.5) < 0.5 ? 1 : -1, side = hash(id + 0.7) < 0.5 ? 1 : -1, d0 = hash(id + 0.9) * T, pts = [];
     for (let k = 0; k < 5; k++) { const d = d0 + dir * k * STEP; if (d < 0 || d > T) break; const q = this.at(r, d, side); if (Math.hypot(q.x - P.x, q.z + P.y) > P.r + 45) break; pts.push(q); }
     if (pts.length < 3) return;
-    const w = this.people.walk(id, pts, 'stroll', null); if (w) { w.speed = 0.7; w.pause = 0; w.lastSeg = 0; if (w.mixer) w.mixer.timeScale = 0.6; }
+    // מפרץ חניה או מקום חניה של אוטובוס בדרך (graph.aroundBays) — עוקפים אותו
+    const g = this.people.graph, way = g?.bays?.length || g?.blocks?.length ? g.aroundBays(pts.map(q => [q.x, -q.z])).map(([x, y]) => new THREE.Vector3(x, 0.14, -y)) : pts;
+    const w = this.people.walk(id, way, 'stroll', null); if (w) { w.speed = 0.7; w.pause = 0; w.lastSeg = 0; if (w.mixer) w.mixer.timeScale = 0.6; }
   }
 }
