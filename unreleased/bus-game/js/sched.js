@@ -204,7 +204,9 @@ export class Scheduler {
       if (t < d.start || t >= d.end) continue;
       let i = d.trips.findIndex(x => x.arr > t); if (i < 0) i = d.trips.length - 1;
       const x = d.trips[i], prev = d.trips[i - 1];
-      const lid = x && x.dep <= t && t < x.arr ? x.lid : on(x) ? x.lid : on(prev) ? prev.lid : null;
+      // לפני הנסיעה הראשונה של הנהג (ההתייצבות) — הוצאה של החברה: הקו עוד לא התחיל, ולא מראים לו הפסד
+      const first = i === 0 && x && t < x.dep;
+      const lid = x && x.dep <= t && t < x.arr ? x.lid : first ? null : on(x) ? x.lid : on(prev) ? prev.lid : null;
       bank.spend('drivers', DRIVER_WAGE * h / 3600, lid);
     }
   }

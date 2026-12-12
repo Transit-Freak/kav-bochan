@@ -34,7 +34,7 @@ const hourOf = t => Math.floor((t / 3600) % 24);
 const DECEL = 1.2;       // בלימה (מ/ש²) — כמו בפרופיל המהירות
 // מבט נהג (handDrive): תאוצה בגז מלא, בלימה בבלם מלא (מ/ש²), קצב שינוי התאוצה (מ/ש³), זחילה (מ/ש), האטה בלי דוושה,
 // בלימה של המגביל, ותחום העצירה בתחנה (מטרים לפני / אחרי)
-export const DRIVE = { acc: 1.4, accV: 5, brake: 4, jerkUp: 2, jerkDown: 3.5, creep: 1.4, coast: 0.25, auto: 2, before: 15, past: 3 };
+export const DRIVE = { acc: 1.4, accV: 5, brake: 4, jerkUp: 2, jerkDown: 3.5, creep: 1.4, coast: 0.25, auto: 2, before: 15, past: 5 };
 const emptyToday = Z => ({ pot: new Float64Array(24), ride: new Float64Array(24), none: new Float64Array(24), declined: new Float64Array(24),
   pairNone: new Float64Array(Z * Z), xfer: new Map(), xferStop: new Map(), trips: 0, xferTrips: 0 });
 
@@ -132,7 +132,8 @@ export class Sim {
     this.time += h;
     if (dayOf(this.time) !== day0) this.newDay();
     this.roster?.ensure(); this.roster?.pay(h);
-    this.bank?.accrue(this.lines, h, L => { if (!inHours(L.def, this.time)) return 0; const [a, b] = hoursOf(L.def), span = a < b ? b - a : 1440 - a + b; return 1440 / span; });
+    // ליסינג: רק משהאוטובוס הראשון של הקו יצא היום — לפני כן הקו לא "מפסיד" (שלמה 12.12)
+    this.bank?.accrue(this.lines, h, L => { if (!inHours(L.def, this.time) || !L.stats.trips) return 0; const [a, b] = hoursOf(L.def), span = a < b ? b - a : 1440 - a + b; return 1440 / span; });
     this.ops.tick(h); this.ops.spawnInspectors(h);
     this.crew?.tick(h);
     if (this.demand) this.spawn(h);
@@ -833,8 +834,8 @@ export class Sim {
   }
   // נהיגה בידי הנהג: תאוצה ובלימה לפי עומק הדוושה (0–1), עם שינוי הדרגתי של התאוצה (jerk) כמו באוטובוס עירוני.
   // בלי דוושה: מתחת ל-5 קמ"ש האוטובוס זוחל (תיבה אוטומטית), מעל — מאט לאט; כשעומד — נשאר במקום (בלם עצירה).
-  // המהירות לא עולה על מהירות הדרך (מגביל), ולא מתקרבים לאוטובוס שלפנים. עוצרים עד 15 מ' לפני התחנה (או 3 מ' אחריה)
-  // ולוחצים על דלת — זו עצירה בתחנה. מי שעובר 3 מ' אחרי התחנה — חלף עליה. בתחנה האחרונה האוטובוס נעצר בכל מקרה.
+  // המהירות לא עולה על מהירות הדרך (מגביל), ולא מתקרבים לאוטובוס שלפנים. עוצרים עד 15 מ' לפני התחנה (או 5 מ' אחריה)
+  // ולוחצים על דלת — זו עצירה בתחנה. מי שעובר 5 מ' אחרי התחנה — חלף עליה. בתחנה האחרונה האוטובוס נעצר בכל מקרה.
   handDrive(L, b, ahead, h, c) {
     let k = b.next, target = L.stopS[k];
     const last = k === L.stops.length - 1;

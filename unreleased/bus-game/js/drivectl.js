@@ -11,7 +11,7 @@ const KEYS = { ArrowUp: 'gas', w: 'gas', ArrowDown: 'brake', s: 'brake', ' ': 'b
 // דוושות: הערך (0–1) הולך אל היעד בהדרגה. במגע — היעד לפי גובה האצבע על הדוושה (למטה מעט, למעלה הרבה, ואפשר להחליק);
 // במקלדת — כל עוד המקש לחוץ היעד מלא, והעלייה איטית יותר. ‏(ל-1 בשנייה ‏up, ל-0 בשנייה ‏down)
 const RAMP = { touch: { up: 2.2, down: 3.5 }, key: { up: 0.8, down: 2 } };
-const HARSH = 2.5, HARSH_OFF = 1.5;   // בלימה חדה: האטה בפועל מעל 2.5 מ/ש² (נספרת שוב רק אחרי שירדה מתחת ל-1.5)
+const HARSH = 3, HARSH_OFF = 1.5;   // בלימה חדה: האטה בפועל מעל 3 מ/ש² (נספרת שוב רק אחרי שירדה מתחת ל-1.5). מתחת ל-12 קמ"ש — לא נספרת (עצירה בתחנה)
 const TAPS = { ArrowLeft: 'left', ArrowRight: 'right', f: 'front', r: 'mid', k: 'kneel', h: 'horn', l: 'lights', p: 'wipers', z: 'hazard', n: 'announce' };
 // באוטובוס (צד הנהג ‎+X): פנסי איתות מלפנים ומאחור, פנסים ראשיים, אורות בלם
 const LAMP = { front: 6.062, rear: -6.045 };            // פני החזית והאחור בדגם (הפנסים בדגם: איתות ‎x 1.11–1.24, ‎y ≈ 1; פנסים ראשיים ‎y 0.82)
@@ -89,7 +89,7 @@ export class DriveControls {
     try { const u = new SpeechSynthesisUtterance(txt); u.lang = 'he-IL'; u.rate = 0.95; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { }
   }
   warn(t) { const now = performance.now(); if (now - this.lastWarn < 2500) return; this.lastWarn = now; this.g.toast(`⚠ ${t}`); this.score.warns++; this.score.pts -= 5; }
-  // עד 15 מ' לפני התחנה הבאה או 3 מ' אחריה
+  // עד 15 מ' לפני התחנה הבאה או 5 מ' אחריה
   atStop(b) { const d = b.line.stopS[b.next] - b.s; return d <= DRIVE.before && d >= -DRIVE.past; }
   // יעד לדוושה (0–1). נגיעה ראשונה בדוושה — מכאן הנהג נוהג (בלי נהיגה אוטומטית), ובמהירות משחק רגילה
   setPedal(p, v, src = 'touch') {
@@ -162,7 +162,7 @@ export class DriveControls {
       el.querySelector('.pv').textContent = S[p] > 0.01 ? `${Math.round(S[p] * 100)}%` : '';
     }
     // בלימה חדה: לפי ההאטה בפועל (רק כשהנהג נוהג)
-    const dec = c.hands && b.state === 'drive' ? -(b.a || 0) : 0;
+    const dec = c.hands && b.state === 'drive' && (b.v || 0) > 3.3 ? -(b.a || 0) : 0;
     if (!this.harshOn && dec > HARSH) { this.harshOn = true; this.score.harsh++; this.score.pts -= 3; this.g.toast('⚠ בלימה חדה'); }
     else if (this.harshOn && dec < HARSH_OFF) this.harshOn = false;
     // עמידה בתחנה עם דלתות סגורות — רמז פעם אחת

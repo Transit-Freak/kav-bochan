@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCity, buildWorld, bayMesh } from './world.js';
 import { RoadGraph, speedProfile } from './graph.js';
 import { Line, loadLines, saveLines, computeRoute, routeMesh, labelSprite, COLORS } from './lines.js';
-import { Sim, clockText } from './sim.js';
+import { Sim, clockText, DRIVE } from './sim.js';
 import { loadAssets, BusLayer, PeopleLayer } from './actors.js';
 import { StopLayer, assignRoadWidths, frameV } from './stops.js';
 import { refreshAll } from './texkeep.js';
@@ -761,6 +761,19 @@ function placeDriverHud() {
   $('#drvCtl').style.setProperty('--dc-top', `${top + ($('#drvHud').offsetHeight || 52) + 6}px`);
 }
 addEventListener('resize', () => { if (driverBus) placeDriverHud(); });
+// מד ההתקרבות לתחנה (נהג שנוהג בעצמו): מ-60 מ' לפני התחנה. הסמן הלבן הוא האוטובוס, והאזור הירוק — המקום שבו עוצרים
+// (DRIVE.before לפני התחנה עד DRIVE.past אחריה). בתוך האזור: "עצרו כאן", ואחרי שעוצרים — פותחים דלת
+function stopGauge() {
+  const el = $('#stopG'), b = drive?.on ? drive.bus : null;
+  const L = b?.line, d = b && b.state === 'drive' && b.ctl?.hands ? L.stopS[b.next] - b.s : null;
+  if (d == null || d > 60 || d < -DRIVE.past - 5) { if (!el.hidden) el.hidden = true; return; }
+  el.hidden = false;
+  const inZ = d <= DRIVE.before && d >= -DRIVE.past, past = d < -DRIVE.past;
+  el.classList.toggle('in', inZ); el.classList.toggle('past', past);
+  const t = past ? 'עברתם את התחנה' : inZ ? (b.v < 0.05 ? 'עצרתם בתחנה ✓ פתחו דלת' : 'עצרו כאן') : `תחנה בעוד ${Math.round(d - DRIVE.before)} מ'`;
+  if ($('#stopGTxt').textContent !== t) $('#stopGTxt').textContent = t;
+  $('#stopGBus').style.left = `${THREE.MathUtils.clamp((60 - d) / 68, 0, 1) * 100}%`;
+}
 function updateDriverHud() {
   const b = driverBus; if (!b) return;
   const L = b.line, at = b.state === 'dwell' && b.ph === 'xchg', S = L.stops[Math.min(L.stops.length - 1, b.next)];
@@ -2266,9 +2279,20 @@ let toastT;
 // הודעה קצרה. כשחלון פתוח — ההודעות מחכות בתור ומוצגות אחרי שהוא נסגר (לא מעל החלון)
 const toastQ = [];
 const modalOpen = () => !!document.querySelector('.modal:not([hidden])');
+// הודעה אחת בכל פעם: הודעה חדשה שמגיעה פחות משנייה וחצי אחרי הקודמת מחכה בתור (אחרת שתיהן הבהבו באותו מקום
+// ונראו כמו טקסט אחד על השני). אותה הודעה פעמיים — פעם אחת
+let toastAt = 0;
 function toast(t) {
-  if (modalOpen()) { if (!toastQ.includes(t)) toastQ.push(t); if (toastQ.length > 4) toastQ.shift(); $('#toast').hidden = true; return; }
-  const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; flushToasts(); }, 3200);
+  const e = $('#toast');
+  if (modalOpen()) { if (!toastQ.includes(t)) toastQ.push(t); if (toastQ.length > 4) toastQ.shift(); e.hidden = true; return; }
+  if (!e.hidden && e.textContent === t) return;
+  if (!e.hidden && performance.now() - toastAt < 1500) {
+    if (!toastQ.includes(t)) toastQ.push(t); if (toastQ.length > 4) toastQ.shift();
+    clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; flushToasts(); }, Math.max(0, 1500 - (performance.now() - toastAt)));
+    return;
+  }
+  e.textContent = t; e.hidden = false; toastAt = performance.now();
+  clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; flushToasts(); }, toastQ.length ? 1800 : 3200);
 }
 function flushToasts() { if (toastQ.length && !modalOpen() && $('#toast').hidden) toast(toastQ.shift()); }
 
@@ -2307,6 +2331,7 @@ function tick(dt) {
     if (fp?.on) fp.update(dt);
     if (sw) stepWait(dt);
     if (drive?.on) { const o = buses.objectOf(drive.bus); if (o && o !== drive.obj) drive.attach(drive.bus, o); drive.update(dt); }
+    stopGauge();
     updatePins();
     stopView.update(camera, lines, dt);
     $('#time').textContent = clockText(sim.time);
