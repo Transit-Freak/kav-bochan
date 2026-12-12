@@ -153,7 +153,8 @@ export class Crew {
         const o = f.from, cand = [];
         Hs.stops.forEach((s, i) => { const d = Math.hypot(s.x - o.x, s.y - o.y); if (d > HOME.near && d < HOME.far) cand.push(i); });
         const si = cand.length ? cand[mix(v.id * 7 + 3) % cand.length] : -1, B = si >= 0 ? Hs.homeOf(mix(v.id * 11 + 1), si) : null;
-        const spot = B && g.nearEdge(B.x, B.y);
+        let spot = B && g.nearEdge(B.x, B.y);
+        if (spot) { const q = g.stopPoint(spot); if (g.inRing?.(q[0], q[1], 14)) spot = null; }      // לא חונים בכיכר
         if (spot) { const r = g.route(spot, o); let len = 0; if (r) for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
           if (r && len > 60 && len < HOME.maxLen) H = { spot, len, street: B.street, key: o.id + '|' + Math.round(B.x) + ',' + Math.round(B.y), maxLen: HOME.maxIn }; }
       }

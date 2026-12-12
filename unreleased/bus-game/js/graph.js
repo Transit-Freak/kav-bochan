@@ -14,7 +14,39 @@ export class RoadGraph {
     }
     this.roads = city.roads || [];
     this.uturnAt = this.findTurnarounds(this.roads);
+    this.rings = this.findRings();
   }
+  // הכיכרות: מעגל קצר (עד 160 מ') של רחובות חד-סטריים, בערך עגול. לכל אחת — המרכז והרדיוס (במטרים של המפה)
+  findRings() {
+    const N = this.N, has = new Set(), one = (a, b) => !this.out[b].some(([w]) => w === a);
+    for (let e = 0; e < this.E; e++) has.add(this.edges[2 * e] + ',' + this.edges[2 * e + 1]);
+    const rings = [], seen = new Set();
+    for (let a = 0; a < N; a++) {
+      if (seen.has(a)) continue;
+      let found = null;
+      const dfs = (v, path, len) => {
+        if (found || path.length > 48 || len > 160) return;
+        for (const [w, l] of this.out[v]) {
+          if (!one(v, w)) continue;
+          if (w === a && path.length >= 3) { found = path.slice(); return; }
+          if (path.includes(w)) continue;
+          path.push(w); dfs(w, path, len + l); path.pop(); if (found) return;
+        }
+      };
+      dfs(a, [a], 0);
+      if (!found) continue;
+      const P = found.map(i => this.xy(i)), n = P.length;
+      let A = 0, per = 0, cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) { const [x0, y0] = P[i], [x1, y1] = P[(i + 1) % n]; A += x0 * y1 - x1 * y0; per += Math.hypot(x1 - x0, y1 - y0); cx += x0; cy += y0; }
+      A = Math.abs(A) / 2; cx /= n; cy /= n;
+      if (A < 20 || per * per / (4 * Math.PI * A) > 1.5) continue;      // לא עגול (בלוק, לולאה של רחובות)
+      for (const i of found) seen.add(i);
+      rings.push({ x: cx, y: cy, r: per / (2 * Math.PI) });
+    }
+    return rings;
+  }
+  // בתוך כיכר או צמוד אליה (עד pad מ' מהטבעת)
+  inRing(x, y, pad = 0) { return this.rings.some(R => Math.hypot(x - R.x, y - R.y) < R.r + pad); }
   // איפה מותר לאוטובוס להסתובב (פרסה): רק בצומת גדולה — 3 רחובות או יותר שאחד מהם ראשי או רחב (9 מ' ומעלה).
   // בכיכר לא צריך פרסה: הכיכר חד-סטרית, והאוטובוס מקיף אותה. ברחוב רגיל או ברחוב ללא מוצא — אסור
   findTurnarounds(roads) {

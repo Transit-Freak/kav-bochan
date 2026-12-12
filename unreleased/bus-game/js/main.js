@@ -706,7 +706,7 @@ function saveLineFromForm(o = {}) {
   cancelPlanning();
   lineDefs.push(def); saveLines(lineDefs); bank.save(sim.time);
   const L = addLine(def, true);
-  autoHire(); bank.save(sim.time);
+  autoHire(); sim.roster.dirty = true; bank.save(sim.time);
   selectedLine = L; renderLines(); renderMoney(); showTab('lines'); openPanel();
   toast(!def.fleet && sim.roster.serves(L) ? `קו ${def.number} יצא לדרך ברכבים פנויים מהמאגר המשותף, כל ${def.headway} דק'` : def.fleet ? `קו ${def.number} יצא לדרך — ${def.fleet} × ${TYPES[def.vtype].name}${def.lease ? ' בליסינג' : ''}, כל ${def.headway} דק'` : `קו ${def.number} נשמר בלי רכבים — הוסיפו רכבים כדי שיפעל`);
   return L;
@@ -965,6 +965,8 @@ function renderLines() {
   updateStats();
 }
 function updateStats() {
+  // גם כשהמשחק עצור: קו חדש או שינוי ברכבים ובנהגים — הסידור נבנה מחדש לפני שמציגים ביטולים
+  if (sim.roster.plan && sim.roster.signature() !== sim.roster.sig) { sim.roster.dirty = true; sim.roster.ensure(); }
   for (const L of lines) {
     const c = document.querySelector(`.lcard[data-line="${L.id}"]`); if (!c) continue;
     const set = (k, v, html) => { const e = c.querySelector(`[data-k="${k}"]`); if (!e) return; if (html) { if (e.innerHTML !== v) e.innerHTML = v; } else if (e.textContent !== String(v)) e.textContent = v; };
@@ -1014,7 +1016,7 @@ function updateMoneyChip() {
   const M = modeOf(bank), mb = $('#modeBadge'), mt = !M.stages ? M.label : bank.career ? `${M.label} · ${STAGES[bank.career.stage] ? `שלב ${bank.career.stage + 1}/${STAGES.length}` : 'כל השלבים ✓'}` : M.label;
   if (mb && mb.textContent !== mt) mb.textContent = mt;
   if (e.textContent !== t) e.textContent = t;
-  e.classList.toggle('neg', bank.money < 0);
+  e.classList.toggle('neg', Math.round(bank.money) < 0);      // אדום רק כשמוצג מינוס, לא ב-₪0 של שברי שקל
 }
 function dayRows(d) {
   const net = Bank.net(d), op = net + d.buy + (d.hire || 0) - d.sell;

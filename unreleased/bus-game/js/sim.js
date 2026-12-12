@@ -539,6 +539,7 @@ export class Sim {
     const pre = new Polyline(dedupe(head)), poly = new Polyline(dedupe([...head, ...lane.slice(1)]));
     if (poly.length - pre.length < 40 || poly.length - pre.length > H.maxLen) return false;
     const s1 = poly.length - 1;
+    { const q = poly.at(s1, [0, 0]); if (g.inRing(q[0], q[1], 14)) return false; }      // לא חונים בכיכר
     b.park = { poly, s: pre.length, s1, sd: this.sideOn(poly, s1), k: -1, side: 0, t0: this.time, next: null, at: null, until: Infinity, home: L.stops[0], lane: false, homeIn: true, homeKey: H.key, street: H.street };
     b.homeVeh = null;
     return true;
@@ -617,7 +618,8 @@ export class Sim {
     const straight = x => { const h = dirAt(x - 6); return [x - 12, x - 3, x + 1].every(y => { let d = Math.abs(dirAt(y) - h); if (d > Math.PI) d = 2 * Math.PI - d; return d < 0.3; }); };
     const alone = x => { const c = atExt(poly, x - 5); for (let y = 0; y < poly.length; y += 3) if (Math.abs(y - (x - 5)) > 25) { const q = poly.at(y, [0, 0]); if (Math.hypot(q[0] - c[0], q[1] - c[1]) < 12) return false; } return true; };
     // ולא ליד תחנה (גם לא של הכיוון השני) — לא חוסמים אותה ולא עומדים על הסככה
-    const free = x => { const c = atExt(poly, x - 5); return !this.stops.some(t => Math.hypot(t.x - c[0], t.y - c[1]) < 22); };
+    // ולא בכיכר או בכניסה אליה (graph.js, findRings)
+    const free = x => { const c = atExt(poly, x - 5), e = atExt(poly, x - 11), f = atExt(poly, x + 1); return !this.stops.some(t => Math.hypot(t.x - c[0], t.y - c[1]) < 22) && ![c, e, f].some(q => g.inRing(q[0], q[1], 14)); };
     // כמה לצד: עד שהאוטובוס כולו על האספלט (רחוב רחב), ובכל מקרה לפחות 1.6 מ' (ברחוב צר — קצת על המדרכה)
     const W = g.walkNet(), sideAt = x => { const a = atExt(poly, x - 8), c = atExt(poly, x - 2), l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, h = W.half(c[0], c[1], (c[0] - a[0]) / l, (c[1] - a[1]) / l);
       return Math.max(1.6, Math.min(PARK.side, (h || 4) - 2.2)); };
