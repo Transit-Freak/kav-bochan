@@ -906,6 +906,15 @@ function buildCamButtons() {
 }
 
 const fmtMin = s => s < 60 ? `${Math.round(s)} שנ'` : `${(s / 60).toFixed(1)} דק'`;
+// הנסיעות של הקו היום לפי הסידור: הזמן הממוצע בין הנסיעות הרגילות שיצאו בשעתיים האחרונות (gap), האיחור הממוצע של
+// שתי האחרונות (late, בשניות), וכמה נסיעות תגבור יצאו היום (ext — נסיעה נוספת של הסדרן, sched.js extra)
+function lineRun(L) {
+  const a = sim.roster.plan?.byLine.get(L.id) || [], t = sim.time, day0 = Math.floor(t / 86400) * 86400;
+  const gone = a.filter(x => x.actual != null && x.actual >= day0 && x.actual <= t);
+  const recent = gone.filter(x => !x.extra && x.actual > t - 7200).sort((p, q) => p.actual - q.actual), last = recent.slice(-2);
+  return { gap: recent.length >= 2 ? (recent[recent.length - 1].actual - recent[0].actual) / (recent.length - 1) : null,
+    late: last.length ? last.reduce((s, x) => s + Math.max(0, x.actual - x.dep), 0) / last.length : 0, ext: gone.filter(x => x.extra).length };
+}
 const fmtHw = s => s < 90 ? `${Math.round(s)} שנ'` : `${Math.round(s / 60)} דק'`;
 const num = n => Math.round(n).toLocaleString('en-US');
 function renderLines() {
@@ -977,7 +986,17 @@ function updateStats() {
     let t;
     if (!sim.inService(L)) t = `<span class="bad">${n ? 'אין רכב או נהג — הקו לא פועל' : 'אין רכבים — הקו לא פועל'}</span>`;
     else if (real == null) t = `מתוכנן כל ${hw} דק'`;
-    else {
+    else if (sim.roster.managed(L)) {
+      // לפי הסידור: "בפועל" רק מהנסיעות הרגילות (בשעתיים האחרונות), ובנפרד — נסיעות תגבור של הסדרן ואיחורים.
+      // אוטובוסים שיצאו צפוף רק בגלל איחור — לא "תדירות טובה יותר" אלא "יצאו צמודים"
+      const R = lineRun(L), late = Math.round(R.late / 60);
+      const bunch = R.gap != null && R.gap < hw * 60 * 0.8 && late >= 3;
+      const freq = R.gap == null ? '' : bunch ? ` · <b class="warnt">יצאו צמודים אחרי איחור</b>`
+        : ` · <b class="${R.gap > hw * 60 * 1.2 ? 'bad' : 'good'}">בפועל כל ${fmtHw(R.gap)}</b>`;
+      const lt = late >= 3 && !bunch ? ` · <span class="warnt">איחור של ${late} דק'</span>` : '';
+      const ext = R.ext ? ` · <span class="good">${R.ext === 1 ? 'יצאה נסיעת תגבור אחת' : `יצאו ${R.ext} נסיעות תגבור`}</span>` : '';
+      t = `מתוכנן כל ${hw} דק'${freq}${lt}${ext}${L.short ? ' <span class="lmeta">(מחכה לרכב)</span>' : ''}`;
+    } else {
       const bad = real > hw * 60 * 1.2;
       t = `מתוכנן כל ${hw} דק' · <b class="${bad ? 'bad' : 'good'}">בפועל כל ${fmtHw(real)}</b>${L.short ? ' <span class="lmeta">(מחכה לרכב)</span>' : ''}`;
     }
