@@ -404,7 +404,7 @@ function trees(city) {
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.38, 3.2, 4, 1, true).translate(0, 1.6, 0);
   const crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
   const trunkMat = new THREE.MeshLambertMaterial({ color: 0x7a5a3f });
-  const tiles = new Map();
+  const tiles = new Map(), at = new Map();
   for (let i = 0; i < n; i++) {
     const x = T[i * 4] / 10, y = T[i * 4 + 1] / 10, k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE);
     if (!tiles.has(k)) tiles.set(k, []); tiles.get(k).push(i);
@@ -424,6 +424,10 @@ function trees(city) {
     crown.castShadow = true; crown.receiveShadow = true; trunk.receiveShadow = true;
     crown.name = 'tree-crowns'; trunk.name = 'tree-trunks';
     g.add(trunk, crown);
+    list.forEach((i, j) => at.set(i, [crown, trunk, j]));
   }
+  // עץ שהועבר כדי לפנות מקום למפרץ חניה (sim.js, layPath) — לא מצויר
+  const Z = new THREE.Matrix4().makeScale(0, 0, 0);
+  g.userData.hide = i => { const a = at.get(i); if (!a) return; for (const M of [a[0], a[1]]) { M.setMatrixAt(a[2], Z); M.instanceMatrix.needsUpdate = true; } };
   return g;
 }
