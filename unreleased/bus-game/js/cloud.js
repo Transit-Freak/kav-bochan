@@ -11,7 +11,7 @@ const MAX = 450_000;                              // תווים לשמירה א�
 const META = 'busgame.cloud.meta.v1';
 const SCRIPT = 'vendor/supabase/supabase-js-2.118.0.umd.js';
 
-export const userOk = u => /^[a-z0-9][a-z0-9_.-]{2,23}$/.test(u);
+export const userOk = u => /^[a-z0-9][a-z0-9_.-]{2,23}$/.test(u) && !/\.$|\.\./.test(u);   // לא נגמר בנקודה ובלי ".." — שרת הכניסה דוחה כתובת כזו
 const toEmail = u => `${u}@${DOMAIN}`;
 const fromEmail = e => (e || '').endsWith('@' + DOMAIN) ? e.slice(0, -DOMAIN.length - 1) : (e || '');
 const readMeta = () => { try { return JSON.parse(localStorage.getItem(META) || '{}') || {}; } catch { return {}; } };
