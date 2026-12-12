@@ -90,6 +90,14 @@ export class RoadGraph {
         out.push(c);
       }
     }
+    // המעבר נמשך מאבן שפה לאבן שפה: לכל צד — עד המקום שבו נגמר האספלט. מעבר שלא מגיע למדרכה (או לאי) תוך 12 מ' — לא מצוירים
+    for (let i = out.length - 1; i >= 0; i--) {
+      const c = out[i], nx = -c.uy, ny = c.ux, edge = sd => { for (let t = Math.max(1, c.h - 1.5); t < c.h + 12; t += 0.25) if (!W.road(c.x + nx * sd * t, c.y + ny * sd * t, -0.3)) return t; return -1; };
+      const e1 = edge(1), e2 = edge(-1);
+      if (e1 < 0 || e2 < 0) { out.splice(i, 1); continue; }
+      const m = (e1 - e2) / 2; c.x += nx * m; c.y += ny * m; c.h = (e1 + e2) / 2 - 0.1;
+      c.w = c.h >= 5 ? 5 : 4;          // מעבר רחב בצומת: 5 מ' בכביש רחב, 4 מ' ברחוב רגיל
+    }
     // כביש עם שני מסלולים (ואי באמצע): שני המעברים בקו ישר אחד, כדי שהחצייה תהיה רציפה — המעבר השני זז על המסלול שלו אל הקו של הראשון
     const done = new Set();
     for (const c of out) {
@@ -120,7 +128,7 @@ export class RoadGraph {
         b = t; if (b - a < 5 || b - a >= 16) continue;
         const m = (a + b) / 2, x = c.x + nx * sd * m, y = c.y + ny * sd * m;
         if (out.some(o => Math.hypot(o.x - x, o.y - y) < 6)) break;
-        out.push({ x, y, ux: c.ux, uy: c.uy, h: (b - a) / 2 - 0.2, k: c.k }); done.add(c); break;
+        out.push({ x, y, ux: c.ux, uy: c.uy, h: (b - a) / 2 - 0.2, k: c.k, w: c.w }); done.add(c); break;
       }
     }
     return out;
