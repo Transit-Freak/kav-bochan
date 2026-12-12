@@ -1330,9 +1330,9 @@ function renderCityRow() {
 }
 // החלפת עיר מהכותרת (שלמה 12.12: "עדיין קשה מאוד להחליף עיר"): שם העיר ליד "משחק הקווים" לחיץ תמיד ופותח את רשימת הערים
 function renderBarCity() {
-  const btn = $('#barCity'), txt = document.querySelector('.bar-city-txt'), box = $('#barCityMenu'); if (!btn || !box) return;
+  const btn = $('#barCity'), box = $('#barCityMenu'); if (!btn || !box) return;
   const ids = Object.keys(cityInfo.all || {}); const many = ids.length > 1;
-  btn.hidden = !many; if (txt) txt.hidden = many; if (!many) { box.hidden = true; return; }
+  btn.hidden = !many; if (!many) { box.hidden = true; return; }
   box.innerHTML = ids.map(id => `<button type="button" data-city="${esc(id)}"${id === CITY_ID ? ' class="on" aria-pressed="true"' : ''}>${esc(cityInfo.all[id].name)}</button>`).join('');
   const close = () => { box.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
   btn.onclick = e => { e.stopPropagation(); box.hidden = !box.hidden; btn.setAttribute('aria-expanded', String(!box.hidden)); };
