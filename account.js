@@ -35,7 +35,9 @@
      כל שם אחר — "u+" ואחריו השם בקידוד base32hex של UTF-8 (רק אותיות קטנות וספרות, ו-"+" לא מותר בשם ישן — אין התנגשות) */
   var OLD = /^[a-z0-9_][a-z0-9_.-]{2,23}$/, B32 = '0123456789abcdefghijklmnopqrstuv';
   function norm(u) { return String(u || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); }
-  function userOk(u) { u = norm(u); return OLD.test(u) || (/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,14}[\p{L}\p{N}]$/u.test(u) && [...u].length <= 16); }
+  // שם חדש: לא נגמר בנקודה ובלי שתי נקודות ברצף — שרת הכניסה דוחה כתובת כזו ("Email address … is invalid").
+  // שמות ישנים כאלה עדיין נכנסים (toEmail לא השתנה)
+  function userOk(u) { u = norm(u); if (/\.$|\.\./.test(u)) return false; return OLD.test(u) || (/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,14}[\p{L}\p{N}]$/u.test(u) && [...u].length <= 16); }
   function b32(bytes) { var out = '', bits = 0, v = 0; bytes.forEach(function (b) { v = (v << 8) | b; bits += 8; while (bits >= 5) { out += B32[(v >>> (bits - 5)) & 31]; bits -= 5; } }); if (bits) out += B32[(v << (5 - bits)) & 31]; return out; }
   function unb32(s) { var out = [], bits = 0, v = 0; for (var i = 0; i < s.length; i++) { var k = B32.indexOf(s[i]); if (k < 0) return null; v = (v << 5) | k; bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return out; }
   function toEmail(u) { u = norm(u); return (OLD.test(u) ? u : 'u+' + b32(Array.from(new TextEncoder().encode(u)))) + '@' + DOMAIN; }

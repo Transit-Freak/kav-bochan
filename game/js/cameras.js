@@ -12,7 +12,7 @@ export class CameraModes {
       follow: followMode(this),
       // הכנה לשלב הבא: מבט מתוך האוטובוס/מהרחוב
       driver: driverMode(this),
-      inspector: { label: 'פקח', ready: false, soon: 'בקרוב: פקח שעולה לאוטובוס' },
+      inspector: { label: 'פקח', ready: false, soon: 'עלייה לאוטובוס כפקח' },
       passenger: { label: 'נוסע', ready: false, soon: 'בקרוב: נסיעה כנוסע' },
     };
     this.current = 'free';
@@ -104,8 +104,9 @@ function driverMode(cm) {
       const e = eyeOf(o);
       o.updateMatrixWorld(true);
       // קצת מעל העיניים ומעט קדימה — כך רואים את השעונים מעל ההגה
-      P.set(e.x + sw.x + 0.003 * Math.sin(sw.t * 0.7), e.y + 0.08 + bob, e.z + 0.07 + sw.z);
-      T.set(e.x + sw.x * 0.3, e.y + 0.08 - (cm.camera.aspect > 1 ? 2.1 : 1.4), e.z + 9);
+      // העיניים צמודות לתא (בלי נדנוד): כל תזוזה של הראש הזיזה את מסגרת השמשה הלבנה מול ההגה, ונראתה כמו רעידה
+      P.set(e.x, e.y + 0.08, e.z + 0.07);
+      T.set(e.x, e.y + 0.08 - (cm.camera.aspect > 1 ? 2.1 : 1.4), e.z + 9);
       o.localToWorld(P); o.localToWorld(T);
       cm.camera.position.copy(P); cm.camera.lookAt(T);
       cm.controls.target.copy(T);

@@ -29,6 +29,7 @@ export async function loadCities() {
   if (!c) { forget(); throw new Error('אין עיר כזו: ' + CITY_ID); }
   cityInfo.name = c.name; cityInfo.dir = c.dir.replace(/\/*$/, '/');
   cityInfo.entries = c.entries || null; cityInfo.towns = c.towns || null;      // residents.js: מי שבא מבחוץ
+  cityInfo.inspDay = c.inspectors_day || [1, 3];      // ops.js: כמה פעמים ביום פקחים מחכים בתחנה ועולים (מינימום, מקסימום)
   return cityInfo;
 }
 function forget() { try { localStorage.removeItem(CHOICE); } catch { } }
