@@ -215,13 +215,15 @@ export function bayMesh(bays, stalls = [], drive = []) {
 }
 // מעברי חציה (graph.js, crossings): פסים לבנים של 50 ס"מ, באורך 3 מ' לאורך הרחוב, לכל רוחב הכביש
 export function zebraMesh(list) {
-  const mark = { pos: [], col: new THREE.Color(MARK) };
+  const mark = { pos: [], col: new THREE.Color(MARK) }, asph = ASPH.map(c => ({ pos: [], col: new THREE.Color(c) }));
+  const quad = (out, A, B, C, D) => { const ccw = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0; for (const v of ccw ? [A, B, C, A, C, D] : [A, C, B, A, D, C]) out.push(v[0], 0, -v[1]); };
   for (const c of list) {
-    const nx = -c.uy, ny = c.ux, p = (a, b) => [c.x + c.ux * a + nx * b, c.y + c.uy * a + ny * b], push = v => mark.pos.push(v[0], 0, -v[1]);
-    for (let b = -c.h + 0.5; b + 0.5 <= c.h - 0.4; b += 1) { const A = p(-1.5, b), B = p(1.5, b), C = p(1.5, b + 0.5), D = p(-1.5, b + 0.5);
-      const ccw = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) > 0; for (const v of ccw ? [A, B, C, A, C, D] : [A, C, B, A, D, C]) push(v); }
+    const nx = -c.uy, ny = c.ux, p = (a, b) => [c.x + c.ux * a + nx * b, c.y + c.uy * a + ny * b];
+    // מתחת לפסים — אספלט בגוון של הרחוב, כדי שקו ההפרדה של הנתיבים לא יעבור דרך המעבר
+    quad(asph[Math.max(0, Math.min(3, c.k ?? 1))].pos, p(-1.7, -c.h + 0.1), p(1.7, -c.h + 0.1), p(1.7, c.h - 0.1), p(-1.7, c.h - 0.1));
+    for (let b = -c.h + 0.5; b + 0.5 <= c.h - 0.4; b += 1) quad(mark.pos, p(-1.5, b), p(1.5, b), p(1.5, b + 0.5), p(-1.5, b + 0.5));
   }
-  const m = flatMesh([mark]);
+  const m = flatMesh([...asph, mark]);
   m.name = 'zebras'; m.receiveShadow = true; m.renderOrder = -8; m.frustumCulled = false;
   return m;
 }

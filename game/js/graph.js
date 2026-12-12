@@ -64,7 +64,7 @@ export class RoadGraph {
         const [cx, cy] = this.xy(cur), l = Math.hypot(cx - jx, cy - jy), ux = (cx - jx) / l, uy = (cy - jy) / l, x = jx + ux * (set + 1.5), y = jy + uy * (set + 1.5);
         const h = W.half(x, y, ux, uy); if (h < 2.5) continue;
         if (out.some(c => Math.hypot(c.x - x, c.y - y) < 6)) continue;
-        out.push({ x, y, ux, uy, h });
+        out.push({ x, y, ux, uy, h, k: W.kind(x, y, ux, uy) });
       }
     }
     return out;
