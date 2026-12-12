@@ -572,6 +572,10 @@ function renderForm() {
   // הסבר קצר לסוג שנבחר (בין-עירוני)
   const hint = TYPES[form.type]?.hint; if (hint) { const h = document.createElement('p'); h.className = 'vhint'; h.textContent = hint; box.appendChild(h); }
   $('#fMode').querySelectorAll('button').forEach(b => { const on = (b.dataset.m === 'lease') === form.lease; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  renderFormCost();
+}
+// הכמות, המחיר ו"בקופה אחרי" — גם כל כמה רגעים בזמן שהטופס פתוח (הכסף בקופה משתנה בזמן המשחק: כשיש מספיק — אפשר לשמור)
+function renderFormCost() {
   const need = formNeed();
   if (!form.touched && !form.line) form.n = form.lease ? need : Math.max(0, Math.min(need, Math.floor(bank.money / TYPES[form.type].price)));
   $('#fN').textContent = form.n;
@@ -594,6 +598,7 @@ function renderForm() {
   $('#fCost').innerHTML = `<div>${parts.join(' · ')}</div>
     <div class="fsub">הרכבים נכנסים למאגר המשותף, והסידור משבץ אותם גם בקווים אחרים. סיבוב (הלוך, חזרה ריקה והפסקה) בערך ${cyc} דק'. ${T.cap * form.n ? `נסיעה: ₪${T.km} לק"מ ו-₪${T.hour} לשעת נהג. סבסוד: ₪${+subsidyKm(bank).toFixed(1)} לכל ק"מ בקו.` : ''}</div>${err}${zero}${hrs}`;
   $('#fSave').disabled = $('#fRev').disabled = blocked || badH;
+  form.m0 = Math.round(bank.money);
 }
 // עריכת קו קיים: תדירות, סוג רכב וכמה רכבים (המסלול נשאר)
 function openEdit(L) {
@@ -673,7 +678,7 @@ function saveLineFromForm(o = {}) {
   if (fee) { bank.spend('buy', fee); }
   career.payStops(cost.feeIds || []);
   if (hours[1] <= hours[0]) { toast('שעת הסיום צריכה להיות אחרי שעת ההתחלה'); return; }
-  const number = ($('#fNum').value || '1').trim().slice(0, 4), name = ($('#fName').value || '').trim().slice(0, 40);
+  const number = ($('#fNum').value || '1').trim().slice(0, 3), name = ($('#fName').value || '').trim().slice(0, 40);
   if (buy) bank.spend('buy', buy);
   if (sell) bank.refund(sell);
   if (form.line) {
@@ -2336,7 +2341,7 @@ function tick(dt) {
     stopView.update(camera, lines, dt);
     $('#time').textContent = clockText(sim.time);
     updateMoneyChip();
-    statT += dt; if (statT > 0.4) { statT = 0; updateStats(); updateDriverHud(); renderInsp(); realHeadways(); refreshDemandView(false); missionT++; if (missionT % 5 === 0) updateMissions(); dispUI?.update(); flushToasts(); if (modalOpen()) $('#toast').hidden = true; renderDispatch(); }
+    statT += dt; if (statT > 0.4) { statT = 0; if (form && !$('#lineForm').hidden && Math.round(bank.money) !== form.m0) renderFormCost(); updateStats(); updateDriverHud(); renderInsp(); realHeadways(); refreshDemandView(false); missionT++; if (missionT % 5 === 0) updateMissions(); dispUI?.update(); flushToasts(); if (modalOpen()) $('#toast').hidden = true; renderDispatch(); }
   }
   musicState(dt);
   touch.update(dt);
