@@ -34,13 +34,16 @@ export function obstacles(city) {
     for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(y0 / C); j <= Math.floor(y1 / C); j++) { const k = i * 65536 + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(o); } };
   for (const b of city.buildings) { const xs = b.pts.map(p => p[0]), ys = b.pts.map(p => p[1]), o = { p: b.pts, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; put(o.x0, o.y0, o.x1, o.y1, o); }
   const T = city.trees || [];
-  for (let i = 0; i + 1 < T.length; i += 4) { const x = T[i] / 10, y = T[i + 1] / 10, k = T[i + 2] / 100; put(x - 4.5, y - 4.5, x + 4.5, y + 4.5, { t: [x, y, crownAt(k)] }); }
+  for (let i = 0; i + 1 < T.length; i += 4) { const x = T[i] / 10, y = T[i + 1] / 10, k = T[i + 2] / 100; put(x - 4.5, y - 4.5, x + 4.5, y + 4.5, { t: [x, y, crownAt(k)], i: i / 4 }); }
   const at = (x, y) => grid.get(Math.floor(x / C) * 65536 + Math.floor(y / C)) || [];
+  const gone = new Set();          // עצים שהועברו כדי לפנות מקום למפרץ (bayAt)
   return {
+    gone,
     bld: (x, y) => at(x, y).some(o => o.p && x >= o.x0 && x <= o.x1 && y >= o.y0 && y <= o.y1 && inPoly(x, y, o.p)),
-    tree: (x, y, r = BAY.tree) => at(x, y).some(o => o.t && Math.hypot(o.t[0] - x, o.t[1] - y) < r),
+    tree: (x, y, r = BAY.tree) => at(x, y).some(o => o.t && !gone.has(o.i) && Math.hypot(o.t[0] - x, o.t[1] - y) < r),
+    treesAt: (x, y, r = BAY.tree) => at(x, y).filter(o => o.t && !gone.has(o.i) && Math.hypot(o.t[0] - x, o.t[1] - y) < r).map(o => o.i),
     // הנוף של עץ בגובה הגג של האוטובוס (או הגזע, אם הנוף גבוה יותר)
-    crown: (x, y) => at(x, y).some(o => o.t && Math.hypot(o.t[0] - x, o.t[1] - y) < o.t[2]),
+    crown: (x, y) => at(x, y).some(o => o.t && !gone.has(o.i) && Math.hypot(o.t[0] - x, o.t[1] - y) < o.t[2]),
   };
 }
 // רדיוס הנוף בגובה 3.3 מ' (world.js, trees: נוף ברדיוס 3.2 ובגובה 2.72 לכל כיוון, שמרכזו ב-5.2 מ', כפול הגודל של העץ)
@@ -57,15 +60,18 @@ function curbAt(poly, x, W) {
 // יש מקום למפרץ למקום החניה s1 על הדרך poly (הנתיב, 1.8 מ' ימינה ממרכז הכביש)? לאורך כל המפרץ — מהשפה ועד עומק המפרץ ועוד
 // המדרכה שנשארת אין בניין, עץ או כביש אחר, ואין תחנה קרובה (הממתינים). null — אין מקום.
 // sd — כמה ימינה מהנתיב מרכז האוטובוס (באמצע המפרץ: השפה ועוד 1.5 מ'); kind — סוג הרחוב (לצבע האספלט)
+// עץ או שניים במדרכה לא מבטלים את המפרץ: מעבירים אותם (trees ברשימה — התצוגה מסתירה אותם, ולא נחשבים יותר כמכשול)
 export function bayAt(poly, s1, W, ob, stops) {
+  const tr = new Set();
   for (let x = s1 - BAY.pre - BAY.tin; x <= s1 + BAY.post + BAY.tout + 1e-6; x += 0.5) {
     const { cx, cy, nx, ny, h } = curbAt(poly, x, W); if (!h) return null;
     const d = bayDepth(s1, x), need = d >= BAY.depth ? BAY.depth + BAY.walk : d + BAY.walk;
-    for (let o = 0.2; o <= need + 1e-6; o += 0.25) { const qx = cx + nx * (h + o), qy = cy + ny * (h + o); if (ob.bld(qx, qy) || ob.tree(qx, qy) || (o > 0.5 && W.road(qx, qy, 0))) return null; }
+    for (let o = 0.2; o <= need + 1e-6; o += 0.25) { const qx = cx + nx * (h + o), qy = cy + ny * (h + o); if (ob.bld(qx, qy) || (o > 0.5 && W.road(qx, qy, 0))) return null;
+      if (ob.treesAt) { for (const i of ob.treesAt(qx, qy)) tr.add(i); if (tr.size > 2) return null; } else if (ob.tree(qx, qy)) return null; }
     if (d > 0 && stops.some(t => Math.abs(t.x - cx) < 20 && Math.hypot(t.x - cx - nx * (h + d / 2), t.y - cy - ny * (h + d / 2)) < BAY.stop)) return null;
   }
   const c = curbAt(poly, s1 - 5, W);
-  return { sd: c.h - LANE + BAY.walk, kind: W.kind(c.cx, c.cy, c.ux, c.uy) };
+  return { sd: c.h - LANE + BAY.walk, kind: W.kind(c.cx, c.cy, c.ux, c.uy), trees: [...tr] };
 }
 // צורת המפרצים של מסוף: לכל מקום עם מפרץ (s1) — העומק לאורך הדרך; מקומות סמוכים שהמפרצים שלהם נוגעים — מפרץ אחד.
 // כל נקודה: [x, y של השפה, נורמל החוצה, עומק]

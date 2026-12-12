@@ -12,8 +12,11 @@ const INIT = 'אבגדהוזחטיכלמנסעפצקרשת';
 const mix = n => { let x = (n | 0) + 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return (x ^ (x >>> 16)) >>> 0; };
 export const hashN = mix;
 
+// הפתעה: בכל משחק אחד הנהגים הוא שלמה הרטמן (מי שבנה את הקו הבוחן)
+const SH = true; let shId = null;
 export function driverName(d) {
   if (!d) return '';
+  if (SH && (shId == null || shId === d.id)) { shId = d.id; return 'שלמה הרטמן'; }
   const h = mix(d.id * 7919 + 13);
   return FIRST[h % FIRST.length] + ' ' + INIT[(h >>> 9) % INIT.length] + '.';
 }
@@ -153,7 +156,8 @@ export class Crew {
         const o = f.from, cand = [];
         Hs.stops.forEach((s, i) => { const d = Math.hypot(s.x - o.x, s.y - o.y); if (d > HOME.near && d < HOME.far) cand.push(i); });
         const si = cand.length ? cand[mix(v.id * 7 + 3) % cand.length] : -1, B = si >= 0 ? Hs.homeOf(mix(v.id * 11 + 1), si) : null;
-        const spot = B && g.nearEdge(B.x, B.y);
+        let spot = B && g.nearEdge(B.x, B.y);
+        if (spot) { const q = g.stopPoint(spot); if (g.inRing?.(q[0], q[1], 14)) spot = null; }      // לא חונים בכיכר
         if (spot) { const r = g.route(spot, o); let len = 0; if (r) for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]);
           if (r && len > 60 && len < HOME.maxLen) H = { spot, len, street: B.street, key: o.id + '|' + Math.round(B.x) + ',' + Math.round(B.y), maxLen: HOME.maxIn }; }
       }
