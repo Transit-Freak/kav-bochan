@@ -294,6 +294,15 @@ export class RoadGraph {
     let cross = 0; for (let i = n - 2; i >= 1; i--) if (W.nb[nodes[i - 1]].length >= 3) { cross = i; break; }
     let sg = ds.map((v, i) => v * (s0 === s1 || i < cross ? s0 : s1));
     sg = W.signed(center, sg);
+    // בכיכר הולכים תמיד בצד החיצוני (המדרכה שמסביב), לא על האי שבאמצע
+    const RN = this.ringNode;
+    if (RN) for (let i = 1; i + 2 < n; i++) {
+      const r = RN[nodes[i - 1]]; if (!r || RN[nodes[i]] !== r) continue;
+      const R = this.rings[r - 1]; if (!R) continue;
+      const [ax, ay] = center[i], [bx, by] = center[i + 1], l = Math.hypot(bx - ax, by - ay) || 1;
+      const out = ((by - ay) / l) * ((ax + bx) / 2 - R.x) + (-(bx - ax) / l) * ((ay + by) / 2 - R.y);
+      sg[i] = Math.abs(sg[i]) * (out >= 0 ? 1 : -1);
+    }
     if (n === 2 && s0 !== s1) {          // אותו קטע, צדדים שונים: חוצים מיד בהתחלה
       const [p, q] = center, l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, tx = (q[0] - p[0]) / l, ty = (q[1] - p[1]) / l, k = Math.min(l / 2, 2);
       const o = (x, y, d) => [x + ty * d, y - tx * d], m = [p[0] + tx * k, p[1] + ty * k];
@@ -351,7 +360,26 @@ export class RoadGraph {
   // מפרצי חניה שנחתכו במדרכה (sim.js, layPath — bayShapes): הולך רגל עוקף אותם על המדרכה שנשארת מאחוריהם.
   // נקודה שנופלת במפרץ (ועוד 0.5 מ') זזה החוצה אל השפה + העומק + 0.75 (באמצע המפרץ — 3.75 מ' מהשפה), וליד מפרץ מוסיפים נקודות כל מטר
   // גם מקומות החניה בחניון (blocks — sim.js, lotFor): נקודה בתוך מקום זזה אל הצד הקרוב שלו (0.6 מ' מחוץ לו)
+  // לולאה או בליטה קטנה בדרך (קורה בקטעי רחוב קצרים מאוד ליד כיכר): חותכים אותה
+  unloop(pts) {
+    const X = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0]; if (Math.abs(den) < 1e-9) return null;
+      const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t > 0 && t < 1 && u > 0 && u < 1 ? [a[0] + r[0] * t, a[1] + r[1] * t] : null; };
+    const out = pts.slice();
+    for (let i = 0; i + 3 < out.length; i++) for (let j = Math.min(out.length - 2, i + 8); j >= i + 2; j--) {
+      const q = X(out[i], out[i + 1], out[j], out[j + 1]); if (!q) continue;
+      let L = 0; for (let k = i + 1; k <= j; k++) L += Math.hypot(out[k][0] - out[k - 1][0], out[k][1] - out[k - 1][1]);
+      if (L < 40) { out.splice(i + 1, j - i, q); break; }
+    }
+    // בליטה: יוצאים מהדרך וחוזרים כמעט לאותו מקום — הולכים ישר
+    const d = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let i = 0; i + 2 < out.length; i++) for (let j = Math.min(out.length - 1, i + 5); j >= i + 2; j--) {
+      let L = 0; for (let k = i + 1; k <= j; k++) L += d(out[k - 1], out[k]);
+      const D = d(out[i], out[j]); if (D < 12 && D < L * 0.4) { out.splice(i + 1, j - i - 1); break; }
+    }
+    return out;
+  }
   aroundBays(pts) {
+    if (pts?.length > 3) pts = this.unloop(pts);
     if (pts?.length > 1) pts = this.viaZebra(pts);
     const B = [...this.bays || [], ...this.blocks || []]; if (!B.length || !pts?.length) return pts;
     const near = (x, y) => B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1), out = [];
