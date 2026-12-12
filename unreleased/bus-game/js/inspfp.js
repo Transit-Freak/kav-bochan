@@ -162,7 +162,8 @@ export class InspectorFP {
     if (!this.bus) return;
     for (const el of this.icons.values()) el.remove(); this.icons.clear();
     this.anim = null; this.g.people.reach = null; this.readerOff = null; this.reader.group.position.set(0, 0, 0); this.g.people.fpEye = null;
-    if (this.speed0 > 1 && this.g.speed() === 1) this.g.setSpeed(this.speed0);
+    // המהירות הקודמת חוזרת רק אחרי המעבר הרך של המצלמה (2 שניות, main.js: onExit) — בהילוך מהיר האוטובוס ברח והמצלמה לא הדביקה אותו
+    { const sp = this.speed0; clearTimeout(this.spT); if (sp > 1) this.spT = setTimeout(() => { if (!this.bus && this.g.speed() === 1) this.g.setSpeed(sp); }, 2200); }
     this.g.people.onboard = null; this.reader.group.parent?.remove(this.reader.group);
     const c = this.g.camera, s = this.saved;
     // המבט האחרון של הפקח — המצלמה הרגילה יוצאת ממנו בתנועה רכה (main.js: onExit), בלי קפיצה
@@ -224,8 +225,8 @@ export class InspectorFP {
     const o = this.obj, D = this.doorsOf(o).filter(d => this.doorOpen(d));
     if (reducedMotion() || b.state !== 'dwell' || !D.length) { this.exit(); return; }
     this.anim = null; this.g.people.reach = null; this.g.ui.decide.hidden = true;
-    // יורדים בדלת האחורית (הפתוחה שהכי מאחור — כמו הנוסעים); אם רק הקדמית פתוחה — בה
-    const c = this.g.camera, E = o.worldToLocal(c.getWorldPosition(new THREE.Vector3())), d = D.reduce((a, x) => (x.zc < a.zc ? x : a)), sx = Math.sign(d.x);
+    // יורדים בדלת הפתוחה הקרובה לפקח — גם בקדמית, אם הוא לידה
+    const c = this.g.camera, E = o.worldToLocal(c.getWorldPosition(new THREE.Vector3())), d = D.reduce((a, x) => (Math.abs(x.zc - E.z) < Math.abs(a.zc - E.z) ? x : a)), sx = Math.sign(d.x);
     // איפה לעבור בדלת: מהמרכז החוצה בצעדים של 10 ס"מ, המקום הראשון שהדרך אליו פנויה
     let best = null;
     for (const dz of [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3]) { const z = d.zc + dz; if (z < d.z0 + 0.25 || z > d.z1 - 0.25) continue;
@@ -569,12 +570,19 @@ export class InspectorFP {
   tap(x, y) {
     if (!this.bus || this.anim || this.cine || performance.now() - (this.skipAt || 0) < 700 || !this.g.ui.decide.hidden || !this.g.ui.sum.hidden) return;
     const r = this.g.canvas.getBoundingClientRect(), c = this.g.camera, cam = c.position;
-    let best = null, bd = 70;
+    // כל הגוף נחשב: הקטע מעל הראש (20 ס"מ מעל הצוואר) עד הברכיים (85 ס"מ מתחתיו), ברוחב של כתפיים (כ-28 ס"מ) על המסך.
+    // לחיצה שנוגעת בכמה נוסעים — הקרוב ביותר לקו האמצע של הגוף
+    const scr = q => { const v = q.project(c); return v.z > 1 ? null : [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
+    let best = null, bd = Infinity;
     for (const [pid, h] of this.g.people.onboardPos || []) {
       if (h.distanceTo(cam) > REACH) continue;
-      const v = h.clone().add(new THREE.Vector3(0, -0.25, 0)).project(c); if (v.z > 1) continue;
-      const sx = r.left + (v.x + 1) / 2 * r.width, sy = r.top + (1 - v.y) / 2 * r.height, d = Math.hypot(sx - x, sy - y);
-      if (d < bd) { bd = d; best = pid; }
+      const A = scr(h.clone().add(new THREE.Vector3(0, 0.2, 0))), B = scr(h.clone().add(new THREE.Vector3(0, -0.85, 0)));
+      if (!A || !B) continue;
+      const side = scr(h.clone().addScaledVector(new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 0), 0.28));
+      const half = Math.max(40, side ? Math.hypot(side[0] - A[0], side[1] - A[1]) : 40);
+      const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy || 1, u = THREE.MathUtils.clamp(((x - A[0]) * dx + (y - A[1]) * dy) / L2, 0, 1);
+      const d = Math.hypot(x - (A[0] + u * dx), y - (A[1] + u * dy));
+      if (d <= half && d < bd) { bd = d; best = pid; }
     }
     if (best == null) { const near = [...(this.g.people.onboardPos || []).values()].some(h => h.distanceTo(cam) <= REACH); if (!near) this.g.toast('אין נוסע קרוב — התקרבו אליו (▲▼)'); return; }
     this.check(best);
