@@ -12,8 +12,11 @@ const INIT = 'אבגדהוזחטיכלמנסעפצקרשת';
 const mix = n => { let x = (n | 0) + 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); return (x ^ (x >>> 16)) >>> 0; };
 export const hashN = mix;
 
+// הפתעה: בחצי מהמשחקים אחד הנהגים הוא שלמה הרטמן (מי שבנה את הקו הבוחן)
+const SH = Math.random() < 0.5; let shId = null;
 export function driverName(d) {
   if (!d) return '';
+  if (SH && (shId == null || shId === d.id)) { shId = d.id; return 'שלמה הרטמן'; }
   const h = mix(d.id * 7919 + 13);
   return FIRST[h % FIRST.length] + ' ' + INIT[(h >>> 9) % INIT.length] + '.';
 }
