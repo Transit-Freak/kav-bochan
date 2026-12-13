@@ -155,8 +155,16 @@ function arc(cx,cy,r,a0,a1){const [x0,y0]=pt(cx,cy,r,a0),[x1,y1]=pt(cx,cy,r,a1);
 function ticks(cx,cy,r0,r1,a0,a1,n,attr){let s='';for(let i=0;i<=n;i++){const a=a0+(a1-a0)*i/n,[x0,y0]=pt(cx,cy,r0,a),[x1,y1]=pt(cx,cy,r1,a);s+=`<path d="M${x0} ${y0} L${x1} ${y1}" ${attr}/>`}return s}
 const FONT=`font-family="Rubik,sans-serif"`;
 
-/* ===== 17 הסמלים ===== */
+/* ===== 18 הסמלים ===== */
 const ICON={
+/* האוטובוס הבא — לוח יציאות עם שעה בענבר, חזית אוטובוס ושעון */
+'live-bus':()=>tile('live-bus','#1e3f8a','#0a1226',`
+  <g filter="url(#kb-drop)"><rect x="14" y="12" width="92" height="22" rx="6" fill="#0b1220" stroke="#334155" stroke-width="1"/>
+    <text x="60" y="28.5" font-size="14" font-weight="800" fill="#ffc23d" text-anchor="middle" direction="ltr" ${FONT} letter-spacing="1.5">12:05</text>
+    <circle cx="23" cy="23" r="2.4" fill="#22c55e"/></g>
+  <g transform="translate(26 42) scale(.92)">${busFront('lb',{stripe:'#ffc23d'})}</g>
+  <g filter="url(#kb-drop)"><circle cx="89" cy="91" r="17" fill="#ffc23d" stroke="#0b1220" stroke-width="3"/>
+    <path d="M89 81.5 V91 l6.5 4.2" fill="none" stroke="#0b1220" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>`),
 /* קו פח — אוטובוס לבן מאחורי פח אשפה אפור */
 'kavpach':()=>tile('kavpach','#4b5a70','#0b1220',`
   <circle cx="60" cy="62" r="46" fill="#fff" opacity=".04"/>
@@ -529,6 +537,7 @@ const GROUPS = [
   {k:'bus',n:'מדד דיוק האוטובוסים',d:'האם כל אוטובוס הגיע בזמן, לפי קו, חברה, עיר ושעה',h:'bus/',vk:'bus',a:'#059669'},
   {k:'bus-speed',n:'איפה האוטובוס נתקע',d:'המהירות של האוטובוסים בכל רחוב ובכל שעה, לפי המיקום שהם משדרים: איפה נתקעים, מתי, ואיזה יישוב הכי עמוס',h:'bus-speed/',vk:'bus-speed',a:'#dc2626'},
   {k:'alerts',n:'הקו המודיע',d:'עבודות, אירועים, הפגנות וחסימות: כל השינויים הזמניים בקווים, עם המסלול העוקף על המפה, התחנות שבוטלו זמנית והתחנות החלופיות',h:'alerts/',vk:'alerts',a:'#c026d3'},
+  {k:'live-bus',n:'האוטובוס הבא',d:'איזה אוטובוס משובץ לכל נסיעה, עד שעתיים מראש, והאם הוא יספיק להגיע — לפי קו, תחנה או מספר רכב',h:'live-bus/',vk:'live-bus',a:'#d97706'},
   {k:'fleet',n:'צי הרכבים',d:'כל האוטובוסים שנצפו בשידורי האיכון — לאיזו חברה כל רכב שייך, מאיזו שנה, מתי נצפה ומה פרטיו במאגר הרישוי',h:'fleet/',vk:'fleet',a:'#2563eb'}]},
  {id:'g-rail',name:'רכבת',tools:[
   {k:'rail',n:'מדד אמינות הרכבת',d:'האם כל רכבת הגיעה בזמן, לפי קו, תחנה ושעה',h:'rail/',vk:'rail',a:'#0284c7'},
@@ -541,7 +550,7 @@ const GROUPS = [
   {k:'game',n:'🔒 משחק הקווים · בטא',on:'🔒 משחק הקווים · בבנייה',d:'מתכננים קווי אוטובוס בקריית מלאכי בתלת־ממד. גרסת בטא — בכל שבוע נפתחים 2 מקומות לבודקים',h:'game/',vk:'game',a:'#e11d48'}]}
 ];
 const PARKS = {k:'parks',n:'נגישות אזורי תעשייה',d:'ציון נגישות לתחבורה ציבורית ל-414 אזורי תעשייה',h:'parks/'};
-const COUNT = 'שבעה-עשר';
+const COUNT = 'שמונה-עשר';
 const ALL = GROUPS.flatMap(g => g.tools).concat([PARKS]);
 
 /* ===== HTML ===== */
@@ -561,11 +570,25 @@ function card(t, V) {
   const v = verOf(V, t.vk);
   return `<a class="card${t.wide ? ' wide' : ''} rv" data-k="${t.k}" ${linkAttrs(t)} style="--acc:${t.a}"><span class="ver" data-ver="${t.vk}">${v.v}</span><div class="ico" data-icon="${t.k}"></div><h2>${esc(t.n)}</h2><p>${esc(t.d)}</p><div class="card-foot"><span class="upd" data-upd="${t.vk}"></span><span class="go"><span data-cta>כניסה</span>${arrow}</span></div></a>`;
 }
-const RAD = 40.5; // מרחק מרכז הסמל ממרכז העין, באחוזים מרוחב הבמה
+const HALF = 42; // חצי צלע הריבוע שהסמלים יושבים עליו, באחוזים מרוחב הבמה
+// סמל בכל פינה, והשאר מתחלקים ברווחים שווים על ארבע הצלעות; מתחילים בפינה הימנית העליונה ומתקדמים נגד כיוון השעון (כמו קריאה מימין)
+function sqPts(n) {
+  const H = HALF, C = [[H, -H], [-H, -H], [-H, H], [H, H]], pts = [];
+  if (n < 4) return C.slice(0, n);
+  const e = n - 4, per = [0, 1, 2, 3].map(k => Math.floor(e / 4) + ([0, 2, 1, 3].indexOf(k) < e % 4 ? 1 : 0)); // העודף קודם לצלע העליונה והתחתונה
+  for (let k = 0; k < 4; k++) {
+    const [x0, y0] = C[k], [x1, y1] = C[(k + 1) % 4];
+    pts.push([x0, y0]);
+    for (let j = 1; j <= per[k]; j++) { const t = j / (per[k] + 1); pts.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]); }
+  }
+  return pts;
+}
 function orb(t, i, n) {
-  const th = -90 + i * 360 / (n || ALL.length), c = Math.cos(th * Math.PI / 180), sn = Math.sin(th * Math.PI / 180);
+  n = n || ALL.length;
+  const [x, y] = sqPts(n)[i];
+  const th = Math.atan2(y, x) * 180 / Math.PI, c = x / HALF;
   const cls = 'orb' + (c < -.45 ? ' lb-l' : '') + (c > .45 ? ' lb-r' : '');
-  return `<a class="${cls}" ${linkAttrs(t)} data-k="${t.k}" data-th="${f(th)}" aria-label="${esc(t.on || t.n)}" style="left:calc(${(50 + RAD * c).toFixed(3)}% - var(--s) / 2);top:calc(${(50 + RAD * sn).toFixed(3)}% - var(--s) / 2)"><span data-icon="${t.k}"></span><b>${esc(t.on || t.n)}</b></a>`;
+  return `<a class="${cls}" ${linkAttrs(t)} data-k="${t.k}" data-th="${f(th)}" data-r="${f(Math.hypot(x, y) - 7)}" aria-label="${esc(t.on || t.n)}" style="left:calc(${(50 + x).toFixed(3)}% - var(--s) / 2);top:calc(${(50 + y).toFixed(3)}% - var(--s) / 2)"><span data-icon="${t.k}"></span><b>${esc(t.on || t.n)}</b></a>`;
 }
 function html(V) {
   const hv = verOf(V, 'home').v;
@@ -671,7 +694,7 @@ function applyFav(root) {
   fav.forEach((t, i) => {
     const o = stage.querySelector('.orb[data-k="' + t.k + '"]'); if (!o) return;
     tmp.innerHTML = orb(t, i, fav.length); const n = tmp.firstElementChild;
-    o.className = n.className; o.dataset.th = n.dataset.th; o.style.cssText = n.style.cssText; stage.appendChild(o);
+    o.className = n.className; o.dataset.th = n.dataset.th; o.dataset.r = n.dataset.r; o.style.cssText = n.style.cssText; stage.appendChild(o);
   });
   stage.classList.add('fav'); stage.setAttribute('aria-label', 'הכלים המועדפים שלי סביב העין הבוחנת');
   const wrap = root.querySelector('#tools .wrap'), first = wrap && wrap.querySelector('.group'); if (!first) return;
@@ -765,7 +788,7 @@ function mount(root, opts) {
     beam.style.transform = `rotate(${d}deg)`; beam.style.opacity = 1;
   }
   const mark = k => orbs.forEach(o => o.classList.toggle('look', o.dataset.k === k));
-  const lookAtOrb = o => { if (asleep) return; gaze(+o.dataset.th); mark(o.dataset.k); };
+  const lookAtOrb = o => { if (asleep) return; if (o.dataset.r) beam.style.width = o.dataset.r + '%'; gaze(+o.dataset.th); mark(o.dataset.k); };
   function lookAtEl(el) {
     if (asleep) return;
     const e = eyeBox.getBoundingClientRect(), b = el.getBoundingClientRect();

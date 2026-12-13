@@ -1,5 +1,5 @@
 """live-bus/index.json — אינדקס קטן ל"האוטובוס הבא" (live-bus/app.js), כדי שהדף לא יוריד קבצים גדולים.
-רק לשתי החברות שהדף עובד בהן (OPS: דן בדרום ודן באר שבע) — כ-25KB מכווץ.
+כל החברות (עד 13.12.2026 — רק דן בדרום ודן באר שבע). בלי התחנות ובלי הנוסעים, שהדף כבר לא משתמש בהם.
 
 בלי האינדקס הדף מוריד את fleet.json ו-fleet-official.json של צי הרכבים, את lines.json של הקו בזמן (‎11.7MB)
 ואת gov-details-N.json (מושבים של רכבי קבלן), ובונה מהם אינדקס בדפדפן. כאן אותו חישוב, פעם אחת בפריסה,
@@ -126,8 +126,7 @@ def build_fleet(root):
         # חברה שהמאגר לא מכסה בכלל — לא קובעים "קבלן" רק כי הרכב לא במאגר (FLEET.cov)
         cov[str(op['ref'])] = not (ofc and not in_ofc and len(vs) >= 10)
     nocov = [r for r, c in cov.items() if not c]
-    # רק רכבים שבצי של החברות של הדף (OPS)
-    plates = [p for p in idx if idx[p]['op'] in OPS]
+    plates = list(idx)
     # מושבים לרכב שאין לו מושבים במאגר הרשמי — מהרישוי (gov-details-<ספרה אחרונה>.json), כמו ensureSeats
     gov, shards = {}, {}
     for p in plates:
@@ -178,11 +177,8 @@ def build_lines(root):
                 if t:
                     cities.setdefault(t, None)
     lines, area, stops, term = [], collections.Counter(), {}, {}
-    names = set(OPS.values())
     for l in L:
         if l.get('historicalOnly') or l.get('observationOnly') or l.get('lk') == 'removed':
-            continue
-        if l.get('op') not in names:
             continue
         q = str(l.get('rd')).split('-')
         if len(q) < 3 or not re.fullmatch(r'\d+', q[0]):
@@ -191,9 +187,7 @@ def build_lines(root):
             p = x.split('-')
             if len(p) > 1 and p[-1].strip():
                 area[p[-1].strip()] += 1
-        codes, tm = line_route(root, l['rd'])
-        for c in codes:
-            stops[c] = None
+        _, tm = line_route(root, l['rd'])
         if tm:
             term[l['rd']] = tm
         row = [l['rd'], l.get('dest') or '', l.get('hs') or '', l.get('hso') or '']
@@ -201,8 +195,6 @@ def build_lines(root):
             row.pop()
         lines.append(row)
     out = {'lines': lines, 'cities': list(cities), 'area': [c for c, n in area.most_common() if n >= AREA_MIN]}
-    if stops:
-        out['stops'] = sorted(stops, key=lambda c: int(c) if c.isdigit() else 0)
     if term:
         out['term'] = term
     return out
@@ -260,18 +252,13 @@ def build(root):
     if fl:
         out.update(fl)
     ln = build_lines(root)
-    makats = None
     if ln:
         out.update(ln)
-        makats = {r[0].split('-')[0].lstrip('0') for r in ln['lines']}
-    rd = build_ride(root, makats)
-    if rd:
-        out.update(rd)
     return out
 
 
 if __name__ == '__main__':
     res = build(sys.argv[1] if len(sys.argv) > 1 else '.')
-    if not any(k in res for k in ('veh', 'lines', 'ride')):
+    if not any(k in res for k in ('veh', 'lines')):
         sys.exit('live_bus_index: אין אף מקור נתונים')
     json.dump(res, sys.stdout, ensure_ascii=False, separators=(',', ':'))

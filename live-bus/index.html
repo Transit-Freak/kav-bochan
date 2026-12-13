@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<script>
+  // החלקים המשותפים של האתר (תאורה, חזרה לקו הבוחן, נגישות): מהאתר עצמו כשהדף שם, ומ-kavbochan.app כשהוא מוגש ממקום אחר
+  window.KB_BASE = /(^|\.)kavbochan\.app$/.test(location.hostname) && !/^api\./.test(location.hostname) ? '../' : 'https://kavbochan.app/';
+  document.write('<script src="' + KB_BASE + 'theme-boot.js"><\/script><script src="' + KB_BASE + 'home-link.js" data-home="' + KB_BASE + '"><\/script>');
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0E1A33">
+<meta name="description" content="איזה אוטובוס משובץ לכל נסיעה, עד שעתיים מראש, בכל החברות — והאם הוא יספיק להגיע. לפי קו, תחנה או מספר רכב.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="האוטובוס הבא · הקו הבוחן">
+<meta property="og:description" content="איזה אוטובוס משובץ לכל נסיעה, עד שעתיים מראש, והאם הוא יספיק להגיע">
+<meta property="og:url" content="https://kavbochan.app/live-bus/">
+<meta property="og:image" content="https://kavbochan.app/live-bus/og-image.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>האוטובוס הבא</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css?v=10">
+</head>
+<body>
+<div class="wrap">
+  <header class="top board">
+    <div class="logo" aria-hidden="true"><img src="favicon.svg" width="54" height="54" alt=""></div>
+    <div class="ttl"><h1>האוטובוס הבא</h1><div class="sub">איזה רכב משובץ לכל נסיעה, ואם הוא יספיק להגיע</div><span id="age" class="age">טוען…</span></div>
+    <span data-a11y-slot style="display:inline-flex;flex:none;width:44px;height:44px"></span>
+  </header>
+
+  <div class="bigs" role="group" aria-label="סוג החיפוש">
+    <button class="big" data-m="veh" aria-pressed="false"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3.5"/><path d="M4 11h16"/><path d="M8 18v2.5M16 18v2.5"/><circle cx="8.5" cy="14.5" r=".7" fill="currentColor"/><circle cx="15.5" cy="14.5" r=".7" fill="currentColor"/></svg></span><span class="bt">לפי מספר רכב</span><small>מה הוא עושה עכשיו</small></button>
+    <button class="big" data-m="ls" aria-pressed="false"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V11"/><rect x="6" y="2" width="12" height="9" rx="2.5"/><path d="M9.5 6.5h5"/><path d="M8 22h8"/></svg></span><span class="bt">לפי קו או תחנה</span><small>מי ייסע בנסיעה הבאה</small></button>
+  </div>
+  <p id="intro" class="intro">כל החברות · עד שעתיים מראש</p>
+  <form id="f" class="search" autocomplete="off" hidden>
+    <div class="qwrap">
+      <svg class="qi" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="search" aria-label="חיפוש" enterkeyhint="search">
+    </div>
+    <button type="submit" class="go">חיפוש</button>
+    <div id="sugg" class="sugg" hidden></div>
+  </form>
+
+  <main id="out" aria-live="polite"></main>
+
+  <footer class="foot">
+    <div>נתונים חיים: <a href="https://open-bus-stride-api.hasadna.org.il/docs" target="_blank" rel="noopener">Open Bus</a> · <a href="https://www.hasadna.org.il/" target="_blank" rel="noopener">הסדנא לידע ציבורי</a> · שיבוץ הרכבים מראש: משרד התחבורה (SIRI), דרך <a href="https://github.com/benyaming/israel-public-transport-api" target="_blank" rel="noopener">israel-public-transport-api</a> · פרטי הרכבים: צי הרכבים של הקו הבוחן</div>
+    <details class="how"><summary>איך זה עובד</summary>
+      <p><b>איזה רכב משובץ:</b> משרד התחבורה מפרסם (ב-SIRI) איזה רכב החברה שיבצה לכל נסיעה, עד כשעתיים מראש. כשמחפשים קו או תחנה, השרת של הקו הבוחן שואל על תחנת המוצא של הקו, ושומר את התשובה חמש דקות. ככה כל החברות מופיעות, לא רק מי שמשדרת את זה ל-Open Bus.</p>
+      <p><b>איפה האוטובוס עכשיו:</b> המיקומים והנסיעות שכבר יצאו מגיעים מ-Open Bus של הסדנא לידע ציבורי, באיחור של כמה דקות. בכרטיס של כל נסיעה יש ציר זמן: הנסיעה הקודמת של הרכב, מה הוא עושה עכשיו, נסיעות שהוא משובץ אליהן לפני כן, נסיעה ריקה אם צריך, והנסיעה עצמה. כשהרכב משדר מיקום מופיעה גם מפה קטנה עם הרכב ותחנת המוצא.</p>
+      <p><b>"יספיק / על הגבול / לא יספיק"</b> היא הערכה בלבד: כמה זמן לוקח בדרך כלל מהמקום שבו האוטובוס נמצא עד סוף הנסיעה, לפי נסיעות שהסתיימו ביומיים האחרונים באותו קו, מול שעת היציאה של הנסיעה הבאה שלו. נסיעה ריקה בין מסופים: זמן משוער לפי המרחק.</p>
+      <p><b>מה מסומן:</b> "שיבוץ כפול" — לנסיעה שובצו כמה רכבים, ובדרך כלל רק אחד נוסע. הערה כתומה — הרכב משובץ לשתי נסיעות שחופפות בזמן, או שאותה נסיעה מוגדרת פעמיים בלוח הזמנים. השיבוץ משתנה במהלך היום: רכב שמסומן "לא יספיק" כנראה יוחלף.</p>
+      <p><b>פרטי הרכב:</b> מאגר הרישוי ומאגר "ציי רכב אוטובוסים" (data.gov.il). רכב קבלן = רכב שלא רשום בצי של החברות במאגר.</p>
+      <p id="src" class="srcline"></p>
+    </details>
+  </footer>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script src="app.js?v=10" defer></script>
+<script>document.write('<script src="' + KB_BASE + 'a11y.js" defer><\/script><script src="' + KB_BASE + 'version.js" data-tool="live-bus" defer><\/script>');</script>
+</body>
+</html>
