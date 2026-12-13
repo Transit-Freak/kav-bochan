@@ -240,6 +240,11 @@ html.kb-dark{--kab:#FB923C;--kab-bg:#3B2414;--kab-ink:#FDBA74}
 .veh .vc{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .veh .vc span{background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;color:var(--ink)}
 .plate.sm{height:22px;font-size:12px;padding:0 6px}
+details.c .t s.was{display:block;font-size:12px;font-weight:600;color:var(--mut);margin-bottom:2px}
+.arrv{font-size:14px;margin-bottom:2px}
+.arrv b{font-size:16px}
+.arrv s{color:var(--mut);font-size:13px}
+.arrv span{color:var(--mut);font-size:12.5px}
 details.c .dst{font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.3}
 .vmap{height:180px;border-radius:12px;margin:10px 0 4px;overflow:hidden;background:var(--chip)}
 .offt.dbl{background:#FEF3C7;color:#92400E}
@@ -251,7 +256,31 @@ html.kb-dark .offt.dbl{background:#422006;color:#FCD34D}
 /* שורה ניטרלית בראש הרשימה כשיש רכב ש"לא יספיק" */
 .swapn{margin:-4px 2px 10px;font-size:12.5px;color:var(--mut);line-height:1.5}
 
-.ver{margin-top:10px;font-size:12.5px;color:var(--mut)}
-.ver summary{cursor:pointer;font-weight:600}
-.ver ul{margin:4px 0 8px;padding-inline-start:18px}
-.ver p{margin:6px 0 0}
+/* ===== לוח יציאות: הזהות של הכלי ===== */
+:root{--board:#0E1A33;--board2:#16264A;--amber:#FFC23D;--amber-dim:#C99A2E}
+html.kb-dark{--board:#0A1222;--board2:#13203D}
+.top.board{background:linear-gradient(160deg,var(--board2),var(--board));border-radius:22px;padding:16px 16px 14px;color:#fff;gap:14px;margin-bottom:14px;box-shadow:0 10px 28px rgba(14,26,51,.22);position:relative;overflow:hidden}
+.top.board::after{content:'';position:absolute;inset:auto 0 0 0;height:4px;background:repeating-linear-gradient(90deg,var(--amber) 0 18px,transparent 18px 26px);opacity:.55}
+.top.board .logo,.top.board .logo img{width:54px;height:54px;border-radius:15px}
+.top.board .logo img{box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.top.board h1{font-size:23px;color:#fff;letter-spacing:-.3px}
+.top.board .sub{color:#B9C4DC;font-size:13px;margin-top:2px}
+.top.board .age{background:rgba(255,255,255,.08);box-shadow:none;color:#DCE3F1;margin-top:8px;border:1px solid rgba(255,255,255,.12)}
+.intro{font-weight:600;letter-spacing:.2px}
+.big.on{border-color:var(--board)}
+.big.on .ic{background:var(--board);color:var(--amber)}
+html.kb-dark .big.on{border-color:var(--amber)}
+/* השעה בכרטיס — כמו בלוח: ספרות ענבר על רקע כהה */
+details.c .t{background:var(--board);border-radius:12px;padding:8px 6px 7px;min-width:66px}
+details.c .t b{color:var(--amber);font-size:20px}
+details.c .t small{color:#AEB9D2;font-size:11px}
+details.c .t s.was{color:#8D98B3}
+.sec::before{content:'';display:inline-block;width:4px;height:16px;border-radius:2px;background:var(--amber);margin-inline-end:8px;vertical-align:-2px}
+.sec{justify-content:flex-start}
+.sec .frac{margin-inline-start:auto}
+.tl li.this::before{border-color:var(--amber);background:var(--amber)}
+.tl li.this .tt{color:var(--ink)}
+/* שורת הגרסה — כמו בשאר הכלים */
+.ver{display:flex;justify-content:center;margin-top:14px}
+.ver span{font:600 12.5px/1.4 'Rubik',sans-serif;color:var(--mut);border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 13px}
+.grp{font-size:12.5px;font-weight:700;color:var(--mut);margin:14px 4px 8px}

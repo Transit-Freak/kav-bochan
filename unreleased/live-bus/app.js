@@ -783,7 +783,7 @@ function depState(d, pending) {
   const now = Date.now(), r = d.ride, plate = r && r.vehicle_ref;
   if (d.active) {
     const e = d.est;
-    return { cls: 'v-run', short: e && e.L ? `בדרך · ${km(d.loc.distance_from_journey_start || 0)} מתוך ${km(e.L)} ק״מ` : 'בדרך', long: '' };
+    return { cls: 'v-run', short: e && e.L ? `בדרך · ${km(Math.min(d.loc.distance_from_journey_start || 0, e.L))} מתוך ${km(e.L)} ק״מ` : 'בדרך', long: '' };
   }
   if (!plate) {
     return { cls: '', unk: true, short: d.t < now ? 'לא נראה רכב בנסיעה הזאת' : '', long: d.t < now ? 'בנתונים לא נראה רכב שיצא לנסיעה הזאת (הנתונים מגיעים באיחור של כמה דקות).' : 'החברה עוד לא שידרה איזה רכב ייסע בנסיעה הזאת.' };
@@ -812,7 +812,7 @@ function depState(d, pending) {
 function curText(p, pending) {
   if (p.state === 'busy') {
     const r = p.ride, e = p.est;
-    const pos = e && e.frac != null && e.L ? ` · ${km(e.d || 0)} מתוך ${km(e.L)} ק״מ` : '';
+    const pos = e && e.frac != null && e.L ? ` · ${km(Math.min(e.d || 0, e.L))} מתוך ${km(e.L)} ק״מ` : '';
     return `עכשיו בנסיעה בקו <b>${esc(lineName(r.siri_route__line_ref))}</b> ${esc(toLabel(ROUTES[r.siri_route__line_ref]))} (יצא ב-${hm(T(r.scheduled_start_time))})${pos}` +
       (e ? ` · צפוי לסיים בסביבות <b>${hm(e.end)}</b>` : pending ? ' · מחשב מתי יסיים…' : ' · אין מספיק נתונים כדי להעריך מתי יסיים');
   }
@@ -844,10 +844,10 @@ function pillOf(s, pending) {
 const ICON_STOP = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 22V11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="2" width="12" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 6.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8 22h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const CHEV = '<svg class="arr" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // כרטיס קומפקטי: שורה אחת סגורה, והפרטים בפנים
-function card(id, { time, sub, line, dst, plate, kab, off, dbl, short, pill, body }) {
+function card(id, { time, was, sub, line, dst, plate, kab, off, dbl, short, pill, body }) {
   const open = OPEN.has(id) ? ' open' : '';
   return `<details class="card c" data-id="${esc(id)}"${open}><summary>
-    <span class="t"><b>${time}</b>${sub ? `<small>${sub}</small>` : ''}</span>
+    <span class="t">${was ? `<s class="was">${was}</s>` : ''}<b>${time}</b>${sub ? `<small>${sub}</small>` : ''}</span>
     <span class="mid"><span class="r1">${line ? `<span class="lchip">${esc(line)}</span>` : ''}${plate ? `<span class="plate${kab ? ' kab' : ''}"${kab ? ' title="רכב קבלן"' : ''}>${esc(plate)}</span>${kab ? '<span class="ktag">קבלן</span>' : ''}` : '<span class="plate none">אין מידע</span>'}${pill ? `<span class="pill ${pill.cls}">${pill.txt}</span>` : ''}${off ? OFF_TAG : ''}${dbl ? DBL_TAG : ''}</span>
       ${dst ? `<span class="dst">${dst}</span>` : ''}${short ? `<span class="short">${short}</span>` : ''}</span>${CHEV}</summary><div class="inner">${body}</div></details>`;
 }
@@ -876,6 +876,12 @@ function prevRide(d) {
   const st = d.st, now = Date.now();
   if (!st || !st.rides) return null;
   return st.rides.filter(r => T(r.scheduled_start_time) < now && !sameRide(r, d.ride) && !(st.cur && sameRide(r, st.cur))).pop() || null;
+}
+// שעת יציאה חדשה כשהרכב המשובץ לא יספיק לצאת בזמן (לפי ההערכה); אחרת null
+function lateDep(d) {
+  if (d.active || !d.st || !d.ride) return null;
+  const p = plan(d.st, d.ride);
+  return p.ready != null && p.ready - d.t >= 2 * MIN ? Math.ceil(p.ready / MIN) * MIN : null;
 }
 const rideTxt = r => `קו <b>${esc(lineName(r.siri_route__line_ref))}</b> ${esc(toLabel(ROUTES[r.siri_route__line_ref]))}`;
 // ציר הזמן של הרכב עד הנסיעה הזאת: נסיעה קודמת ← עכשיו ← נסיעות לפני ← נסיעה ריקה ← הנסיעה הזאת
@@ -978,7 +984,7 @@ async function loadLine(tok) {
   if (!/^[0-9א-ת]{1,5}$/.test(num)) { msg('מספר קו לא תקין.', true); return; }
   stage(tok, `מחפש את קו ${num}…`);
   // היעדים (הקו בזמן) והנוסעים נטענים ברקע; מחכים להם רק כשצריך אותם להצגה
-  const lhP = loadLH(), rideP = loadRide();
+  const lhP = loadLH();
   const waitLH = async () => {
     const lhWait = setTimeout(() => stage(tok, 'טוען את רשימת הקווים והיעדים (פעם אחת)…'), 1500);
     await lhP;
@@ -1021,7 +1027,7 @@ async function loadLine(tok) {
   const siri = await api('/siri_rides/list', { siri_route__line_refs: refs.join(','), scheduled_start_time_from: iso(now - 4 * HOUR), scheduled_start_time_to: iso(now + 125 * MIN), limit: 3000 });
   if (tok !== TOKEN) return;
   const started = siri.filter(r => T(r.scheduled_start_time) <= now + 10 * MIN);
-  const [locs, planned0, gz] = await Promise.all([latestLocs(started.map(r => r.id)), plannedP, gzP, waitLH(), rideP]);
+  const [locs, planned0, gz] = await Promise.all([latestLocs(started.map(r => r.id)), plannedP, gzP, waitLH()]);
   if (tok !== TOKEN) return;
   const planned = planned0.filter(p => T(p.start_time) >= now - 20 * MIN && T(p.start_time) <= now + 120 * MIN);
 
@@ -1112,7 +1118,7 @@ function renderLine({ G, picker, act, upcoming, num }, pending) {
     if (plate && s.verdict && s.verdict.cls === 'v-bad') bad = true;
     const dirT = '';
     return card('d' + d.ref + '-' + d.t, {
-      time: hm(d.t), sub: d.t < now ? 'היה אמור לצאת' : 'בעוד ' + Math.max(0, Math.round((d.t - now) / MIN)) + ' דק׳',
+      ...(nt => ({ time: hm(nt || d.t), was: nt ? hm(d.t) : '', sub: nt ? 'יציאה באיחור' : d.t < now ? 'היה אמור לצאת' : 'בעוד ' + Math.max(0, Math.round((d.t - now) / MIN)) + ' דק׳' }))(lateDep(d)),
       plate: plate ? norm(plate) : '', kab: plate && isKab(plate, G.op), off: d.ride && d.ride.unm, dbl: dblOf(d), short: esc(s.short), pill: pillOf(s, pending), body: dirT + depBody(d, s, G.op, upcoming),
     });
   }).join('');
@@ -1126,12 +1132,12 @@ function renderLine({ G, picker, act, upcoming, num }, pending) {
     return card('a' + d.ride.id, { time: hm(d.t), sub: 'יצא', plate: norm(d.ride.vehicle_ref), kab: isKab(d.ride.vehicle_ref, G.op), short: esc(depState(d).short.replace(/^בדרך · /, '')), pill: { cls: 'v-run', txt: 'בדרך' }, body });
   }).join('');
   const known = up.filter(d => d.ride && d.ride.vehicle_ref).length;
-  $('#out').innerHTML = `<div class="rhead"><span class="lchip lg">${esc(num)}</span><span class="rt" title="${esc(e.title || '')}"><span class="pop">${esc(G.agency)}${e.city ? ` · <b>${esc(e.city)}</b>` : ''}</span><span class="ends">${endsHTML(e)}</span>${rideHTML(G.mkt)}</span></div>
+  $('#out').innerHTML = `<div class="rhead"><span class="lchip lg">${esc(num)}</span><span class="rt" title="${esc(e.title || '')}"><span class="pop">${esc(G.agency)}${e.city ? ` · <b>${esc(e.city)}</b>` : ''}</span><span class="ends">${endsHTML(e)}</span></span></div>
     ${acts0 ? `<div class="acts">${acts0}</div>` : ''}
-    <h2 class="sec">היציאות בשעתיים הקרובות ${up.length ? `<span class="frac" title="לכמה יציאות כבר ידוע איזה רכב ייסע"><i style="width:${Math.round(known / up.length * 100)}%"></i><em>רכב ידוע ל-${known} מתוך ${up.length}</em></span>` : ''}</h2>${bad ? SWAP_NOTE : ''}${pending ? `<div class="loading sm" role="status">${DOTS}<span class="lt">מחשב אם האוטובוסים יספיקו…</span></div>` : ''}
-    ${ups || '<div class="msg">אין יציאות בשעתיים הקרובות.</div>'}
-    <details class="fold" data-id="fold-act"${OPEN.has('fold-act') ? ' open' : ''}><summary><span>בדרך עכשיו <span class="cnt">${a.length}</span></span>${CHEV}</summary><div class="fin">
-      ${a.length ? '<div id="map"></div>' + acts : '<div class="msg">אין כרגע אוטובוס של הקו בדרך (לפי הנתונים).</div>'}</div></details>`;
+    <h2 class="sec">הנסיעות של הקו ${up.length ? `<span class="frac" title="לכמה יציאות כבר ידוע איזה רכב ייסע"><i style="width:${Math.round(known / up.length * 100)}%"></i><em>רכב ידוע ל-${known} מתוך ${up.length}</em></span>` : ''}</h2>${bad ? SWAP_NOTE : ''}${pending ? `<div class="loading sm" role="status">${DOTS}<span class="lt">מחשב אם האוטובוסים יספיקו…</span></div>` : ''}
+    ${a.length ? `<div class="grp">בדרך עכשיו · ${a.length}</div><div id="map"></div>${acts}` : ''}
+    <div class="grp">יוצאים בשעתיים הקרובות</div>
+    ${ups || '<div class="msg">אין יציאות בשעתיים הקרובות.</div>'}`;
   MAPDATA = { points: a.map(d => ({ loc: d.loc, plate: norm(d.ride.vehicle_ref), label: norm(d.ride.vehicle_ref), kab: vkab(d.ride.vehicle_ref, G.op) })) };
   bindOut();
 }
@@ -1266,10 +1272,13 @@ function renderStop(S, list, pending) {
   const rows = list.slice(0, 40).map(d => {
     const s = depState(d, pending), plate = d.ride && d.ride.vehicle_ref;
     if (plate && !d.active && s.verdict && s.verdict.cls === 'v-bad') bad = true;
-    const mins = Math.round((d.eta - now) / MIN);
-    const sub = d.etaHow === 'live' ? (mins <= 0 ? 'מגיע עכשיו' : `בעוד ${mins} דק׳`) : d.etaHow === 'late' ? 'צפוי באיחור' : d.etaHow === 'exp' ? 'זמן משוער' : 'לפי הלו״ז';
-    const why = `<div class="why">${esc((ROUTES[d.ref] || {}).agency_name || '')} · ${d.atExp ? 'צפוי בתחנה' : 'בתחנה לפי הלו״ז'} ${hm(d.at)} · יציאה מתחנת המוצא ${hm(d.t)}${d.etaHow === 'live' ? ' · זמן ההגעה מחושב לפי מיקום האוטובוס' : ''}</div>`;
-    return card('st' + d.ref + '-' + d.t, { time: hm(d.eta), sub, line: lineName(d.ref), dst: esc(toLabel(ROUTES[d.ref])), plate: plate ? norm(plate) : '', kab: plate && isKab(plate, d.op), off: d.ride && d.ride.unm, dbl: dblOf(d), short: esc(d.active ? (s.short.replace(/^בדרך( · )?/, '') || 'בדרך לתחנה') : s.short), pill: d.active ? { cls: 'v-run', txt: 'בדרך' } : pillOf(s, pending), body: why + depBody(d, s, d.op, list) });
+    // הגדול: היציאה מתחנת המוצא (וכשיש איחור צפוי — השעה המקורית קטנה ומחוקה מעל). ההגעה לתחנה — בפרטים
+    const mins = Math.round((d.eta - now) / MIN), nt = lateDep(d);
+    const sub = d.active ? 'יצא' : nt ? 'יציאה באיחור' : 'יציאה';
+    const how = d.etaHow === 'live' ? (mins <= 0 ? 'מגיע עכשיו, לפי מיקום האוטובוס' : `בעוד ${mins} דק׳, לפי מיקום האוטובוס`) : d.etaHow === 'late' ? 'משוער, באיחור' : d.etaHow === 'exp' ? 'משוער' : 'לפי הלו״ז';
+    const arr = `<div class="arrv">מגיע לתחנה ${d.etaHow === 'late' || (d.etaHow === 'live' && Math.abs(d.eta - d.at) >= 2 * MIN) ? `<s>${hm(d.at)}</s> ` : ''}<b>${hm(d.eta)}</b> <span>${how}</span></div>`;
+    const why = arr + `<div class="why">${esc((ROUTES[d.ref] || {}).agency_name || '')}</div>`;
+    return card('st' + d.ref + '-' + d.t, { time: hm(nt || d.t), was: nt ? hm(d.t) : '', sub, line: lineName(d.ref), dst: esc(toLabel(ROUTES[d.ref])), plate: plate ? norm(plate) : '', kab: plate && isKab(plate, d.op), off: d.ride && d.ride.unm, dbl: dblOf(d), short: esc(d.active ? (s.short.replace(/^בדרך( · )?/, '') || 'בדרך לתחנה') : s.short), pill: d.active ? { cls: 'v-run', txt: 'בדרך' } : pillOf(s, pending), body: why + depBody(d, s, d.op, list) });
   }).join('');
   $('#out').innerHTML = `<div class="rhead"><span class="sicon" aria-hidden="true">${ICON_STOP}</span><span><b>${esc(S.name)}</b><small>${esc(S.city)} · תחנה ${esc(S.code)}</small></span></div>
     <h2 class="sec">מגיעים בשעה הקרובה</h2>${bad ? SWAP_NOTE : ''}${pending ? `<div class="loading sm" role="status">${DOTS}<span class="lt">מחשב אם האוטובוסים יספיקו…</span></div>` : ''}${rows || '<div class="msg">אין נסיעות בתחנה בשעה הקרובה.</div>'}`;
