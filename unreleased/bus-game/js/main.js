@@ -171,6 +171,7 @@ async function init() {
         camera.position.copy(pose.p); controls.target.copy(pose.t);
         camAnim = { t: 0, dur: 2, p0: pose.p.clone(), t0: pose.t.clone(), p1, t1, f0: pose.fov, f1, rel, ctrl, minD: controls.minDistance, near: camera.near }; controls.minDistance = 0; camera.near = 0.05;   // (קרוב לקרקע: המדרכה לא נחתכת)
         if (rel) { camAnim.p1.copy(o.position).add(rel.p); camAnim.t1.copy(o.position).add(rel.t); } } } });
+  Object.defineProperty(G, "insp", { get: () => fp, configurable: true });
   drive = new DriveControls({ canvas, camera, toast, setSpeed, speed: () => sim.speed, ui: { root: $('#drvCtl'), stop: $('#dhStop'), score: $('#dhScore') } });
   dispUI = new DispUI({ sim, toast, setSpeed: v => { night?.manual(); setSpeed(v); }, speed: () => sim.speed, started: () => { showTab('dispatch'); openPanel(); }, preset: t => presetNetwork(t), warm: PRESET_WARM, active: () => bank.role === 'dispatcher' && $('#roleAsk').hidden && cams.current !== 'driver' });
   G.disp = dispUI;
@@ -1459,7 +1460,7 @@ function applyRoleUI(fresh) {
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); dispUI.enter(); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');
-  if (r === 'inspector') prepInspector();
+  if (r === 'inspector') { prepInspector(); setTimeout(() => { if (bank.role === 'inspector' && !fp?.bus && !sw && $('#roleAsk').hidden && lines.some(L => L.buses.some(b => b.state === 'drive' || b.state === 'dwell'))) quickInspect(); }, 1500); }      // מתחילים ממבט הפקח, בתחנה
   if (r === 'inspector') { $('#panel').classList.add('min'); placeInspHud(); setTimeout(() => cams.set('follow'), fresh ? 30 : 1500); if (fresh) toast('אתם הפקחים: כשהאוטובוס עומד בתחנה — "בדיקת כרטיסים"'); }
 }
 // נהג: בוחרים קו (מהקווים האמיתיים), מקבלים סידור עבודה, ומתחילים מהיציאה הראשונה
@@ -1619,7 +1620,7 @@ function stepWait() {
 { let d = null;
   canvas.addEventListener('pointerdown', e => { if (sw && e.isPrimary) { d = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture?.(e.pointerId); } });
   canvas.addEventListener('pointermove', e => { if (!sw || !d || !e.isPrimary) return;
-    sw.yaw += (e.clientX - d.x) * 0.006; sw.pitch = THREE.MathUtils.clamp(sw.pitch + (e.clientY - d.y) * 0.005, -1.1, 1.1); d = { x: e.clientX, y: e.clientY }; });
+    sw.yaw += (e.clientX - d.x) * 0.006; sw.pitch = THREE.MathUtils.clamp(sw.pitch - (e.clientY - d.y) * 0.005, -1.1, 1.1); d = { x: e.clientX, y: e.clientY }; });
   addEventListener('pointerup', () => { d = null; });
   addEventListener('keydown', e => { if (!sw) return; if (e.key === 'Escape') endWait(false);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') sw.yaw += e.key === 'ArrowLeft' ? 0.15 : -0.15; });
@@ -1631,7 +1632,7 @@ function renderInsp() {
   const S = L && L.stops[Math.min(L.stops.length - 1, b.next)];
   $('#ihTxt').textContent = !b ? 'מחפשים אוטובוס…' : b.state === 'dwell' ? `בתחנה: ${S?.name || ''}` : `בדרך אל: ${S?.name || ''}`;
   $('#ihStat').textContent = `${b ? b.pax.filter(p => !p.role).length : 0} נוסעים · נבדקו ${insp.checked} · נתפסו ${insp.caught} · ניקוד ${insp.pts}`;
-  $('#ihCheck').disabled = !b || b.state !== 'dwell';
+  $('#ihCheck').disabled = !b; $('#ihCheck').textContent = b && b.state !== 'dwell' ? 'לחכות לו בתחנה' : 'עלייה לאוטובוס';
 }
 // ---------- סדרן: כל קו כרצועה — תחנות כקווים קטנים, אוטובוסים כנקודות לפי האיחור; צפיפות ופערים מסומנים.
 // הקשה על אוטובוס בוחרת אותו: החזקה בתחנה, ישר למסוף, רכב חלופי (בתקלה). לכל קו: "אוטובוס נוסף"
