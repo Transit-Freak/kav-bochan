@@ -8,15 +8,15 @@
 <meta name="theme-color" content="#F2F4F8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>האוטובוס הבא</title>
-<link rel="icon" type="image/svg+xml" href="../../fleet/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="15" rx="3.5"/><path d="M4 11h16"/><path d="M8 18v2.5M16 18v2.5"/><circle cx="8.5" cy="14.5" r=".6" fill="#fff"/><circle cx="15.5" cy="14.5" r=".6" fill="#fff"/></svg></div>
+    <div class="logo" aria-hidden="true"><img src="favicon.svg" width="40" height="40" alt=""></div>
     <div class="ttl"><h1>האוטובוס הבא</h1><span id="age" class="age">טוען…</span></div>
     <span data-a11y-slot style="display:inline-flex;flex:none;width:44px;height:44px"></span>
   </header>
@@ -40,16 +40,23 @@
   <footer class="foot">
     <div>נתונים חיים: <a href="https://open-bus-stride-api.hasadna.org.il/docs" target="_blank" rel="noopener">Open Bus</a> · <a href="https://www.hasadna.org.il/" target="_blank" rel="noopener">הסדנא לידע ציבורי</a> · שיבוץ הרכבים מראש: משרד התחבורה (SIRI), דרך <a href="https://github.com/benyaming/israel-public-transport-api" target="_blank" rel="noopener">israel-public-transport-api</a> · פרטי הרכבים: צי הרכבים של הקו הבוחן</div>
     <details class="how"><summary>איך זה עובד</summary>
-      <p>איזה רכב משובץ לכל נסיעה: ממשרד התחבורה (SIRI), לפי תחנת המוצא של הקו, עד שעתיים מראש, בכל החברות. המידע מתעדכן כל כמה דקות. המיקומים של האוטובוסים: מ-Open Bus של הסדנא לידע ציבורי, באיחור של כמה דקות.</p><p>לפעמים החברה משבצת לאותה נסיעה שני רכבים או יותר ("שיבוץ כפול"). בדרך כלל רק אחד מהם נוסע בפועל.</p>
-      <p>"יספיק / על הגבול / לא יספיק" היא הערכה בלבד: כמה זמן לוקח בדרך כלל מהמקום שבו האוטובוס נמצא עד סוף הנסיעה, לפי נסיעות שהסתיימו ביומיים האחרונים באותו קו, מול שעת היציאה של הנסיעה הבאה שלו. נסיעה ריקה בין מסופים (כשהנסיעה הבאה מתחילה במקום אחר) — זמן משוער לפי המרחק.</p>
-      <p>החברות משבצות רכבים מראש, והשיבוץ משתנה במהלך היום: רכב שמסומן "לא יספיק" כנראה יוחלף ברכב אחר.</p>
-      <p>פרטי הרכב: מאגר הרישוי ומאגר "ציי רכב אוטובוסים" (data.gov.il). רכב קבלן = רכב שלא רשום בצי של החברות במאגר.</p>
+      <p><b>איזה רכב משובץ:</b> משרד התחבורה מפרסם (ב-SIRI) איזה רכב החברה שיבצה לכל נסיעה, עד כשעתיים מראש. כשמחפשים קו או תחנה, השרת של הקו הבוחן שואל על תחנת המוצא של הקו, ושומר את התשובה חמש דקות. ככה כל החברות מופיעות, לא רק מי שמשדרת את זה ל-Open Bus.</p>
+      <p><b>איפה האוטובוס עכשיו:</b> המיקומים והנסיעות שכבר יצאו מגיעים מ-Open Bus של הסדנא לידע ציבורי, באיחור של כמה דקות. בכרטיס של כל נסיעה יש ציר זמן: הנסיעה הקודמת של הרכב, מה הוא עושה עכשיו, נסיעות שהוא משובץ אליהן לפני כן, נסיעה ריקה אם צריך, והנסיעה עצמה. כשהרכב משדר מיקום מופיעה גם מפה קטנה עם הרכב ותחנת המוצא.</p>
+      <p><b>"יספיק / על הגבול / לא יספיק"</b> היא הערכה בלבד: כמה זמן לוקח בדרך כלל מהמקום שבו האוטובוס נמצא עד סוף הנסיעה, לפי נסיעות שהסתיימו ביומיים האחרונים באותו קו, מול שעת היציאה של הנסיעה הבאה שלו. נסיעה ריקה בין מסופים: זמן משוער לפי המרחק.</p>
+      <p><b>מה מסומן:</b> "שיבוץ כפול" — לנסיעה שובצו כמה רכבים, ובדרך כלל רק אחד נוסע. הערה כתומה — הרכב משובץ לשתי נסיעות שחופפות בזמן, או שאותה נסיעה מוגדרת פעמיים בלוח הזמנים. השיבוץ משתנה במהלך היום: רכב שמסומן "לא יספיק" כנראה יוחלף.</p>
+      <p><b>פרטי הרכב:</b> מאגר הרישוי ומאגר "ציי רכב אוטובוסים" (data.gov.il). רכב קבלן = רכב שלא רשום בצי של החברות במאגר.</p>
       <p id="src" class="srcline"></p>
+    </details>
+    <details class="ver"><summary>האוטובוס הבא · גרסה 2.0</summary>
+      <p><b>2.0 · 13.12.2026</b></p>
+      <ul><li>כל החברות, לא רק דן בדרום ודן באר שבע</li><li>הרכב המשובץ עד שעתיים מראש</li><li>ציר זמן לכל נסיעה: נסיעה קודמת, עכשיו, נסיעות לפני</li><li>מפה קטנה עם מיקום הרכב</li><li>סימון של שיבוץ כפול ושל נסיעות חופפות</li><li>סמל ועיצוב חדשים לפרטי הנסיעה</li></ul>
+      <p><b>1.0 · 24.11.2026</b></p>
+      <ul><li>הגרסה הראשונה: דן בדרום ודן באר שבע</li></ul>
     </details>
   </footer>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-<script src="app.js?v=7" defer></script>
+<script src="app.js?v=8" defer></script>
 <script src="../../a11y.js" defer></script>
 </body>
 </html>
