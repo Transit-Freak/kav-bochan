@@ -304,17 +304,17 @@ export class RoadGraph {
         if (n === 2 && i === 1) break;
         const o = g[i], a = R(u, i), b = L(u, i), pa = P(a), pb = P(b);
         const ringLeg = RN[u] && RN[u] === RN[o.v];
-        const z = zebra(ux, uy, o);
+        let z = zebra(ux, uy, o);
         if (z) { const nx = -z.uy, ny = z.ux, e = z.h + 0.7, rx = o.dy, ry = -o.dx, sg = nx * rx + ny * ry >= 0 ? 1 : -1;
           const zA = [z.x + nx * e * sg, z.y + ny * e * sg], zB = [z.x - nx * e * sg, z.y - ny * e * sg];
           const d = leg(pa, zA) + 2 * e + leg(zB, pb);
-          zc[a] = zc[b] = 1; zd[a] = zd[b] = z; link(a, b, d + 1, [zA, zB], true); continue; }
+          if (Math.hypot(zA[0] - pa[0], zA[1] - pa[1]) > 14 || Math.hypot(zB[0] - pb[0], zB[1] - pb[1]) > 14) z = null; else {
+          zc[a] = zc[b] = 1; zd[a] = zd[b] = z; link(a, b, d + 1, [zA, zB], true); continue; } }      // מעבר רחוק מהפינה (בצומת גדולה) — לא שלה
         // חוצים בניצב לרחוב: שתי הפינות זזות לאורך הרחוב עד לאותה נקודה, ומשם חוצים ישר
         const aa = (pa[0] - ux) * o.dx + (pa[1] - uy) * o.dy, ab = (pb[0] - ux) * o.dx + (pb[1] - uy) * o.dy, m = Math.max(aa, ab, 0.5);
         const A2 = [pa[0] + o.dx * (m - aa), pa[1] + o.dy * (m - aa)], B2 = [pb[0] + o.dx * (m - ab), pb[1] + o.dy * (m - ab)];
         const d = leg(pa, A2) + Math.hypot(B2[0] - A2[0], B2[1] - A2[1]) + leg(B2, pb);
-        const cw = Math.hypot(B2[0] - A2[0], B2[1] - A2[1]), inner = legs[o.v].length >= 3 && Math.hypot(this.xy(o.v)[0] - ux, this.xy(o.v)[1] - uy) < 25;
-        link(a, b, d + (ringLeg ? 60 : n === 2 ? 60 : 14) + Math.max(0, cw - 9) * 5 + (inner ? 40 : 0), [A2, B2]);      // כביש רחב בלי מעבר, או בתוך צומת גדולה — רק אם אין ברירה
+        link(a, b, d + (ringLeg ? 60 : n === 2 ? 60 : 14), [A2, B2]);
       }
     }
     // מדרכות
@@ -324,7 +324,7 @@ export class RoadGraph {
       const ring = RN[u] && RN[u] === RN[v] ? this.rings[RN[u] - 1] : null;
       for (const [a, b] of [[L(u, i), R(v, j)], [R(u, i), L(v, j)]]) {
         const pa = P(a), pb = P(b), d = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
-        const r = onRoad(pa, pb); const zz = zc[a] && zc[b] && d < 12; let k = zz ? 1 : r >= 2 ? 10 : 1 + r * 1.5;      // בין שני מעברי חציה (אי תנועה בכניסה לכיכר) — רגיל
+        const r = onRoad(pa, pb); const zz = zc[a] && zc[b] && d < 12 && r < 2; let k = zz ? 1 : r >= 2 ? 10 : 1 + r * 1.5;      // בין שני מעברי חציה (אי תנועה בכניסה לכיכר) — רגיל
         if (ring) { const [ux, uy] = this.xy(u), [vx, vy] = this.xy(v), mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2;
           if (Math.hypot(mx - ring.x, my - ring.y) < Math.hypot((ux + vx) / 2 - ring.x, (uy + vy) / 2 - ring.y)) k = 8; }
         link(a, b, d * k, undefined, zz);
@@ -401,7 +401,19 @@ export class RoadGraph {
     const out = []; let u = C + 2;
     while (u !== C) { out.push(P(u)); const [pu, via] = prev.get(u); if (via) for (let k = via.length - 1; k >= 0; k--) out.push(via[k]); u = pu; }
     out.push(P(C)); out.reverse();
-    return this.aroundBays(out.filter((p, i, a) => !i || D(p, a[i - 1]) > 0.3));
+    const pts = out.filter((p, i, a) => !i || D(p, a[i - 1]) > 0.3);
+    // קטע שחוצה את הכביש ליד מעבר חציה ובמקביל לו — מזיזים אותו אל הפסים
+    if (!this._zg) { this._zg = new Map(); for (const c of this.crossings()) { const k = Math.floor(c.x / 20) * 65536 + Math.floor(c.y / 20); (this._zg.get(k) || this._zg.set(k, []).get(k)).push(c); } }
+    for (let i = 1; i + 2 < pts.length; i++) { const a = pts[i], b = pts[i + 1], L = D(a, b); if (L < 3) continue;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (!W.road(mx, my, 0)) continue;
+      let best = null, bl = 3.5;
+      for (let gx = Math.floor(mx / 20) - 1; gx <= Math.floor(mx / 20) + 1; gx++) for (let gy = Math.floor(my / 20) - 1; gy <= Math.floor(my / 20) + 1; gy++)
+        for (const z of this._zg.get(gx * 65536 + gy) || []) { const nx = -z.uy, ny = z.ux;
+          if (Math.abs(((b[0] - a[0]) * nx + (b[1] - a[1]) * ny) / L) < 0.85) continue;
+          const lat = (mx - z.x) * z.ux + (my - z.y) * z.uy, al = (mx - z.x) * nx + (my - z.y) * ny;
+          if (Math.abs(lat) < bl && Math.abs(al) < 2.5 && L < 2 * z.h + 5) { bl = Math.abs(lat); best = [z, lat]; } }
+      if (best) { const [z, lat] = best; pts[i] = [a[0] - z.ux * lat, a[1] - z.uy * lat]; pts[i + 1] = [b[0] - z.ux * lat, b[1] - z.uy * lat]; } }
+    return this.aroundBays(pts);
   }
   // הליכה מהתחנה לאורך הרחוב שלה (dir: 1 — בכיוון הקשת, ‎-1 — נגדו), על המדרכה של התחנה, מ-d0 עד d1 מטרים.
   // בצומת — ממשיכים ישר ככל האפשר (וחוצים את הרחוב הצדדי). הסוף לא על האספלט (ממשיכים עוד קצת אם צריך)
