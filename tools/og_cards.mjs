@@ -20,6 +20,7 @@ const datauri = f => 'data:image/' + (f.endsWith('.svg') ? 'svg+xml' : 'png') + 
 // sub — משפט קצר (עד שתי שורות), bg — שלושת צבעי הרקע, ink — צבע המשפט.
 // קו פח והקו המוזהב נמצאים בדף הבית עצמו (#kavpach, #golden). לקישור kavbochan.app/kavpach/ ו-/golden/ יש דף הפניה עם כרטיס משלו.
 const TOOLS = {
+  'live-bus': { k: 'live-bus', name: 'האוטובוס הבא', sub: 'איזה אוטובוס משובץ לכל נסיעה, עד שעתיים מראש', bg: ['#0a1226', '#14306b', '#1e3f8a'], ink: '#ffc23d' },
   'next-station': { k: 'next-station', name: 'התחנה הבאה', sub: 'תחנות אוטובוס ששמן אינו תואם לרחוב שבכתובת', bg: ['#0b1224', '#0a2147', '#2563eb'], ink: '#bfdbfe' },
   'skip-stops': { k: 'skip-stops', name: 'הקו המדלג', sub: 'קווים שחולפים ליד תחנה פעילה — בלי לעצור בה', bg: ['#1c0f07', '#7a2a0e', '#ea580c'], ink: '#fed7aa' },
   'line-history': { k: 'line-history', name: 'הקו בזמן', sub: 'היסטוריית הקווים מ-2003 ועד היום: מסלולים, תחנות ולוחות זמנים', bg: ['#1e0b3a', '#3b1478', '#7c3aed'], ink: '#ddd6fe' },

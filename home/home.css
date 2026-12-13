@@ -39,8 +39,8 @@ html:has(.kbh){direction:rtl;-webkit-text-size-adjust:100%;scroll-behavior:smoot
 .kbh .btn-s[aria-expanded="true"] .car{transform:rotate(180deg)}
 .kbh .stage{--s:13%;position:relative;width:min(560px,100%);aspect-ratio:1;margin-inline:auto}
 .kbh .halo{position:absolute;inset:6%;border-radius:50%;background:radial-gradient(circle,rgba(125,211,252,.5) 0%,rgba(186,230,253,.22) 38%,transparent 70%)}
-.kbh .oring{position:absolute;inset:9%;border-radius:50%;border:1.5px dashed color-mix(in srgb,var(--brand) 35%,transparent)}
-.kbh .oring.r2{inset:27%;border:1px solid color-mix(in srgb,var(--brand) 18%,transparent)}
+.kbh .oring{position:absolute;inset:8%;border-radius:14%;border:1.5px dashed color-mix(in srgb,var(--brand) 35%,transparent)}
+.kbh .oring.r2{inset:27%;border-radius:20%;border:1px solid color-mix(in srgb,var(--brand) 18%,transparent)}
 .kbh .beam{position:absolute;left:50%;top:50%;width:36%;height:2px;margin-top:-1px;transform-origin:0 50%;background:linear-gradient(90deg,rgba(14,165,233,0) 18%,rgba(14,165,233,.55) 70%,rgba(14,165,233,0));transition:transform .9s cubic-bezier(.4,0,.2,1),opacity .4s;pointer-events:none}
 .kbh .stage .eye{position:absolute;inset:33%;border-radius:26%;z-index:2;box-shadow:0 26px 60px -18px rgba(14,165,233,.55),0 0 0 1px rgba(14,165,233,.22),0 0 0 12px rgba(186,230,253,.28),0 0 70px 10px rgba(125,211,252,.35)}
 .kbh .stage .eye svg{width:100%;height:100%;display:block}

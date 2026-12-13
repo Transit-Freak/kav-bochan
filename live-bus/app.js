@@ -1,5 +1,6 @@
 /* האוטובוס הבא — בזמן אמת.
-   הכל בדפדפן, בלי שרת ובלי מפתחות:
+   שיבוץ הרכבים מראש (כל החברות, עד שעתיים קדימה): השרת של הקו הבוחן api.kavbochan.app (unreleased/live-bus/server),
+   ששואל את SIRI של משרד התחבורה על תחנת המוצא של הקו ושומר כל תשובה כמה דקות. השאר בדפדפן, בלי מפתחות:
    - Open Bus Stride (הסדנא לידע ציבורי): השרת החדש d2uqtzxw09mygh.cloudfront.net (איחור ~3 דק'),
      ואם הוא נופל — open-bus-stride-api.hasadna.org.il (איחור ~15 דק'). התשובות שמורות ב-CDN רבע שעה,
      ולכן כל בקשה מקבלת פרמטר חד-פעמי (_).
@@ -33,9 +34,9 @@ class ApiErr extends Error {}
 
 // רק דן בדרום (31) ודן באר שבע (32): רק הן משדרות מראש איזה רכב ייסע בכל נסיעה, וזה מה שהדף מוסיף על
 // כל אפליקציה אחרת (שלמה 23.11). קווים, תחנות ורכבים של חברות אחרות — הודעה קצרה במקום תוצאות
-const OPS = new Set(['31', '32']);
-const ours = op => OPS.has(String(op));
-const ONLY = 'כרגע האתר עובד רק בקווים של דן בדרום ודן באר שבע — רק הן מודיעות מראש איזה אוטובוס ייסע.';
+// כל החברות (עד שהיה השרת — רק דן בדרום ודן באר שבע, שמשדרות את השיבוץ ל-Open Bus)
+const ours = () => true;
+const ONLY = '';
 
 async function api(path, params, timeout = 35000) {
   const qs = new URLSearchParams();
@@ -65,6 +66,59 @@ async function api(path, params, timeout = 35000) {
       throw e;
     }
   }
+}
+
+/* ---------- שיבוץ מראש — השרת של הקו הבוחן ----------
+   /arrivals/<קוד תחנה>?minutes=120: הנסיעות שיגיעו לתחנה בשעתיים הקרובות, לכל אחת הרכבים שהחברה שיבצה (vehicles —
+   לפעמים יותר מאחד). לכל תשובה — שתי דקות בדפדפן, והשרת עצמו שומר חמש. */
+const LIVE = 'https://api.kavbochan.app';
+const ARR = {};
+function arrivals(code, minutes = 120) {
+  const k = code + '|' + minutes, c = ARR[k];
+  if (c && Date.now() - c.at < 2 * MIN) return c.p;
+  const p = (async () => {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(`${LIVE}/arrivals/${encodeURIComponent(code)}?minutes=${minutes}`, { signal: ctl.signal });
+      return r.ok ? await r.json() : null;
+    } catch (e) { return null; } finally { clearTimeout(tm); }
+  })();
+  ARR[k] = { at: Date.now(), p };
+  p.then(j => { if (!j && ARR[k]) ARR[k].at = 0; });
+  return p;
+}
+// נסיעה מהשרת בצורה של נסיעת SIRI, כדי שכל השאר (יספיק? פרטי הרכב) יעבוד כרגיל
+// מספר רכב שלא יכול להיות אמיתי (99999, 0000000, קצר מדי) — החברה דיווחה מספר זמני
+const bogus = p => { const d = String(p || '').replace(/\D/g, ''); return d.length < 5 || /^(\d)\1+$/.test(d); };
+const gzRide = x => { const all = x.vehicles || [], ok = all.filter(v => !bogus(v));
+  return { id: 'gz' + x.journey, gz: true, journey_ref: x.journey, vehicle_ref: ok[0] || null, vehicles: ok, bad: ok.length ? null : all[0] || null,
+  scheduled_start_time: x.departure, siri_route__line_ref: x.route_id, siri_route__operator_ref: x.agency_id }; };
+const sameRide = (a, b) => !!a && !!b && (a.id === b.id || (String(a.siri_route__line_ref) === String(b.siri_route__line_ref) && T(a.scheduled_start_time) === T(b.scheduled_start_time)));
+// תחנת המוצא של כל מסלול (line_ref -> קוד תחנה), מנסיעה אחת שלו היום
+const ORIG = {};
+async function originCodes(refs) {
+  const need = [...new Set(refs.map(String))].filter(r => !(r in ORIG));
+  if (need.length) {
+    try {
+      const rides = (await Promise.all(chunks(need, 40).map(part => api('/gtfs_rides/list', { gtfs_route__line_refs: part.join(','), gtfs_route__date_from: ilDate(0), gtfs_route__date_to: ilDate(0), limit: 3000 })))).flat();
+      const one = {};
+      for (const r of rides) if (!one[r.gtfs_route__line_ref]) one[r.gtfs_route__line_ref] = r.id;
+      const ids = Object.values(one);
+      const st = ids.length ? (await Promise.all(chunks(ids, 20).map(part => api('/gtfs_ride_stops/list', { gtfs_ride_ids: part.join(','), arrival_time_from: iso(Date.now() - 30 * HOUR), arrival_time_to: iso(Date.now() + 30 * HOUR), limit: 5000 })))).flat() : [];
+      const first = {};
+      for (const x of st) if (!first[x.gtfs_ride_id] || x.stop_sequence < first[x.gtfs_ride_id].stop_sequence) first[x.gtfs_ride_id] = x;
+      for (const [ref, id] of Object.entries(one)) if (first[id]) ORIG[ref] = String(first[id].gtfs_stop__code);
+      for (const r of need) if (!(r in ORIG)) ORIG[r] = null;
+    } catch (e) { /* בפעם הבאה */ }
+  }
+  return refs.map(r => ORIG[String(r)] || null);
+}
+// הנסיעות של המסלולים האלה שיוצאות בשעתיים הקרובות, עם הרכבים המשובצים
+async function plannedTrips(refs) {
+  const codes = [...new Set((await originCodes(refs)).filter(Boolean))];
+  const set = new Set(refs.map(String)), out = [];
+  for (const j of await Promise.all(codes.map(c => arrivals(c)))) if (j && j.trips) for (const x of j.trips) if (set.has(String(x.route_id))) out.push(x);
+  return out;
 }
 
 /* ---------- גיל הנתונים ---------- */
@@ -133,7 +187,7 @@ function loadFleet() {
       Object.assign(FLEET, { veh: ix.veh, vs: ix.vs || [''], ops: ix.ops || {}, nocov: new Set(ix.nocov || []), hasOfc: !!ix.ofc, updated: ix.fleet_updated, ready: true });
       return;
     }
-    const [f, o] = await Promise.all([getJSON('../../fleet/data/fleet.json'), getJSON('../../fleet/data/fleet-official.json')]);
+    const [f, o] = await Promise.all([getJSON('../fleet/data/fleet.json'), getJSON('../fleet/data/fleet-official.json')]);
     if (!f) { FLEET.failed = true; return; }
     const off = f.v === 2 ? 1 : 0, idx = {};
     FLEET.updated = f.updated;
@@ -158,7 +212,7 @@ function loadFleet() {
 }
 const SHARDS = {};
 function shard(d) {
-  if (!SHARDS[d]) SHARDS[d] = getJSON(`../../fleet/data/gov-details-${d}.json`).then(j => j || {});
+  if (!SHARDS[d]) SHARDS[d] = getJSON(`../fleet/data/gov-details-${d}.json`).then(j => j || {});
   return SHARDS[d];
 }
 // מושבים לרכבים שאינם במאגר הרשמי (בעיקר קבלן) — מהרישוי, בעצלתיים
@@ -315,7 +369,7 @@ function loadLH() {
       for (const [rd, dest, hs, hso] of ix.lines) addLH({ rd, dest, hs, hso, term: term[rd] });
       return;
     }
-    return getJSON('../../line-history/data/lines.json').then(j => {
+    return getJSON('../line-history/data/lines.json').then(j => {
       const L = (j && j.lines) || [];
       setKnownCities(L);
       for (const l of L) if (!(l.historicalOnly || l.observationOnly || l.lk === 'removed')) addLH(l);
@@ -331,7 +385,7 @@ let RIDE = null, rideP = null;
 function loadRide() {
   if (!rideP) rideP = loadIndex().then(async ix => {
     if (ix && ix.ride && ix.rq) { RIDE = { q: ix.rq, m: ix.ride }; return; }
-    const d = await getJSON('../../kavpach-ridership.json');
+    const d = await getJSON('../kavpach-ridership.json');
     if (!d || !d.m || !d.q) return;
     const m = {};
     for (const [mk, e] of Object.entries(d.m)) {
@@ -495,6 +549,8 @@ const zeroJ = r => /-0$/.test(String(r.journey_ref || ''));
 // כשיש ברשימה רכב ש"לא יספיק" (שלמה 24.11, אפשרות ב): שורה אחת ניטרלית בראש הרשימה
 const SWAP_NOTE = '<div class="swapn">החברה משבצת רכבים מראש, והשיבוץ משתנה במהלך היום. רכב שמסומן \'לא יספיק\' כנראה יוחלף.</div>';
 const OFF_TAG = '<span class="offt">לא בלוח הזמנים הרשמי</span>';
+const DBL_TAG = '<span class="offt dbl">שיבוץ כפול</span>';
+const dblOf = d => !!(d.ride && d.ride.vehicles && d.ride.vehicles.length > 1);
 async function markUnmatched(rides) {
   const z = rides.filter(zeroJ);
   if (!z.length) return;
@@ -577,7 +633,7 @@ function plan(st, target) {
   const res = { state: 'unknown', text: '', free: null, chain: [] };
   if (!st) return res;
   const curDone = st.cur && finished(st.cur, st.loc);
-  if (st.cur && !curDone && (!target || st.cur.id !== target.id)) {
+  if (st.cur && !curDone && (!target || !sameRide(st.cur, target))) {
     const e = estEnd(st.cur, st.loc);
     res.state = 'busy'; res.ride = st.cur; res.loc = st.loc; res.est = e; res.free = e ? e.end : null;
   } else if (st.cur && curDone) {
@@ -601,7 +657,7 @@ function plan(st, target) {
     for (const r of st.rides) {
       const s = T(r.scheduled_start_time);
       // נסיעה שזמנה עבר ולא נראתה — כנראה הועברה לרכב אחר; לא סופרים אותה
-      if (r.id === target.id || s <= from || s < now - 5 * MIN || (st.cur && r.id === st.cur.id)) continue;
+      if (sameRide(r, target) || s <= from || s < now - 5 * MIN || (st.cur && r.id === st.cur.id)) continue;
       if (s >= T(target.scheduled_start_time)) break;
       const fd = fullDur(r.siri_route__line_ref);
       res.chain.push(r);
@@ -667,7 +723,7 @@ function stage(tok, text) { const el = $('#out .loading .lt'); if (el && tok ===
 let BUSY = 0;
 function busy(on) { BUSY = Math.max(0, BUSY + (on ? 1 : -1)); showAge(); }
 function msg(html, err) { $('#out').innerHTML = `<div class="msg${err ? ' err' : ''}">${html}</div>`; dropMap(); }
-function dropMap() { if (MAP) { MAP.remove(); MAP = null; LAYER = null; } }
+function dropMap() { if (MAP) { MAP.remove(); MAP = null; LAYER = null; } dropCardMaps(); }
 function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
 function route() {
   const h = new URLSearchParams(location.hash.slice(1));
@@ -730,7 +786,7 @@ function depState(d, pending) {
   const now = Date.now(), r = d.ride, plate = r && r.vehicle_ref;
   if (d.active) {
     const e = d.est;
-    return { cls: 'v-run', short: e && e.L ? `בדרך · ${km(d.loc.distance_from_journey_start || 0)} מתוך ${km(e.L)} ק״מ` : 'בדרך', long: '' };
+    return { cls: 'v-run', short: e && e.L ? `בדרך · ${km(Math.min(d.loc.distance_from_journey_start || 0, e.L))} מתוך ${km(e.L)} ק״מ` : 'בדרך', long: '' };
   }
   if (!plate) {
     return { cls: '', unk: true, short: d.t < now ? 'לא נראה רכב בנסיעה הזאת' : '', long: d.t < now ? 'בנתונים לא נראה רכב שיצא לנסיעה הזאת (הנתונים מגיעים באיחור של כמה דקות).' : 'החברה עוד לא שידרה איזה רכב ייסע בנסיעה הזאת.' };
@@ -738,7 +794,7 @@ function depState(d, pending) {
   // עוד לא ידוע מה הרכב עושה עכשיו (הבקשה ל-Open Bus בדרך)
   if (!d.st && pending && !d.stDone) return { cls: '', short: 'בודק מה האוטובוס עושה עכשיו…', long: 'בודק מה האוטובוס עושה עכשיו…', verdict: { cls: '', txt: 'מחשב הערכה…' } };
   const st = d.st, p = plan(st, r);
-  if (st && st.cur && st.cur.id === r.id) return { cls: 'v-ok', short: 'ממתין בתחנת המוצא', long: 'האוטובוס כבר משדר את הנסיעה הזאת ועומד בתחנת המוצא.', verdict: { cls: 'v-ok', txt: 'מוכן ליציאה' } };
+  if (st && st.cur && sameRide(st.cur, r)) return { cls: 'v-ok', short: 'ממתין בתחנת המוצא', long: 'האוטובוס כבר משדר את הנסיעה הזאת ועומד בתחנת המוצא.', verdict: { cls: 'v-ok', txt: 'מוכן ליציאה' } };
   // לפי הנתונים: הרכב ששובץ כבר יצא לנסיעה שמתחילה אחרי הנסיעה הזאת
   if (st && st.cur && T(st.cur.scheduled_start_time) > d.t)
     return { cls: 'p-unk', short: `כבר יצא לקו ${lineName(st.cur.siri_route__line_ref)} של ${hm(T(st.cur.scheduled_start_time))}`, long: curText(p, pending) + '<br>הרכב ששובץ לנסיעה הזאת כבר יצא לנסיעה מאוחרת יותר.', verdict: { cls: 'p-unk', txt: 'בנסיעה אחרת' } };
@@ -759,7 +815,7 @@ function depState(d, pending) {
 function curText(p, pending) {
   if (p.state === 'busy') {
     const r = p.ride, e = p.est;
-    const pos = e && e.frac != null && e.L ? ` · ${km(e.d || 0)} מתוך ${km(e.L)} ק״מ` : '';
+    const pos = e && e.frac != null && e.L ? ` · ${km(Math.min(e.d || 0, e.L))} מתוך ${km(e.L)} ק״מ` : '';
     return `עכשיו בנסיעה בקו <b>${esc(lineName(r.siri_route__line_ref))}</b> ${esc(toLabel(ROUTES[r.siri_route__line_ref]))} (יצא ב-${hm(T(r.scheduled_start_time))})${pos}` +
       (e ? ` · צפוי לסיים בסביבות <b>${hm(e.end)}</b>` : pending ? ' · מחשב מתי יסיים…' : ' · אין מספיק נתונים כדי להעריך מתי יסיים');
   }
@@ -770,11 +826,11 @@ function curText(p, pending) {
 function fleetGrid(plate, opRef) {
   const v = vinfo(plate, opRef);
   if (!FLEET.ready) return FLEET.failed ? '<div class="why">פרטי הרכב לא נטענו.</div>' : `<div class="loading sm">${DOTS}<span class="lt">טוען את נתוני צי הרכבים…</span></div>`;
-  if (!v.known) return '<div class="why">הרכב לא נמצא בצי הרכבים של הקו הבוחן.</div>';
-  const g = [['חברה', v.opName], ['שייכות', v.kab === true ? 'רכב קבלן' : v.kab === false ? 'רכב של החברה' : ''], ['גודל', [v.size, v.kind].filter(Boolean).join(' · ')],
-    ['מושבים', v.seats], ['דגם', v.model], ['שנת ייצור', v.year], ['הנעה', v.prop]]
-    .filter(x => x[1]).map(([k, x]) => `<div class="k">${k}</div><div class="v">${esc(x)}</div>`).join('');
-  return `<div class="grid">${g}</div>${v.other ? `<div class="why">בצי הרכבים רשום אצל ${esc(v.other)}.</div>` : ''}${v.kab ? '<div class="why">רכב קבלן = לא רשום בצי של החברות במאגר "ציי רכב אוטובוסים" של משרד התחבורה.</div>' : ''}`;
+  if (!v.known) return `<div class="odd">הרכב ${esc(norm(plate))} לא קיים במאגר צי הרכבים של משרד התחבורה. ייתכן שהמספר שגוי, או שזה רכב חדש שעוד לא נרשם.</div>`;
+  const chips = [v.opName, v.kab === true ? 'רכב קבלן' : v.kab === false ? 'רכב של החברה' : '', [v.size, v.kind].filter(Boolean).join(' · '), v.seats ? v.seats + ' מושבים' : '', v.prop]
+    .filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+  return `<div class="veh"><div class="vh"><span class="plate sm">${esc(norm(plate))}</span><b>${esc(v.model || 'רכב')}</b>${v.year ? `<em>${esc(v.year)}</em>` : ''}</div><div class="vc">${chips}</div>
+    ${v.other ? `<div class="why">בצי הרכבים רשום אצל ${esc(v.other)}.</div>` : ''}${v.kab ? '<div class="why">רכב קבלן = לא רשום בצי של החברות במאגר "ציי רכב אוטובוסים" של משרד התחבורה.</div>' : ''}</div>`;
 }
 // התווית הצבעונית הקטנה בשורה הסגורה
 function pillOf(s, pending) {
@@ -791,18 +847,112 @@ function pillOf(s, pending) {
 const ICON_STOP = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 22V11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="6" y="2" width="12" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 6.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8 22h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const CHEV = '<svg class="arr" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 // כרטיס קומפקטי: שורה אחת סגורה, והפרטים בפנים
-function card(id, { time, sub, line, plate, kab, off, short, pill, body }) {
+function card(id, { time, was, sub, line, dst, plate, kab, off, dbl, short, pill, body, bad, nof }) {
   const open = OPEN.has(id) ? ' open' : '';
   return `<details class="card c" data-id="${esc(id)}"${open}><summary>
-    <span class="t"><b>${time}</b>${sub ? `<small>${sub}</small>` : ''}</span>
-    <span class="mid"><span class="r1">${line ? `<span class="lchip">${esc(line)}</span>` : ''}${plate ? `<span class="plate${kab ? ' kab' : ''}"${kab ? ' title="רכב קבלן"' : ''}>${esc(plate)}</span>${kab ? '<span class="ktag">קבלן</span>' : ''}` : '<span class="plate none">אין מידע</span>'}${pill ? `<span class="pill ${pill.cls}">${pill.txt}</span>` : ''}${off ? OFF_TAG : ''}</span>
-      ${short ? `<span class="short">${short}</span>` : ''}</span>${CHEV}</summary><div class="inner">${body}</div></details>`;
+    <span class="t">${was ? `<s class="was">${was}</s>` : ''}<b>${time}</b>${sub ? `<small>${sub}</small>` : ''}</span>
+    <span class="mid"><span class="r1">${line ? `<span class="lchip">${esc(line)}</span>` : ''}${!plate && bad ? `<span class="plate bad" title="מספר רכב שלא קיים במאגר">${esc(bad)}</span><span class="ktag bad">לא במאגר</span>` : ''}${plate && nof ? '<span class="ktag bad" title="המספר לא נמצא בצי הרכבים של משרד התחבורה">לא במאגר</span>' : ''}${plate ? `<span class="plate${kab ? ' kab' : ''}"${kab ? ' title="רכב קבלן"' : ''}>${esc(plate)}</span>${kab ? '<span class="ktag">קבלן</span>' : ''}` : '<span class="plate none">אין מידע</span>'}${pill ? `<span class="pill ${pill.cls}">${pill.txt}</span>` : ''}${off ? OFF_TAG : ''}${dbl ? DBL_TAG : ''}</span>
+      ${dst ? `<span class="dst">${dst}</span>` : ''}${short ? `<span class="short">${short}</span>` : ''}</span>${CHEV}</summary><div class="inner">${body}</div></details>`;
 }
-function depBody(d, s, opRef) {
+// הנסיעות האחרות שהרכב משובץ אליהן באותה רשימה (sib): לפני הנסיעה הזאת, וחפיפה (אותו רכב בשתי נסיעות באותו זמן)
+const notInFleet = p => !!p && FLEET.ready && !vinfo(p).known;
+const platesOf = d => d.ride ? (d.ride.vehicles && d.ride.vehicles.length ? d.ride.vehicles : [d.ride.vehicle_ref]).filter(Boolean).map(norm) : [];
+function relNotes(d, sib) {
+  if (!sib || d.active) return '';
+  const now = Date.now(), mine = new Set(platesOf(d).filter(p => !notInFleet(p)));
+  let h = '';
+  // אותו קו באותה שעה פעמיים בלוח הזמנים (שתי חלופות של המסלול)
+  const twin = sib.filter(x => x !== d && !x.active && x.t === d.t && lineName(x.ref) === lineName(d.ref) && x.ref !== d.ref && (ROUTES[x.ref] || {}).route_direction === (ROUTES[d.ref] || {}).route_direction);
+  if (twin.length) h += `<div class="odd">בלוח הזמנים מופיעות ${twin.length + 1} נסיעות של קו ${esc(lineName(d.ref))} באותה שעה (${hm(d.t)}). כנראה זו אותה נסיעה שמוגדרת פעמיים.</div>`;
+  if (!mine.size) return h;
+  const same = sib.filter(x => x !== d && platesOf(x).some(p => mine.has(p)));
+  const dur = fullDur(d.ref) || 40 * MIN;
+  const clash = same.filter(x => !x.active && x.t !== d.t && Math.abs(x.t - d.t) < (x.t < d.t ? (fullDur(x.ref) || 40 * MIN) : dur));
+  const sameT = same.filter(x => !x.active && x.t === d.t);
+  if (sameT.length) h += `<div class="odd">הרכב משובץ גם ל${sameT.map(x => 'קו ' + esc(lineName(x.ref)) + ' ' + esc(toLabel(ROUTES[x.ref]))).join(', ')} באותה שעה. הוא לא יכול לנסוע בשתיהן.</div>`;
+  if (clash.length) h += `<div class="odd">הרכב משובץ גם לנסיעה שחופפת לזאת: ${clash.map(x => 'קו ' + esc(lineName(x.ref)) + ' ב-' + hm(x.t)).join(', ')}. הוא לא יספיק את שתיהן.</div>`;
+  const before = same.filter(x => !x.active && x.t < d.t && x.t >= now - 20 * MIN && !clash.includes(x)).sort((a, b) => a.t - b.t);
+  if (before.length) h += `<div class="aft">לפני כן משובץ גם ל: ${before.map(x => '<b>' + hm(x.t) + '</b> קו ' + esc(lineName(x.ref)) + ' ' + esc(toLabel(ROUTES[x.ref]))).join(' · ')}</div>`;
+  return h;
+}
+// הנסיעה הקודמת של הרכב (לפי Open Bus): האחרונה שיצאה לפני עכשיו, חוץ מהנוכחית ומהנסיעה הזאת
+function prevRide(d) {
+  const st = d.st, now = Date.now();
+  if (!st || !st.rides) return null;
+  return st.rides.filter(r => T(r.scheduled_start_time) < now && !sameRide(r, d.ride) && !(st.cur && sameRide(r, st.cur))).pop() || null;
+}
+// שעת יציאה חדשה כשהרכב המשובץ לא יספיק לצאת בזמן (לפי ההערכה); אחרת null
+function lateDep(d) {
+  if (d.active || !d.st || !d.ride) return null;
+  const p = plan(d.st, d.ride);
+  return p.ready != null && p.ready - d.t >= 2 * MIN ? Math.ceil(p.ready / MIN) * MIN : null;
+}
+const rideTxt = r => `קו <b>${esc(lineName(r.siri_route__line_ref))}</b> ${esc(toLabel(ROUTES[r.siri_route__line_ref]))}`;
+// ציר הזמן של הרכב עד הנסיעה הזאת: נסיעה קודמת ← עכשיו ← נסיעות לפני ← נסיעה ריקה ← הנסיעה הזאת
+function timeline(d) {
+  const st = d.st;
+  if (!st || d.active) return '';
+  const p = plan(st, d.ride), rows = [], prev = prevRide(d);
+  if (prev) rows.push(['past', hm(T(prev.scheduled_start_time)), rideTxt(prev), 'נסיעה קודמת']);
+  if (p.state === 'busy') rows.push(['now', 'עכשיו', rideTxt(p.ride), p.est ? `צפוי לסיים בסביבות ${hm(p.est.end)}` : 'עוד לא ידוע מתי יסיים']);
+  else if (p.state === 'done') rows.push(['now', 'עכשיו', 'סיים נסיעה · פנוי', `בקו ${esc(lineName(p.ride.siri_route__line_ref))}, ב-${hm(p.free)}`]);
+  else rows.push(['now', 'עכשיו', 'לא בנסיעה', st.loc ? '' : st.last ? `לא משדר מיקום · נראה לאחרונה ב-${hm(T(st.last[1].recorded_at_time))}` : 'הרכב לא משדר מיקום עכשיו']);
+  for (const c of p.chain) rows.push(['next', hm(T(c.scheduled_start_time)), rideTxt(c), 'נסיעה נוספת לפני']);
+  if (p.dh) rows.push(['dh', '', 'נסיעה ריקה', `כ-${Math.max(1, Math.round(p.dh.km))} ק״מ, כ-${Math.max(1, Math.round(p.dh.ms / MIN))} דק׳ ${esc(pre('ל', p.dh.to))}`]);
+  const o = (terms(d.ride) || {}).o;
+  rows.push(['this', hm(d.t), '<b>הנסיעה הזאת</b>', o && (o.stop || o.city) ? 'יוצאת ' + esc(pre('מ', o.stop || o.city)) : '']);
+  return `<ol class="tl">${rows.map(([k, t, a, b]) => `<li class="${k}"><span class="tt">${t}</span><span class="tx">${a}${b ? `<small>${b}</small>` : ''}</span></li>`).join('')}</ol>` + oddNote(p, d.ride, st);
+}
+// מפה קטנה בכרטיס: איפה הרכב עכשיו (או איפה נראה לאחרונה), ותחנת המוצא של הנסיעה
+function vmapHTML(d) {
+  const st = d.st;
+  let loc, o, fresh;
+  if (d.active) {
+    // אוטובוס שבדרך: המיקום שלו, והתחנה שמחכים בה (בחיפוש לפי תחנה)
+    loc = d.loc; fresh = true;
+    o = d.stopPt || null;
+  } else {
+    if (!st) return '';
+    loc = st.loc || (st.last && st.last[1]);
+    const t = terms(d.ride); o = t && t.o;
+    // "הרכב" רק כשהוא באמצע נסיעה ומשדר; אחרת — איפה נראה לאחרונה ומתי
+    fresh = !!(st.loc && st.cur && !finished(st.cur, st.loc));
+  }
+  if (!loc || loc.lat == null) return '';
+  return `<div class="vmap" data-lat="${loc.lat}" data-lon="${loc.lon}" data-fresh="${fresh ? 1 : 0}" data-at="${esc(hm(T(loc.recorded_at_time)))}"${o ? ` data-olat="${o.lat}" data-olon="${o.lon}" data-on="${esc(o.stop || o.city || '')}"` : ''}></div>
+    <div class="why">${fresh ? 'מיקום הרכב' : 'המיקום האחרון שנראה'} מ-${hm(T(loc.recorded_at_time))}${o ? (d.active ? ' · בירוק: התחנה' : ' · בירוק: תחנת המוצא של הנסיעה') : ''}</div>`;
+}
+const CMAPS = [];
+function dropCardMaps() { while (CMAPS.length) { try { CMAPS.pop().remove(); } catch (e) { /* כבר לא בדף */ } } }
+function drawCardMaps() {
+  if (!window.L) return;
+  document.querySelectorAll('#out details[open] .vmap:not(.on)').forEach(el => {
+    if (!el.offsetParent) return;
+    el.classList.add('on');
+    const m = L.map(el, { zoomControl: false, attributionControl: true });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+    const b = [+el.dataset.lat, +el.dataset.lon], pts = [b];
+    L.circleMarker(b, { radius: 8, color: '#fff', weight: 2, fillColor: el.dataset.fresh === '1' ? '#10172A' : '#8B93A7', fillOpacity: 1 }).addTo(m)
+      .bindTooltip(el.dataset.fresh === '1' ? 'הרכב' : 'נראה לאחרונה ' + el.dataset.at, { direction: 'top', offset: [0, -8], permanent: true });
+    if (el.dataset.olat) {
+      const o = [+el.dataset.olat, +el.dataset.olon];
+      pts.push(o);
+      L.circleMarker(o, { radius: 7, color: '#fff', weight: 2, fillColor: '#16A34A', fillOpacity: 1 }).addTo(m).bindTooltip(el.dataset.on || 'תחנת המוצא', { direction: 'top', offset: [0, -8] });
+    }
+    if (pts.length > 1 && (pts[0][0] !== pts[1][0] || pts[0][1] !== pts[1][1])) m.fitBounds(pts, { padding: [28, 28], maxZoom: 15 }); else m.setView(b, 14);
+    CMAPS.push(m);
+  });
+}
+function depBody(d, s, opRef, sib) {
   const plate = d.ride && d.ride.vehicle_ref;
   let h = '';
+  if (!plate && d.ride && d.ride.bad) h += `<div class="odd">החברה דיווחה לנסיעה הזאת את מספר הרכב ${esc(d.ride.bad)}, אבל רכב כזה לא קיים במאגר הרכבים. כנראה זה מספר זמני, ולכן עוד לא ידוע איזה רכב ייסע.</div>`;
+  if (dblOf(d)) h += `<div class="odd">החברה שיבצה לנסיעה הזאת ${d.ride.vehicles.length} רכבים: ${d.ride.vehicles.map(v => esc(norm(v))).join(', ')}. כנראה רק אחד מהם ייסע — ההערכה כאן היא לרכב הראשון.</div>`;
   if (s.verdict) h += `<div class="vline ${s.verdict.cls ? 't-' + s.verdict.cls : ''}"><b>${s.verdict.txt}</b>${/^v-/.test(s.verdict.cls || '') ? '<span class="why">· הערכה בלבד</span>' : ''}</div>`;
-  if (s.long) h += `<div class="now">${s.long}</div>`;
+  const tl = plate && !d.active && s.verdict && s.verdict.cls !== 'p-unk' && s.short !== 'ממתין בתחנת המוצא' ? timeline(d) : '';
+  if (tl) h += tl; else if (s.long) h += `<div class="now">${s.long}</div>`;
+  h += relNotes(d, sib);
+  if (plate) h += vmapHTML(d);
   if (plate) h += fleetGrid(plate, opRef) + `<button class="more" data-v="${esc(norm(plate))}">כל הנסיעות של הרכב ←</button>`;
   return h;
 }
@@ -839,7 +989,7 @@ async function loadLine(tok) {
   if (!/^[0-9א-ת]{1,5}$/.test(num)) { msg('מספר קו לא תקין.', true); return; }
   stage(tok, `מחפש את קו ${num}…`);
   // היעדים (הקו בזמן) והנוסעים נטענים ברקע; מחכים להם רק כשצריך אותם להצגה
-  const lhP = loadLH(), rideP = loadRide();
+  const lhP = loadLH();
   const waitLH = async () => {
     const lhWait = setTimeout(() => stage(tok, 'טוען את רשימת הקווים והיעדים (פעם אחת)…'), 1500);
     await lhP;
@@ -847,7 +997,6 @@ async function loadLine(tok) {
   };
   const groups = await lineGroups(num);
   if (tok !== TOKEN) return;
-  if (!groups.length && groups.others.length) { msg(`קו ${esc(num)} שפועל היום הוא של חברה אחרת.<div class="why">${ONLY}</div>`); return; }
   if (!groups.length) { msg(`לא נמצא קו ${esc(num)} שפועל היום.${/^\d+$/.test(num) ? ` <a href="#s=${esc(num)}">לחפש תחנה שהקוד שלה ${esc(num)}?</a>` : ''}`, true); return; }
   // קו ועיר ("4 קרית גת") — רק הקווים שעוברים בעיר הזאת
   let gs = groups;
@@ -855,11 +1004,6 @@ async function loadLine(tok) {
     await waitLH();
     if (tok !== TOKEN) return;
     gs = groups.filter(g => hayHas(groupHay(g), VIEW.city));
-    // הקו בעיר הזאת קיים, אבל של חברה אחרת
-    if (!gs.length && groups.others.some(g => hayHas(groupHay(g), VIEW.city))) {
-      msg(`קו ${esc(num)} ב${esc(VIEW.city)} הוא של חברה אחרת.<div class="why">${ONLY}</div>`);
-      return;
-    }
     if (!gs.length) {
       const cs = [...new Set(groups.flatMap(g => { const e = ends(g.dmain[g.dirs[0]]); return e.city ? [e.city] : [e.fr, e.to].map(x => String(x || '').split(',')[0].trim()); }).filter(Boolean))];
       msg(`לא נמצא היום קו ${esc(num)} ב${esc(VIEW.city)}.${cs.length ? `<div class="why">קו ${esc(num)} נוסע ב: ${esc(cs.slice(0, 12).join(', '))}${cs.length > 12 ? ' ועוד' : ''}</div>` : ''}<div class="why"><a href="#l=${encodeURIComponent(num)}">לכל הקווים ${esc(num)}</a> · <a href="#" id="asStop">לחפש תחנה בשם הזה</a></div>`, true);
@@ -878,18 +1022,19 @@ async function loadLine(tok) {
   const now = Date.now();
   // כל הבקשות יוצאות יחד: הנסיעות ב-SIRI, לוח הזמנים ומשך הנסיעה הרגיל (לא מחכים לו להצגה הראשונה)
   const profP = ensureProfiles(refs);
+  const gzP = plannedTrips(refs).catch(() => []);
   // לוח הזמנים (GTFS) — נשמר עשר דקות. עם תאריך הקו (gtfs_route__date) השרת עונה בעשירית שנייה במקום כמה שניות
   const pk = G.key;
   if (!PLANNED[pk] || now - PLANNED[pk].at > 10 * MIN) {
-    PLANNED[pk] = { at: now, p: api('/gtfs_rides/list', { gtfs_route__line_refs: refs.join(','), gtfs_route__date_from: ilDate(-1), gtfs_route__date_to: ilDay(now + 75 * MIN), start_time_from: iso(now - 25 * MIN), start_time_to: iso(now + 75 * MIN), limit: 500 }).catch(() => { PLANNED[pk].at = 0; return []; }) };
+    PLANNED[pk] = { at: now, p: api('/gtfs_rides/list', { gtfs_route__line_refs: refs.join(','), gtfs_route__date_from: ilDate(-1), gtfs_route__date_to: ilDay(now + 125 * MIN), start_time_from: iso(now - 25 * MIN), start_time_to: iso(now + 125 * MIN), limit: 800 }).catch(() => { PLANNED[pk].at = 0; return []; }) };
   }
   const plannedP = PLANNED[pk].p;
-  const siri = await api('/siri_rides/list', { siri_route__line_refs: refs.join(','), scheduled_start_time_from: iso(now - 4 * HOUR), scheduled_start_time_to: iso(now + 65 * MIN), limit: 3000 });
+  const siri = await api('/siri_rides/list', { siri_route__line_refs: refs.join(','), scheduled_start_time_from: iso(now - 4 * HOUR), scheduled_start_time_to: iso(now + 125 * MIN), limit: 3000 });
   if (tok !== TOKEN) return;
   const started = siri.filter(r => T(r.scheduled_start_time) <= now + 10 * MIN);
-  const [locs, planned0] = await Promise.all([latestLocs(started.map(r => r.id)), plannedP, waitLH(), rideP]);
+  const [locs, planned0, gz] = await Promise.all([latestLocs(started.map(r => r.id)), plannedP, gzP, waitLH()]);
   if (tok !== TOKEN) return;
-  const planned = planned0.filter(p => T(p.start_time) >= now - 20 * MIN && T(p.start_time) <= now + 60 * MIN);
+  const planned = planned0.filter(p => T(p.start_time) >= now - 20 * MIN && T(p.start_time) <= now + 120 * MIN);
 
   // היציאות: לוח הזמנים (GTFS), מותאם לנסיעות שב-SIRI לפי קו ושעה
   const sKey = r => r.siri_route__line_ref + '|' + T(r.scheduled_start_time);
@@ -908,6 +1053,17 @@ async function loadLine(tok) {
     // נסיעה ששודרה בלי נסיעה בלוח הזמנים באותה שעה — שורה משלה, עם תגית "לא בלוח הזמנים הרשמי"
     if (zeroJ(r) && planned0.length && !planned0.some(p => p.gtfs_route__line_ref === r.siri_route__line_ref && Math.abs(T(p.start_time) - t) <= MIN)) r.unm = true;
     if (t >= now - 20 * MIN && !seen.has(sKey(r))) { seen.add(sKey(r)); deps.push({ ref: r.siri_route__line_ref, t, ride: r }); }
+  }
+  // השיבוץ מראש מהשרת: לנסיעה בלי רכב — הרכב המשובץ; נסיעה שאין בלוח הזמנים של Open Bus — שורה חדשה.
+  // נסיעה שכבר משודרת ב-SIRI נשארת כמו שהיא (זה הרכב שבאמת יצא)
+  const dBy = {};
+  for (const d of deps) dBy[d.ref + '|' + d.t] = d;
+  for (const x of gz) {
+    const t = T(x.departure), k = x.route_id + '|' + t;
+    if (!isFinite(t) || t < now - 20 * MIN) continue;
+    const d = dBy[k];
+    if (d) { if (!d.ride && x.vehicles && x.vehicles.length) d.ride = gzRide(x); }
+    else { const nd = { ref: x.route_id, t, ride: x.vehicles && x.vehicles.length ? gzRide(x) : null }; deps.push(nd); dBy[k] = nd; }
   }
   deps.sort((a, b) => a.t - b.t);
   // מה בדרך ומה עוד לא יצא — מחושב מחדש בכל הצגה, כי "הסתיים" תלוי במשך הנסיעה (שמגיע אחר כך)
@@ -967,8 +1123,8 @@ function renderLine({ G, picker, act, upcoming, num }, pending) {
     if (plate && s.verdict && s.verdict.cls === 'v-bad') bad = true;
     const dirT = '';
     return card('d' + d.ref + '-' + d.t, {
-      time: hm(d.t), sub: d.t < now ? 'היה אמור לצאת' : 'בעוד ' + Math.max(0, Math.round((d.t - now) / MIN)) + ' דק׳',
-      plate: plate ? norm(plate) : '', kab: plate && isKab(plate, G.op), off: d.ride && d.ride.unm, short: esc(s.short), pill: pillOf(s, pending), body: dirT + depBody(d, s, G.op),
+      ...(nt => ({ time: hm(nt || d.t), was: nt ? hm(d.t) : '', sub: nt ? 'יציאה באיחור' : d.t < now ? 'היה אמור לצאת' : 'בעוד ' + Math.max(0, Math.round((d.t - now) / MIN)) + ' דק׳' }))(lateDep(d)),
+      plate: plate ? norm(plate) : '', bad: d.ride && d.ride.bad, nof: notInFleet(plate), kab: plate && isKab(plate, G.op), off: d.ride && d.ride.unm, dbl: dblOf(d), short: esc(s.short), pill: pillOf(s, pending), body: dirT + depBody(d, s, G.op, upcoming),
     });
   }).join('');
   const a = act.filter(d => fd(d.ref)).sort((x, y) => x.t - y.t);
@@ -976,17 +1132,17 @@ function renderLine({ G, picker, act, upcoming, num }, pending) {
     const e = d.est, l = d.loc;
     const body = `<div class="now">${esc(toLabel(ROUTES[d.ref]))} · יצא ב-${hm(d.t)}${e ? ` · צפוי לסיים בסביבות <b>${hm(e.end)}</b>` : ''}</div>
       ${e && e.frac != null ? `<div class="prog"><i style="width:${Math.round(e.frac * 100)}%"></i></div>` : ''}
-      <div class="why">מיקום מ-${hm(T(l.recorded_at_time))}${l.velocity != null ? ` · ${l.velocity} קמ״ש` : ''}</div>
+      ${vmapHTML(d) || `<div class="why">מיקום מ-${hm(T(l.recorded_at_time))}</div>`}${l.velocity != null ? `<div class="why">${l.velocity} קמ״ש</div>` : ''}
       ${fleetGrid(d.ride.vehicle_ref, G.op)}<button class="more" data-v="${esc(norm(d.ride.vehicle_ref))}">כל הנסיעות של הרכב ←</button>`;
     return card('a' + d.ride.id, { time: hm(d.t), sub: 'יצא', plate: norm(d.ride.vehicle_ref), kab: isKab(d.ride.vehicle_ref, G.op), short: esc(depState(d).short.replace(/^בדרך · /, '')), pill: { cls: 'v-run', txt: 'בדרך' }, body });
   }).join('');
   const known = up.filter(d => d.ride && d.ride.vehicle_ref).length;
-  $('#out').innerHTML = `<div class="rhead"><span class="lchip lg">${esc(num)}</span><span class="rt" title="${esc(e.title || '')}"><span class="pop">${esc(G.agency)}${e.city ? ` · <b>${esc(e.city)}</b>` : ''}</span><span class="ends">${endsHTML(e)}</span>${rideHTML(G.mkt)}</span></div>
+  $('#out').innerHTML = `<div class="rhead"><span class="lchip lg">${esc(num)}</span><span class="rt" title="${esc(e.title || '')}"><span class="pop">${esc(G.agency)}${e.city ? ` · <b>${esc(e.city)}</b>` : ''}</span><span class="ends">${endsHTML(e)}</span></span></div>
     ${acts0 ? `<div class="acts">${acts0}</div>` : ''}
-    <h2 class="sec">היציאות בשעה הקרובה ${up.length ? `<span class="frac" title="לכמה יציאות כבר ידוע איזה רכב ייסע"><i style="width:${Math.round(known / up.length * 100)}%"></i><em>רכב ידוע ל-${known} מתוך ${up.length}</em></span>` : ''}</h2>${bad ? SWAP_NOTE : ''}${pending ? `<div class="loading sm" role="status">${DOTS}<span class="lt">מחשב אם האוטובוסים יספיקו…</span></div>` : ''}
-    ${ups || '<div class="msg">אין יציאות בשעה הקרובה.</div>'}
-    <details class="fold" data-id="fold-act"${OPEN.has('fold-act') ? ' open' : ''}><summary><span>בדרך עכשיו <span class="cnt">${a.length}</span></span>${CHEV}</summary><div class="fin">
-      ${a.length ? '<div id="map"></div>' + acts : '<div class="msg">אין כרגע אוטובוס של הקו בדרך (לפי הנתונים).</div>'}</div></details>`;
+    <h2 class="sec">הנסיעות של הקו ${up.length ? `<span class="frac" title="לכמה יציאות כבר ידוע איזה רכב ייסע"><i style="width:${Math.round(known / up.length * 100)}%"></i><em>רכב ידוע ל-${known} מתוך ${up.length}</em></span>` : ''}</h2>${bad ? SWAP_NOTE : ''}${pending ? `<div class="loading sm" role="status">${DOTS}<span class="lt">מחשב אם האוטובוסים יספיקו…</span></div>` : ''}
+    ${a.length ? `<div class="grp">בדרך עכשיו · ${a.length}</div>${acts}` : ''}
+    <div class="grp">יוצאים בשעתיים הקרובות</div>
+    ${ups || '<div class="msg">אין יציאות בשעתיים הקרובות.</div>'}`;
   MAPDATA = { points: a.map(d => ({ loc: d.loc, plate: norm(d.ride.vehicle_ref), label: norm(d.ride.vehicle_ref), kab: vkab(d.ride.vehicle_ref, G.op) })) };
   bindOut();
 }
@@ -995,9 +1151,8 @@ function renderLine({ G, picker, act, upcoming, num }, pending) {
 let STOPS = null, stopsP = null;
 let STOPSET = null; // התחנות שבמסלולי הקווים של החברות (מהאינדקס); בלעדיו — כל התחנות
 function loadStops() {
-  if (!stopsP) stopsP = Promise.all([getJSON('../../fares/data/stops.json'), loadIndex()]).then(([j, ix]) => {
+  if (!stopsP) stopsP = Promise.all([getJSON('../fares/data/stops.json'), loadIndex()]).then(([j, ix]) => {
     STOPS = (j && j.stops) || {};
-    if (ix && ix.stops) STOPSET = new Set(ix.stops);
   });
   return stopsP;
 }
@@ -1035,20 +1190,31 @@ async function loadStop(tok) {
   }
   const S = STOPID[code];
   $('#q').value = S.name;
-  // תחנה שלא במסלולים של החברות (לפי האינדקס) — בלי לחפש בה נסיעות
-  const ix = await loadIndex();
-  if (tok !== TOKEN) return;
-  if (ix && ix.stops && !ix.stops.includes(String(code))) { msg(`בתחנה ${esc(S.name)} (${esc(S.city)}) לא עוברים קווים של דן בדרום או דן באר שבע.<div class="why">${ONLY}</div>`); return; }
-  const rs = await api('/gtfs_ride_stops/list', { gtfs_stop_ids: S.id, arrival_time_from: iso(now - 15 * MIN), arrival_time_to: iso(now + 60 * MIN), limit: 400 });
+  const [rs, gzj] = await Promise.all([
+    api('/gtfs_ride_stops/list', { gtfs_stop_ids: S.id, arrival_time_from: iso(now - 15 * MIN), arrival_time_to: iso(now + 60 * MIN), limit: 400 }).catch(e => { if (e instanceof ApiErr) throw e; return []; }),
+    arrivals(code)]);
   if (tok !== TOKEN) return;
   const deps = [];
-  if (rs.length && !rs.some(x => ours(x.gtfs_route__operator_ref))) { msg(`בשעה הקרובה לא עוברים בתחנה ${esc(S.name)} קווים של דן בדרום או דן באר שבע.<div class="why">${ONLY}</div>`); return; }
   for (const x of rs) {
     if (x.gtfs_route__route_type && x.gtfs_route__route_type !== '3') continue; // רק אוטובוסים
     if (!ours(x.gtfs_route__operator_ref)) continue;
     if (!ROUTES[x.gtfs_route__line_ref]) ROUTES[x.gtfs_route__line_ref] = { line_ref: x.gtfs_route__line_ref, route_short_name: x.gtfs_route__route_short_name, route_long_name: x.gtfs_route__route_long_name, route_mkt: x.gtfs_route__route_mkt, route_alternative: x.gtfs_route__route_alternative, route_direction: x.gtfs_route__route_direction, agency_name: x.gtfs_route__agency_name, operator_ref: x.gtfs_route__operator_ref, date: x.gtfs_route__date };
-    deps.push({ ref: x.gtfs_route__line_ref, t: T(x.gtfs_ride__start_time), at: T(x.arrival_time), sd: x.shape_dist_traveled, op: x.gtfs_route__operator_ref });
+    deps.push({ ref: x.gtfs_route__line_ref, t: T(x.gtfs_ride__start_time), at: T(x.arrival_time), sd: x.shape_dist_traveled, op: x.gtfs_route__operator_ref, jr: String(x.gtfs_ride__journey_ref || '').split('_')[0] });
   }
+  // השיבוץ מראש מהשרת: משלים רכב ושעת יציאה (כשאין ב-Open Bus), ומוסיף נסיעות שחסרות שם
+  const gzt = (gzj && gzj.trips) || [];
+  for (const x of gzt) {
+    const t = T(x.departure), at = T(x.arrival);
+    if (!isFinite(at) || at > now + 60 * MIN) continue;
+    // קודם לפי מזהה הנסיעה (trip_id בלוח הזמנים = journey ב-SIRI), ואחר כך לפי קו ושעה
+    const d = deps.find(d => d.jr && d.jr === String(x.journey)) || deps.find(d => String(d.ref) === String(x.route_id) && (isFinite(d.t) ? Math.abs(d.t - t) <= MIN : Math.abs(d.at - at) <= 2 * MIN));
+    if (d) { if (!isFinite(d.t)) d.t = t; d.gz = x; }
+    // נסיעה שאין ב-Open Bus: השעה בתחנה היא הצפי של משרד התחבורה, לא הלו"ז
+    else deps.push({ ref: x.route_id, t, at, atExp: true, sd: null, op: x.agency_id, gz: x });
+  }
+  await routesFor(deps.filter(d => !ROUTES[d.ref]).map(d => d.ref));
+  if (tok !== TOKEN) return;
+  for (let i = deps.length - 1; i >= 0; i--) if (!isFinite(deps[i].t) || !isFinite(deps[i].at) || !ROUTES[deps[i].ref]) deps.splice(i, 1);
   const refs = [...new Set(deps.map(d => d.ref))];
   let siri = [];
   if (deps.length) {
@@ -1059,10 +1225,10 @@ async function loadStop(tok) {
   if (tok !== TOKEN) return;
   const sBy = {};
   for (const r of siri) { const k = r.siri_route__line_ref + '|' + T(r.scheduled_start_time); if (!sBy[k] || sBy[k].id < r.id) sBy[k] = r; }
-  for (const d of deps) d.ride = sBy[d.ref + '|' + d.t] || null;
+  for (const d of deps) d.ride = sBy[d.ref + '|' + d.t] || (d.gz && d.gz.vehicles && d.gz.vehicles.length ? gzRide(d.gz) : null);
   // נסיעות ששודרו בלי נסיעה בלוח הזמנים — שורה משלהן. השעה בתחנה: שעת היציאה ששודרה + הזמן מהמוצא עד התחנה
   // בנסיעה של אותו מסלול בלוח הזמנים (מאותה שאילתה)
-  const used = new Set(deps.filter(d => d.ride).map(d => d.ride.id)), proto = {};
+  const used = new Set(deps.filter(d => d.ride && !d.ride.gz).map(d => d.ride.id)), proto = {};
   for (const d of deps) if (!proto[d.ref]) proto[d.ref] = d;
   for (const r of Object.values(sBy)) {
     const q = proto[r.siri_route__line_ref], t = T(r.scheduled_start_time);
@@ -1070,13 +1236,15 @@ async function loadStop(tok) {
     r.unm = true;
     deps.push({ ref: q.ref, t, at: t + (q.at - q.t), sd: q.sd, op: q.op, ride: r });
   }
-  const started = deps.filter(d => d.ride && d.t <= now + 10 * MIN).map(d => d.ride);
+  const started = deps.filter(d => d.ride && !d.ride.gz && d.t <= now + 10 * MIN).map(d => d.ride);
   // משך הנסיעה הרגיל (לזמן ההגעה של אוטובוס שבדרך) — ברקע; קודם מציגים לפי הלו"ז
   const profP = ensureProfiles(refs.filter(l => deps.some(d => d.ref === l && d.ride && d.t <= now)));
   const [locs] = await Promise.all([latestLocs(started.map(r => r.id)), loadLH()]);
   if (tok !== TOKEN) return;
   const fc = freshCut();
   const list = [];
+  const stopPt = S.lat != null ? { lat: S.lat, lon: S.lon, stop: S.name } : null;
+  for (const d of deps) d.stopPt = stopPt;
   for (const d of deps) {
     const l = d.ride && locs[d.ride.id];
     if (l && T(l.recorded_at_time) >= fc && (l.distance_from_journey_start || 0) > 150) {
@@ -1088,7 +1256,7 @@ async function loadStop(tok) {
   // זמן ההגעה — לפי הלו"ז, ולאוטובוס שבדרך לפי המיקום שלו (כשמשך הנסיעה כבר ידוע)
   const calc = () => {
     for (const d of list) {
-      d.eta = d.at; d.etaHow = 'plan';
+      d.eta = d.at; d.etaHow = d.atExp ? 'exp' : 'plan';
       if (!d.active) continue;
       const l = d.loc, dist = l.distance_from_journey_start;
       d.est = estEnd(d.ride, l);
@@ -1103,16 +1271,20 @@ async function loadStop(tok) {
 }
 function renderStop(S, list, pending) {
   const now = Date.now();
-  for (const d of list) if (!d.active && d.st) { const p = plan(d.st, d.ride); if (p.ready != null && p.ready > d.t) { d.eta = d.at + (p.ready - d.t); d.etaHow = 'late'; } }
+  for (const d of list) if (!d.active && !d.atExp && d.st) { const p = plan(d.st, d.ride); if (p.ready != null && p.ready > d.t) { d.eta = d.at + (p.ready - d.t); d.etaHow = 'late'; } }
   list.sort((a, b) => a.eta - b.eta);
   let bad = false;
   const rows = list.slice(0, 40).map(d => {
     const s = depState(d, pending), plate = d.ride && d.ride.vehicle_ref;
     if (plate && !d.active && s.verdict && s.verdict.cls === 'v-bad') bad = true;
-    const mins = Math.round((d.eta - now) / MIN);
-    const sub = d.etaHow === 'live' ? (mins <= 0 ? 'מגיע עכשיו' : `בעוד ${mins} דק׳`) : d.etaHow === 'late' ? 'צפוי באיחור' : 'לפי הלו״ז';
-    const why = `<div class="why">${esc(toLabel(ROUTES[d.ref]))} · ${esc((ROUTES[d.ref] || {}).agency_name || '')} · בלו״ז: ${hm(d.at)}, יציאה מתחנת המוצא ${hm(d.t)}${d.etaHow === 'live' ? ' · זמן ההגעה מחושב לפי מיקום האוטובוס' : ''}</div>`;
-    return card('st' + d.ref + '-' + d.t, { time: hm(d.eta), sub, line: lineName(d.ref), plate: plate ? norm(plate) : '', kab: plate && isKab(plate, d.op), off: d.ride && d.ride.unm, short: esc(d.active ? (s.short.replace(/^בדרך( · )?/, '') || 'בדרך לתחנה') : s.short), pill: d.active ? { cls: 'v-run', txt: 'בדרך' } : pillOf(s, pending), body: why + depBody(d, s, d.op) });
+    // הגדול: ההגעה לתחנה הזאת. כשהשעה השתנתה (איחור צפוי, או לפי מיקום האוטובוס) — שעת הלו"ז קטנה ומחוקה מעליה.
+    // היציאה מתחנת המוצא — בפרטים
+    const mins = Math.round((d.eta - now) / MIN), nt = lateDep(d);
+    const moved = (d.etaHow === 'late' || d.etaHow === 'live') && Math.abs(d.eta - d.at) >= 2 * MIN;
+    const sub = d.etaHow === 'live' ? (mins <= 0 ? 'מגיע עכשיו' : `בעוד ${mins} דק׳`) : d.etaHow === 'late' ? 'צפוי באיחור' : d.etaHow === 'exp' ? 'זמן משוער' : 'לפי הלו״ז';
+    const dep = `<div class="arrv">${d.active ? 'יצא מתחנת המוצא' : 'יציאה מתחנת המוצא'} ${nt ? `<s>${hm(d.t)}</s> <b>${hm(nt)}</b> <span>משוער, באיחור</span>` : `<b>${hm(d.t)}</b>`}</div>`;
+    const why = dep + `<div class="why">${esc((ROUTES[d.ref] || {}).agency_name || '')}${d.etaHow === 'live' ? ' · זמן ההגעה לפי מיקום האוטובוס' : ''}</div>`;
+    return card('st' + d.ref + '-' + d.t, { time: hm(d.eta), was: moved ? hm(d.at) : '', sub, line: lineName(d.ref), dst: esc(toLabel(ROUTES[d.ref])), plate: plate ? norm(plate) : '', bad: d.ride && d.ride.bad, nof: notInFleet(plate), kab: plate && isKab(plate, d.op), off: d.ride && d.ride.unm, dbl: dblOf(d), short: esc(d.active ? (s.short.replace(/^בדרך( · )?/, '') || 'בדרך לתחנה') : s.short), pill: d.active ? { cls: 'v-run', txt: 'בדרך' } : pillOf(s, pending), body: why + depBody(d, s, d.op, list) });
   }).join('');
   $('#out').innerHTML = `<div class="rhead"><span class="sicon" aria-hidden="true">${ICON_STOP}</span><span><b>${esc(S.name)}</b><small>${esc(S.city)} · תחנה ${esc(S.code)}</small></span></div>
     <h2 class="sec">מגיעים בשעה הקרובה</h2>${bad ? SWAP_NOTE : ''}${pending ? `<div class="loading sm" role="status">${DOTS}<span class="lt">מחשב אם האוטובוסים יספיקו…</span></div>` : ''}${rows || '<div class="msg">אין נסיעות בתחנה בשעה הקרובה.</div>'}`;
@@ -1131,7 +1303,7 @@ async function loadVeh(tok) {
   await loadFleet();
   if (tok !== TOKEN) return;
   const r0 = vrec(plate), mine = !!(r0 && r0.fop != null && ours(r0.fop));
-  const notOurs = () => { clearTimeout(fw); msg(`הרכב ${esc(plate)} לא נוסע בקווים של דן בדרום או דן באר שבע.<div class="why">${ONLY}</div>`); };
+  const notOurs = () => { clearTimeout(fw); msg(`לא נמצאו נסיעות של הרכב ${esc(plate)} בשעות האחרונות ובשעות הקרובות.`); };
   if (r0 && r0.fop != null && !mine) { notOurs(); return; }
   const [vs] = await Promise.all([vsP, ensureSeats([plate])]);
   clearTimeout(fw);
@@ -1198,7 +1370,7 @@ function renderVeh(plate, st, trail, pending) {
 const MK = { true: { c: '#EA580C', t: 'רכב קבלן' }, false: { c: '#10172A', t: 'רכב של החברה' }, null: { c: '#8B93A7', t: 'לא ידוע' } };
 function drawMap() {
   const el = $('#map');
-  dropMap();
+  if (MAP) { MAP.remove(); MAP = null; LAYER = null; }
   if (!el || !window.L || !MAPDATA || !MAPDATA.points.length || !el.offsetParent) return;
   const { points, trail } = MAPDATA;
   MAP = L.map(el, { zoomControl: true, attributionControl: true });
@@ -1242,8 +1414,11 @@ function bindOut() {
   out.querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     if (d.open) OPEN.add(d.dataset.id); else OPEN.delete(d.dataset.id);
     if (d.querySelector('#map')) drawMap();
+    if (d.open && d.querySelector('.vmap')) drawCardMaps();
   }));
   drawMap();
+  dropCardMaps();
+  drawCardMaps();
 }
 
 /* ---------- אתחול ---------- */
@@ -1270,14 +1445,8 @@ $('#q').addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(sugg
 document.addEventListener('click', e => { if (!e.target.closest('.search')) hideSugg(); });
 window.addEventListener('hashchange', route);
 loadSnap();
-// שורת הפתיחה: הערים של הקווים (מהאינדקס — שם הן נגזרות מהקווים עצמם)
-loadIndex().then(ix => {
-  const a = ix && ix.area;
-  if (a && a.length) $('#intro').innerHTML = `בקווים של <b>דן בדרום</b> ו<b>דן באר שבע</b> (${esc(a.join(', '))}) — החברות שמודיעות מראש איזה אוטובוס ייסע.`;
-});
 loadFleet();
 loadLH();
-loadRide();
 route();
 // רענון פעם בדקה, רק כשהלשונית גלויה
 setInterval(() => {

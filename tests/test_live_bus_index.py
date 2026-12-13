@@ -70,30 +70,27 @@ def test_fleet_like_the_page(tmp_path):
     # הרשומה האחרונה (דן) גוברת; לא במאגר, לא הסעות — דגל 0
     op, flag, seats, size, *_ = row("888")
     assert (op, flag, seats, vs[size]) == (32, 0, None, "מפרקי (אקורדיון)")
-    # רק רכבים שבצי של דן בדרום / דן באר שבע: לא של אגד, ולא רכב שרק במאגר הרשמי
-    assert "999" not in ix["veh"] and "55555" not in ix["veh"] and "900" not in ix["veh"]
+    # כל החברות; רכב שרק במאגר הרשמי (לא בצי) — לא
+    assert "999" in ix["veh"] and "900" in ix["veh"] and "55555" not in ix["veh"]
 
 
-def test_lines_cities_and_ride(tmp_path):
+def test_lines_and_cities(tmp_path):
     fixture(tmp_path)
     ix = build(str(tmp_path))
     assert ix["lines"] == [["10001-1-#", "מסוף-חיפה<->טכניון-חיפה-1#", "חיפה_טכניון", "חיפה_מסוף"],
-                           ["10001-1-1", "מסוף-חיפה<->נשר-נשר-11"]]
+                           ["10001-1-1", "מסוף-חיפה<->נשר-נשר-11"], ["50005-1-0", "א-עפולה<->ב-עפולה-10"]]
     # ערי היעד — מכל הקווים, גם אלה שירדו
     assert ix["cities"] == ["חיפה", "נשר", "עפולה", "קרית אונו", "אור יהודה", "טבריה", "צפת", "y", "w"]
-    # התחנות של הקווים (המסלול האחרון), והערים של הקווים — רק אלה שמופיעות מספיק פעמים
-    assert ix["stops"] == ["100", "300"]
+    assert "stops" not in ix and "ride" not in ix
     # המוצא והסוף של המסלול האחרון — לנסיעה הריקה בין מסופים
     assert ix["term"] == {"10001-1-#": [31.31234, 34.3, 31.1, 34.1]}
     assert ix["area"] == []
-    # נוסעים — רק לקווים פעילים; הרבעון האחרון שיש בו נתון, ומספר הנסיעות אם יש
-    assert ix["rq"] == ["2025-Q4", "2026-Q1"] and ix["ride"] == {"10001": [1000, 1, 40]}
 
 
 def test_missing_sources(tmp_path):
     write(tmp_path, "kavpach-ridership.json", {"q": ["2026-Q1"], "m": {"5": {"w": [7]}}})
     ix = build(str(tmp_path))
-    assert "veh" not in ix and "lines" not in ix and ix["ride"] == {"5": [7, 0]}
+    assert "veh" not in ix and "lines" not in ix and "ride" not in ix
     (tmp_path / "fleet" / "data").mkdir(parents=True)
     (tmp_path / "fleet" / "data" / "fleet.json").write_text("{not json")
     assert "veh" not in build(str(tmp_path))
