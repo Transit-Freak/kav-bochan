@@ -886,7 +886,7 @@ function timeline(d) {
   if (prev) rows.push(['past', hm(T(prev.scheduled_start_time)), rideTxt(prev), 'נסיעה קודמת']);
   if (p.state === 'busy') rows.push(['now', 'עכשיו', rideTxt(p.ride), p.est ? `צפוי לסיים בסביבות ${hm(p.est.end)}` : 'עוד לא ידוע מתי יסיים']);
   else if (p.state === 'done') rows.push(['now', 'עכשיו', 'סיים נסיעה · פנוי', `בקו ${esc(lineName(p.ride.siri_route__line_ref))}, ב-${hm(p.free)}`]);
-  else rows.push(['now', 'עכשיו', 'לא בנסיעה', st.loc ? '' : 'הרכב לא משדר מיקום עכשיו']);
+  else rows.push(['now', 'עכשיו', 'לא בנסיעה', st.loc ? '' : st.last ? `לא משדר מיקום · נראה לאחרונה ב-${hm(T(st.last[1].recorded_at_time))}` : 'הרכב לא משדר מיקום עכשיו']);
   for (const c of p.chain) rows.push(['next', hm(T(c.scheduled_start_time)), rideTxt(c), 'נסיעה נוספת לפני']);
   if (p.dh) rows.push(['dh', '', 'נסיעה ריקה', `כ-${Math.max(1, Math.round(p.dh.km))} ק״מ, כ-${Math.max(1, Math.round(p.dh.ms / MIN))} דק׳ ${esc(pre('ל', p.dh.to))}`]);
   const o = (terms(d.ride) || {}).o;
