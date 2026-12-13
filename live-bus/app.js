@@ -734,8 +734,10 @@ function route() {
   else { VIEW = null; $('#out').innerHTML = ''; dropMap(); return; }
   load(false);
 }
+let QUIET = false;
 async function load(silent) {
   const tok = ++TOKEN;
+  QUIET = !!silent;
   if (!silent) loading('טוען נתונים חיים מ-Open Bus…'); else busy(true);
   try {
     if (VIEW.t === 'line') await loadLine(tok);
@@ -752,7 +754,9 @@ async function load(silent) {
 // dl: יציאות {ref, t, ride}. מחזיר vs ומשלים פרופילים — קודם מה שמהיר, ואז render שני עם ההערכות
 // קודם מציגים את היציאות עצמן (render(true) — בלי "מה הרכב עושה"), ואז משלימים. wait — עוד הבטחה שצריך
 // לחכות לה לפני ההצגה הסופית (פרופיל משך הנסיעה של הקו עצמו)
-async function enrich(tok, dl, extraPlates, render, wait) {
+async function enrich(tok, dl, extraPlates, render0, wait) {
+  // ברענון השקט מחליפים את הכול בבת אחת: בלי תצוגות ביניים
+  const quiet = QUIET, render = p => { if (!(quiet && p)) render0(p); };
   const now = Date.now();
   const assigned = dl.filter(d => d.ride && d.ride.vehicle_ref && !d.active).map(d => d.ride.vehicle_ref);
   render(true);
@@ -1319,7 +1323,7 @@ async function loadVeh(tok) {
   await Promise.all([routesFor(refs), loadLH()]);
   if (tok !== TOKEN) return;
   const curP = st.cur && !(st.cur.siri_route__line_ref in PROF);
-  renderVeh(plate, st, [], curP);
+  if (!QUIET) renderVeh(plate, st, [], curP);
   const [, trail] = await Promise.all([profP, trailP]);
   if (tok !== TOKEN) return;
   renderVeh(plate, st, trail, false);
