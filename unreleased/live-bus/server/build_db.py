@@ -49,7 +49,9 @@ CREATE TABLE line_fleet_models (operator TEXT, line TEXT, cities TEXT, model TEX
 
 CREATE TABLE city_vehicles (plate TEXT, operator TEXT, city TEXT, months TEXT, last_month TEXT);
 -- צי הרכבים · עיר: which vehicles ran in which city (a city on the lines they drove), from the fleet tool's city page.
--- months = comma list 'YYYY-MM' of the months the vehicle ran there, last_month = the latest. This IS the link between a
+-- months = comma list 'YYYY-MM' of the months the vehicle ran there, last_month = the latest. CAUTION: only the months listed
+-- in meta.note for city_vehicles are measured per city; for other months the site only knows the vehicle was active
+-- somewhere, so monthly counts per city are reliable only for the measured months (say so when using other months). This IS the link between a
 -- plate and a city: "which buses ran in קרית מלאכי lately" = city_vehicles WHERE city=... ORDER BY last_month DESC, joined
 -- to vehicles on plate (and operator) for model/year. Per-line plates are not available, only per city.
 
@@ -262,7 +264,9 @@ def build(path):
                 ms = months(mask)
                 rows.append((plate, names.get(ref, ref), C['cities'][ci], ','.join(ms), ms[-1] if ms else None))
         db.executemany('INSERT INTO city_vehicles VALUES (?,?,?,?,?)', rows)
-        meta('city_vehicles', 'צי הרכבים · עיר', None, None, C.get('updated'), 'months each vehicle ran in each city')
+        exact = ','.join(f'{2020 + i // 12}-{i % 12 + 1:02d}' for i in cov)
+        meta('city_vehicles', 'צי הרכבים · עיר', None, None, C.get('updated'),
+             f'months measured per city: {exact}. Other months mean the vehicle ran somewhere that month, not necessarily in this city')
 
     def reliability():
         R = get('bus/data/routes.json')
