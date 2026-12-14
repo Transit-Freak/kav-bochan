@@ -34,6 +34,11 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- From MOT's official fleet registry (NULL when the plate is not in it): propulsion ('דיזל','חשמל','גז טבעי דחוס'), electric (1/0),
 -- odometer_km (last reported), seats, made_in (country), service ('עירוני'/'בינעירוני'...), size ('אוטובוס','מפרקי'...), region (operating cluster).
 
+CREATE TABLE suspect_data (check_id TEXT, check_title TEXT, explanation TEXT, plate TEXT, operator TEXT, model TEXT, details TEXT);
+-- צי הרכבים · נתונים חשודים (fleet/#m=suspect): vehicles whose registry values contradict each other or are implausible
+-- (odometer too high, seats or size that don't fit, driving after cancellation, seen before its model year...). details = JSON of the values.
+-- Before quoting a vehicle's odometer, seats, size or year, or ranking by them, exclude or flag plates listed here.
+
 CREATE TABLE line_fleet (operator TEXT, line TEXT, cities TEXT, vehicles INTEGER, trips INTEGER, electric_vehicles INTEGER, electric_trips INTEGER, new_vehicles INTEGER, new_trips INTEGER);
 CREATE TABLE line_fleet_models (operator TEXT, line TEXT, cities TEXT, model TEXT, vehicles INTEGER, trips INTEGER);
 -- צי הרכבים · לפי קו: distinct vehicles and trips per line over the period in meta. cities = the line's cities ('רכסים', 'ירושלים ↔ תל אביב יפו').
@@ -108,7 +113,7 @@ def ends(long):
     return parts[0].split('-')[-1].strip() or None, dest.split('-')[-1].strip() or None
 
 
-TABLES = {'fleet': ['vehicles'], 'line_fleet': ['line_fleet', 'line_fleet_models'],
+TABLES = {'fleet': ['vehicles'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts']}
 
@@ -150,6 +155,15 @@ def build(path):
         db.executemany('INSERT INTO vehicles VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows)
         last = db.execute('SELECT max(last_seen) FROM vehicles').fetchone()[0]
         meta('vehicles', 'צי הרכבים', None, last, f.get('updated'), f'active = last_seen within {f.get("retire_days")} days of {last}')
+
+    def suspect():
+        X = get('fleet/data/fleet-suspect.json')
+        for c in X.get('checks') or []:
+            rows = list(c.get('rows') or []) + [r for g in c.get('groups') or [] for r in g.get('rows') or []]
+            db.executemany('INSERT INTO suspect_data VALUES (?,?,?,?,?,?,?)', [(
+                c.get('id'), c.get('title'), c.get('note'), r.get('plate'), r.get('op'), r.get('model'),
+                json.dumps({k: v for k, v in r.items() if k not in ('plate', 'op', 'model')}, ensure_ascii=False)) for r in rows])
+        meta('suspect_data', 'צי הרכבים · נתונים חשודים', None, None, X.get('updated'), None)
 
     def lines_fleet():
         L, f = get('fleet/data/fleet-lines.json'), get('fleet/data/fleet.json')
@@ -239,7 +253,7 @@ def build(path):
         except sqlite3.Error as e:
             print('could not keep old', name, e, flush=True)
 
-    for name, fn in [('fleet', fleet), ('line_fleet', lines_fleet), ('reliability', reliability), ('history', history),
+    for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',

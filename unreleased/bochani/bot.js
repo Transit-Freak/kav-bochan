@@ -215,6 +215,11 @@
   .kbb-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer;color:#0f172a}
   .kbb-f{display:flex;gap:6px;padding:10px;border-top:1px solid #e2e8f0;background:#fff}
   .kbb-f input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:9px 10px;font-size:16px;direction:rtl}
+  .kbb-clip{display:flex;align-items:center;padding:0 4px;color:#64748b;cursor:pointer}
+  .kbb-att{display:flex;align-items:center;gap:6px;padding:6px 10px 0;font-size:13px;color:#334155}
+  .kbb-att span{background:#fef3c7;border-radius:8px;padding:3px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .kbb-att button{border:0;background:none;font-size:16px;cursor:pointer;color:#64748b}
+  .kbb-dl{display:inline-block;margin-top:8px;padding:6px 10px;border-radius:9px;background:#0ea5e9;color:#fff;font-weight:700;text-decoration:none}
   .kbb-f button{border:0;border-radius:10px;background:#f59e0b;color:#0f172a;font-weight:700;padding:0 14px;cursor:pointer}
   .kbb-car{transform-origin:50% 50%;position:fixed;z-index:2147483001;width:140px;height:70px;pointer-events:none;top:0;left:0;will-change:transform}
   .kbb-arm{position:fixed;left:0;top:0;z-index:2147483002;pointer-events:none;transform-origin:0 0;width:0;height:0}
@@ -275,8 +280,40 @@
   host.innerHTML = `<button class="kbb-fab" type="button" aria-label="בוחני, העוזר של הקו הבוחן" aria-expanded="false">${bochani('kbbF')}</button>
   <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block">${bochani('kbbH')}</span>בוחני <small>טיוטה</small><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
   <div class="kbb-log" aria-live="polite"></div>
-  <form class="kbb-f"><input id="kbb-q" autocomplete="off" placeholder="למשל: באילו אוטובוסים נוסע קו 794 ברכסים" aria-label="מה לחפש"><button>שלח</button></form></section>`;
+  <div class="kbb-att" hidden></div>
+  <form class="kbb-f"><label class="kbb-clip" title="צירוף קובץ CSV או Excel" aria-label="צירוף קובץ CSV או Excel"><input type="file" accept=".csv,.xlsx" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></label><input id="kbb-q" autocomplete="off" placeholder="למשל: באילו אוטובוסים נוסע קו 794 ברכסים" aria-label="מה לחפש"><button>שלח</button></form></section>`;
   const fab = host.querySelector('.kbb-fab'), panel = host.querySelector('.kbb-panel'), log = host.querySelector('.kbb-log'), inp = host.querySelector('#kbb-q');
+
+  // קובץ מצורף: נשלח עם כל שאלה עד שמסירים אותו (בוחני לא שומר אותו אחרי התשובה)
+  let upFile = null;
+  const att = host.querySelector('.kbb-att'), fileIn = host.querySelector('.kbb-clip input');
+  function showAtt() {
+    att.hidden = !upFile; att.textContent = '';
+    if (!upFile) return;
+    const n = document.createElement('span'); n.textContent = 'מצורף: ' + upFile.name; att.appendChild(n);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.setAttribute('aria-label', 'הסרת הקובץ');
+    x.onclick = () => { upFile = null; showAtt(); }; att.appendChild(x);
+  }
+  fileIn.onchange = () => {
+    const f = fileIn.files[0]; fileIn.value = '';
+    if (!f) return;
+    if (!/\.(csv|xlsx)$/i.test(f.name)) { msg('אפשר לצרף רק קובץ CSV או Excel (xlsx).'); return; }
+    if (f.size > 1e6) { msg('הקובץ גדול מ-1MB. נסו קובץ קטן יותר, עד 5,000 שורות.'); return; }
+    const rd = new FileReader();
+    rd.onload = () => { upFile = { name: f.name, b64: String(rd.result).split(',')[1] || '' }; showAtt(); inp.placeholder = 'מה לעשות עם הקובץ? למשל: תשלים דגם ושנה לכל רכב'; inp.focus(); };
+    rd.onerror = () => msg('לא הצלחתי לקרוא את הקובץ.');
+    rd.readAsDataURL(f);
+  };
+  function download(file) {
+    try {
+      const bin = atob(file.b64), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const a = document.createElement('a'); a.className = 'kbb-dl';
+      a.href = URL.createObjectURL(new Blob([u8], { type: 'text/csv;charset=utf-8' }));
+      a.download = file.name; a.textContent = 'להורדת ' + file.name;
+      return a;
+    } catch (e) { return null; }
+  }
 
   function msg(t, who = 'b') { const d = document.createElement('div'); d.className = 'kbb-m ' + who; d.textContent = t; log.appendChild(d); log.scrollTop = 1e9; return d; }
   function chips(list) { const d = document.createElement('div'); d.className = 'kbb-chips'; for (const c of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip'; b.textContent = c; b.onclick = () => ask(c); d.appendChild(b); } log.appendChild(d); log.scrollTop = 1e9; }
@@ -300,6 +337,7 @@
       }
     }
     if (a.more) { const p = document.createElement('p'); p.textContent = a.more; d.appendChild(p); }
+    if (a.file) { const dl = download(a.file); if (dl) d.appendChild(dl); }
     if (a.src) { const p = document.createElement('small'); p.textContent = 'מקור: ' + a.src; d.appendChild(p); }
     for (const [go, label] of [[a.go, a.goLabel], [a.go2, a.go2Label]]) if (go) {
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go'; btn.textContent = label + ' ←';
@@ -312,13 +350,13 @@
     remember('user', q);
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 60000);
     try {
-      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: hist }), signal: ctl.signal });
+      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upFile ? { messages: hist, file: upFile } : { messages: hist }), signal: ctl.signal });
       if (r.status === 503) { aiOff = true; hist.pop(); return null; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { text: j.answer, ai: true, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label };
+      return { text: j.answer, ai: true, file: j.file || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label };
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 
@@ -326,6 +364,7 @@
     msg(q, 'u');
     const wait = msg('מחפש…');
     if (!aiOff) { const a = await askAI(q); if (a) { wait.remove(); card(a); return; } }
+    if (upFile) { wait.textContent = 'כרגע אני לא מחובר ל-AI, ולכן לא יכול לעבוד עם קבצים. אפשר לשאול אותי בלי קובץ.'; return; }
     let a = null;
     try { a = await answer(q); } catch (e) { wait.textContent = 'לא הצלחתי לטעון את הנתונים. נסו שוב בעוד רגע.'; return; }
     wait.remove();
