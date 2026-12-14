@@ -87,6 +87,11 @@ CREATE TABLE fleet_daily (date TEXT, weekday TEXT, operator TEXT, vehicles INTEG
 CREATE TABLE fleet_daily_city (date TEXT, city TEXT, vehicles INTEGER);
 -- מדד הדיוק · צי יומי: how many distinct buses broadcast on lines each day, nationally per operator and per city (a bus counts in each city
 -- it passed). operator = '*' is the national total. weekday = 0 Sunday … 6 Saturday.
+CREATE TABLE fleet_daily_plates (date TEXT, weekday TEXT, plate TEXT, cluster TEXT, cluster_operators TEXT);
+-- Which bus ran on which day (and in which operating cluster): per-day questions about specific buses, e.g. contractor buses
+-- per weekday = JOIN vehicles ON plate WHERE vehicles.operator=... AND contractor=1, COUNT(DISTINCT plate) GROUP BY date, then
+-- average by weekday group (0-4 Sun-Thu, 5 Fri, 6 Sat). cluster_operators = operators of that cluster (a plate's operator is in vehicles / line_vehicles).
+-- Contractor and shared buses also drive for other operators: to count them for one operator add cluster_operators LIKE '%<operator>%'.
 
 CREATE TABLE routes (route_id TEXT PRIMARY KEY, makat TEXT, line TEXT, long_name TEXT, operator TEXT, direction TEXT, alternative TEXT, gtfs_route_type TEXT, cluster TEXT, line_type TEXT, sub_area TEXT, origin_city TEXT, dest_city TEXT);
 -- Catalog of routes in the reliability index (mostly buses; ~550 rows are rail or other modes with empty line/line_type).
@@ -237,7 +242,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'],
-          'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city'],
+          'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events']}
 
 
@@ -377,6 +382,8 @@ def build(path):
             db.execute('INSERT INTO fleet_daily VALUES (?,?,?,?)', (d, X.get('wd'), '*', X.get('n')))
             db.executemany('INSERT INTO fleet_daily VALUES (?,?,?,?)', [(d, X.get('wd'), k, n) for k, n in (X.get('ops') or {}).items()])
             db.executemany('INSERT INTO fleet_daily_city VALUES (?,?,?)', [(d, k, n) for k, n in (X.get('city') or {}).items()])
+            db.executemany('INSERT INTO fleet_daily_plates VALUES (?,?,?,?,?)', [
+                (d, X.get('wd'), v[0], c, ', '.join((x.get('op') or {}).keys())) for c, x in (X.get('cl') or {}).items() for v in x.get('v') or [] if v])
             _cache.pop(f'bus/data/fleetday/{d}.json', None)
         meta('fleet_daily', 'מדד הדיוק · צי יומי', I['days'][0], I['days'][-1], I['days'][-1], None)
 
@@ -629,7 +636,7 @@ def build(path):
                 'CREATE INDEX i15 ON line_vehicles(plate)', 'CREATE INDEX i16 ON line_vehicles(line, cities)', 'CREATE INDEX i17 ON vehicle_lines(plate)',
                 'CREATE INDEX i18 ON vehicle_lines(line)', 'CREATE INDEX i19 ON route_hourly(route_id)', 'CREATE INDEX i20 ON route_extra(route_id)',
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
-                'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)']:
+                'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
