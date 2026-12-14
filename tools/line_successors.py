@@ -10,6 +10,8 @@
   הוחלף  — קו אחד מכסה 90%+ מהתחנות, ו-90%+ מהתחנות שלו מהקו הישן
   השתנה  — קו אחד מכסה 60%+ מהתחנות (ו-50%+ מתחנותיו מהישן)
   פוצל   — כמה קווים (במספרים שונים), שכל אחד מהם שאב 50%+ מתחנותיו מהישן, מכסים יחד 70%+
+החלופה בוטלה — אין קו אחר שמחליף, אבל לאותו מק"ט ובאותו כיוון יש חלופה שממשיכה לנסוע: בוטלה רק
+  החלופה הזו, והקו עצמו ממשיך (בלי מספרים נוספים; לא נכנס לקטגוריה ולא ל"מחליף את")
 מסלולי 2012 (archive2012…) מושווים לקווים שפעלו בתחילת הנתונים הרציפים (עד סוף 2015), ואם הקו
 ההוא בוטל אחר כך — גם ההמשך שלו (שרשרת).
 
@@ -145,6 +147,11 @@ def main():
         C = set(info[c[2]]['firststops'])
         return [info[c[2]]['line'], c[2], len(S & C), len(S), len(C)]
     out, nshort = {}, 0
+    bymd = collections.defaultdict(list)   # מק"ט-כיוון → החלופות
+    for rd in info:
+        p = rd.split('-')
+        if len(p) >= 3:
+            bymd[p[0] + '-' + p[1]].append(rd)
     for rd, x in info.items():
         if not x['removed']:
             continue
@@ -163,6 +170,17 @@ def main():
         cands.sort(reverse=True)
         k, to = classify(S, cands, info)
         if not k:
+            # בוטלה רק החלופה: חלופה אחרת של אותו מק"ט ובאותו כיוון ממשיכה (פעלה כבר לפני הביטול, ופועלת היום)
+            p = rd.split('-')
+            sib = [c for c in bymd.get(p[0] + '-' + p[1], []) if c != rd and not info[c]['removed']
+                   and info[c]['first'] <= x['removed']]
+            if sib:
+                main_ = lambda c: c.split('-', 2)[2] in ('#', '0')  # noqa: E731
+                b = max(sib, key=lambda c: (main_(c), len(S & set(info[c]['last']))))
+                C = set(info[b]['last'])
+                if len(S & C) < 0.3 * len(S):   # מסלול אחר לגמרי — לא "אותו קו ממשיך"
+                    continue
+                out[rd] = {'k': 'החלופה בוטלה', 'd': x['removed'], 'to': [[info[b]['line'], b, len(S & C), len(S), len(C)]]}
             continue
         cov, new = set(), []
         for c in to:
@@ -213,6 +231,8 @@ def main():
     for rd, e in out.items():
         if rd.startswith('archive'):
             continue
+        if e['k'] == 'החלופה בוטלה':
+            continue
         for t in e['to']:
             back[t[1]].append([info[rd]['line'], rd, e['k'], e['d']])
     shards = collections.defaultdict(dict)
@@ -226,7 +246,7 @@ def main():
     for k, m in shards.items():
         json.dump(m, open(f'{OUTDIR}/successors/{k}.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     # לקטגוריה: רק מה שהשתנה — מסלול של 2012 שנמשך כאותו קו (בלי המשך אחר כך) מוצג בעמוד ולא בקטגוריה
-    idx = sorted({rd for rd, e in out.items() if e['k'] != 'אותו קו' or e.get('then')} | set(back))
+    idx = sorted({rd for rd, e in out.items() if (e['k'] != 'אותו קו' or e.get('then')) and e['k'] != 'החלופה בוטלה'} | set(back))
     json.dump(idx, open(f'{OUTDIR}/successors/index.json', 'w', encoding='utf-8'), separators=(',', ':'))
     c = collections.Counter(e['k'] for e in out.values())
     print(f'קו ממשיך — השערה: {len(out) - n12} קווים שבוטלו, {n12} מסלולי 2012 · {dict(c)} · {len(back)} קווים חדשים עם "מחליף את"'
