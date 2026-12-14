@@ -216,44 +216,54 @@ CREATE TABLE platform_conflicts (station_code TEXT, station_name TEXT, city TEXT
 -- bus_count = buses leaving together that minute; lines = 'line → destination (count)' list. Departures at 00:00 are often not a real
 -- time (the tool has a filter that hides them): say so when they matter. A terminal (מסוף) has several stop codes, one per platform/area:
 -- never add up different station_code rows as if they were one stop. The tool's count per stop = COUNT(*) of its rows.
--- Link: ratzif/#q=<station_code>.
+-- Link: ratzif/#st=<station_code>.
 
 CREATE TABLE feeder (day_kind TEXT, mode TEXT, station_code TEXT, station_name TEXT, train_dir_code TEXT, train_dir_name TEXT, toward_tlv INTEGER,
   line TEXT, operator TEXT, makat TEXT, line_from TEXT, line_to TEXT, line_role TEXT, main INTEGER,
   needs_update INTEGER, borderline INTEGER, ok INTEGER, to_check INTEGER, far INTEGER, median_min REAL, shift_min INTEGER);
 -- הקו המזין (feeder/) · how well bus trips connect to trains at each rail station, measured from actual bus arrivals/departures.
--- day_kind 'wk' (Sun–Thu average of the days in meta), 'fri', 'sat' (Saturday night). mode 'to' = bus arrives and the passenger takes a
+-- day_kind 'wk' (Sun–Thu), 'fri', 'sat' (Saturday night); the days sampled for each are in meta (feeder_wk / feeder_fri / feeder_sat). mode 'to' = bus arrives and the passenger takes a
 -- train; 'from' = passenger gets off a train and takes the bus. train_dir_code = the next (to) / previous (from) rail station, i.e. the
--- train direction; train_dir_name = where those trains go/come from; toward_tlv 1 = toward Tel Aviv, -1 = away, 0 = the station is in TA.
--- Counts are bus trips (per day kind) by category: needs_update (דורש עדכון: wait too short/missed), borderline (גבולי), ok (תקין),
+-- train direction; train_dir_name = where those trains go/come from; toward_tlv (mode 'to') 1 = trains toward Tel Aviv, -1 = away;
+-- (mode 'from') 1 = trains arriving from Tel Aviv; 0 = the station is in TA.
+-- Counts are bus trips SUMMED over all the sampled days of the day kind (as the site shows them); divide by the number of days in meta
+-- for a per-day figure, and never compare wk with fri/sat totals directly. Categories: needs_update (דורש עדכון: wait too short/missed), borderline (גבולי), ok (תקין),
 -- to_check (לבדיקה: wait too long), far (רחוק: no train within an hour, not a connection). Connections = needs_update+borderline+ok+to_check;
 -- the tool's "% דורש עדכון" = needs_update / connections. median_min = median wait in minutes; shift_min = the tool's recommendation to move
--- the line's times (negative = earlier, positive = later; 0 = fine). The station page shows ONE train direction at a time: compare with
--- the site per (station_code, train_dir_code), not summed over directions. line_role 'feeder' (the line serves the station on the way) or
--- 'terminal' (ends there); main = 1 for the line's main variant. Link: feeder/#st=<station_code>&dir=<train_dir_code>&m=<mode>.
+-- the line's times (negative = earlier, positive = later; 0 = fine); median_min is NULL when there are no connections. The station page shows ONE train direction at a time: compare with
+-- the site per (station_code, train_dir_code), not summed over directions. line_role 'feeder' = a line MOT defines as a feeder line;
+-- 'terminal' = a line that starts or ends by the station; main = 1 for the line's main variant.
+-- Link: feeder/#st=<station_code>&dir=dk:<train_dir_code>&m=<mode>&day=<day_kind> (suggest_link builds it).
 
 CREATE TABLE skipped_stops (list TEXT, line TEXT, line_dest TEXT, line_type TEXT, operator TEXT, city TEXT, stop_name TEXT, stop_code TEXT,
   dist_m INTEGER, before_m INTEGER, after_m INTEGER, prev_stop TEXT, next_stop TEXT, skipping_lines TEXT, other_lines_count INTEGER, other_lines TEXT);
 -- הקו המדלג (skip-stops/) · a line passes right by a stop (dist_m metres from it) that other lines use, without stopping.
 -- list 'urban' (main list, urban lines), 'inter' (intercity/regional lines), 'express' (fast lines passing a junction stop: usually
 -- intentional, not counted in the main findings). before_m / after_m = distance to the line's previous / next stop (prev_stop / next_stop).
--- skipping_lines = all lines that skip this stop the same way; other_lines = lines that do stop there. Link: skip-stops/#q=<line>.
+-- skipping_lines = all lines that skip this stop the same way (3 or more = "systematic": the page hides these by default, so the page's
+-- default count for a line or city is the rows with fewer than 3 skipping lines); other_lines_count = lines that do stop there
+-- (other_lines may be a partial list in 'express'). line_dest is the full route name (origin<->destination-direction#).
+-- Link: suggest_link with line and list builds the right filter.
 
 CREATE TABLE rail_reception (from_code TEXT, to_code TEXT, from_name TEXT, to_name TEXT, length_km REAL, trains INTEGER, avg_speed_kmh REAL,
   operator TEXT, good_km REAL, fair_km REAL, weak_km REAL, none_km REAL);
 -- קליטה ברכבת (rail/reception/) · estimated cellular reception along each rail segment between two adjacent stations, per operator
--- (פלאפון, סלקום, פרטנר / הוט). Every 100 m of track is scored by the distance to the operator's nearest antenna (good up to 1.5 km,
--- fair up to 3.5, weak up to 6, none beyond; tunnels = none). It is an estimate from antenna locations, not a measurement.
--- trains = trains on the segment in the tool's period (meta). Share of a level = level_km / length_km. Link: rail/reception/.
+-- (operator values: 'פלאפון', 'סלקום', 'פרטנר / הוט (PHI)'). Every 100 m of track is scored as the tool's default view does (double-decker
+-- car, which weakens the signal): by distance to the operator's nearest antenna (good < 825 m, fair < 1,925, weak < 3,300, else none),
+-- tunnels and covered track = none, a cutting drops one level, a deep trench two, above 120 km/h one. An estimate from antenna locations,
+-- not a measurement. from_code/to_code are the two ends of the segment (not a travel direction). trains = trains on the segment in the
+-- tool's period (meta). Share of a level = level_km / length_km. Link: rail/reception/.
 
 CREATE TABLE stop_names (stop_code TEXT, name TEXT, city TEXT, street_by_map TEXT, category TEXT, category_he TEXT, suspect INTEGER);
--- התחנה הבאה (next-station/) · checks every stop name against the street it stands on (OpenStreetMap). category: exact (matches),
--- mismatch (אי-התאמה מלאה), reversal (היפוך / ציון-דרך), spelling (טעות כתיב), streetvar (אי-התאמה ברחוב), uncertain (ספק / כתיב חלופי),
--- closer (הצעה כללית: a closer cross street), landmark, settlement, mapok, noaddr. suspect = 1 for mismatch/reversal/spelling/streetvar/
+-- התחנה הבאה (next-station/) · stop names checked against the street they stand on (OpenStreetMap). The table holds ONLY the flagged stops;
+-- totals per category for all stops (exact, landmark, settlement, mapok, noaddr…) are in meta.note of stop_names, and there is no per-city
+-- denominator of all stops here (use the stops table for that). category: mismatch (אי-התאמה מלאה), reversal (היפוך / ציון-דרך), spelling (טעות כתיב), streetvar (אי-התאמה ברחוב), uncertain (ספק / כתיב חלופי),
+-- closer (הצעה כללית: a closer cross street; the site may show fewer). suspect = 1 for mismatch/reversal/spelling/streetvar/
 -- uncertain: the tool's "סה"כ חשודות" per city = SUM(suspect). Link: next-station/#stop=<stop_code> or next-station/#cat=<category>.
 CREATE TABLE stop_checks (stop_code TEXT, name TEXT, city TEXT, check_kind TEXT, detail TEXT, lines TEXT);
 -- התחנה הבאה · separate checks (not counted as suspects): check_kind 'nohs' = lines end here without a published destination sign;
 -- 'stype' = stop type problem (military base gate, operational or terminal stop used by passengers). detail = the tool's explanation.
+-- Link: next-station/#stop=<stop_code>&chk=<check_kind>.
 """
 
 
@@ -339,7 +349,6 @@ def build(path):
             n = TN.get(c) or re.sub(r'\s+', ' ', t).strip().replace('להסע מיוחד', 'להסעה מיוחדת')
             return any(w in n for w in ('הסעות', 'מיוחד', 'סיור', 'תיור', 'טיולית', 'פרטי'))
         reg = lambda v: bool(of.get(re.sub(r'\D', '', v[0]).lstrip('0')))  # noqa: E731
-        covered = {o['name'] for o in f['operators'] if any(reg(v) for v in o['vehicles'])} if of else set()
         last_all = max((v[2] for o in f['operators'] for v in o['vehicles'] if v[2]), default='')
         try:
             cut = (datetime.date.fromisoformat(last_all) - datetime.timedelta(days=int(f.get('retire_days') or 30))).isoformat()
@@ -674,7 +683,10 @@ def build(path):
         for kind, fn in (('wk', 'summary.json'), ('fri', 'summary-fri.json'), ('sat', 'summary-sat.json')):
             try:
                 d = get('bus/data/feeder/' + fn)
-            except Exception:  # noqa: BLE001 — שישי/מוצ"ש לא תמיד קיימים
+            except Exception:  # noqa: BLE001 — שישי/מוצ"ש לא תמיד קיימים; ימי חול חובה
+                if kind == 'wk':
+                    raise
+                print('feeder: no', fn, flush=True)
                 continue
             R, rows = d['routes'], []
             for mode, lst in d['modes'].items():
@@ -695,7 +707,10 @@ def build(path):
         for lst, fn in (('urban', 'data.json'), ('inter', 'data-inter.json'), ('express', 'data-exp.json')):
             try:
                 d = get('skip-stops/' + fn)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 — הקובץ העירוני חובה; האחרים לא תמיד קיימים
+                if lst == 'urban':
+                    raise
+                print('skip-stops: no', fn, flush=True)
                 continue
             rows = []
             for it in d.get('items') or []:
@@ -705,21 +720,34 @@ def build(path):
                              ', '.join(it.get('skippers') or []), it.get('onum') or len(oth), ', '.join(oth)))
             db.executemany(f'INSERT INTO skipped_stops VALUES ({",".join("?" * 16)})', rows)
             meta('skipped_stops_' + lst, 'הקו המדלג', None, None, d.get('gen'), f'{lst}: {len(rows)} rows')
+            _cache.pop('skip-stops/' + fn, None)
 
     def reception():
         d = get('rail/data/reception.json')
         cols, stn = d['cols'], d.get('stations') or {}
         step_km = (d.get('step') or 100) / 1000
+        f = 0.55   # ברירת המחדל בדף: קרון דו-קומתי
+
+        def score(struct, dist, spd):
+            if struct in ('tunnel', 'covered') or dist is None or dist < 0:
+                return 0
+            v = 3 if dist < 1500 * f else 2 if dist < 3500 * f else 1 if dist < 6000 * f else 0
+            if struct == 'deep':
+                v = max(0, v - 2)
+            if struct == 'cutting' and v > 0:
+                v -= 1
+            if spd and spd > 120 and 0 < v < 3:
+                v -= 1
+            return v
         rows = []
         for key, sg in (d.get('segs') or {}).items():
             a, _, b = key.partition('-')
             for o in d['ops']:
-                i = cols.index('s_' + o['code'])
+                i, si = cols.index('d_' + o['code']), cols.index('struct')
                 km = [0.0] * 4
                 for pt in sg.get('pts') or []:
-                    v = pt[i] if i < len(pt) else None
-                    if isinstance(v, int) and 0 <= v <= 3:
-                        km[v] += step_km
+                    dist = pt[i] if i < len(pt) and isinstance(pt[i], (int, float)) else None
+                    km[score(pt[si] if si < len(pt) else '', dist, sg.get('spd'))] += step_km
                 rows.append((a, b, stn.get(a), stn.get(b), round((sg.get('m') or 0) / 1000, 2), sg.get('n'), sg.get('spd'), o['name'],
                              round(km[3], 1), round(km[2], 1), round(km[1], 1), round(km[0], 1)))
         db.executemany(f'INSERT INTO rail_reception VALUES ({",".join("?" * 12)})', rows)
@@ -736,7 +764,8 @@ def build(path):
         meta('stop_names', 'התחנה הבאה', None, None, d.get('generated'), json.dumps(d.get('counts') or {}, ensure_ascii=False))
         try:
             c = get('next-station/stop-checks.json')
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            print('next-station: no stop-checks', e, flush=True)
             return
         rows = [(x.get('c'), x.get('n'), x.get('t'), 'nohs', 'קווים שמסתיימים כאן בלי יעד לפרסום: ' + ', '.join(x.get('end') or []), ', '.join(x.get('ln') or []))
                 for x in c.get('nohs') or []]
@@ -756,7 +785,10 @@ def build(path):
             have = {r[0] for r in db.execute("SELECT name FROM old.sqlite_master WHERE type='table'")}
             for t in TABLES[name]:
                 if t in have:
-                    db.execute(f'INSERT INTO main.{t} SELECT * FROM old.{t}')
+                    new = [r[1] for r in db.execute(f'PRAGMA main.table_info({t})')]
+                    old = {r[1] for r in db.execute(f'PRAGMA old.table_info({t})')}
+                    cols = ','.join(c for c in new if c in old)   # עמודה חדשה שלא הייתה במסד הקודם נשארת ריקה
+                    db.execute(f'INSERT INTO main.{t} ({cols}) SELECT {cols} FROM old.{t}')
             db.execute(f"INSERT INTO main.meta SELECT dataset, source, period_from, period_to, updated, 'kept from previous build; ' || coalesce(note, '') "
                        f"FROM old.meta WHERE {' OR '.join(['dataset LIKE ?'] * len(TABLES[name]))}", [t + '%' for t in TABLES[name]])
             db.commit()

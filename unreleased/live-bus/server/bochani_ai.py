@@ -172,12 +172,16 @@ TARGET = {
     'station_code': {'type': 'string', 'description': 'feeder/: a rail station code (feeder.station_code)'},
     'train_dir_code': {'type': 'string', 'description': 'feeder/: feeder.train_dir_code, opens that train direction'},
     'mode': {'type': 'string', 'enum': ['to', 'from'], 'description': 'feeder/: to = bus to train, from = train to bus'},
+    'day_kind': {'type': 'string', 'enum': ['wk', 'fri', 'sat'], 'description': 'feeder/: feeder.day_kind of the figures you cite'},
+    'list': {'type': 'string', 'enum': ['urban', 'inter', 'express'], 'description': 'skip-stops/: skipped_stops.list of the rows you cite'},
+    'systematic': {'type': 'boolean', 'description': 'skip-stops/: true when the rows you cite have 3 or more skipping lines'},
+    'check_kind': {'type': 'string', 'enum': ['nohs', 'stype'], 'description': 'next-station/: for a stop from stop_checks'},
     'to_stop': {'type': 'string', 'description': 'fares/: destination stop code'},
 }
 TARGET_NOTE = (' Open the exact item when the answer is about one city, line, stop or vehicle: pass the matching field '
                '(bus/: city or route_id or stop_code; fleet/: plate, city or operator; fleet/#m=line: line + operator + cities; '
                'live-bus/: stop_code or plate; line-history/: rd or stop_code; alerts/: alert_id; kavpach/: makat; fares/: from_stop and to_stop; '
-               'rail/: rail_line; ratzif/: stop_code; feeder/: station_code + train_dir_code + mode; skip-stops/: line; next-station/: stop_code). Never tell the person there is no direct link before trying these fields.')
+               'rail/: rail_line; ratzif/: stop_code; feeder/: station_code + train_dir_code + mode + day_kind; skip-stops/: line + list (+ systematic); next-station/: stop_code (+ check_kind)). Never tell the person there is no direct link before trying these fields.')
 
 
 def op_ref(name):
@@ -237,18 +241,30 @@ def link_for(page, a):
     elif page == 'fares/' and num('from_stop') and num('to_stop'):
         return f'fares/#m=st&f={num("from_stop")}&t={num("to_stop")}'
     elif page == 'ratzif/' and num('stop_code'):
-        return 'ratzif/#q=' + num('stop_code')
+        return 'ratzif/#st=' + num('stop_code')
     elif page == 'feeder/' and num('station_code'):
         h = 'feeder/#st=' + num('station_code')
         if num('train_dir_code'):
-            h += '&dir=' + num('train_dir_code')
+            h += '&dir=' + q('dk:' + num('train_dir_code'))
         if a.get('mode') in ('to', 'from'):
             h += '&m=' + a['mode']
+        if a.get('day_kind') in ('fri', 'sat'):
+            h += '&day=' + a['day_kind']
         return h
     elif page == 'skip-stops/' and ok('line', r'[\w\u0590-\u05FF]{1,6}'):
-        return 'skip-stops/#q=' + q(a['line'].strip())
+        h = 'skip-stops/#q=' + q(a['line'].strip())
+        if a.get('list') == 'express':
+            h += '&exp=1'
+        elif a.get('list') == 'inter':
+            h += '&type=all'
+        if a.get('systematic') is True and a.get('list') != 'express':
+            h += '&sys=1'
+        return h
     elif page == 'next-station/' and num('stop_code'):
-        return 'next-station/#stop=' + num('stop_code')
+        h = 'next-station/#stop=' + num('stop_code')
+        if a.get('check_kind') in ('nohs', 'stype'):
+            h += '&chk=' + a['check_kind']
+        return h
     return page
 
 
@@ -695,8 +711,8 @@ def ask(history, upload=None, note='', save=True):
                 betas=['server-side-fallback-2026-07-01'], fallbacks='default',
             )
         except (anthropic.APITimeoutError, anthropic.APIConnectionError):
-            if best() or out_file or out_steps:
-                break   # נגמר הזמן: מחזירים את מה שכבר נאסף
+            if best() or out_file or out_steps or len(messages) > 1:
+                break   # נגמר הזמן: מחזירים את מה שנאסף, או מסכמים ב-wrap_up מתוצאות הכלים
             raise
         with lock:
             usage['input_tokens'] += resp.usage.input_tokens or 0
