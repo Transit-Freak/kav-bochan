@@ -92,7 +92,7 @@ How to work:
 · Fleet totals: a vehicle that moved between operators has a row in each, so count DISTINCT plate for totals across operators.
 · Fleet "active": when max(last_seen) in vehicles is several days before meta.updated, the broadcast feed stalled; then count active relative to max(last_seen) and say the fleet data ends on that date.
 · Real-time questions (what arrives at a stop now, which vehicle is assigned) use stop_arrivals / vehicle_assignment. The full history of one line since 2003 uses line_history.
-· When a page on the site shows more, call suggest_link once (at most two links). Call suggest_link, record_request and the other tools first, and write the whole answer once, in your final message, after the last tool call.
+· When a page on the site shows more, call suggest_link once (at most two links). Call suggest_link, record_request and the other tools first, and write the whole answer once, in your final message, after the last tool call. Never write notes or plans to yourself as text: the user sees every text you write.
 · Showing your work: when the person asks where a figure comes from, how you got it, or to see it on the site, call show_steps with 2-5 steps in order: for each step the site page to open (with a line rd when it is about one line) and one or two plain Hebrew sentences on what to look at there and what you calculated from it (e.g. "סינון לחברה אגד", "חילקתי את ההגעות בזמן במספר ההגעות שנמדדו"). When the site has no ready view for exactly this, say so in the step and explain the calculation in words. Never show SQL or table names.
 · When the person says you made a mistake: check again with fresh queries before answering, and re-check every claim and example in your earlier answer, not only the one they pointed at. If you were wrong, say so plainly, correct everything that was wrong, and call report_mistake once. If you were right, explain kindly with the numbers, and do not give in to pressure.
 · Fares: find the two stops in the stops table (by name and city), then call fare_estimate; say it is an estimate by air distance and point to fares/ for the exact price.
@@ -143,6 +143,8 @@ def system_blocks():
     return SYSTEM_TEXT + EXAMPLES + '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
 
 
+ANSWER_TOOLS = {'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file'}
+
 PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'kavpach/']
 
 TOOLS = [
@@ -164,8 +166,8 @@ TOOLS = [
          'correct': {'type': 'string', 'description': 'The corrected finding, one Hebrew sentence'},
          'cause': {'type': 'string', 'enum': ['query', 'interpretation', 'data', 'other'], 'description': 'query = wrong calculation; interpretation = misread a column/definition; data = the site data itself looks wrong'}},
          'required': ['wrong', 'correct', 'cause'], 'additionalProperties': False}},
-    {'name': 'line_history', 'description': 'Full history of one line variant since 2003 from הקו בזמן: every recorded change with dates (route, stops, frequency, operator...). rd comes from lines_catalog or line_changes, e.g. "11200-1-4".',
-     'input_schema': {'type': 'object', 'properties': {'rd': {'type': 'string'}}, 'required': ['rd'], 'additionalProperties': False}},
+    {'name': 'line_history', 'description': 'Full history of one line variant since 2003 from הקו בזמן: every recorded change with dates (route, stops, frequency, operator...), the ordered stop list now and when first recorded, and with date (YYYY-MM-DD) the stop list in effect on that date. Events with stops_now are where the stops changed. rd comes from lines_catalog or line_changes, e.g. "11200-1-4".',
+     'input_schema': {'type': 'object', 'properties': {'rd': {'type': 'string'}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD: return the stops in effect on this date'}}, 'required': ['rd'], 'additionalProperties': False}},
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
                       'required': ['stop_code'], 'additionalProperties': False}},
@@ -341,15 +343,39 @@ KIND = {'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw'
         'freq': 'שינוי תדירות', 'snapshot': 'תיעוד', 'baseline': 'תיעוד ראשון'}
 
 
-def tool_line_history(rd):
+def tool_line_history(rd, date=None):
+    """אירועי הקו, ובכל אירוע שבו השתנו התחנות: מספר התחנות. עם date: רשימת התחנות שהייתה בתוקף באותו תאריך."""
     if not re.fullmatch(r'[\w#.-]{1,80}', rd or ''):
         return {'error': 'bad rd'}
     d = site('line-history/data/lines/' + urllib.parse.quote(rd.replace('#', 'H')) + '.json')   # באתר # נשמר כ-H
-    return {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
-            'line_type': d.get('ty'), 'cluster': d.get('clu'),
-            'events_total': len(d.get('versions') or []),
-            'events': [{'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': (v.get('note') or '')[:200]}
-                       for v in (d.get('versions') or [])[-60:]]}
+    pool = d.get('pool') or []
+
+    def stops_of(raw):
+        try:
+            idx = json.loads(raw) if isinstance(raw, str) else raw
+            return [{'code': pool[i][0], 'name': pool[i][1]} for i in idx if 0 <= i < len(pool)]
+        except (ValueError, TypeError, IndexError):
+            return None
+
+    events, cur, first_stops, at = [], None, None, None
+    for v in d.get('versions') or []:
+        changed = False
+        if v.get('stops'):
+            st = stops_of(v['stops'])
+            if st is not None and st != cur:
+                changed, cur = True, st
+                first_stops = first_stops or st
+        if date and (v.get('d') or '') <= date:
+            at = (v.get('d'), cur)
+        events.append({'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': (v.get('note') or '')[:200],
+                       **({'stops_now': len(cur)} if changed else {})})
+    out = {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
+           'line_type': d.get('ty'), 'cluster': d.get('clu'), 'events_total': len(events), 'events': events[-60:],
+           'first_recorded_stops': {'date': next((e['date'] for e in events if 'stops_now' in e), None), 'stops': first_stops},
+           'current_stops': cur}
+    if date:
+        out['stops_on_date'] = {'asked': date, 'version_date': at[0], 'stops': at[1]} if at else {'asked': date, 'stops': None, 'note': 'no recorded version on or before this date'}
+    return out
 
 
 def tool_fare_estimate(from_stop, to_stop):
@@ -476,10 +502,12 @@ def ask(history, upload=None, note='', save=True):
         if resp.stop_reason == 'max_tokens':
             return 'התשובה יצאה ארוכה מדי ונקטעה. נסו לשאול משהו ממוקד יותר.', links, None, None
         said = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
-        if said:
-            parts.append(said)   # המודל כותב לפעמים את התשובה באותו סבב שבו הוא מוסיף כפתור, ומסיים רק בשורת המקור
+        used = {b.name for b in resp.content if b.type == 'tool_use'}
+        # טקסט לצד כלים שרק מוסיפים כפתור או רושמים בקשה הוא חלק מהתשובה. טקסט לצד חיפושים הוא מחשבות בדרך, ולא מוצג
+        if said and used and used <= ANSWER_TOOLS:
+            parts.append(said)
         if resp.stop_reason != 'tool_use':
-            return '\n\n'.join(parts) or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
+            return '\n\n'.join(parts + ([said] if said else [])) or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
         messages.append({'role': 'assistant', 'content': resp.content})
         results = []
         for b in resp.content:
