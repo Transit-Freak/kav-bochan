@@ -47,6 +47,12 @@ CREATE TABLE line_fleet_models (operator TEXT, line TEXT, cities TEXT, model TEX
 -- new_* = vehicles of model year >= the year in meta.note. A vehicle that ran several lines is counted in each line, so SUM over lines
 -- double-counts vehicles: for fleet totals per operator use the vehicles table.
 
+CREATE TABLE city_vehicles (plate TEXT, operator TEXT, city TEXT, months TEXT, last_month TEXT);
+-- צי הרכבים · עיר: which vehicles ran in which city (a city on the lines they drove), from the fleet tool's city page.
+-- months = comma list 'YYYY-MM' of the months the vehicle ran there, last_month = the latest. This IS the link between a
+-- plate and a city: "which buses ran in קרית מלאכי lately" = city_vehicles WHERE city=... ORDER BY last_month DESC, joined
+-- to vehicles on plate (and operator) for model/year. Per-line plates are not available, only per city.
+
 CREATE TABLE routes (route_id TEXT PRIMARY KEY, makat TEXT, line TEXT, long_name TEXT, operator TEXT, direction TEXT, alternative TEXT, gtfs_route_type TEXT, cluster TEXT, line_type TEXT, sub_area TEXT, origin_city TEXT, dest_city TEXT);
 -- Catalog of routes in the reliability index (mostly buses; ~550 rows are rail or other modes with empty line/line_type).
 -- rd for line_history and lines_catalog = makat||'-'||direction||'-'||alternative. long_name = 'origin stop-origin city<->dest stop-dest city-code'. line_type: 'עירוני'/'בינעירוני'/'אזורי'...
@@ -111,6 +117,11 @@ CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoint
 -- change_kinds: comma list of all kinds of events in its history. Full history of one line: tool line_history(rd).
 -- Old archive records have rd/makat like 'website…' or 'archive…' and historical operator names ('אגד תעבורה', 'ויאוליה'...):
 -- joining lines_catalog to vehicles/routes by operator works for current lines only. endpoints has the long_name format.
+-- ONE REAL LINE APPEARS UNDER SEVERAL rd: its current makat, older makats (often another operator, e.g. 'אגד תעבורה' before
+-- 'דן בדרום'), 'archive2012…' rows = a snapshot of 7.7.2012 (last_change_date = 2012-07-07), and 'website…' rows = records from
+-- operator websites (endpoints like 'לכיוון קרית מלאכי', date in last_change_date). line_history(rd) covers only that one rd.
+-- So "since when / first recorded / what ran before" needs ALL rd with that line number whose endpoints mention the city:
+-- the earliest date is the minimum over line_history first events and the archive/website last_change_date.
 
 CREATE TABLE line_changes (date TEXT, rd TEXT, makat TEXT, line TEXT, change TEXT, cities TEXT);
 -- הקו בזמן: changes in the last 14 days. change in Hebrew ('שינוי מסלול', 'תחנות נוספו', 'הקו ירד', 'וריאנט חדש'...).
@@ -161,7 +172,7 @@ def ends(long):
     return parts[0].split('-')[-1].strip() or None, dest.split('-')[-1].strip() or None
 
 
-TABLES = {'fleet': ['vehicles'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'],
+TABLES = {'fleet': ['vehicles'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
@@ -223,6 +234,35 @@ def build(path):
             db.execute('INSERT INTO line_fleet VALUES (?,?,?,?,?,?,?,?,?)', (op, l[1], l[2], l[3], l[4], l[6][0], l[6][1], l[7][0], l[7][1]))
             db.executemany('INSERT INTO line_fleet_models VALUES (?,?,?,?,?,?)', [(op, l[1], l[2], L['models'][m] or None, v, t) for m, v, t in l[5]])
         meta('line_fleet', 'צי הרכבים · לפי קו', L['from'], L['to'], L['updated'], f'new = model year >= {L.get("newy")}')
+
+    def city_veh():
+        C, f = get('fleet/data/fleet-city-veh.json'), get('fleet/data/fleet.json')
+        names = {str(o['ref']): o['name'] for o in f['operators']}
+        cov = C.get('cov') or []
+
+        def months(mask):
+            try:
+                m = int(mask, 16) if mask else 0
+            except ValueError:
+                return []
+            return [f'{2020 + i // 12}-{i % 12 + 1:02d}' for i in range(m.bit_length()) if m >> i & 1]
+
+        rows = []
+        for key, e in C['v'].items():
+            ref, plate = key.split(':', 1)
+            for j, ci in enumerate(e[1]):
+                mask = e[0]
+                cm = e[2][j] if len(e) > 2 and j < len(e[2]) else ''
+                if cm != '' and cov:   # מסיכה לעיר: בחודשים שב-cov היא גוברת על הכללית (כמו cityMask באתר)
+                    m = int(e[0], 16) if e[0] else 0
+                    p = int(cm, 16)
+                    for k, mi in enumerate(cov):
+                        m = m | (1 << mi) if p >> k & 1 else m & ~(1 << mi)
+                    mask = format(m, 'x') if m else ''
+                ms = months(mask)
+                rows.append((plate, names.get(ref, ref), C['cities'][ci], ','.join(ms), ms[-1] if ms else None))
+        db.executemany('INSERT INTO city_vehicles VALUES (?,?,?,?,?)', rows)
+        meta('city_vehicles', 'צי הרכבים · עיר', None, None, C.get('updated'), 'months each vehicle ran in each city')
 
     def reliability():
         R = get('bus/data/routes.json')
@@ -371,13 +411,13 @@ def build(path):
             except sqlite3.Error:
                 pass
 
-    for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('reliability', reliability), ('history', history),
+    for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
                 'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i10 ON line_stops(stop_code)', 'CREATE INDEX i11 ON line_stops(makat)',
-                'CREATE INDEX i12 ON schedule(makat)', 'CREATE INDEX i13 ON stops(city)', 'CREATE INDEX i9 ON route_reliability(period, route_id)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
+                'CREATE INDEX i12 ON schedule(makat)', 'CREATE INDEX i13 ON stops(city)', 'CREATE INDEX i14 ON city_vehicles(city)', 'CREATE INDEX i9 ON route_reliability(period, route_id)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
