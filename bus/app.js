@@ -1662,6 +1662,9 @@ function init() {
     period = pm && DAYS.length >= 3 && (pm[1] === '7' || DAYS.length > 7) ? pm[1] : 'day';
     if (pm && period !== 'day') dtype = pm[2] || '';
     render();
+    // קישור ישיר לעיר או לקו (#30/city/city=..., #30/line/line=...): גוללים לחלון שלו, ולא נשארים בראש הדף על הנתונים הארציים
+    const target = q && (openCity ? '#city-detail' : openLine ? '#line-detail' : null);
+    if (target) { let n = 0; const go = () => { const el = $(target); if (el && el.innerHTML.trim()) { const bars = [...document.querySelectorAll('header, .topbar, #tabbar')].filter(e => /sticky|fixed/.test(getComputedStyle(e).position) && e.offsetHeight < innerHeight / 3).reduce((t, e) => t + e.offsetHeight, 0); window.scrollTo({top: el.getBoundingClientRect().top + scrollY - (bars || 60) - 12}); } else if (++n < 40) setTimeout(go, 250); }; go(); }
     setInterval(() => { if (document.visibilityState === 'visible') refreshToday(); }, TODAY_EVERY);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - todayAt > TODAY_EVERY) refreshToday(); });
   }
