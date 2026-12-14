@@ -294,14 +294,14 @@
   let upFile = null;
   // "לא לשמור": בקשות ורעיונות לא נרשמים לצוות האתר (נשמר בדפדפן הזה בלבד)
   let noSave = false; try { noSave = localStorage.getItem('kbbNoSave') === '1'; } catch (e) {}
-  function privacyNote() {
+  function privacyNote(top) {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
     t.textContent = 'כשמשהו חסר באתר, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
     const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
     c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
     l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור את הבקשות, הרעיונות והתיקונים שלי'));
-    d.appendChild(t); d.appendChild(l); log.appendChild(d);
+    d.appendChild(t); d.appendChild(l); if (top) log.prepend(d); else log.appendChild(d);
   }
   const att = host.querySelector('.kbb-att'), fileIn = host.querySelector('.kbb-clip input');
   function showAtt() {
@@ -341,7 +341,7 @@
 
   function card(a, restoring) {
     const d = document.createElement('div'); d.className = 'kbb-m b kbb-card';
-    d._card = Object.assign({}, a, { file: null });   // נשמר בין הדפים בלי הקובץ (הוא יכול להיות גדול)
+    d._card = Object.assign({}, a, { file: null, hadFile: !!(a.file || a.hadFile) });   // נשמר בין הדפים בלי הקובץ (הוא יכול להיות גדול)
     const blocks = a.blocks || [a];
     for (const b of blocks) {
       if (b.title) { const h = document.createElement('b'); h.textContent = b.title; d.appendChild(h); }
@@ -356,6 +356,7 @@
     }
     if (a.more) { const p = document.createElement('p'); p.textContent = a.more; d.appendChild(p); }
     if (a.file) { const dl = download(a.file); if (dl) d.appendChild(dl); }
+    else if (a.hadFile) { const p = document.createElement('small'); p.textContent = 'הקובץ היה להורדה בדף הקודם. אפשר לבקש אותו שוב.'; d.appendChild(p); }
     if (a.steps && a.steps.length) {
       // "איך הגעתי לזה": השלבים לפי הסדר. כל שלב פותח את הדף שלו, והצ'אט נשאר פתוח עם השלבים
       const h = document.createElement('b'); h.className = 'kbb-st-h'; h.textContent = 'איך הגעתי לזה, שלב אחרי שלב'; d.appendChild(h);
@@ -444,7 +445,7 @@
   async function tow(go, say) {
     const u = new URL(ROOT + go, location.href);
     const same = u.pathname === location.pathname && u.search === location.search;
-    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); history.replaceState(history.state, '', u.hash || location.hash); open(true); } else location.href = u.href; };
+    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { location.href = u.href; location.reload(); return; } open(true); } else location.href = u.href; };
     let link = null;
     try { link = [...document.querySelectorAll('a[href]')].find(a => { const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
@@ -489,6 +490,6 @@
   try {
     const L = JSON.parse(sessionStorage.getItem('kbbLog') || 'null'), was = sessionStorage.getItem('kbbOpen');
     sessionStorage.removeItem('kbbOpen');
-    if (L && L.length) { L.forEach(([w, t]) => w === 'c' ? card(t, true) : msg(t, w)); if (was) { open(true); msg('הגענו ✓'); } }
+    if (L && L.length) { L.forEach(([w, t]) => w === 'c' ? card(t, true) : msg(t, w)); privacyNote(true); if (was) { open(true); msg('הגענו ✓'); } }
   } catch (e) {}
 })();

@@ -73,7 +73,8 @@ CREATE TABLE hourly_reliability (period TEXT, hour INTEGER, measured_arrivals IN
 CREATE TABLE region_reliability (period TEXT, region TEXT, district TEXT, routes INTEGER, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
--- מדד הדיוק לפי אזור (e.g. 'ירושלים והסביבה', 'נצרת והעמקים') and district (מחוז).
+-- מדד הדיוק לפי אזור (e.g. 'ירושלים והסביבה', 'נצרת והעמקים') and district (מחוז). routes = number of route variants (מסלולים: one per direction/alternative),
+-- not lines; say "מסלולים" as the site does.
 
 CREATE TABLE city_speed (city TEXT, population INTEGER, samples INTEGER, hour INTEGER, weekday_kmh REAL, friday_kmh REAL);
 -- איפה האוטובוס נתקע: average bus speed (km/h) in each town per hour of day, Sunday-Thursday and Friday (period in meta).
@@ -81,15 +82,19 @@ CREATE TABLE city_speed (city TEXT, population INTEGER, samples INTEGER, hour IN
 
 CREATE TABLE stops (stop_code TEXT PRIMARY KEY, name TEXT, city TEXT, lat REAL, lon REAL);
 CREATE TABLE line_stops (makat TEXT, stop_code TEXT, city TEXT, stop_name TEXT);
--- stops: every bus stop. line_stops: which stops each line (makat, both directions together, no order) serves.
+-- stops: every bus stop. line_stops: which stops each line (makat, both directions together, no order) serves; a stop can
+-- repeat for the same makat, so use COUNT(DISTINCT ...).
 -- Overlap between lines = shared stop_codes. Stop by name: stops.name LIKE '%...%' AND city. Codes are the public stop codes.
 
 CREATE TABLE kavpach_lines (makat TEXT, line TEXT, direction TEXT, origin_city TEXT, dest_city TEXT, district TEXT, line_type TEXT,
   category TEXT, operator_group TEXT, distance_km REAL, weekly_trips INTEGER, weekly_km REAL, bus_size TEXT);
+-- kavpach_lines: category = service kind (סדיר / תלמידים / מזינים / לילה ...), operator_group = the efficiency group the
+-- קו פח tool compares the line within (not an operator name). direction 3 exists (circular or extra variant).
 CREATE TABLE schedule (makat TEXT, direction TEXT, departure TEXT, days TEXT, avg_riders REAL, peak_load REAL, trips INTEGER);
 -- קו פח: planned departures of each line with MOT ridership per trip. days = digits 1-7 (1 = Sunday, 6 = Friday, 7 = Saturday),
--- e.g. '12345' = Sun-Thu. avg_riders = average boardings per trip, peak_load = most passengers on board at once, trips = trips in
--- the sample behind the averages. Last trip of the day: max(departure). Trips per day: count rows with that day digit.
+-- e.g. '12345' = Sun-Thu. Departures 00:00-03:59 are late-night trips at the end of the service day: the last trip of a
+-- day is the latest of them if any, otherwise max(departure). avg_riders = average boardings per trip, peak_load = most passengers on board at once, trips = scheduled trips per WEEK
+-- at this departure time (one per day in days), not per day. Trips per day: count rows whose days contain that digit.
 -- Sum avg_riders over a line's weekly trips only with care: these are averages per departure.
 
 CREATE TABLE fare_bands (band TEXT, km_from REAL, km_to REAL, bus REAL, train REAL, daily REAL, daily_train REAL, monthly_bus REAL, monthly_train REAL);
@@ -345,15 +350,26 @@ def build(path):
             return
         try:
             db.execute('ATTACH DATABASE ? AS old', (f'file:{path}?mode=ro',))
+        except sqlite3.Error as e:
+            print('could not keep old', name, e, flush=True)
+            return
+        try:
+            have = {r[0] for r in db.execute("SELECT name FROM old.sqlite_master WHERE type='table'")}
             for t in TABLES[name]:
-                db.execute(f'INSERT INTO main.{t} SELECT * FROM old.{t}')
+                if t in have:
+                    db.execute(f'INSERT INTO main.{t} SELECT * FROM old.{t}')
             db.execute(f"INSERT INTO main.meta SELECT dataset, source, period_from, period_to, updated, 'kept from previous build; ' || coalesce(note, '') "
                        f"FROM old.meta WHERE {' OR '.join(['dataset LIKE ?'] * len(TABLES[name]))}", [t + '%' for t in TABLES[name]])
             db.commit()
-            db.execute('DETACH DATABASE old')
             done.append(name + ' (old)')
         except sqlite3.Error as e:
+            db.rollback()
             print('could not keep old', name, e, flush=True)
+        finally:
+            try:
+                db.execute('DETACH DATABASE old')
+            except sqlite3.Error:
+                pass
 
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
@@ -364,7 +380,11 @@ def build(path):
                 'CREATE INDEX i12 ON schedule(makat)', 'CREATE INDEX i13 ON stops(city)', 'CREATE INDEX i9 ON route_reliability(period, route_id)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
         db.execute(sql)
     db.commit()
+    core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
     db.close()
+    if os.path.exists(path) and not all(core.values()):
+        os.remove(tmp)   # בנייה כמעט ריקה לא מחליפה מסד טוב
+        raise RuntimeError(f'build looks empty, kept the previous database: {core}')
     os.replace(tmp, path)
     _cache.clear()
     return done
