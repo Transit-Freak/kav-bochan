@@ -215,6 +215,8 @@
   .kbb-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer;color:#0f172a}
   .kbb-f{display:flex;gap:6px;padding:10px;border-top:1px solid #e2e8f0;background:#fff}
   .kbb-f input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:9px 10px;font-size:16px;direction:rtl}
+  .kbb-priv{font-size:12px;color:#64748b;line-height:1.45;margin:2px 4px 8px}
+  .kbb-priv label{display:flex;align-items:center;gap:6px;margin-top:4px;color:#334155;cursor:pointer}
   .kbb-clip{display:flex;align-items:center;padding:0 4px;color:#64748b;cursor:pointer}
   .kbb-att{display:flex;align-items:center;gap:6px;padding:6px 10px 0;font-size:13px;color:#334155}
   .kbb-att span{background:#fef3c7;border-radius:8px;padding:3px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -286,6 +288,17 @@
 
   // קובץ מצורף: נשלח עם כל שאלה עד שמסירים אותו (בוחני לא שומר אותו אחרי התשובה)
   let upFile = null;
+  // "לא לשמור": בקשות ורעיונות לא נרשמים לצוות האתר (נשמר בדפדפן הזה בלבד)
+  let noSave = false; try { noSave = localStorage.getItem('kbbNoSave') === '1'; } catch (e) {}
+  function privacyNote() {
+    const d = document.createElement('div'); d.className = 'kbb-priv';
+    const t = document.createElement('span');
+    t.textContent = 'כשמשהו חסר באתר או כשמציעים רעיון, אני רושם תיאור קצר שלו ליוצר האתר, בלי השיחה ובלי פרטים מזהים. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
+    const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
+    c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
+    l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור בקשות ורעיונות שלי'));
+    d.appendChild(t); d.appendChild(l); log.appendChild(d);
+  }
   const att = host.querySelector('.kbb-att'), fileIn = host.querySelector('.kbb-clip input');
   function showAtt() {
     att.hidden = !upFile; att.textContent = '';
@@ -317,7 +330,7 @@
 
   function msg(t, who = 'b') { const d = document.createElement('div'); d.className = 'kbb-m ' + who; d.textContent = t; log.appendChild(d); log.scrollTop = 1e9; return d; }
   function chips(list) { const d = document.createElement('div'); d.className = 'kbb-chips'; for (const c of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip'; b.textContent = c; b.onclick = () => ask(c); d.appendChild(b); } log.appendChild(d); log.scrollTop = 1e9; }
-  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים.'); chips(START); } inp.focus(); } }
+  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים.'); chips(START); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
   host.querySelector('.kbb-x').onclick = () => open(false);
   host.querySelector('form').onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } };
@@ -350,7 +363,7 @@
     remember('user', q);
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000);
     try {
-      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upFile ? { messages: hist, file: upFile } : { messages: hist }), signal: ctl.signal });
+      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ messages: hist }, upFile ? { file: upFile } : {}, noSave ? { no_save: true } : {})), signal: ctl.signal });
       if (r.status === 503) { aiOff = true; hist.pop(); return null; }
       if (r.status === 429) { aiOff = true; hist.pop(); msg('הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null; }
       const j = await r.json().catch(() => ({}));

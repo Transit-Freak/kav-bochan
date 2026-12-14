@@ -7,6 +7,7 @@
 שימוש: python3 build_db.py /var/lib/kav-live/bochani.db
 SCHEMA למטה הוא גם התיעוד שבוחני מקבל, ולכן כל עמודה מתוארת בו.
 """
+import datetime
 import json
 import os
 import re
@@ -89,6 +90,10 @@ CREATE TABLE rail_line_daily (date TEXT, line TEXT, rides INTEGER, measured INTE
 CREATE TABLE alerts (id TEXT, cause TEXT, kind TEXT, title TEXT, starts TEXT, ends TEXT, operators TEXT, lines TEXT, removed_stops INTEGER);
 -- הקו המודיע: service alerts as of meta.updated (refreshed every hour). starts/ends are full timestamps with time zone.
 -- operators and lines are comma lists: filter with LIKE, not =.
+-- starts/ends are the whole span. The exact hours it applies are in alert_periods (one row per time window).
+CREATE TABLE alert_periods (id TEXT, starts TEXT, ends TEXT);
+-- Time windows of each alert in Israel local time 'YYYY-MM-DD HH:MM' (e.g. daily 08:30–17:00 works). "In effect now" =
+-- a row with starts <= now < ends; the current Israel time is given to you in the conversation.
 """
 
 
@@ -121,7 +126,7 @@ def ends(long):
 
 TABLES = {'fleet': ['vehicles'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
-          'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts']}
+          'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods']}
 
 
 def build(path):
@@ -239,6 +244,7 @@ def build(path):
         A = get('alerts/data/alerts.json')
         causes = A.get('causes') or {}
         db.executemany('INSERT INTO alerts VALUES (?,?,?,?,?,?,?,?,?)', [alert_row(a, causes) for a in A['alerts']])
+        db.executemany('INSERT INTO alert_periods VALUES (?,?,?)', alert_periods(A['alerts']))
         meta('alerts', 'הקו המודיע', None, None, A.get('gen'), None)
 
     def keep_old(name):
@@ -279,8 +285,20 @@ def refresh_alerts(path):
     with sqlite3.connect(path, timeout=30) as db:
         db.execute('DELETE FROM alerts')
         db.executemany('INSERT INTO alerts VALUES (?,?,?,?,?,?,?,?,?)', rows)
+        db.execute('DELETE FROM alert_periods')
+        db.executemany('INSERT INTO alert_periods VALUES (?,?,?)', alert_periods(A['alerts']))
         db.execute("UPDATE meta SET updated=? WHERE dataset='alerts'", (A.get('gen'),))
     return len(rows)
+
+
+def alert_periods(alerts):
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo('Asia/Jerusalem')
+    except Exception:  # noqa: BLE001
+        tz = datetime.timezone(datetime.timedelta(hours=2))
+    f = lambda t: datetime.datetime.fromtimestamp(t, tz).strftime('%Y-%m-%d %H:%M')  # noqa: E731
+    return [(a['id'], f(p[0]), f(p[1])) for a in alerts for p in a.get('per') or [] if len(p) == 2]
 
 
 def alert_row(a, causes):
