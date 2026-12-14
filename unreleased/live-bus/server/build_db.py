@@ -68,6 +68,38 @@ CREATE TABLE daily_reliability (date TEXT, scheduled_trips INTEGER, seen_trips I
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
 -- Same measures nationally, per day since the index started.
 
+CREATE TABLE hourly_reliability (period TEXT, hour INTEGER, measured_arrivals INTEGER, on_time INTEGER);
+-- מדד הדיוק לפי שעה ביום (0-23), כל הארץ: on_time / measured_arrivals.
+CREATE TABLE region_reliability (period TEXT, region TEXT, district TEXT, routes INTEGER, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
+  arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
+  dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
+-- מדד הדיוק לפי אזור (e.g. 'ירושלים והסביבה', 'נצרת והעמקים') and district (מחוז).
+
+CREATE TABLE city_speed (city TEXT, population INTEGER, samples INTEGER, hour INTEGER, weekday_kmh REAL, friday_kmh REAL);
+-- איפה האוטובוס נתקע: average bus speed (km/h) in each town per hour of day, Sunday-Thursday and Friday (period in meta).
+-- NULL = too few samples that hour. Slowest = lowest kmh.
+
+CREATE TABLE stops (stop_code TEXT PRIMARY KEY, name TEXT, city TEXT, lat REAL, lon REAL);
+CREATE TABLE line_stops (makat TEXT, stop_code TEXT, city TEXT, stop_name TEXT);
+-- stops: every bus stop. line_stops: which stops each line (makat, both directions together, no order) serves.
+-- Overlap between lines = shared stop_codes. Stop by name: stops.name LIKE '%...%' AND city. Codes are the public stop codes.
+
+CREATE TABLE kavpach_lines (makat TEXT, line TEXT, direction TEXT, origin_city TEXT, dest_city TEXT, district TEXT, line_type TEXT,
+  category TEXT, operator_group TEXT, distance_km REAL, weekly_trips INTEGER, weekly_km REAL, bus_size TEXT);
+CREATE TABLE schedule (makat TEXT, direction TEXT, departure TEXT, days TEXT, avg_riders REAL, peak_load REAL, trips INTEGER);
+-- קו פח: planned departures of each line with MOT ridership per trip. days = digits 1-7 (1 = Sunday, 6 = Friday, 7 = Saturday),
+-- e.g. '12345' = Sun-Thu. avg_riders = average boardings per trip, peak_load = most passengers on board at once, trips = trips in
+-- the sample behind the averages. Last trip of the day: max(departure). Trips per day: count rows with that day digit.
+-- Sum avg_riders over a line's weekly trips only with care: these are averages per departure.
+
+CREATE TABLE fare_bands (band TEXT, km_from REAL, km_to REAL, bus REAL, train REAL, daily REAL, daily_train REAL, monthly_bus REAL, monthly_train REAL);
+-- תעריפי הנסיעה (₪): the price depends on the air distance between boarding and alighting stop (tool fare_estimate computes it).
+-- bus/train = single ride, daily = חופשי יומי, daily_train = חופשי יומי + רכבת, monthly_* = חופשי חודשי. NULL = no such ticket.
+-- Exceptions (meta.note): Eilat ~15% cheaper (no VAT), periphery cap, some lines with a flat fare. For an exact price point to fares/.
+
+CREATE TABLE rail_station_daily (date TEXT, station_code TEXT, station TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
+CREATE TABLE rail_hourly (date TEXT, hour INTEGER, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL);
+
 CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoints TEXT, operator TEXT, mode TEXT, last_change TEXT, last_change_date TEXT, change_kinds TEXT, historical_only INTEGER);
 -- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: 'bus','rail','taxi','lightrail','demand' or NULL (old records).
 -- last_change: kind of the latest event ('removed' = the line no longer runs, 'new', 'route', 'freq', 'stops-add', 'snapshot'/'baseline' = only recorded, no change).
@@ -126,7 +158,9 @@ def ends(long):
 
 TABLES = {'fleet': ['vehicles'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
-          'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods']}
+          'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
+          'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
+          'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly']}
 
 
 def build(path):
@@ -225,6 +259,64 @@ def build(path):
             db.execute('INSERT INTO line_changes VALUES (?,?,?,?,?,?)', (x['d'], x['rd'], x.get('mk'), x.get('line'), kinds.get(x['k'], x['k']), ' ↔ '.join(x.get('ct') or [])))
         meta('line_changes', 'הקו בזמן', None, D['gen'], D['gen'], f'last {D["days"]} days')
 
+    def reliability_more():
+        for per in ('7', '30'):
+            P = get(f'bus/data/periods/{per}.json')
+            db.executemany('INSERT INTO hourly_reliability VALUES (?,?,?,?)', [(per, h, n, on) for h, n, on in P.get('hours') or []])
+            db.executemany('INSERT INTO region_reliability VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+                (per, r[0], r[4], r[8], r[6], r[7], r[1], *r[2], *(r[5] or [None] * 5)) for r in P.get('regions') or []])
+
+    def speed():
+        C, M = get('bus-speed/data/cities.json'), get('bus-speed/data/meta.json')
+        rows = []
+        for c in C:
+            wd, fr = c[5] or [None] * 24, (c[6] if len(c) > 6 and c[6] else [None] * 24)
+            rows += [(c[0], c[1], c[2], h, wd[h], fr[h]) for h in range(24)]
+        db.executemany('INSERT INTO city_speed VALUES (?,?,?,?,?,?)', rows)
+        wdays = (M.get('days') or {}).get('wd') or ['']
+        meta('city_speed', 'איפה האוטובוס נתקע', wdays[0], wdays[-1], M.get('built'), None)
+
+    def stops():
+        X = get('fares/data/stops.json')
+        db.executemany('INSERT OR REPLACE INTO stops VALUES (?,?,?,?,?)', [(k, v[0], v[1], v[2], v[3]) for k, v in X['stops'].items()])
+        L = get('data-stops.json')
+        db.executemany('INSERT INTO line_stops VALUES (?,?,?,?)', [(r[0], r[1], r[2], r[3]) for r in L])
+        meta('stops', 'תחנות (מחירון, קו פח)', None, None, X.get('gen'), None)
+
+    def kavpach():
+        M = get('data-main.json')
+        db.executemany('INSERT INTO kavpach_lines VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+            (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[12], r[13]) for r in M])
+        T = get('data-schedule.json')
+        db.executemany('INSERT INTO schedule VALUES (?,?,?,?,?,?,?)', [
+            (r[0], r[1], r[2], ''.join(sorted(set(re.findall(r'[1-7]', str(r[4] or ''))))), r[5], r[6], r[7]) for r in T])
+        meta('schedule', 'קו פח (לוח זמנים ונוסעים לנסיעה, משרד התחבורה)', None, None, None, None)
+
+    def fares():
+        html = urllib.request.urlopen(urllib.request.Request(SITE + 'fares/', headers={'User-Agent': 'bochani-db/1.0'}), timeout=60).read().decode()
+        block = re.search(r'const ZONES=\[(.*?)\];', html, re.S).group(1)
+        rows, lo = [], 0.0
+        for m in re.finditer(r"\{n:'([^']+)'.*?max:([\w.]+),\s*bus:([\d.]+),\s*train:([\w.]+),\s*daily:([\d.]+),\s*dt:([\w.]+),\s*mb:([\d.]+),\s*mt:([\d.]+)\}", block):
+            num = lambda x: None if x in ('null', 'Infinity') else float(x)  # noqa: E731
+            hi = num(m.group(2))
+            rows.append((m.group(1), lo, hi, float(m.group(3)), num(m.group(4)), float(m.group(5)), num(m.group(6)), float(m.group(7)), float(m.group(8))))
+            lo = hi or lo
+        assert len(rows) >= 5
+        db.executemany('INSERT INTO fare_bands VALUES (?,?,?,?,?,?,?,?,?)', rows)
+        peri = re.search(r'const PERI=\{m:([\d.]+)', html)
+        meta('fare_bands', 'מחירון הנסיעות (משרד התחבורה)', None, None, None,
+             'Eilat ~15% cheaper (no VAT); monthly pass outside the Tel Aviv/Jerusalem/Haifa metro areas up to 40 km capped at '
+             + (peri.group(1) if peri else '?') + ' ₪; some lines have a flat fare')
+
+    def rail_more():
+        I, N = get('rail/data/index.json'), get('rail/data/stations.json')
+        for d in I['days']:
+            db.executemany('INSERT INTO rail_station_daily VALUES (?,?,?,?,?,?,?,?,?)', [
+                (d['d'], k, (N.get(k) or [None])[0], v.get('rides'), v.get('n'), v.get('on'), v.get('avg'), v.get('med'), v.get('p90'))
+                for k, v in (d.get('stations') or {}).items()])
+            db.executemany('INSERT INTO rail_hourly VALUES (?,?,?,?,?,?)', [
+                (d['d'], int(h), v.get('rides'), v.get('n'), v.get('on'), v.get('avg')) for h, v in (d.get('hours') or {}).items()])
+
     def riders():
         K = get('kavpach-ridership.json')
         for mk, x in K['m'].items():
@@ -264,10 +356,12 @@ def build(path):
             print('could not keep old', name, e, flush=True)
 
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('reliability', reliability), ('history', history),
-                     ('ridership', riders), ('rail', rail), ('alerts', alerts)]:
+                     ('ridership', riders), ('rail', rail), ('alerts', alerts),
+                     ('reliability_more', reliability_more), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
-                'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i9 ON route_reliability(period, route_id)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
+                'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i10 ON line_stops(stop_code)', 'CREATE INDEX i11 ON line_stops(makat)',
+                'CREATE INDEX i12 ON schedule(makat)', 'CREATE INDEX i13 ON stops(city)', 'CREATE INDEX i9 ON route_reliability(period, route_id)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
         db.execute(sql)
     db.commit()
     db.close()

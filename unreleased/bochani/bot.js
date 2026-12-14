@@ -217,6 +217,10 @@
   .kbb-f input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:9px 10px;font-size:16px;direction:rtl}
   .kbb-priv{font-size:12px;color:#64748b;line-height:1.45;margin:2px 4px 8px}
   .kbb-priv label{display:flex;align-items:center;gap:6px;margin-top:4px;color:#334155;cursor:pointer}
+  .kbb-st-h{display:block;margin-top:10px}
+  .kbb-steps{margin:6px 0 0;padding-inline-start:20px}
+  .kbb-steps li{margin-bottom:8px}
+  .kbb-steps p{margin:0 0 4px}
   .kbb-clip{display:flex;align-items:center;padding:0 4px;color:#64748b;cursor:pointer}
   .kbb-att{display:flex;align-items:center;gap:6px;padding:6px 10px 0;font-size:13px;color:#334155}
   .kbb-att span{background:#fef3c7;border-radius:8px;padding:3px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -293,10 +297,10 @@
   function privacyNote() {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
-    t.textContent = 'כשמשהו חסר באתר או כשמציעים רעיון, אני רושם תיאור קצר שלו ליוצר האתר, בלי השיחה ובלי פרטים מזהים. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
+    t.textContent = 'כשמשהו חסר באתר, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
     const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
     c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
-    l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור בקשות ורעיונות שלי'));
+    l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור את הבקשות, הרעיונות והתיקונים שלי'));
     d.appendChild(t); d.appendChild(l); log.appendChild(d);
   }
   const att = host.querySelector('.kbb-att'), fileIn = host.querySelector('.kbb-clip input');
@@ -335,8 +339,9 @@
   host.querySelector('.kbb-x').onclick = () => open(false);
   host.querySelector('form').onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } };
 
-  function card(a) {
+  function card(a, restoring) {
     const d = document.createElement('div'); d.className = 'kbb-m b kbb-card';
+    d._card = Object.assign({}, a, { file: null });   // נשמר בין הדפים בלי הקובץ (הוא יכול להיות גדול)
     const blocks = a.blocks || [a];
     for (const b of blocks) {
       if (b.title) { const h = document.createElement('b'); h.textContent = b.title; d.appendChild(h); }
@@ -351,12 +356,24 @@
     }
     if (a.more) { const p = document.createElement('p'); p.textContent = a.more; d.appendChild(p); }
     if (a.file) { const dl = download(a.file); if (dl) d.appendChild(dl); }
+    if (a.steps && a.steps.length) {
+      // "איך הגעתי לזה": השלבים לפי הסדר. כל שלב פותח את הדף שלו, והצ'אט נשאר פתוח עם השלבים
+      const h = document.createElement('b'); h.className = 'kbb-st-h'; h.textContent = 'איך הגעתי לזה, שלב אחרי שלב'; d.appendChild(h);
+      const ol = document.createElement('ol'); ol.className = 'kbb-steps';
+      a.steps.forEach((st, i) => {
+        const li = document.createElement('li'); const p = document.createElement('p'); p.textContent = st.explain; li.appendChild(p);
+        const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go';
+        btn.textContent = (i ? 'לשלב ' + (i + 1) : 'להתחיל כאן') + ' ←';
+        btn.onclick = () => tow(st.path, 'שלב ' + (i + 1)); li.appendChild(btn); ol.appendChild(li);
+      });
+      d.appendChild(ol);
+    }
     if (a.src) { const p = document.createElement('small'); p.textContent = 'מקור: ' + a.src; d.appendChild(p); }
     for (const [go, label] of [[a.go, a.goLabel], [a.go2, a.go2Label]]) if (go) {
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go'; btn.textContent = label + ' ←';
       btn.onclick = () => tow(go, label); d.appendChild(btn);
     }
-    log.appendChild(d); log.scrollTop = 1e9; save();
+    log.appendChild(d); log.scrollTop = 1e9; if (!restoring) save();
   }
 
   async function askAI(q) {
@@ -370,7 +387,7 @@
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { text: j.answer, ai: true, file: j.file || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label };
+      return { text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label };
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 
@@ -467,10 +484,11 @@
   function done() { car.remove(); arm.remove(); fab.style.visibility = ''; }
 
   // ---------- השיחה נשמרת בין הדפים ----------
-  function save() { try { sessionStorage.setItem('kbbLog', JSON.stringify([...log.querySelectorAll('.kbb-m')].map(d => [d.className.includes(' u') ? 'u' : 'b', d.textContent])) ); sessionStorage.setItem('kbbOpen', '1'); } catch (e) {} }
+  // כרטיסים נשמרים כנתונים (טבלאות, כפתורים, שלבים), ולא רק כטקסט, כדי שיחזרו כמו שהיו אחרי מעבר דף
+  function save() { try { sessionStorage.setItem('kbbLog', JSON.stringify([...log.querySelectorAll('.kbb-m')].map(d => d._card ? ['c', d._card] : [d.className.includes(' u') ? 'u' : 'b', d.textContent])) ); sessionStorage.setItem('kbbOpen', '1'); } catch (e) {} }
   try {
     const L = JSON.parse(sessionStorage.getItem('kbbLog') || 'null'), was = sessionStorage.getItem('kbbOpen');
     sessionStorage.removeItem('kbbOpen');
-    if (L && L.length) { L.forEach(([w, t]) => msg(t, w)); if (was) { open(true); msg('הגענו ✓'); } }
+    if (L && L.length) { L.forEach(([w, t]) => w === 'c' ? card(t, true) : msg(t, w)); if (was) { open(true); msg('הגענו ✓'); } }
   } catch (e) {}
 })();
