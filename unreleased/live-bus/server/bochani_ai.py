@@ -173,7 +173,9 @@ def tool_line_history(rd):
     d = site(f'line-history/data/lines/{rd}.json')
     return {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
             'line_type': d.get('ty'), 'cluster': d.get('clu'),
-            'events': [{'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': v.get('note')} for v in d.get('versions') or []]}
+            'events_total': len(d.get('versions') or []),
+            'events': [{'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': (v.get('note') or '')[:200]}
+                       for v in (d.get('versions') or [])[-120:]]}
 
 
 def tool_record_request(request, answered, tools=''):
@@ -233,7 +235,8 @@ def ask(history):
             if b.type != 'tool_use':
                 continue
             if b.name == 'suggest_link':
-                links.append({'path': b.input.get('page'), 'label': b.input.get('label')})
+                if len(links) < 2:
+                    links.append({'path': b.input.get('page'), 'label': b.input.get('label')})
                 out, err = {'ok': True}, False
             else:
                 try:
@@ -303,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
             assert isinstance(history, list) and history
         except Exception:  # noqa: BLE001
             return self.reply(400, {'error': 'bad request'})
-        ip = (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[0].strip()
+        ip = (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip()   # Caddy מוסיף את הכתובת האמיתית בסוף
         if not allowed(ip):
             return self.reply(429, {'error': 'limit', 'answer': 'הגעתם למספר השאלות להיום. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
         try:
@@ -318,10 +321,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def rebuild_loop():
-    """בונה את המסד בהפעלה אם הוא חסר או ישן, ואחר כך כל לילה ב-04:30 (שעון ישראל)."""
+    """בונה את המסד בהפעלה אם הוא חסר או ישן מ-20 שעות, ואחר כך כל לילה ב-04:30 (שעון ישראל)."""
+    force = False
     while True:
         try:
-            if not os.path.exists(DB) or time.time() - os.path.getmtime(DB) > 20 * 3600:
+            if force or not os.path.exists(DB) or time.time() - os.path.getmtime(DB) > 20 * 3600:
                 print('db built', build_db.build(DB), flush=True)
         except Exception as e:  # noqa: BLE001
             print('db build failed', type(e).__name__, e, flush=True)
@@ -330,10 +334,7 @@ def rebuild_loop():
         if nxt <= now:
             nxt += datetime.timedelta(days=1)
         time.sleep(max(60, (nxt - now).total_seconds()))
-        try:
-            os.utime(DB, (0, 0))   # מסמן כישן, כדי שהסבב הבא יבנה מחדש
-        except OSError:
-            pass
+        force = True
 
 
 if __name__ == '__main__':
