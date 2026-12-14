@@ -568,12 +568,23 @@ RUN = {'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, '
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 
+def answer_like(t, he=True):
+    """טקסט שאפשר להציג כתשובה: לא הערה קצרה לעצמו באנגלית ("Check upcoming arrivals...")."""
+    t = (t or '').strip()
+    if not t:
+        return False
+    heb = len(re.findall(r'[\u0590-\u05FF]', t))
+    lat = len(re.findall(r'[A-Za-z]', t))
+    return heb >= 3 or (lat > 0 and len(t) >= (120 if he else 20) and not re.match(r'(?i)(let me|i need|i will|i\'ll|now i|next,? i|check|looking|first,? )', t))
+
+
 def ask(history, upload=None, note='', save=True):
     """לולאת כלים ידנית: עד MAX_ROUNDS סבבים. בלוקי החשיבה חוזרים למודל כמו שהם."""
     messages = [{'role': m['role'], 'content': str(m['content'])[:2000]} for m in history[-MAX_HISTORY:]
                 if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and m.get('content')]
     while messages and messages[0]['role'] != 'user':
         messages.pop(0)
+    he = bool(messages) and messages[-1]['role'] == 'user' and bool(re.search(r'[\u0590-\u05FF]', messages[-1]['content']))
     if note and messages and messages[-1]['role'] == 'user':
         messages[-1]['content'] = note + '\n\n' + messages[-1]['content']
     if messages and messages[-1]['role'] == 'user':
@@ -623,7 +634,29 @@ def ask(history, upload=None, note='', save=True):
         """התשובה: הטקסט הסופי אם יש. אחרת הטקסט שנכתב לצד כפתור, קובץ או שלבים. אחרת הטקסט האחרון שנכתב בכלל."""
         if final and parts and len(final) < 250 and final not in parts[-1]:
             return parts[-1] + '\n\n' + final   # התשובה נכתבה לצד הכפתור, ובסוף רק שורת המקור
-        return final or (parts[-1] if parts else '') or (spoken[-1] if spoken else '')
+        return final or (parts[-1] if parts else '') or next((t for t in reversed(spoken) if answer_like(t, he)), '')
+
+    def wrap_up(extra):
+        """אין עדיין תשובה כתובה: קריאה אחת בלי כלים שמבקשת לכתוב את התשובה ממה שכבר נמצא."""
+        left = ANSWER_SECONDS + 15 - (time.monotonic() - start)
+        if left < 8:
+            return ''
+        try:
+            r = client.with_options(timeout=left, max_retries=0).beta.messages.create(
+                model=MODEL, max_tokens=3000, system=system, tools=TOOLS, tool_choice={'type': 'none'},
+                messages=messages + extra, output_config={'effort': 'low'}, cache_control={'type': 'ephemeral'},
+                betas=['server-side-fallback-2026-07-01'], fallbacks='default')
+        except anthropic.APIError:
+            return ''
+        with lock:
+            usage['input_tokens'] += r.usage.input_tokens or 0
+            usage['output_tokens'] += r.usage.output_tokens or 0
+            usage['cache_read'] += getattr(r.usage, 'cache_read_input_tokens', 0) or 0
+        t = '\n'.join(b.text for b in r.content if b.type == 'text').strip()
+        return t if r.stop_reason not in ('refusal',) and answer_like(t, he) else ''
+
+    WRAP = ('Stop searching now. Write the final answer to the person, from what you already found, in their language. '
+            'If something is still missing, say so in one sentence.')
 
     spoken = []
     for _ in range(MAX_ROUNDS):
@@ -658,7 +691,10 @@ def ask(history, upload=None, note='', save=True):
             if used and used <= ANSWER_TOOLS:
                 parts.append(said)
         if resp.stop_reason != 'tool_use':
-            return best(said) or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
+            got = best(said if answer_like(said, he) else '')
+            if not got and len(messages) > 1:
+                got = wrap_up([{'role': 'assistant', 'content': resp.content}, {'role': 'user', 'content': WRAP}])
+            return got or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
         messages.append({'role': 'assistant', 'content': resp.content})
         results = []
         for b in resp.content:
@@ -670,7 +706,12 @@ def ask(history, upload=None, note='', save=True):
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
             results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False, default=str)[:20000], 'is_error': err})
         messages.append({'role': 'user', 'content': results})
-    return best() or 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
+    got = best()
+    if not got and messages[-1]['role'] == 'user' and isinstance(messages[-1]['content'], list):
+        last = messages.pop()
+        got = wrap_up([{'role': 'user', 'content': last['content'] + [{'type': 'text', 'text': WRAP}]}])
+        messages.append(last)
+    return got or 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
 
 
 def refund(ip):
