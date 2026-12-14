@@ -61,15 +61,15 @@ def test_fleet_like_the_page(tmp_path):
     assert ix["nocov"] == ["40"] and ix["ofc"] == 1
     vs = ix["vs"]
     row = lambda p: ix["veh"][p] + [None] * (8 - len(ix["veh"][p]))
-    # במאגר הרשמי: מושבים, גודל, סוג והנעה משם; המספר בלי אפסים בהתחלה
+    # דגל: 1 סוג רכב של קבלן, 2 במאגר הרשמי, 4 יש סוג רכב רשום. במאגר הרשמי: מושבים, גודל, סוג והנעה משם; המספר בלי אפסים בהתחלה
     op, flag, seats, size, year, model, kind, prop = row("12345")
-    assert (op, flag, seats, vs[size], year, vs[model], vs[kind], vs[prop]) == (31, 2, 50, "מפרקי (אקורדיון)", 2020, "מרצדס", "עירוני", "חשמל")
-    # רכב הסעות שלא במאגר: דגל 1, מושבים מהרישוי
+    assert (op, flag, seats, vs[size], year, vs[model], vs[kind], vs[prop]) == (31, 6, 50, "מפרקי (אקורדיון)", 2020, "מרצדס", "עירוני", "חשמל")
+    # רכב הסעות שלא במאגר: דגל 1+4, מושבים מהרישוי
     op, flag, seats, size, year, model, kind, prop = row("777")
-    assert (op, flag, seats, vs[size]) == (31, 1, 38, "אוטובוס רגיל")
-    # הרשומה האחרונה (דן) גוברת; לא במאגר, לא הסעות — דגל 0
+    assert (op, flag, seats, vs[size]) == (31, 5, 38, "אוטובוס רגיל")
+    # הרשומה האחרונה (דן) גוברת; לא במאגר, לא הסעות — דגל 4 (רק סוג רשום)
     op, flag, seats, size, *_ = row("888")
-    assert (op, flag, seats, vs[size]) == (32, 0, None, "מפרקי (אקורדיון)")
+    assert (op, flag, seats, vs[size]) == (32, 4, None, "מפרקי (אקורדיון)")
     # כל החברות; רכב שרק במאגר הרשמי (לא בצי) — לא
     assert "999" in ix["veh"] and "900" in ix["veh"] and "55555" not in ix["veh"]
 
