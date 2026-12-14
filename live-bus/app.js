@@ -1387,6 +1387,11 @@ function renderVeh(plate, st, trail, pending) {
     if (vd.cls === 'v-ok' && p.state !== 'busy') vd.txt = 'פנוי · יספיק';
   }
   const nextLine = next ? `<b class="ntm">${hm(T(next.scheduled_start_time))}</b> <span class="lchip" title="קו">${esc(lineName(next.siri_route__line_ref))}</span> ${esc(toLabel(ROUTES[next.siri_route__line_ref]))}${next.unm ? ' ' + OFF_TAG : ''}` : 'עוד לא ידוע';
+  // עוד נסיעות שהרכב משובץ אליהן אחרי הבאה (עד 3), כל אחת עם הערכה משלה
+  const moreNext = nexts.slice(1, 4).map(n => {
+    const q = plan(st, n), w = q.ready != null ? verdict(q.ready, T(n.scheduled_start_time)) : null;
+    return `<div class="nx"><b class="ntm">${hm(T(n.scheduled_start_time))}</b> <span class="lchip" title="קו">${esc(lineName(n.siri_route__line_ref))}</span> ${esc(toLabel(ROUTES[n.siri_route__line_ref]))}${w ? ` <span class="pill sm ${w.cls || 'p-unk'}">${w.cls === 'v-ok' ? 'יספיק' : w.cls === 'v-warn' ? 'על הגבול' : w.cls === 'v-bad' ? 'לא יספיק' : esc(w.txt)}</span>` : ''}</div>`;
+  }).join('') + (nexts.length > 4 ? `<div class="why">ועוד ${nexts.length - 4} ברשימת הנסיעות למטה</div>` : '');
   const rows = st.rides.map(r => {
     const s = T(r.scheduled_start_time), isCur = st.cur && r.id === st.cur.id;
     const cls = isCur ? 'cur' : s < after ? 'past' : '';
@@ -1397,7 +1402,7 @@ function renderVeh(plate, st, trail, pending) {
   const detail = (id, title, body) => `<details class="fold" data-id="${id}"${OPEN.has(id) ? ' open' : ''}><summary><span>${title}</span>${CHEV}</summary><div class="fin">${body}</div></details>`;
   $('#out').innerHTML = `<div class="card vcard"><div class="vhead"><span class="plate big-plate${v.known && v.kab ? ' kab' : ''}">${esc(plate)}</span><span class="vop">${esc(v.opName || '')}</span>${v.kab ? '<span class="pill kab">קבלן</span>' : ''}</div>
       <div class="kv"><span class="k">עכשיו</span><span>${nowLine}${prog}</span></div>
-      <div class="kv"><span class="k">הנסיעה הבאה</span><span>${nextLine}${vd ? `<span class="kvp"><span class="pill ${vd.cls || 'p-unk'}">${vd.txt}</span></span>` : ''}${next ? oddNote(pn, next, st) : ''}</span></div>
+      <div class="kv"><span class="k">${nexts.length > 1 ? 'הנסיעות הבאות' : 'הנסיעה הבאה'}</span><span>${nextLine}${vd ? `<span class="kvp"><span class="pill ${vd.cls || 'p-unk'}">${vd.txt}</span></span>` : ''}${next ? oddNote(pn, next, st) : ''}${moreNext}</span></div>
     </div>
     ${detail('v-why', 'הסבר ומיקום', `<div class="now">${st.rides.length || st.cur ? curText(p, pending) : 'לא נמצאו נסיעות של הרכב הזה ב-5 השעות האחרונות.'}</div>
       ${st.loc ? `<div class="why">מיקום מ-${hm(T(st.loc.recorded_at_time))}${st.loc.velocity != null ? ` · ${st.loc.velocity} קמ״ש` : ''}</div><div id="map"></div>` : ''}

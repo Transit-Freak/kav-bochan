@@ -283,3 +283,6 @@ details.c .t s.was{color:#8D98B3}
 .sec .frac{margin-inline-start:auto}
 .tl li.this::before{border-color:var(--amber);background:var(--amber)}
 .tl li.this .tt{color:var(--ink)}
+
+.vcard .nx{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pill.sm{font-size:11.5px;padding:2px 8px}
