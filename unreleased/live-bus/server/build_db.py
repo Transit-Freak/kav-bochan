@@ -30,7 +30,7 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- צי הרכבים: every bus seen on lines; one row per plate per operator (a bus that moved between operators has two rows).
 -- first_seen/last_seen: first/last day it broadcast on a line. year: model year from the licensing registry.
 -- type: licensing category ('צבורי עירוני' urban, 'צבורי בין-עירוני' intercity, 'צבורי עיר מפרק' articulated, 'זעיר צבורי' minibus, 'צבורי להסע מיוחד' special transport...).
--- "Active" on the site = last_seen within 30 days of max(last_seen).
+-- "Active" on the site = last_seen within the number of days in meta.note of max(last_seen).
 -- From MOT's official fleet registry (NULL when the plate is not in it): propulsion ('דיזל','חשמל','גז טבעי דחוס'), electric (1/0),
 -- odometer_km (last reported), seats, made_in (country), service ('עירוני'/'בינעירוני'...), size ('אוטובוס','מפרקי'...), region (operating cluster).
 
@@ -81,12 +81,18 @@ CREATE TABLE alerts (id TEXT, cause TEXT, kind TEXT, title TEXT, starts TEXT, en
 """
 
 
+_cache = {}
+
+
 def get(path):
+    if path in _cache:
+        return _cache[path]
     req = urllib.request.Request(SITE + path, headers={'User-Agent': 'bochani-db/1.0'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
-                return json.load(r)
+                _cache[path] = json.load(r)
+                return _cache[path]
         except Exception:  # noqa: BLE001
             if attempt == 2:
                 raise
@@ -102,11 +108,17 @@ def ends(long):
     return parts[0].split('-')[-1].strip() or None, dest.split('-')[-1].strip() or None
 
 
+TABLES = {'fleet': ['vehicles'], 'line_fleet': ['line_fleet', 'line_fleet_models'],
+          'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
+          'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts']}
+
+
 def build(path):
+    _cache.clear()
     tmp = path + '.tmp'
     if os.path.exists(tmp):
         os.remove(tmp)
-    db = sqlite3.connect(tmp)
+    db = sqlite3.connect(tmp, uri=True)
     db.executescript(SCHEMA)
     meta = lambda *row: db.execute('INSERT INTO meta VALUES (?,?,?,?,?,?)', row)  # noqa: E731
     done = []
@@ -121,6 +133,7 @@ def build(path):
             db.execute('ROLLBACK TO step')
             db.execute('RELEASE step')
             print('failed', name, type(e).__name__, e, flush=True)
+            keep_old(name)
 
     def fleet():
         f = get('fleet/data/fleet.json')
@@ -210,11 +223,27 @@ def build(path):
             ', '.join(a.get('ag') or []), ', '.join(sorted({str(l[0]) for l in a.get('lines') or [] if l and l[0]})), len(a.get('rm') or [])) for a in A['alerts']])
         meta('alerts', 'הקו המודיע', None, None, A.get('gen'), None)
 
+    def keep_old(name):
+        """מקור שנכשל הלילה: משאירים את הטבלאות שלו מהבנייה הקודמת, ולא מאבדים אותן בגלל תקלה רגעית."""
+        if not os.path.exists(path):
+            return
+        try:
+            db.execute('ATTACH DATABASE ? AS old', (f'file:{path}?mode=ro',))
+            for t in TABLES[name]:
+                db.execute(f'INSERT INTO main.{t} SELECT * FROM old.{t}')
+            db.execute(f"INSERT INTO main.meta SELECT dataset, source, period_from, period_to, updated, 'kept from previous build; ' || coalesce(note, '') "
+                       f"FROM old.meta WHERE {' OR '.join(['dataset LIKE ?'] * len(TABLES[name]))}", [t + '%' for t in TABLES[name]])
+            db.commit()
+            db.execute('DETACH DATABASE old')
+            done.append(name + ' (old)')
+        except sqlite3.Error as e:
+            print('could not keep old', name, e, flush=True)
+
     for name, fn in [('fleet', fleet), ('line_fleet', lines_fleet), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
-                'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
+                'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i9 ON route_reliability(period, route_id)', 'CREATE INDEX i5 ON lines_catalog(line)', 'CREATE INDEX i6 ON ridership(makat)', 'CREATE INDEX i7 ON line_changes(line)']:
         db.execute(sql)
     db.commit()
     db.close()
