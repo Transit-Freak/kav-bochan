@@ -34,7 +34,7 @@
     let m;
     if ((m = s.match(/(?:רכב|רישוי|לוחית|אוטובוס)\s*(?:מספר\s*)?(\d[\d-]{5,10}\d)/)) || (m = s.match(/^(\d{2,3}-?\d{2,3}-?\d{2,3})$/))) {
       const p = m[1].replace(/-/g, '');
-      if (/צי|דגם|שנה|פרטים/.test(s)) return { go: 'fleet/?v=' + p, say: 'פותח את רכב ' + p + ' בצי הרכבים' };
+      if (/צי|דגם|שנה|פרטים/.test(s)) return { go: 'fleet/#v=' + p, say: 'פותח את רכב ' + p + ' בצי הרכבים' };
       return { go: 'live-bus/#v=' + p, say: 'בודק לאיזו נסיעה רכב ' + p + ' משובץ' };
     }
     if ((m = s.match(/תחנה\s*(?:מספר\s*)?(\d{3,6})/)) || (m = s.match(/^(\d{4,6})$/)))
@@ -142,7 +142,7 @@
       const f = await data('fleet/data/fleet.json');
       for (const o of f.operators) for (const v of o.vehicles) if (v[0] === p) {
         return { text: `רכב ${p}: ${v[5] || 'דגם לא ידוע'}, שנתון ${v[4] || '?'}, ${typeName(v[7])}. של ${o.name}, נראה בקווים מ-${dmy(v[1])} עד ${dmy(v[2])}.`,
-          src: 'צי הרכבים, עדכון ' + dmy(f.updated), go: 'fleet/?v=' + p, goLabel: 'לפתוח את הרכב בצי הרכבים',
+          src: 'צי הרכבים, עדכון ' + dmy(f.updated), go: 'fleet/#v=' + p, goLabel: 'לפתוח את הרכב בצי הרכבים',
           go2: 'live-bus/#v=' + p, go2Label: 'לאיזו נסיעה הוא משובץ עכשיו' };
       }
       return { text: `רכב ${p} לא נמצא בצי הרכבים. אולי הוא לא נסע בקו ב-${f.retire_days} הימים האחרונים, או שהמספר שגוי.`, src: 'צי הרכבים, נכון ל-' + dmy(f.updated) };
@@ -166,7 +166,7 @@
           head: ['דגם', 'רכבים', 'נסיעות'], rows: models });
       }
       return { blocks: out, more: hits.length > 3 ? `ועוד ${hits.length - 3} קווים באותו מספר. כתבו גם עיר או חברה.` : '',
-        src: `צי הרכבים · לפי קו, מ-${dmy(L.from)} עד ${dmy(L.to)}`, go: 'fleet/#m=line', goLabel: 'לפתוח את "לפי קו" בצי הרכבים' };
+        src: `צי הרכבים · לפי קו, מ-${dmy(L.from)} עד ${dmy(L.to)}`, go: 'fleet/#m=line&q=' + encodeURIComponent(hits[0][1]), goLabel: 'לפתוח את "לפי קו" בצי הרכבים' };
     }
     // הצי של חברה
     const f0 = /צי|רכבים|אוטובוסים|חשמלי|דגמ|שנתון|גיל/.test(s) ? await data('fleet/data/fleet.json') : null;
@@ -487,10 +487,10 @@
 
   // ---------- השיחה נשמרת בין הדפים ----------
   // כרטיסים נשמרים כנתונים (טבלאות, כפתורים, שלבים), ולא רק כטקסט, כדי שיחזרו כמו שהיו אחרי מעבר דף
-  function save() { try { sessionStorage.setItem('kbbLog', JSON.stringify([...log.querySelectorAll('.kbb-m')].map(d => d._card ? ['c', d._card] : [d.className.includes(' u') ? 'u' : 'b', d.textContent])) ); sessionStorage.setItem('kbbOpen', '1'); } catch (e) {} }
+  function save() { try { sessionStorage.setItem('kbbLog', JSON.stringify([...log.querySelectorAll('.kbb-m:not(.kbb-tmp)')].map(d => d._card ? ['c', d._card] : [d.className.includes(' u') ? 'u' : 'b', d.textContent])) ); sessionStorage.setItem('kbbOpen', '1'); } catch (e) {} }
   try {
     const L = JSON.parse(sessionStorage.getItem('kbbLog') || 'null'), was = sessionStorage.getItem('kbbOpen');
     sessionStorage.removeItem('kbbOpen');
-    if (L && L.length) { L.forEach(([w, t]) => w === 'c' ? card(t, true) : msg(t, w)); privacyNote(true); if (was) { open(true); msg('הגענו ✓'); } }
+    if (L && L.length) { L.forEach(([w, t]) => w === 'c' ? card(t, true) : msg(t, w)); privacyNote(true); if (was) { open(true); msg('הגענו ✓').classList.add('kbb-tmp'); } }
   } catch (e) {}
 })();

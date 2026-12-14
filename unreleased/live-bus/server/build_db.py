@@ -112,7 +112,7 @@ CREATE TABLE rail_station_daily (date TEXT, station_code TEXT, station TEXT, rid
 CREATE TABLE rail_hourly (date TEXT, hour INTEGER, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL);
 
 CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoints TEXT, operator TEXT, mode TEXT, last_change TEXT, last_change_date TEXT, change_kinds TEXT, historical_only INTEGER);
--- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: 'bus','rail','taxi','lightrail','demand' or NULL (old records).
+-- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: NULL = bus (most bus lines, including every current one), 'bus' = only old operator-website records, 'rail','taxi','lightrail','demand' = other modes.
 -- last_change: kind of the latest event ('removed' = the line no longer runs, 'new', 'route', 'freq', 'stops-add', 'snapshot'/'baseline' = only recorded, no change).
 -- change_kinds: comma list of all kinds of events in its history. Full history of one line: tool line_history(rd).
 -- Old archive records have rd/makat like 'website…' or 'archive…' and historical operator names ('אגד תעבורה', 'ויאוליה'...):

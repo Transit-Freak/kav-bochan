@@ -88,7 +88,7 @@ How to work:
 · Examples you list must come from the rows of the query that supports the claim (do not add a line as an example of something without checking it). A summary sentence must agree with the figures you list under it.
 · Words like "most", "all", "always", "never", "the oldest" must match the numbers you got: check them (8 of 17 is not "most"; the oldest active vehicle is not the oldest in the table).
 · Do not add facts from outside the data (neighbourhoods, causes such as traffic, history you remember). If a likely explanation helps, say clearly it is a guess the data does not show. General public information (how to file a complaint) is fine when marked as such.
-· Bus questions: filter lines_catalog with mode='bus' and routes with line_type <> '' so rail and other modes are not counted as bus lines.
+· Bus questions: in lines_catalog buses are mode IS NULL OR mode='bus' (NULL = most bus lines, including all current ones); exclude 'rail','lightrail','taxi','demand','cable'. In routes use line_type <> '' so rail and other modes are not counted as bus lines.
 · A percentage and the numbers shown next to it must use the same denominator (e.g. electric share out of vehicles with known propulsion: say "665 מתוך 2,795 שיש עליהם נתון הנעה", not "מתוך 3,130").
 · Fleet totals: a vehicle that moved between operators has a row in each, so count DISTINCT plate for totals across operators.
 · Fleet "active": when max(last_seen) in vehicles is several days before meta.updated, the broadcast feed stalled; then count active relative to max(last_seen) and say the fleet data ends on that date.
@@ -144,10 +144,60 @@ def system_blocks():
     return SYSTEM_TEXT + EXAMPLES + '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
 
 
-def line_path(page, rd):
-    """קו מסוים ב"הקו בזמן" נפתח לפי הכתובת page#rd, כמו lineHref באתר"""
-    rd = rd or ''
-    return page + ('#' + urllib.parse.quote(rd, safe='') if page == 'line-history/' and re.fullmatch(r'[\w#.-]{1,80}', rd) else '')
+TARGET = {
+    'rd': {'type': 'string', 'description': 'line-history/: line variant, e.g. 94001-2-#'},
+    'city': {'type': 'string', 'description': 'bus/ or fleet/: a city name as in the data, e.g. קרית מלאכי'},
+    'route_id': {'type': 'string', 'description': 'bus/: one line (routes.route_id)'},
+    'stop_code': {'type': 'string', 'description': 'bus/, live-bus/, line-history/: a stop code'},
+    'plate': {'type': 'string', 'description': 'fleet/ or live-bus/: a vehicle plate'},
+    'line': {'type': 'string', 'description': 'fleet/#m=line: a line number'},
+    'makat': {'type': 'string', 'description': 'kavpach/: a line makat'},
+    'alert_id': {'type': 'string', 'description': 'alerts/: an alert id from the alerts table'},
+    'from_stop': {'type': 'string', 'description': 'fares/: origin stop code (with to_stop)'},
+    'to_stop': {'type': 'string', 'description': 'fares/: destination stop code'},
+}
+TARGET_NOTE = (' Open the exact item when the answer is about one city, line, stop or vehicle: pass the matching field '
+               '(bus/: city or route_id or stop_code; fleet/: plate or city or line; live-bus/: stop_code or plate; '
+               'line-history/: rd or stop_code; alerts/: alert_id; kavpach/: makat; fares/: from_stop and to_stop).')
+
+
+def link_for(page, a):
+    """כתובת שפותחת ישר את הפריט בדף (עיר, קו, תחנה, רכב), לפי הכתובות שהאתר מקבל. ערך לא תקין: הדף הכללי."""
+    q = lambda v: urllib.parse.quote(str(v), safe='')
+    ok = lambda k, rx: isinstance(a.get(k), str) and re.fullmatch(rx, a[k].strip() or '-') and a[k].strip()
+    city = ok('city', r"[\u0590-\u05FF0-9 ()'\"״׳.-]{2,40}")
+    num = lambda k: ok(k, r'\d{1,12}')
+    if page == 'line-history/':
+        if ok('rd', r'[\w#.-]{1,80}'):
+            return page + '#' + q(a['rd'].strip())
+        if num('stop_code'):
+            return page + '#stop=' + num('stop_code')
+    elif page == 'bus/':
+        if num('route_id'):
+            return f'bus/#30/line/line={num("route_id")}'
+        if num('stop_code'):
+            return f'bus/#30/stop/st={num("stop_code")}'
+        if city:
+            return f'bus/#30/city/city={q(q(city))}'
+    elif page in ('fleet/', 'fleet/#m=line'):
+        if ok('plate', r'[\d-]{4,12}'):
+            return 'fleet/#v=' + a['plate'].replace('-', '').strip()
+        if city:
+            return 'fleet/#m=city&city=' + q(city)
+        if ok('line', r'[\w\u0590-\u05FF]{1,6}'):
+            return 'fleet/#m=line&q=' + q(a['line'].strip())
+    elif page == 'live-bus/':
+        if num('stop_code'):
+            return 'live-bus/#s=' + num('stop_code')
+        if ok('plate', r'[\d-]{4,12}'):
+            return 'live-bus/#v=' + a['plate'].replace('-', '').strip()
+    elif page == 'alerts/' and num('alert_id'):
+        return 'alerts/#' + num('alert_id')
+    elif page == 'kavpach/' and num('makat'):
+        return '#kavpach/' + q('קו') + '/' + num('makat')
+    elif page == 'fares/' and num('from_stop') and num('to_stop'):
+        return f'fares/#m=st&f={num("from_stop")}&t={num("to_stop")}'
+    return page
 
 
 ANSWER_TOOLS = {'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file'}
@@ -162,9 +212,9 @@ TOOLS = [
                       'required': ['query', 'filename'], 'additionalProperties': False}},
     {'name': 'fare_estimate', 'description': 'Estimate the bus/train fare between two stops by air distance (fare bands). Stop codes from the stops table.',
      'input_schema': {'type': 'object', 'properties': {'from_stop': {'type': 'string'}, 'to_stop': {'type': 'string'}}, 'required': ['from_stop', 'to_stop'], 'additionalProperties': False}},
-    {'name': 'show_steps', 'description': 'Give the person a guided walk-through on the site: the pages to open in order and what you did in each.',
+    {'name': 'show_steps', 'description': 'Give the person a guided walk-through on the site: the pages to open in order and what you did in each.' + TARGET_NOTE,
      'input_schema': {'type': 'object', 'properties': {'steps': {'type': 'array', 'minItems': 1, 'maxItems': 5, 'items': {'type': 'object', 'properties': {
-         'page': {'type': 'string', 'enum': PAGES}, 'rd': {'type': 'string', 'description': 'Optional line variant for line-history/, e.g. 15016-2-#'},
+         'page': {'type': 'string', 'enum': PAGES}, **TARGET,
          'explain': {'type': 'string', 'description': 'One or two Hebrew sentences: what to look at here and what you calculated'}},
          'required': ['page', 'explain'], 'additionalProperties': False}}}, 'required': ['steps'], 'additionalProperties': False}},
     {'name': 'report_mistake', 'description': 'After re-checking, report to the creator of the site that an earlier answer of yours was wrong.',
@@ -192,10 +242,10 @@ TOOLS = [
          'answered': {'type': 'string', 'enum': ['computed_from_data', 'partly', 'not_possible'], 'description': 'Whether you could answer it from the data'},
          'tools': {'type': 'string', 'description': 'Which tables or site tools it would build on'}},
          'required': ['request', 'kind', 'value', 'answered'], 'additionalProperties': False}},
-    {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more.',
+    {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more.' + TARGET_NOTE,
      'input_schema': {'type': 'object', 'properties': {
          'page': {'type': 'string', 'enum': PAGES},
-         'rd': {'type': 'string', 'description': 'For line-history/: the line variant to open directly, e.g. 94001-2-#. Always pass it when the answer is about one line.'},
+         **TARGET,
          'label': {'type': 'string', 'description': 'Button text in Hebrew, e.g. "לפתוח את לפי קו בצי הרכבים"'}},
          'required': ['page', 'label'], 'additionalProperties': False}},
 ]
@@ -349,9 +399,13 @@ def upload_db(cols, data):
     return path
 
 
-KIND = {'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט', 'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו',
-        'shorten': 'קיצור קו', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו', 'stops': 'שינוי תחנות', 'removed': 'הקו ירד',
-        'freq': 'שינוי תדירות', 'snapshot': 'תיעוד', 'baseline': 'תיעוד ראשון'}
+KIND = {'baseline': 'תיעוד ראשון', 'snapshot': 'תיעוד', 'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט',
+        'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו', 'shorten': 'קיצור קו', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו',
+        'notrips': 'אין נסיעות בקובץ', 'stops': 'שינוי תחנות', 'operator': 'החלפת מפעיל', 'dest': 'שינוי יעד', 'renum': 'שינוי מספר',
+        'renamed': 'שינוי שם תחנת קצה', 'mode': 'שינוי סוג הקו', 'access': 'שינוי נגישות', 'vehicle': 'שינוי סוג הרכב', 'ltype': 'שינוי סוג הקו',
+        'returned': 'בוטל וחזר', 'board': 'שינוי עלייה/ירידה', 'platform': 'שינוי רציף', 'planned-dropped': 'תוכנן ולא נכנס לפעול',
+        'planned-new': 'קו שפורסם ולא נכנס לפעול', 'planned-route': 'שינוי תחנות שפורסם ולא נכנס לפעול', 'planned-postponed': 'שינוי שנדחה',
+        'removed': 'הקו ירד', 'removed-year': 'הקו ירד ולא חזר מעל שנה', 'freq': 'שינוי תדירות', 'sched': 'שינוי לו"ז', 'times': 'שינוי שעות', 'temp': 'שינוי זמני'}
 
 
 def tool_line_history(rd, date=None):
@@ -387,7 +441,7 @@ def tool_line_history(rd, date=None):
         events.append({'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': (v.get('note') or '')[:200],
                        **({'stops_now': len(cur)} if changed else {}), **({'stops_diff': diff} if changed and diff and (diff['added'] or diff['removed']) else {})})
     out = {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
-           'line_type': d.get('ty'), 'cluster': d.get('clu'), 'events_total': len(events), 'events': ([e for e in events if 'stops_now' in e or e['kind'] not in ('תיעוד', 'תיעוד ראשון')] or events)[-80:],
+           'line_type': d.get('ltc') or d.get('ty'), 'service': d.get('un'), 'vehicle_size': d.get('vsz'), 'cluster': d.get('clu'), 'events_total': len(events), 'events': ([e for e in events if 'stops_now' in e or e['kind'] not in ('תיעוד', 'תיעוד ראשון')] or events)[-80:],
            'first_recorded_stops': {'date': next((e['date'] for e in events if 'stops_now' in e), None), 'stops': first_stops},
            'current_stops': cur}
     if date:
@@ -504,8 +558,9 @@ def ask(history, upload=None, note='', save=True):
     def run_one(b):
         nonlocal out_file, out_steps
         if b.name == 'suggest_link':
-            if len(links) < 2 and b.input.get('page') in PAGES:
-                links.append({'path': line_path(b.input.get('page'), b.input.get('rd')), 'label': b.input.get('label')})
+            path = link_for(b.input.get('page'), b.input) if b.input.get('page') in PAGES else None
+            if path and len(links) < 2 and all(l['path'] != path for l in links):
+                links.append({'path': path, 'label': b.input.get('label')})
             out, err = {'ok': True}, False
         elif b.name in ('sql', 'make_file'):
             if b.name == 'make_file' and out_file:
@@ -516,11 +571,13 @@ def ask(history, upload=None, note='', save=True):
             else:
                 out = tool_sql(upload=upload, **b.input)
                 err = 'error' in out
+        elif b.name == 'show_steps' and out_steps:
+            out, err = {'error': 'steps already shown in this answer; put all steps in one call'}, True
         elif b.name == 'show_steps':
             steps = []
             for st in (b.input.get('steps') or [])[:5]:
                 if st.get('page') in PAGES:
-                    path = line_path(st['page'], st.get('rd'))
+                    path = link_for(st['page'], st)
                     steps.append({'path': path, 'explain': str(st.get('explain') or '')[:400]})
             out_steps = steps or out_steps
             out, err = {'ok': bool(steps), 'steps_shown': len(steps)}, not steps
@@ -533,31 +590,46 @@ def ask(history, upload=None, note='', save=True):
                 out, err = {'error': type(e).__name__}, True
         return out, err
 
+    def best(final=''):
+        """התשובה: הטקסט הסופי אם יש. אחרת הטקסט שנכתב לצד כפתור, קובץ או שלבים. אחרת הטקסט האחרון שנכתב בכלל."""
+        if final and parts and len(final) < 250 and final not in parts[-1]:
+            return parts[-1] + '\n\n' + final   # התשובה נכתבה לצד הכפתור, ובסוף רק שורת המקור
+        return final or (parts[-1] if parts else '') or (spoken[-1] if spoken else '')
+
+    spoken = []
     for _ in range(MAX_ROUNDS):
         left = ANSWER_SECONDS - (time.monotonic() - start)
         if left < 5:
             break
-        resp = client.with_options(timeout=left).beta.messages.create(
-            model=MODEL, max_tokens=8000, system=system, tools=TOOLS, messages=messages,
-            output_config={'effort': EFFORT},
-            cache_control={'type': 'ephemeral'},
-            betas=['server-side-fallback-2026-07-01'], fallbacks='default',
-        )
+        try:
+            resp = client.with_options(timeout=left, max_retries=0).beta.messages.create(
+                model=MODEL, max_tokens=8000, system=system, tools=TOOLS, messages=messages,
+                output_config={'effort': EFFORT},
+                cache_control={'type': 'ephemeral'},
+                betas=['server-side-fallback-2026-07-01'], fallbacks='default',
+            )
+        except (anthropic.APITimeoutError, anthropic.APIConnectionError):
+            if best() or out_file or out_steps:
+                break   # נגמר הזמן: מחזירים את מה שכבר נאסף
+            raise
         with lock:
             usage['input_tokens'] += resp.usage.input_tokens or 0
             usage['output_tokens'] += resp.usage.output_tokens or 0
             usage['cache_read'] += getattr(resp.usage, 'cache_read_input_tokens', 0) or 0
-        if resp.stop_reason == 'refusal':
-            return 'על זה אני לא יכול לעזור. אפשר לשאול אותי על התחבורה הציבורית: צי רכבים, דיוק, שינויים בקווים, נוסעים ורכבת.', links, None, None
-        if resp.stop_reason == 'max_tokens':
-            return 'התשובה יצאה ארוכה מדי ונקטעה. נסו לשאול משהו ממוקד יותר.', links, None, None
         said = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
+        if resp.stop_reason == 'refusal':
+            return best() or 'על זה אני לא יכול לעזור. אפשר לשאול אותי על התחבורה הציבורית: צי רכבים, דיוק, שינויים בקווים, נוסעים ורכבת.', (links if best() else []), out_file, out_steps
+        if resp.stop_reason == 'max_tokens':
+            got = best(said)
+            return (got + '\n\n(התשובה נקטעה כי יצאה ארוכה מדי.)') if got else 'התשובה יצאה ארוכה מדי ונקטעה. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
         used = {b.name for b in resp.content if b.type == 'tool_use'}
-        # טקסט לצד כלים שרק מוסיפים כפתור או רושמים בקשה הוא חלק מהתשובה. טקסט לצד חיפושים הוא מחשבות בדרך, ולא מוצג
-        if said and used and used <= ANSWER_TOOLS:
-            parts.append(said)
+        if said:
+            spoken.append(said)
+            # טקסט לצד כלים שרק מוסיפים כפתור, קובץ או שלבים הוא כנראה התשובה. טקסט לצד חיפושים הוא מחשבות בדרך
+            if used and used <= ANSWER_TOOLS:
+                parts.append(said)
         if resp.stop_reason != 'tool_use':
-            return '\n\n'.join(parts + ([said] if said else [])) or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
+            return best(said) or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
         messages.append({'role': 'assistant', 'content': resp.content})
         results = []
         for b in resp.content:
@@ -569,7 +641,7 @@ def ask(history, upload=None, note='', save=True):
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
             results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False, default=str)[:20000], 'is_error': err})
         messages.append({'role': 'user', 'content': results})
-    return '\n\n'.join(parts) or 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
+    return best() or 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
 
 
 def refund(ip):
