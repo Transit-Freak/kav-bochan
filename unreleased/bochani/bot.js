@@ -348,10 +348,11 @@
 
   async function askAI(q) {
     remember('user', q);
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 60000);
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000);
     try {
       const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upFile ? { messages: hist, file: upFile } : { messages: hist }), signal: ctl.signal });
       if (r.status === 503) { aiOff = true; hist.pop(); return null; }
+      if (r.status === 429) { aiOff = true; hist.pop(); msg('הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);

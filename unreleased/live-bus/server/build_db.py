@@ -18,7 +18,7 @@ import urllib.request
 SITE = os.environ.get('BOCHANI_SITE', 'https://kavbochan.app/')
 
 SCHEMA = """
--- Dates are ISO text (YYYY-MM-DD). Operator names are Hebrew as published (e.g. 'אגד', 'דן', 'אלקטרה אפיקים').
+-- Dates are ISO text (YYYY-MM-DD) unless noted. Operator names are Hebrew as published (e.g. 'אגד', 'דן', 'אלקטרה אפיקים').
 -- A bus line is identified by makat (MOT line id, same for both directions) and route_id (GTFS route = one direction/variant).
 -- "line" is the published number ('480', '1', '794'); the same number exists in many cities and operators.
 
@@ -30,7 +30,8 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- צי הרכבים: every bus seen on lines; one row per plate per operator (a bus that moved between operators has two rows).
 -- first_seen/last_seen: first/last day it broadcast on a line. year: model year from the licensing registry.
 -- type: licensing category ('צבורי עירוני' urban, 'צבורי בין-עירוני' intercity, 'צבורי עיר מפרק' articulated, 'זעיר צבורי' minibus, 'צבורי להסע מיוחד' special transport...).
--- "Active" on the site = last_seen within the number of days in meta.note of max(last_seen).
+-- "Active" (as on the site) = last_seen within N days of meta.updated for dataset 'vehicles' (N in meta.note). max(last_seen) can lag
+-- behind meta.updated when the broadcast feed stalls: say so when it does.
 -- From MOT's official fleet registry (NULL when the plate is not in it): propulsion ('דיזל','חשמל','גז טבעי דחוס'), electric (1/0),
 -- odometer_km (last reported), seats, made_in (country), service ('עירוני'/'בינעירוני'...), size ('אוטובוס','מפרקי'...), region (operating cluster).
 
@@ -46,7 +47,8 @@ CREATE TABLE line_fleet_models (operator TEXT, line TEXT, cities TEXT, model TEX
 -- double-counts vehicles: for fleet totals per operator use the vehicles table.
 
 CREATE TABLE routes (route_id TEXT PRIMARY KEY, makat TEXT, line TEXT, long_name TEXT, operator TEXT, direction TEXT, alternative TEXT, gtfs_route_type TEXT, cluster TEXT, line_type TEXT, sub_area TEXT, origin_city TEXT, dest_city TEXT);
--- Catalog of bus routes used by the reliability index. long_name = 'origin stop-origin city<->dest stop-dest city-code'. line_type: 'עירוני'/'בינעירוני'/'אזורי'...
+-- Catalog of routes in the reliability index (mostly buses; ~550 rows are rail or other modes with empty line/line_type).
+-- rd for line_history and lines_catalog = makat||'-'||direction||'-'||alternative. long_name = 'origin stop-origin city<->dest stop-dest city-code'. line_type: 'עירוני'/'בינעירוני'/'אזורי'...
 
 CREATE TABLE route_reliability (period TEXT, route_id TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
@@ -59,7 +61,7 @@ CREATE TABLE route_reliability (period TEXT, route_id TEXT, scheduled_trips INTE
 CREATE TABLE operator_reliability (period TEXT, operator TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
-CREATE TABLE city_reliability (period TEXT, city TEXT, measured_arrivals INTEGER, arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER);
+CREATE TABLE city_reliability (period TEXT, city TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER, arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER);
 CREATE TABLE daily_reliability (date TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
@@ -69,20 +71,24 @@ CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoint
 -- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: 'bus','rail','taxi','lightrail','demand' or NULL (old records).
 -- last_change: kind of the latest event ('removed' = the line no longer runs, 'new', 'route', 'freq', 'stops-add', 'snapshot'/'baseline' = only recorded, no change).
 -- change_kinds: comma list of all kinds of events in its history. Full history of one line: tool line_history(rd).
+-- Old archive records have rd/makat like 'website…' or 'archive…' and historical operator names ('אגד תעבורה', 'ויאוליה'...):
+-- joining lines_catalog to vehicles/routes by operator works for current lines only. endpoints has the long_name format.
 
 CREATE TABLE line_changes (date TEXT, rd TEXT, makat TEXT, line TEXT, change TEXT, cities TEXT);
 -- הקו בזמן: changes in the last 14 days. change in Hebrew ('שינוי מסלול', 'תחנות נוספו', 'הקו ירד', 'וריאנט חדש'...).
 
 CREATE TABLE ridership (makat TEXT, quarter TEXT, weekly_riders INTEGER, mot_recommendation TEXT);
 -- Weekly boardings per line (makat, both directions together) per quarter, from MOT ridership data published by quarter
--- (quarters list in meta.note). mot_recommendation: MOT's planning recommendation text when present.
+-- (quarters list in meta.note). weekly_riders NULL = no data that quarter. Line number/city: join routes on makat
+-- (about 9% of makats are not in routes: discontinued lines). mot_recommendation: MOT's planning recommendation text when present.
 
 CREATE TABLE rail_daily (date TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
 CREATE TABLE rail_line_daily (date TEXT, line TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
 -- מדד אמינות הרכבת: Israel Railways per day; line = 'origin ← destination' as on the site. on_time_share is 0..1.
 
 CREATE TABLE alerts (id TEXT, cause TEXT, kind TEXT, title TEXT, starts TEXT, ends TEXT, operators TEXT, lines TEXT, removed_stops INTEGER);
--- הקו המודיע: current service alerts (works, closures, events). lines = comma list of affected line numbers.
+-- הקו המודיע: service alerts as of meta.updated (refreshed every hour). starts/ends are full timestamps with time zone.
+-- operators and lines are comma lists: filter with LIKE, not =.
 """
 
 
@@ -109,7 +115,7 @@ def ends(long):
     parts = [p.strip() for p in str(long or '').split('<->')]
     if len(parts) != 2:
         return None, None
-    dest = re.sub(r'-[0-9#]{1,3}$', '', parts[1])
+    dest = re.sub(r'-[0-9#]{1,3}[א-ת]?$', '', parts[1])
     return parts[0].split('-')[-1].strip() or None, dest.split('-')[-1].strip() or None
 
 
@@ -154,7 +160,7 @@ def build(path):
                              None if not x[3] else int(x[3] == 'חשמל'), x[0], x[1], x[2], x[4], x[5], x[6]))
         db.executemany('INSERT INTO vehicles VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', rows)
         last = db.execute('SELECT max(last_seen) FROM vehicles').fetchone()[0]
-        meta('vehicles', 'צי הרכבים', None, last, f.get('updated'), f'active = last_seen within {f.get("retire_days")} days of {last}')
+        meta('vehicles', 'צי הרכבים', None, last, f.get('updated'), f'active = last_seen within {f.get("retire_days")} days of updated ({f.get("updated")})')
 
     def suspect():
         X = get('fleet/data/fleet-suspect.json')
@@ -187,7 +193,7 @@ def build(path):
                            [(per, r[0], r[1], r[2], r[3], *r[4], *r[6]) for r in P['routes']])
             db.executemany('INSERT INTO operator_reliability VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                            [(per, a[0], a[1], a[2], a[3], *a[4], *a[6]) for a in P['agencies']])
-            db.executemany('INSERT INTO city_reliability VALUES (?,?,?,?,?,?,?,?)', [(per, c[0], c[1], *c[2]) for c in P['cities']])
+            db.executemany('INSERT INTO city_reliability VALUES (?,?,?,?,?,?,?,?,?,?)', [(per, c[0], c[4], c[5], c[1], *c[2]) for c in P['cities']])
             days = idx['periods'][per]
             meta(f'route_reliability:{per}', 'מדד דיוק האוטובוסים', days[0], days[-1], idx.get('updated'), f'period {per} days')
         I = get('bus/data/index.json')
@@ -232,9 +238,7 @@ def build(path):
     def alerts():
         A = get('alerts/data/alerts.json')
         causes = A.get('causes') or {}
-        db.executemany('INSERT INTO alerts VALUES (?,?,?,?,?,?,?,?,?)', [(
-            a['id'], causes.get(a.get('cause'), a.get('cause')), a.get('kind'), (a.get('h') or '').strip(), a.get('s'), a.get('e'),
-            ', '.join(a.get('ag') or []), ', '.join(sorted({str(l[0]) for l in a.get('lines') or [] if l and l[0]})), len(a.get('rm') or [])) for a in A['alerts']])
+        db.executemany('INSERT INTO alerts VALUES (?,?,?,?,?,?,?,?,?)', [alert_row(a, causes) for a in A['alerts']])
         meta('alerts', 'הקו המודיע', None, None, A.get('gen'), None)
 
     def keep_old(name):
@@ -262,7 +266,26 @@ def build(path):
     db.commit()
     db.close()
     os.replace(tmp, path)
+    _cache.clear()
     return done
+
+
+def refresh_alerts(path):
+    """ההתרעות מתעדכנות באתר כל שעה: מחליפים רק את הטבלה שלהן במסד הקיים."""
+    A = get('alerts/data/alerts.json')
+    _cache.clear()
+    causes = A.get('causes') or {}
+    rows = [alert_row(a, causes) for a in A['alerts']]
+    with sqlite3.connect(path, timeout=30) as db:
+        db.execute('DELETE FROM alerts')
+        db.executemany('INSERT INTO alerts VALUES (?,?,?,?,?,?,?,?,?)', rows)
+        db.execute("UPDATE meta SET updated=? WHERE dataset='alerts'", (A.get('gen'),))
+    return len(rows)
+
+
+def alert_row(a, causes):
+    return (a['id'], causes.get(a.get('cause'), a.get('cause')), a.get('kind'), (a.get('h') or '').strip(), a.get('s'), a.get('e'),
+            ', '.join(a.get('ag') or []), ', '.join(sorted({str(l[0]) for l in a.get('lines') or [] if l and l[0]})), len(a.get('rm') or []))
 
 
 if __name__ == '__main__':
