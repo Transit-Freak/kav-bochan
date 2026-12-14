@@ -45,6 +45,9 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- vehicles is filled from the fleet scan; when max(last_seen) lags (meta), newer buses exist only in line_vehicles / fleet_daily: check there
 -- before saying a plate does not exist or a bus stopped running.
 
+CREATE TABLE operators (operator TEXT, ref TEXT);
+-- Operator names in the fleet data and their numeric id on the site (used for links; not needed in answers).
+
 CREATE TABLE suspect_data (check_id TEXT, check_title TEXT, explanation TEXT, plate TEXT, operator TEXT, model TEXT, details TEXT);
 -- צי הרכבים · נתונים חשודים (fleet/#m=suspect): vehicles whose registry values contradict each other or are implausible
 -- (odometer too high, seats or size that don't fit, driving after cancellation, seen before its model year...). details = JSON of the values.
@@ -225,7 +228,7 @@ def ends(long):
     return parts[0].split('-')[-1].strip() or None, dest.split('-')[-1].strip() or None
 
 
-TABLES = {'fleet': ['vehicles'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
+TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
@@ -280,6 +283,7 @@ def build(path):
                              v[3], dd[0], dd[1], kk[0], kk[1], kk[2], b[0], b[1] if len(b) > 1 else None,
                              sofi.get(p) or sofi.get(v[0]), ARM.get(armor.get(p) or armor.get(v[0]))))
         db.executemany(f'INSERT INTO vehicles VALUES ({",".join("?" * 25)})', rows)
+        db.executemany('INSERT INTO operators VALUES (?,?)', [(o['name'], str(o['ref'])) for o in f['operators']])
         last = db.execute('SELECT max(last_seen) FROM vehicles').fetchone()[0]
         meta('vehicles', 'צי הרכבים', None, last, f.get('updated'), f'active = last_seen within {f.get("retire_days")} days of updated ({f.get("updated")})')
 
