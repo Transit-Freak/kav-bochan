@@ -30,7 +30,7 @@ CREATE TABLE meta (dataset TEXT PRIMARY KEY, source TEXT, period_from TEXT, peri
 CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEXT, year INTEGER, model TEXT, type TEXT,
   propulsion TEXT, electric INTEGER, odometer_km INTEGER, seats INTEGER, made_in TEXT, service TEXT, size TEXT, region TEXT,
   trips_per_day REAL, active_days INTEGER, total_trips INTEGER, km_per_day REAL, km_measured INTEGER, lines_count INTEGER,
-  cancel_reason TEXT, cancel_date TEXT, final_cancel_date TEXT, armor TEXT);
+  cancel_reason TEXT, cancel_date TEXT, final_cancel_date TEXT, armor TEXT, in_registry INTEGER, contractor INTEGER);
 -- צי הרכבים: every bus seen on lines; one row per plate per operator (a bus that moved between operators has two rows).
 -- first_seen/last_seen: first/last day it broadcast on a line. year: model year from the licensing registry.
 -- type: licensing category ('צבורי עירוני' urban, 'צבורי בין-עירוני' intercity, 'צבורי עיר מפרק' articulated, 'זעיר צבורי' minibus, 'צבורי להסע מיוחד' special transport...).
@@ -42,6 +42,10 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- km_per_day / km_measured = ROUGH estimate of km driven (line lengths x trips), lines_count = distinct lines it was seen on.
 -- cancel_reason ('פרוק' scrapped, 'הפקדה' deposited, 'אובדן גמור' total loss, 'הפקדת סוחר', 'העברה לרשפ' moved to the Palestinian Authority,
 -- 'העברה לחו"ל'), cancel_date = licence cancellation; final_cancel_date = final cancellation. armor = 'ירי' bullet-proof, 'אבנים' stone-proof, 'ירי ואבנים'.
+-- in_registry = 1 if the plate is in MOT's official fleet registry of the bus companies ("ציי רכב אוטובוסים").
+-- contractor = 1 for a רכב קבלן exactly as the fleet tool counts it: not in that registry, and either licensed as
+-- shuttle/special/tour/private or active recently (for an operator the registry does not cover at all: by licence type only).
+-- Contractor share of an operator's trips: join line_vehicles on plate and operator.
 -- vehicles is filled from the fleet scan; when max(last_seen) lags (meta), newer buses exist only in line_vehicles / fleet_daily: check there
 -- before saying a plate does not exist or a bus stopped running.
 
@@ -270,6 +274,24 @@ def build(path):
                                         opt(lambda: get('fleet/data/fleet-bitul.json')), opt(lambda: get('fleet/data/fleet-bitul-sofi.json')),
                                         opt(extra('fleet/data/fleet-armor.json', 'armor')))
         ARM = {'y': 'ירי', 's': 'אבנים', 'ys': 'ירי ואבנים', 'sy': 'ירי ואבנים'}
+        TN = {'צבורי עירוני': 'אוטובוס עירוני', 'צבורי בין-עירוני': 'אוטובוס בין-עירוני', 'צבורי להסע מיוחד': 'אוטובוס הסעות',
+              'זעצ הסעות מיוחדות': 'מיניבוס הסעות', 'זעיר צבורי': 'מיניבוס', 'זעיר צבורי סיור': 'מיניבוס תיור',
+              'צבורי עיר מפרק': 'אוטובוס מפרקי', 'צבורי בע קומתים': 'אוטובוס דו-קומתי', 'עירוני קומותיים': 'אוטובוס דו-קומתי עירוני',
+              'צבורי לסיור': 'אוטובוס תיור', 'פרטי': 'אוטובוס פרטי'}   # כמו fixT בכלי צי הרכבים
+
+        def kab_type(t):
+            if not t:
+                return False
+            c = re.sub(r'^אוטובוס ', '', re.sub(r'\s+', ' ', re.sub('["״]', '', t)).strip())
+            n = TN.get(c) or re.sub(r'\s+', ' ', t).strip().replace('להסע מיוחד', 'להסעה מיוחדת')
+            return any(w in n for w in ('הסעות', 'מיוחד', 'סיור', 'טיולית', 'פרטי'))
+        reg = lambda v: bool(of.get(re.sub(r'\D', '', v[0]).lstrip('0')))  # noqa: E731
+        covered = {o['name'] for o in f['operators'] if any(reg(v) for v in o['vehicles'])} if of else set()
+        last_all = max((v[2] for o in f['operators'] for v in o['vehicles'] if v[2]), default='')
+        try:
+            cut = (datetime.date.fromisoformat(last_all) - datetime.timedelta(days=int(f.get('retire_days') or 30))).isoformat()
+        except ValueError:
+            cut = ''
         rows = []
         for o in f['operators']:
             for v in o['vehicles']:
@@ -281,8 +303,10 @@ def build(path):
                 rows.append((v[0], o['name'], v[1], v[2], v[4], v[5], v[7], x[3] or None,
                              None if not x[3] else int(x[3] == 'חשמל'), x[0], x[1], x[2], x[4], x[5], x[6],
                              v[3], dd[0], dd[1], kk[0], kk[1], kk[2], b[0], b[1] if len(b) > 1 else None,
-                             sofi.get(p) or sofi.get(v[0]), ARM.get(armor.get(p) or armor.get(v[0]))))
-        db.executemany(f'INSERT INTO vehicles VALUES ({",".join("?" * 25)})', rows)
+                             sofi.get(p) or sofi.get(v[0]), ARM.get(armor.get(p) or armor.get(v[0])),
+                             (int(reg(v)) if of else None),
+                             (None if not of else 0 if reg(v) else int(kab_type(v[7]) or (o['name'] in covered and bool(v[2]) and v[2] > cut)))))
+        db.executemany(f'INSERT INTO vehicles VALUES ({",".join("?" * 27)})', rows)
         db.executemany('INSERT INTO operators VALUES (?,?)', [(o['name'], str(o['ref'])) for o in f['operators']])
         last = db.execute('SELECT max(last_seen) FROM vehicles').fetchone()[0]
         meta('vehicles', 'צי הרכבים', None, last, f.get('updated'), f'active = last_seen within {f.get("retire_days")} days of updated ({f.get("updated")})')

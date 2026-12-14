@@ -838,6 +838,10 @@ def rebuild_loop():
     except Exception:  # noqa: BLE001
         tz = datetime.timezone(datetime.timedelta(hours=2))
     last_day = None
+    if os.path.exists(DB):   # מסד שנבנה היום אחרי 11:00 (למשל ידנית לפני הפעלה מחדש) לא נבנה שוב
+        built = datetime.datetime.fromtimestamp(os.path.getmtime(DB), tz)
+        if built.hour >= 11:
+            last_day = built.date()
     while True:
         now = datetime.datetime.now(tz)
         try:
