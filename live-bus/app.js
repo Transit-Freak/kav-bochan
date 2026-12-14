@@ -274,12 +274,12 @@ function vrec(p) {
     const r = FLEET.veh[p];
     if (!r) return null;
     const s = i => FLEET.vs[i || 0] || '';
-    return { fop: r[0] != null ? r[0] : null, inOfc: r[1] === 2, kt: r[1] === 1, seats: r[2] || null, size: s(r[3]), year: r[4], model: s(r[5]), kind: s(r[6]), prop: s(r[7]) };
+    return { fop: r[0] != null ? r[0] : null, inOfc: !!(r[1] & 2), kt: !!(r[1] & 1), kty: !!(r[1] & 4), seats: r[2] || null, size: s(r[3]), year: r[4], model: s(r[5]), kind: s(r[6]), prop: s(r[7]) };
   }
   const f = FLEET.idx && FLEET.idx[p], o = FLEET.ofc && FLEET.ofc[p];
   if (!f && !o) return null;
   const type = f ? fixT(f.type) : '';
-  return { fop: f ? f.op : null, inOfc: !!o, kt: !!f && kabType(type), seats: (o && +o[1]) || FLEET.gov[p] || null, size: sizeLbl(o && o[5], type),
+  return { fop: f ? f.op : null, inOfc: !!o, kt: !!f && kabType(type), kty: !!type, seats: (o && +o[1]) || FLEET.gov[p] || null, size: sizeLbl(o && o[5], type),
     year: f && f.year, model: f && f.model, kind: o && o[4] && o[4] !== 'לא ידוע' ? o[4] : '', prop: o && o[3] && o[3] !== 'לא ידוע' ? o[3] : '' };
 }
 // חברה שהמאגר הרשמי לא מכסה בכלל
@@ -289,11 +289,8 @@ function vinfo(plate, opRef) {
   const inFleet = !!(r && r.fop != null);
   const op = opRef != null ? opRef : r && r.fop;
   let kab = null;
-  if (FLEET.ready) {
-    if (r && r.inOfc) kab = false;
-    else if (!FLEET.hasOfc || noCov(op)) kab = inFleet ? r.kt : null;
-    else kab = true;
-  }
+  // רכב קבלן (שלמה 14.12): רק לפי סוג הרכב שרשום במאגר — הסעות, תיור או פרטי. בלי סוג רשום — לא ידוע
+  if (FLEET.ready && r) kab = r.kt ? true : r.kty ? false : null;
   return {
     plate: p, known: !!r, opName: (op != null && FLEET.ops[op]) || (inFleet && FLEET.ops[r.fop]) || '',
     model: r && r.model, year: r && r.year, kab, seats: r ? r.seats : null,
@@ -866,7 +863,7 @@ function fleetGrid(plate, opRef) {
   const chips = [v.opName, v.kab === true ? 'רכב קבלן' : v.kab === false ? 'רכב של החברה' : '', [v.size, v.kind].filter(Boolean).join(' · '), v.seats ? v.seats + ' מושבים' : '', v.prop]
     .filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
   return `<div class="veh"><div class="vh"><span class="plate sm">${esc(norm(plate))}</span><b>${esc(v.model || 'רכב')}</b>${v.year ? `<em>${esc(v.year)}</em>` : ''}</div><div class="vc">${chips}</div>
-    ${v.other ? `<div class="why">בצי הרכבים רשום אצל ${esc(v.other)}.</div>` : ''}${v.kab ? '<div class="why">רכב קבלן = לא רשום בצי של החברות במאגר "ציי רכב אוטובוסים" של משרד התחבורה.</div>' : ''}</div>`;
+    ${v.other ? `<div class="why">בצי הרכבים רשום אצל ${esc(v.other)}.</div>` : ''}${v.kab ? '<div class="why">רכב קבלן = רשום במאגר הרישוי כרכב הסעות, תיור או פרטי.</div>' : ''}</div>`;
 }
 // התווית הצבעונית הקטנה בשורה הסגורה
 function pillOf(s, pending) {
