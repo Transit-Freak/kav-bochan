@@ -143,6 +143,12 @@ def system_blocks():
     return SYSTEM_TEXT + EXAMPLES + '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
 
 
+def line_path(page, rd):
+    """קו מסוים ב"הקו בזמן" נפתח לפי הכתובת page#rd, כמו lineHref באתר"""
+    rd = rd or ''
+    return page + ('#' + urllib.parse.quote(rd, safe='') if page == 'line-history/' and re.fullmatch(r'[\w#.-]{1,80}', rd) else '')
+
+
 ANSWER_TOOLS = {'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file'}
 
 PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'kavpach/']
@@ -185,6 +191,7 @@ TOOLS = [
     {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more.',
      'input_schema': {'type': 'object', 'properties': {
          'page': {'type': 'string', 'enum': PAGES},
+         'rd': {'type': 'string', 'description': 'For line-history/: the line variant to open directly, e.g. 94001-2-#. Always pass it when the answer is about one line.'},
          'label': {'type': 'string', 'description': 'Button text in Hebrew, e.g. "לפתוח את לפי קו בצי הרכבים"'}},
          'required': ['page', 'label'], 'additionalProperties': False}},
 ]
@@ -454,7 +461,7 @@ def ask(history, upload=None, note='', save=True):
         nonlocal out_file, out_steps
         if b.name == 'suggest_link':
             if len(links) < 2 and b.input.get('page') in PAGES:
-                links.append({'path': b.input.get('page'), 'label': b.input.get('label')})
+                links.append({'path': line_path(b.input.get('page'), b.input.get('rd')), 'label': b.input.get('label')})
             out, err = {'ok': True}, False
         elif b.name in ('sql', 'make_file'):
             if b.name == 'make_file' and out_file:
@@ -469,8 +476,7 @@ def ask(history, upload=None, note='', save=True):
             steps = []
             for st in (b.input.get('steps') or [])[:5]:
                 if st.get('page') in PAGES:
-                    rd = st.get('rd') or ''
-                    path = st['page'] + ('#' + urllib.parse.quote(rd, safe='') if st['page'] == 'line-history/' and re.fullmatch(r'[\w#.-]{1,80}', rd) else '')   # כמו lineHref באתר
+                    path = line_path(st['page'], st.get('rd'))
                     steps.append({'path': path, 'explain': str(st.get('explain') or '')[:400]})
             out_steps = steps or out_steps
             out, err = {'ok': bool(steps), 'steps_shown': len(steps)}, not steps
