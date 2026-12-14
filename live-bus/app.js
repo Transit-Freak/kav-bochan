@@ -1424,28 +1424,38 @@ async function loadVeh(tok) {
 }
 // הנסיעות הבאות של הרכב מהשיבוץ מראש: שואלים על תחנות המוצא של הקווים שהרכב נסע בהם היום (אותה חברה ואותו מק״ט, בשני הכיוונים)
 async function vehPlanned(plate, st) {
+  const now = Date.now(), found = [];
+  // מה שהשרת כבר ראה על הרכב הזה בתשובות לחיפושים אחרים (בלי פנייה נוספת לגינזבורג)
+  const seenP = (async () => {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+    try { const r = await fetch(`${LIVE}/vehicle/${encodeURIComponent(plate)}`, { signal: ctl.signal }); return r.ok ? await r.json() : null; }
+    catch (e) { return null; } finally { clearTimeout(tm); }
+  })();
   const recent = st.rides.slice(-4).map(r => ROUTES[r.siri_route__line_ref]).filter(Boolean);
-  if (!recent.length) return;
-  const ops = new Set(recent.map(r => String(r.operator_ref))), mkts = new Set(recent.map(r => r.route_mkt));
-  const names = [...new Set(recent.map(r => r.route_short_name))].slice(0, 3);
-  const gs = (await Promise.all(names.map(n => lineGroups(n).catch(() => [])))).flat();
-  const refs = gs.filter(G => ops.has(String(G.op)) && mkts.has(G.mkt)).flatMap(G => G.routes.map(r => r.line_ref));
-  if (!refs.length) return;
-  const now = Date.now();
-  // כל הנסיעות שיוצאות מתחנות המוצא של הקווים האלה (בשני הכיוונים) — לא רק של הקווים עצמם: בתחנה מרכזית
-  // הרכב יוצא לפעמים לקו אחר (הגיע ב-470 לירושלים, יוצא משם ב-460). ובנוסף — התחנה האחרונה של הנסיעה הנוכחית
-  await plannedTrips(refs).catch(() => []);
-  const codes = [...new Set([...refs.map(r => ORIG[String(r)]), ...recent.map(r => LAST[String(r.line_ref)])].filter(Boolean))].slice(0, 8);
-  const found = [];
-  for (const j of await Promise.all(codes.map(c => arrivals(c))))
-    for (const x of (j && j.trips) || [])
-      if ((x.vehicles || []).some(v => norm(v) === plate) && T(x.departure) >= now - 5 * MIN) found.push(x);
+  await vehAround(plate, recent, now, found);
+  const seen = await seenP;
+  for (const x of (seen && seen.trips) || []) if (T(x.departure) >= now - 5 * MIN) found.push(x);
   await routesFor(found.map(x => x.route_id));
   for (const x of found) {
     const g = gzRide(x);
     if (!st.rides.some(r => sameRide(r, g))) st.rides.push(g);
   }
   st.rides.sort((a, b) => T(a.scheduled_start_time) - T(b.scheduled_start_time));
+}
+async function vehAround(plate, recent, now, found) {
+  if (!recent.length) return;
+  const ops = new Set(recent.map(r => String(r.operator_ref))), mkts = new Set(recent.map(r => r.route_mkt));
+  const names = [...new Set(recent.map(r => r.route_short_name))].slice(0, 3);
+  const gs = (await Promise.all(names.map(n => lineGroups(n).catch(() => [])))).flat();
+  const refs = gs.filter(G => ops.has(String(G.op)) && mkts.has(G.mkt)).flatMap(G => G.routes.map(r => r.line_ref));
+  if (!refs.length) return;
+  // כל הנסיעות שיוצאות מתחנות המוצא של הקווים האלה (בשני הכיוונים) — לא רק של הקווים עצמם: בתחנה מרכזית
+  // הרכב יוצא לפעמים לקו אחר (הגיע ב-470 לירושלים, יוצא משם ב-460). ובנוסף — התחנה האחרונה של הנסיעה הנוכחית
+  await plannedTrips(refs).catch(() => []);
+  const codes = [...new Set([...refs.map(r => ORIG[String(r)]), ...recent.map(r => LAST[String(r.line_ref)])].filter(Boolean))].slice(0, 8);
+  for (const j of await Promise.all(codes.map(c => arrivals(c))))
+    for (const x of (j && j.trips) || [])
+      if ((x.vehicles || []).some(v => norm(v) === plate) && T(x.departure) >= now - 5 * MIN) found.push(x);
 }
 function renderVeh(plate, st, trail, pending) {
   const now = Date.now();
