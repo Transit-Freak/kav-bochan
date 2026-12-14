@@ -43,8 +43,8 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- cancel_reason ('פרוק' scrapped, 'הפקדה' deposited, 'אובדן גמור' total loss, 'הפקדת סוחר', 'העברה לרשפ' moved to the Palestinian Authority,
 -- 'העברה לחו"ל'), cancel_date = licence cancellation; final_cancel_date = final cancellation. armor = 'ירי' bullet-proof, 'אבנים' stone-proof, 'ירי ואבנים'.
 -- in_registry = 1 if the plate is in MOT's official fleet registry of the bus companies ("ציי רכב אוטובוסים").
--- contractor = 1 for a רכב קבלן exactly as the fleet tool counts it: not in that registry, and either licensed as
--- shuttle/special/tour/private or active recently (for an operator the registry does not cover at all: by licence type only).
+-- contractor = 1 for a רכב קבלן exactly as the fleet tool counts it: by the vehicle type in the licensing registry only
+-- (shuttle/special transport, tour or private); 0 for any other type; NULL when no type is recorded = unknown, say "לא ידוע".
 -- Contractor share of an operator's trips: join line_vehicles on plate and operator.
 -- vehicles is filled from the fleet scan; when max(last_seen) lags (meta), newer buses exist only in line_vehicles / fleet_daily: check there
 -- before saying a plate does not exist or a bus stopped running.
@@ -289,7 +289,7 @@ def build(path):
                 return False
             c = re.sub(r'^אוטובוס ', '', re.sub(r'\s+', ' ', re.sub('["״]', '', t)).strip())
             n = TN.get(c) or re.sub(r'\s+', ' ', t).strip().replace('להסע מיוחד', 'להסעה מיוחדת')
-            return any(w in n for w in ('הסעות', 'מיוחד', 'סיור', 'טיולית', 'פרטי'))
+            return any(w in n for w in ('הסעות', 'מיוחד', 'סיור', 'תיור', 'טיולית', 'פרטי'))
         reg = lambda v: bool(of.get(re.sub(r'\D', '', v[0]).lstrip('0')))  # noqa: E731
         covered = {o['name'] for o in f['operators'] if any(reg(v) for v in o['vehicles'])} if of else set()
         last_all = max((v[2] for o in f['operators'] for v in o['vehicles'] if v[2]), default='')
@@ -310,7 +310,7 @@ def build(path):
                              v[3], dd[0], dd[1], kk[0], kk[1], kk[2], b[0], b[1] if len(b) > 1 else None,
                              sofi.get(p) or sofi.get(v[0]), ARM.get(armor.get(p) or armor.get(v[0])),
                              (int(reg(v)) if of else None),
-                             (None if not of else 0 if reg(v) else int(kab_type(v[7]) or (o['name'] in covered and bool(v[2]) and v[2] > cut)))))
+                             (int(kab_type(v[7])) if (v[7] or '').strip() else None)))
         db.executemany(f'INSERT INTO vehicles VALUES ({",".join("?" * 27)})', rows)
         db.executemany('INSERT INTO operators VALUES (?,?)', [(o['name'], str(o['ref'])) for o in f['operators']])
         last = db.execute('SELECT max(last_seen) FROM vehicles').fetchone()[0]
