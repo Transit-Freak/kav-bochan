@@ -80,6 +80,14 @@ function when(rd, baseRd) {
   if (parts.length === 2 && parts[0].startsWith('רק ') && parts[1].startsWith('רק ')) return parts[0] + ' ' + parts[1].slice(3);
   return parts.join(' · ');
 }
+// תיאורים שנכתבו בעזרת AI ונבדקו מול הנתונים (line-history/ai-alt-desc.json: {מק"ט-וריאנט: [תיאור, חתימת תחנות, חתימת לו"ז]}).
+// נכנסים רק כשסדר התחנות, ימי הפעילות ושעות הנסיעה הראשונה והאחרונה לא השתנו מאז שנכתבו; אחרת — התיאור המחושב.
+let AI = {}; try { AI = JSON.parse(fs.readFileSync('line-history/ai-alt-desc.json', 'utf8')); } catch (e) {}
+const { createHash } = await import('crypto');
+const sigOf = (it) => createHash('sha1').update((it.snapshot?.stops || []).map((x) => String(x[0])).join(',')).digest('hex').slice(0, 10);
+const schedSig = (rd) => { const s = sched(rd) || {}; const h = (x) => String(Array.isArray(x) ? x[0] : x).split(':')[0];
+  return DAYS.map((d) => { const t = s[d] || []; return t.length ? d + h(t[0]) + '-' + h(t[t.length - 1]) : ''; }).join(''); };
+let nAi = 0, nAiStale = 0;
 const shards = {}; let nFam = 0, nVar = 0, nMiss = 0;
 const t0 = process.hrtime.bigint();
 const famItems = new Map();
@@ -124,6 +132,8 @@ for (const [f, items] of famItems) {
     }
     const w = when(it.rd, base && base.rd);
     if (w) t = t === 'חלופה ראשית' ? t : w + ' · ' + t;
+    const ai = AI[it.rd];
+    if (ai && it.snapshot) { if (ai[1] === sigOf(it) && ai[2] === schedSig(it.rd)) { t = ai[0]; nAi++; } else nAiStale++; }
     out[it.rd] = t;
   }
   (shards[f.slice(0, 2).padStart(2, '0')] ||= {})[f] = out;
@@ -132,4 +142,4 @@ for (const [f, items] of famItems) {
 fs.mkdirSync(`${DIR}/alt-desc`, { recursive: true });
 for (const old of fs.readdirSync(`${DIR}/alt-desc`)) fs.unlinkSync(`${DIR}/alt-desc/${old}`);
 for (const [k, v] of Object.entries(shards)) fs.writeFileSync(`${DIR}/alt-desc/${k}.json`, JSON.stringify(v));
-console.log(`תיאורי חלופות: ${nFam} משפחות, ${nVar} חלופות, ${Object.keys(shards).length} שברים, קבצים חסרים ${nMiss}, ${Number(process.hrtime.bigint() - t0) / 1e9 | 0} שנ׳`);
+console.log(`תיאורי חלופות: ${nFam} משפחות, ${nVar} חלופות, AI ${nAi} (לא בתוקף ${nAiStale}), ${Object.keys(shards).length} שברים, קבצים חסרים ${nMiss}, ${Number(process.hrtime.bigint() - t0) / 1e9 | 0} שנ׳`);
