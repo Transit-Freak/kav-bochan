@@ -81,6 +81,7 @@ Your job: answer research questions about public transport in Israel from the si
 
 How to work:
 · Plan the query, run it, look at the result, refine. Several queries per question is normal.
+· Never say the data does not exist, or that two things cannot be linked, after one look. A page on the site is not needed: the answer is often a JOIN of tables (plates ↔ cities via city_vehicles ↔ vehicles; lines ↔ stops ↔ schedule; ridership ↔ line_changes). Before saying "not available", read the schema for every table that could hold it and try the join. If it really is missing, say which tables you checked, and what the closest available answer is.
 · Names vary: match with LIKE '%...%', try without a leading ה/ב/ל, check spelling against the data (SELECT DISTINCT ... LIKE). Line numbers repeat across cities and operators: filter by city/operator, or show the main matches.
 · An empty result is not an answer yet: check the name, the table and the period first. Say "אין נתונים" only after that.
 · Never invent numbers, lines, operators or vehicles. Every figure must come from a query result or a tool.
@@ -172,7 +173,10 @@ TOOLS = [
          'correct': {'type': 'string', 'description': 'The corrected finding, one Hebrew sentence'},
          'cause': {'type': 'string', 'enum': ['query', 'interpretation', 'data', 'other'], 'description': 'query = wrong calculation; interpretation = misread a column/definition; data = the site data itself looks wrong'}},
          'required': ['wrong', 'correct', 'cause'], 'additionalProperties': False}},
-    {'name': 'line_history', 'description': 'Full history of one line variant since 2003 from הקו בזמן: every recorded change with dates (route, stops, frequency, operator...), the ordered stop list now and when first recorded, and with date (YYYY-MM-DD) the stop list in effect on that date. Events with stops_now are where the stops changed. rd comes from lines_catalog or line_changes, e.g. "11200-1-4".',
+    {'name': 'stop_changes', 'description': 'All stop changes (stops added or removed, with dates and lines) in a city, across every line that stops there today, from הקו בזמן. Use for "what changed in the stops of <city>".',
+     'input_schema': {'type': 'object', 'properties': {'city': {'type': 'string'}, 'since': {'type': 'string', 'description': 'YYYY-MM-DD, default 2016-01-01'}},
+                      'required': ['city'], 'additionalProperties': False}},
+    {'name': 'line_history', 'description': 'Full history of one line variant since 2003 from הקו בזמן: every recorded change with dates (route, stops, frequency, operator...), the ordered stop list now and when first recorded, and with date (YYYY-MM-DD) the stop list in effect on that date. Events with stops_now are where the stops changed; stops_diff lists the stops added and removed (name and code). rd comes from lines_catalog or line_changes, e.g. "11200-1-4".',
      'input_schema': {'type': 'object', 'properties': {'rd': {'type': 'string'}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD: return the stops in effect on this date'}}, 'required': ['rd'], 'additionalProperties': False}},
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
@@ -370,19 +374,59 @@ def tool_line_history(rd, date=None):
         if v.get('stops'):
             st = stops_of(v['stops'])
             if st is not None and st != cur:
+                if cur is not None:
+                    old, new = {x['code'] for x in cur}, {x['code'] for x in st}
+                    diff = {'added': [x['name'] + ' (' + x['code'] + ')' for x in st if x['code'] not in old][:30],
+                            'removed': [x['name'] + ' (' + x['code'] + ')' for x in cur if x['code'] not in new][:30]}
+                else:
+                    diff = None
                 changed, cur = True, st
                 first_stops = first_stops or st
         if date and (v.get('d') or '') <= date:
             at = (v.get('d'), cur)
         events.append({'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': (v.get('note') or '')[:200],
-                       **({'stops_now': len(cur)} if changed else {})})
+                       **({'stops_now': len(cur)} if changed else {}), **({'stops_diff': diff} if changed and diff and (diff['added'] or diff['removed']) else {})})
     out = {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
-           'line_type': d.get('ty'), 'cluster': d.get('clu'), 'events_total': len(events), 'events': events[-60:],
+           'line_type': d.get('ty'), 'cluster': d.get('clu'), 'events_total': len(events), 'events': ([e for e in events if 'stops_now' in e or e['kind'] not in ('תיעוד', 'תיעוד ראשון')] or events)[-80:],
            'first_recorded_stops': {'date': next((e['date'] for e in events if 'stops_now' in e), None), 'stops': first_stops},
            'current_stops': cur}
     if date:
         out['stops_on_date'] = {'asked': date, 'version_date': at[0], 'stops': at[1]} if at else {'asked': date, 'stops': None, 'note': 'no recorded version on or before this date'}
     return out
+
+
+def tool_stop_changes(city, since='2016-01-01'):
+    """כל שינויי התחנות בקווים שעוצרים היום בעיר: איזו תחנה נוספה או ירדה, מתי ובאיזה קו. רק שינויים שנוגעים לתחנות בעיר."""
+    from concurrent.futures import ThreadPoolExecutor
+    with sqlite3.connect(f'file:{DB}?mode=ro', uri=True) as db:
+        city_codes = {r[0] for r in db.execute('SELECT stop_code FROM stops WHERE city LIKE ?', (f'%{city}%',))}
+        makats = {r[0] for r in db.execute('SELECT DISTINCT makat FROM line_stops WHERE city LIKE ?', (f'%{city}%',))}
+        rds = [r[0] for r in db.execute(f'SELECT rd FROM lines_catalog WHERE makat IN ({",".join("?" * len(makats))}) ORDER BY historical_only', list(makats))] if makats else []
+    if not city_codes:
+        return {'error': 'no stops found for this city name; check spelling with SELECT DISTINCT city FROM stops'}
+    rds = rds[:200]
+
+    def one(rd):
+        try:
+            h = tool_line_history(rd)
+        except Exception:  # noqa: BLE001
+            return []
+        out = []
+        for e in h.get('events') or []:
+            dif = e.get('stops_diff')
+            if not dif or (e['date'] or '') < since:
+                continue
+            code = lambda t: t.rsplit('(', 1)[-1].rstrip(')')
+            add = [x for x in dif['added'] if code(x) in city_codes]
+            rem = [x for x in dif['removed'] if code(x) in city_codes]
+            if add or rem:
+                out.append({'date': e['date'], 'line': h.get('line'), 'operator': h.get('operator'), 'rd': rd, 'added': add, 'removed': rem})
+        return out
+
+    with ThreadPoolExecutor(8) as ex:
+        changes = sorted((c for lst in ex.map(one, rds) for c in lst), key=lambda c: c['date'] or '', reverse=True)
+    return {'source': 'הקו בזמן', 'city': city, 'lines_checked': len(rds), 'since': since, 'changes': changes[:150],
+            'note': 'Only lines that stop in the city today; lines that stopped serving it earlier are not included.'}
 
 
 def tool_fare_estimate(from_stop, to_stop):
@@ -437,7 +481,7 @@ def tool_vehicle_assignment(plate):
             'trips': [{k: t.get(k) for k in ('line', 'agency', 'to', 'departure', 'seen_at')} for t in d.get('trips') or []]}
 
 
-RUN = {'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
+RUN = {'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 
