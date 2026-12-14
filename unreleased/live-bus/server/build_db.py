@@ -30,7 +30,7 @@ CREATE TABLE meta (dataset TEXT PRIMARY KEY, source TEXT, period_from TEXT, peri
 CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEXT, year INTEGER, model TEXT, type TEXT,
   propulsion TEXT, electric INTEGER, odometer_km INTEGER, seats INTEGER, made_in TEXT, service TEXT, size TEXT, region TEXT,
   trips_per_day REAL, active_days INTEGER, total_trips INTEGER, km_per_day REAL, km_measured INTEGER, lines_count INTEGER,
-  cancel_reason TEXT, cancel_date TEXT, final_cancel_date TEXT, armor TEXT, in_registry INTEGER, contractor INTEGER);
+  cancel_reason TEXT, cancel_date TEXT, final_cancel_date TEXT, armor TEXT, in_registry INTEGER, contractor INTEGER, active INTEGER);
 -- צי הרכבים: every bus seen on lines; one row per plate per operator (a bus that moved between operators has two rows).
 -- first_seen/last_seen: first/last day it broadcast on a line. year: model year from the licensing registry.
 -- type: licensing category ('צבורי עירוני' urban, 'צבורי בין-עירוני' intercity, 'צבורי עיר מפרק' articulated, 'זעיר צבורי' minibus, 'צבורי להסע מיוחד' special transport...).
@@ -43,6 +43,7 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
 -- cancel_reason ('פרוק' scrapped, 'הפקדה' deposited, 'אובדן גמור' total loss, 'הפקדת סוחר', 'העברה לרשפ' moved to the Palestinian Authority,
 -- 'העברה לחו"ל'), cancel_date = licence cancellation; final_cancel_date = final cancellation. armor = 'ירי' bullet-proof, 'אבנים' stone-proof, 'ירי ואבנים'.
 -- in_registry = 1 if the plate is in MOT's official fleet registry of the bus companies ("ציי רכב אוטובוסים").
+-- active = 1 exactly as the fleet tool counts "פעיל": last_seen within retire_days of meta.updated. Use it, not your own window.
 -- contractor = 1 for a רכב קבלן exactly as the fleet tool counts it: by the vehicle type in the licensing registry only
 -- (shuttle/special transport, tour or private); 0 for any other type; NULL when no type is recorded = unknown, say "לא ידוע".
 -- Contractor share of an operator's trips: join line_vehicles on plate and operator.
@@ -207,6 +208,52 @@ CREATE TABLE stop_events (stop_code TEXT, date TEXT, kind TEXT, name TEXT, city 
 -- הקו בזמן · history of every stop: kind 'new' (stop opened), 'del' (removed), 'renamed' (old_name → new_name), 'moved' (moved_m metres),
 -- 'city' (city changed: old_name/new_name are the cities), 'platform' (platform number changed: new_name), 'pubdest' (published destination
 -- sign changed). lines = lines serving it at the time (comma list).
+
+CREATE TABLE platform_conflicts (station_code TEXT, station_name TEXT, city TEXT, platform TEXT, time TEXT, days TEXT, bus_count INTEGER,
+  lines TEXT, operators TEXT);
+-- רציף כפול (ratzif/) · origin-platform conflicts in the current timetable: two or more buses leave the SAME stop (platform) in the
+-- same minute. One row per stop × minute × set of days. days = Hebrew day letters (א=Sunday … ש=Saturday, e.g. 'אבגדה' = Sun–Thu).
+-- bus_count = buses leaving together that minute; lines = 'line → destination (count)' list. Departures at 00:00 are often not a real
+-- time (the tool has a filter that hides them): say so when they matter. A terminal (מסוף) has several stop codes, one per platform/area:
+-- never add up different station_code rows as if they were one stop. The tool's count per stop = COUNT(*) of its rows.
+-- Link: ratzif/#q=<station_code>.
+
+CREATE TABLE feeder (day_kind TEXT, mode TEXT, station_code TEXT, station_name TEXT, train_dir_code TEXT, train_dir_name TEXT, toward_tlv INTEGER,
+  line TEXT, operator TEXT, makat TEXT, line_from TEXT, line_to TEXT, line_role TEXT, main INTEGER,
+  needs_update INTEGER, borderline INTEGER, ok INTEGER, to_check INTEGER, far INTEGER, median_min REAL, shift_min INTEGER);
+-- הקו המזין (feeder/) · how well bus trips connect to trains at each rail station, measured from actual bus arrivals/departures.
+-- day_kind 'wk' (Sun–Thu average of the days in meta), 'fri', 'sat' (Saturday night). mode 'to' = bus arrives and the passenger takes a
+-- train; 'from' = passenger gets off a train and takes the bus. train_dir_code = the next (to) / previous (from) rail station, i.e. the
+-- train direction; train_dir_name = where those trains go/come from; toward_tlv 1 = toward Tel Aviv, -1 = away, 0 = the station is in TA.
+-- Counts are bus trips (per day kind) by category: needs_update (דורש עדכון: wait too short/missed), borderline (גבולי), ok (תקין),
+-- to_check (לבדיקה: wait too long), far (רחוק: no train within an hour, not a connection). Connections = needs_update+borderline+ok+to_check;
+-- the tool's "% דורש עדכון" = needs_update / connections. median_min = median wait in minutes; shift_min = the tool's recommendation to move
+-- the line's times (negative = earlier, positive = later; 0 = fine). The station page shows ONE train direction at a time: compare with
+-- the site per (station_code, train_dir_code), not summed over directions. line_role 'feeder' (the line serves the station on the way) or
+-- 'terminal' (ends there); main = 1 for the line's main variant. Link: feeder/#st=<station_code>&dir=<train_dir_code>&m=<mode>.
+
+CREATE TABLE skipped_stops (list TEXT, line TEXT, line_dest TEXT, line_type TEXT, operator TEXT, city TEXT, stop_name TEXT, stop_code TEXT,
+  dist_m INTEGER, before_m INTEGER, after_m INTEGER, prev_stop TEXT, next_stop TEXT, skipping_lines TEXT, other_lines_count INTEGER, other_lines TEXT);
+-- הקו המדלג (skip-stops/) · a line passes right by a stop (dist_m metres from it) that other lines use, without stopping.
+-- list 'urban' (main list, urban lines), 'inter' (intercity/regional lines), 'express' (fast lines passing a junction stop: usually
+-- intentional, not counted in the main findings). before_m / after_m = distance to the line's previous / next stop (prev_stop / next_stop).
+-- skipping_lines = all lines that skip this stop the same way; other_lines = lines that do stop there. Link: skip-stops/#q=<line>.
+
+CREATE TABLE rail_reception (from_code TEXT, to_code TEXT, from_name TEXT, to_name TEXT, length_km REAL, trains INTEGER, avg_speed_kmh REAL,
+  operator TEXT, good_km REAL, fair_km REAL, weak_km REAL, none_km REAL);
+-- קליטה ברכבת (rail/reception/) · estimated cellular reception along each rail segment between two adjacent stations, per operator
+-- (פלאפון, סלקום, פרטנר / הוט). Every 100 m of track is scored by the distance to the operator's nearest antenna (good up to 1.5 km,
+-- fair up to 3.5, weak up to 6, none beyond; tunnels = none). It is an estimate from antenna locations, not a measurement.
+-- trains = trains on the segment in the tool's period (meta). Share of a level = level_km / length_km. Link: rail/reception/.
+
+CREATE TABLE stop_names (stop_code TEXT, name TEXT, city TEXT, street_by_map TEXT, category TEXT, category_he TEXT, suspect INTEGER);
+-- התחנה הבאה (next-station/) · checks every stop name against the street it stands on (OpenStreetMap). category: exact (matches),
+-- mismatch (אי-התאמה מלאה), reversal (היפוך / ציון-דרך), spelling (טעות כתיב), streetvar (אי-התאמה ברחוב), uncertain (ספק / כתיב חלופי),
+-- closer (הצעה כללית: a closer cross street), landmark, settlement, mapok, noaddr. suspect = 1 for mismatch/reversal/spelling/streetvar/
+-- uncertain: the tool's "סה"כ חשודות" per city = SUM(suspect). Link: next-station/#stop=<stop_code> or next-station/#cat=<category>.
+CREATE TABLE stop_checks (stop_code TEXT, name TEXT, city TEXT, check_kind TEXT, detail TEXT, lines TEXT);
+-- התחנה הבאה · separate checks (not counted as suspects): check_kind 'nohs' = lines end here without a published destination sign;
+-- 'stype' = stop type problem (military base gate, operational or terminal stop used by passengers). detail = the tool's explanation.
 """
 
 
@@ -243,7 +290,8 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
-          'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events']}
+          'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
+          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks']}
 
 
 def build(path):
@@ -311,7 +359,13 @@ def build(path):
                              sofi.get(p) or sofi.get(v[0]), ARM.get(armor.get(p) or armor.get(v[0])),
                              (int(reg(v)) if of else None),
                              (int(kab_type(v[7])) if (v[7] or '').strip() else None)))
-        db.executemany(f'INSERT INTO vehicles VALUES ({",".join("?" * 27)})', rows)
+        upd = str(f.get('updated') or last_all)[:10]
+        try:
+            act_cut = (datetime.date.fromisoformat(upd) - datetime.timedelta(days=int(f.get('retire_days') or 30))).isoformat()
+        except ValueError:
+            act_cut = cut
+        rows = [r + ((int(bool(r[3]) and r[3] >= act_cut) if act_cut else None),) for r in rows]
+        db.executemany(f'INSERT INTO vehicles VALUES ({",".join("?" * 28)})', rows)
         db.executemany('INSERT INTO operators VALUES (?,?)', [(o['name'], str(o['ref'])) for o in f['operators']])
         last = db.execute('SELECT max(last_seen) FROM vehicles').fetchone()[0]
         meta('vehicles', 'צי הרכבים', None, last, f.get('updated'), f'active = last_seen within {f.get("retire_days")} days of updated ({f.get("updated")})')
@@ -598,6 +652,97 @@ def build(path):
         fill_alerts(db, A)
         meta('alerts', 'הקו המודיע', None, None, A.get('gen'), None)
 
+    def ratzif():
+        d = get('ratzif/data/conflicts.json')
+        ops, st, rows = d.get('ops') or [], d['st'], []
+        for r in d.get('c') or []:
+            s = st[r[0]]
+            if 'תפעולי' in (s[1] or ''):
+                continue
+            ls = r[3]
+            lines = ', '.join(f"{l[0]} → {l[1]}" + (f" ({l[3]})" if len(l) > 3 and (l[3] or 1) > 1 else '') for l in ls)
+            opn = ', '.join(sorted({ops[l[2]] for l in ls if isinstance(l[2], int) and l[2] < len(ops)}))
+            plat = s[3] if len(s) > 3 and s[3] and 'קומה' not in s[3] else ''
+            rows.append((s[0], s[1], s[2], plat, r[1], r[2], r[4] if len(r) > 4 and r[4] else len(ls), lines, opn))
+        db.executemany('INSERT INTO platform_conflicts VALUES (?,?,?,?,?,?,?,?,?)', rows)
+        meta('platform_conflicts', 'רציף כפול', None, None, d.get('updated'), f'{len(rows)} conflicts (operational stops hidden, as on the site)')
+
+    def feeder():
+        stn = get('rail/data/stations.json')
+        name = lambda c: (stn.get(str(c)) or [None])[0]  # noqa: E731
+        got = []
+        for kind, fn in (('wk', 'summary.json'), ('fri', 'summary-fri.json'), ('sat', 'summary-sat.json')):
+            try:
+                d = get('bus/data/feeder/' + fn)
+            except Exception:  # noqa: BLE001 — שישי/מוצ"ש לא תמיד קיימים
+                continue
+            R, rows = d['routes'], []
+            for mode, lst in d['modes'].items():
+                dirs = d['dirs'].get(mode) or {}
+                for r in lst:
+                    rt = R.get(str(r[2])) or [None] * 6
+                    dr = dirs.get(f'{r[0]}|{r[1]}') or [None, None, None]
+                    rows.append((kind, mode, r[0], name(r[0]), r[1], dr[0], dr[2], rt[0], rt[1], rt[5] if len(rt) > 5 else None, rt[2], rt[3],
+                                 {2: 'feeder', 1: 'terminal'}.get(rt[4]), int(bool(r[3])), r[4], r[5], r[6], r[7], r[8], r[9], r[10]))
+            db.executemany(f'INSERT INTO feeder VALUES ({",".join("?" * 21)})', rows)
+            meta('feeder_' + kind, 'הקו המזין', (d.get('days') or [None])[0], (d.get('days') or [None])[-1], d.get('built'),
+                 f'{kind}: days {", ".join(d.get("days") or [])}; thresholds {d.get("th")} min, walk {d.get("walk")} min')
+            got.append(kind)
+        if not got:
+            raise RuntimeError('no feeder summaries')
+
+    def skip():
+        for lst, fn in (('urban', 'data.json'), ('inter', 'data-inter.json'), ('express', 'data-exp.json')):
+            try:
+                d = get('skip-stops/' + fn)
+            except Exception:  # noqa: BLE001
+                continue
+            rows = []
+            for it in d.get('items') or []:
+                oth = it.get('others') or []
+                rows.append((lst, it.get('line'), it.get('dest'), it.get('ty'), it.get('op'), it.get('city'), it.get('stop'), it.get('code'),
+                             it.get('dist'), it.get('before'), it.get('after'), (it.get('bstop') or {}).get('n'), (it.get('astop') or {}).get('n'),
+                             ', '.join(it.get('skippers') or []), it.get('onum') or len(oth), ', '.join(oth)))
+            db.executemany(f'INSERT INTO skipped_stops VALUES ({",".join("?" * 16)})', rows)
+            meta('skipped_stops_' + lst, 'הקו המדלג', None, None, d.get('gen'), f'{lst}: {len(rows)} rows')
+
+    def reception():
+        d = get('rail/data/reception.json')
+        cols, stn = d['cols'], d.get('stations') or {}
+        step_km = (d.get('step') or 100) / 1000
+        rows = []
+        for key, sg in (d.get('segs') or {}).items():
+            a, _, b = key.partition('-')
+            for o in d['ops']:
+                i = cols.index('s_' + o['code'])
+                km = [0.0] * 4
+                for pt in sg.get('pts') or []:
+                    v = pt[i] if i < len(pt) else None
+                    if isinstance(v, int) and 0 <= v <= 3:
+                        km[v] += step_km
+                rows.append((a, b, stn.get(a), stn.get(b), round((sg.get('m') or 0) / 1000, 2), sg.get('n'), sg.get('spd'), o['name'],
+                             round(km[3], 1), round(km[2], 1), round(km[1], 1), round(km[0], 1)))
+        db.executemany(f'INSERT INTO rail_reception VALUES ({",".join("?" * 12)})', rows)
+        meta('rail_reception', 'קליטה ברכבת', None, None, d.get('updated'), f'trains over the last {d.get("days")} days; score per {d.get("step")} m')
+
+    def next_station():
+        d = get('next-station/data.json')
+        he = {'mismatch': 'אי-התאמה מלאה', 'reversal': 'היפוך / ציון-דרך', 'spelling': 'טעות כתיב', 'streetvar': 'אי-התאמה ברחוב',
+              'uncertain': 'ספק / כתיב חלופי', 'closer': 'הצעה כללית'}
+        sus = {'mismatch', 'reversal', 'spelling', 'streetvar', 'uncertain'}
+        db.executemany('INSERT INTO stop_names VALUES (?,?,?,?,?,?,?)',
+                       [(x.get('c'), x.get('n'), x.get('t'), x.get('ms') or x.get('s'), x.get('k'), he.get(x.get('k')), int(x.get('k') in sus))
+                        for x in d.get('stops') or []])
+        meta('stop_names', 'התחנה הבאה', None, None, d.get('generated'), json.dumps(d.get('counts') or {}, ensure_ascii=False))
+        try:
+            c = get('next-station/stop-checks.json')
+        except Exception:  # noqa: BLE001
+            return
+        rows = [(x.get('c'), x.get('n'), x.get('t'), 'nohs', 'קווים שמסתיימים כאן בלי יעד לפרסום: ' + ', '.join(x.get('end') or []), ', '.join(x.get('ln') or []))
+                for x in c.get('nohs') or []]
+        rows += [(x.get('c'), x.get('n'), x.get('t'), 'stype', x.get('why'), ', '.join(x.get('ln') or [])) for x in c.get('stype') or []]
+        db.executemany('INSERT INTO stop_checks VALUES (?,?,?,?,?,?)', rows)
+
     def keep_old(name):
         """מקור שנכשל הלילה: משאירים את הטבלאות שלו מהבנייה הקודמת, ולא מאבדים אותן בגלל תקלה רגעית."""
         if not os.path.exists(path):
@@ -628,7 +773,8 @@ def build(path):
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more),
-                     ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist)]:
+                     ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
+                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
                 'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i10 ON line_stops(stop_code)', 'CREATE INDEX i11 ON line_stops(makat)',
@@ -636,7 +782,9 @@ def build(path):
                 'CREATE INDEX i15 ON line_vehicles(plate)', 'CREATE INDEX i16 ON line_vehicles(line, cities)', 'CREATE INDEX i17 ON vehicle_lines(plate)',
                 'CREATE INDEX i18 ON vehicle_lines(line)', 'CREATE INDEX i19 ON route_hourly(route_id)', 'CREATE INDEX i20 ON route_extra(route_id)',
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
-                'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)']:
+                'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)',
+                'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
+                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
