@@ -50,7 +50,10 @@ ORIGINS_URL = os.environ.get(
     'KAV_LIVE_ORIGINS_URL',
     'https://raw.githubusercontent.com/Transit-Freak/kav-bochan/claude/stoic-allen-3g21ru/unreleased/live-bus/server/origins.json')
 STRIDE = 'https://open-bus-stride-api.hasadna.org.il'
-IL = ZoneInfo('Asia/Jerusalem')
+try:
+    IL = ZoneInfo('Asia/Jerusalem')
+except Exception:  # noqa: BLE001 — שרת בלי tzdata: שעון חורף קבוע עדיף על נפילה
+    IL = datetime.timezone(datetime.timedelta(hours=2))
 ORIGINS = {'https://kavbochan.app', 'https://www.kavbochan.app'}
 LOCAL_ORIGIN = re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')
 
