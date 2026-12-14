@@ -2,12 +2,15 @@
 """שרת קטן ל"האוטובוס הבא": איזה רכב משובץ לנסיעות שיוצאות מתחנה.
 
 GET /arrivals/<קוד תחנה>?minutes=120  ← נסיעות שמגיעות לתחנה ב-N הדקות הקרובות, עם הרכבים המשובצים
+GET /vehicle/<מספר רכב>                ← הנסיעות שהרכב משובץ אליהן, מכל התשובות שהשרת קיבל בשלוש השעות האחרונות
+                                         (בלי פנייה לגינזבורג: רק מה שכבר נשאל עליו)
 GET /health                            ← מצב השרת
 
 המידע מגיע מ-api.ginzburg.io (שמביא אותו ממשרד התחבורה). בנימין גינזבורג אישר שימוש עד 30 בקשות בדקה
 (מייל 13.12.2026), ולכן כאן יש תקרה של 25, ותשובה לכל תחנה נשמרת 5 דקות.
 רק ספריות שבאות עם Python — אין מה להתקין.
 """
+import datetime
 import json
 import os
 import re
@@ -33,6 +36,8 @@ cache = {}            # (code, minutes) -> (time, status, body)
 key_locks = {}        # בקשה אחת לגינזבורג לכל תחנה, גם כשכמה אנשים שואלים בבת אחת
 sent = deque()        # זמני הבקשות לגינזבורג בדקה האחרונה
 lock = threading.Lock()
+veh = {}             # מספר רכב -> {(חברה, נסיעה, יציאה): (מתי נראה, נסיעה)}
+VEH_SECONDS = 3 * 3600
 stats = {'upstream': 0, 'cache_hits': 0, 'limited': 0, 'errors': 0, 'started': time.time()}
 
 
@@ -116,11 +121,42 @@ def arrivals(code, minutes):
         status, body = fetch(code, minutes)
         if status == 200 or status == 404:
             cache[key] = (time.time(), status, body)
+            if status == 200:
+                remember(body)
         else:
             stats['errors'] += 1
             if hit:
                 return hit[1], hit[2], 'STALE', 60
         return status, body, 'MISS', CACHE_SECONDS if status in (200, 404) else 0
+
+
+def remember(body):
+    """כל רכב שהופיע בתשובה — לאיזו נסיעה הוא משובץ (לחיפוש לפי מספר רכב)."""
+    try:
+        trips = json.loads(body).get('trips') or []
+    except Exception:  # noqa: BLE001
+        return
+    now = time.time()
+    with lock:
+        for t in trips:
+            k = (t.get('agency_id'), t.get('journey'), t.get('departure'))
+            for p in t.get('vehicles') or []:
+                veh.setdefault(re.sub(r'\D', '', str(p)), {})[k] = (now, t)
+
+
+def vehicle(plate):
+    now = time.time()
+    def ts_of(x):   # "2026-12-14T14:50:00+02:00"
+        try:
+            return datetime.datetime.fromisoformat(str(x)).timestamp()
+        except ValueError:
+            return 0
+    with lock:
+        m = veh.get(plate) or {}
+        out = [dict(t, seen_at=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(ts)))
+               for ts, t in m.values() if now - ts < VEH_SECONDS and ts_of(t.get('departure')) >= now - 15 * 60]
+    out.sort(key=lambda t: str(t.get('departure') or ''))
+    return {'plate': plate, 'trips': out}
 
 
 def prune():
@@ -131,6 +167,11 @@ def prune():
             for k in [k for k, v in cache.items() if now - v[0] > 3600]:
                 cache.pop(k, None)
                 key_locks.pop(k, None)
+            for p in list(veh):
+                for k in [k for k, v in veh[p].items() if now - v[0] > VEH_SECONDS]:
+                    veh[p].pop(k, None)
+                if not veh[p]:
+                    veh.pop(p, None)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -165,9 +206,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == '/health':
             with lock:
                 last_min = len(sent)
-            body = dict(stats, ok=True, upstream_last_minute=last_min, cached=len(cache),
+            body = dict(stats, ok=True, upstream_last_minute=last_min, cached=len(cache), vehicles=len(veh),
                         limit_per_minute=PER_MINUTE, cache_seconds=CACHE_SECONDS)
             return self.reply(200, json.dumps(body).encode(), {'Cache-Control': 'no-store'})
+        v = re.fullmatch(r'/vehicle/(\d{4,9})', u.path)
+        if v:
+            return self.reply(200, json.dumps(vehicle(v.group(1)), ensure_ascii=False).encode(), {'Cache-Control': 'public, max-age=60'})
         m = re.fullmatch(r'/arrivals/(\d{1,6})', u.path)
         if not m:
             return self.reply(404, b'{"error":"not found"}')
