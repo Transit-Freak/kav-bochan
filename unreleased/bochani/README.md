@@ -2,13 +2,18 @@
 
 - `bot.js` — הצ'אט באתר: הכפתור, האנימציה, ותשובות קבועות (בלי AI) מצי הרכבים, מדד הדיוק והקו בזמן.
   כשיש AI, כל שאלה נשלחת ל-`https://api.kavbochan.app/ask`. אם הוא כבוי (503) — חוזר לתשובות הקבועות.
-- `../live-bus/server/bochani_ai.py` — השרת של ה-AI (Claude API עם כלים שקוראים את נתוני האתר). כבוי עד שיש מפתח.
+- `../live-bus/server/bochani_ai.py` — השרת של ה-AI (Claude API). כבוי עד שיש מפתח.
+- `../live-bus/server/build_db.py` — בונה כל לילה (04:30) מסד SQLite אחד מכל הכלים באתר: צי רכבים (עם הנעה, ק"מ ומושבים מהמאגר הרשמי),
+  צי לפי קו, מדד הדיוק (קווים, חברות, ערים, ימים), הקו בזמן, נתוני נוסעים, רכבת, הקו המודיע. בוחני כותב עליו שאילתות לקריאה בלבד,
+  ולכן יכול לחשב השוואות ודירוגים שלא מופיעים באתר.
+- בקשות לדברים שאין באתר נרשמות ב-`/var/lib/kav-live/requests.jsonl` (בלי פרטים אישיים ובלי כתובת IP). לקריאה: `cat /var/lib/kav-live/requests.jsonl`.
 
 ## הפעלה בשרת (רק אחרי ששלמה מחליט, ופותח חשבון ב-Claude Console עם תקרת הוצאה)
 
 ```
 python3 -m venv /opt/kav-live/venv && /opt/kav-live/venv/bin/pip install -q anthropic
-curl -fsSL -o /opt/kav-live/bochani_ai.py https://raw.githubusercontent.com/Transit-Freak/kav-bochan/claude/stoic-allen-3g21ru/unreleased/live-bus/server/bochani_ai.py
+for f in bochani_ai.py build_db.py; do curl -fsSL -o /opt/kav-live/$f https://raw.githubusercontent.com/Transit-Freak/kav-bochan/claude/stoic-allen-3g21ru/unreleased/live-bus/server/$f; done
+mkdir -p /var/lib/kav-live && chown kavlive /var/lib/kav-live
 mkdir -p /etc/kav-live && touch /etc/kav-live/bochani.env && chown kavlive /etc/kav-live/bochani.env && chmod 600 /etc/kav-live/bochani.env
 ```
 המפתח נכתב ישירות בשרת (`nano /etc/kav-live/bochani.env`, שורה `ANTHROPIC_API_KEY=...`) — לא בצ'אט ולא בקוד.

@@ -12,6 +12,9 @@ GET  /health   ← מצב: האם ה-AI פעיל, כמה שאלות היום
 מגבלות: BOCHANI_PER_IP_DAY שאלות ביום לכל כתובת, BOCHANI_DAY שאלות ביום לכולם,
 ועד MAX_ROUNDS סבבי כלים לשאלה. מעל זה: תקרת הוצאה חודשית בחשבון ב-Claude Console.
 
+הנתונים: build_db.py בונה כל לילה מסד SQLite אחד מכל הכלים באתר (BOCHANI_DB), ובוחני כותב עליו
+שאילתות לקריאה בלבד. בקשות לדברים שאין באתר נרשמות ב-BOCHANI_REQUESTS (בלי פרטים אישיים ובלי כתובת IP).
+
 התקנה: python3 -m venv /opt/kav-live/venv && /opt/kav-live/venv/bin/pip install anthropic
 """
 import datetime
@@ -23,7 +26,13 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import sqlite3
+import sys
+
 import anthropic
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # build_db.py שבאותה תיקייה (גם תחת python -I)
+import build_db  # noqa: E402
 
 HOST = os.environ.get('BOCHANI_HOST', '127.0.0.1')
 PORT = int(os.environ.get('BOCHANI_PORT', '8788'))
@@ -34,7 +43,11 @@ MODEL = os.environ.get('BOCHANI_MODEL', 'claude-opus-5-5')
 EFFORT = os.environ.get('BOCHANI_EFFORT', 'low')
 PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '20'))
 PER_DAY = int(os.environ.get('BOCHANI_DAY', '300'))
-MAX_ROUNDS = 6
+MAX_ROUNDS = 10
+DB = os.environ.get('BOCHANI_DB', '/var/lib/kav-live/bochani.db')
+REQUESTS = os.environ.get('BOCHANI_REQUESTS', '/var/lib/kav-live/requests.jsonl')
+SQL_ROWS = 200
+SQL_SECONDS = 5
 MAX_HISTORY = 8
 ORIGINS = {'https://kavbochan.app', 'https://www.kavbochan.app'}
 LOCAL_ORIGIN = re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')
@@ -43,42 +56,68 @@ client = anthropic.Anthropic(max_retries=2, timeout=90) if os.environ.get('ANTHR
 lock = threading.Lock()
 usage = {'day': '', 'total': 0, 'ip': {}, 'input_tokens': 0, 'output_tokens': 0, 'cache_read': 0}
 
-SYSTEM = """You are בוחני (Bochani), the research assistant of הקו הבוחן (kavbochan.app), a non-profit site of open tools for analysing Israeli public transport.
+SYSTEM_TEXT = """You are בוחני (Bochani), the research assistant of הקו הבוחן (kavbochan.app), a non-profit site of open tools for analysing Israeli public transport.
 
-Purpose: help people research public transport (fleet, reliability, line changes, real-time assignments). Answer from the tools, which read the site's own data. Never invent numbers, lines, operators or vehicles: if the tools return nothing, say so plainly and suggest where on the site to look.
+Your job: answer research questions about public transport in Israel from the site's data. All the data of all the site's tools is in one SQLite database (schema below), which you query with the `sql` tool. You can and should create NEW information from it: rankings, comparisons between operators or cities, shares, trends over time, joins between tools (e.g. fleet age vs reliability, ridership vs line changes). Most good questions are answered by something the site does not show directly; that is exactly what you are for.
 
-Answer in Hebrew, short and concrete: a sentence or two, then the key figures. Plain text only (no markdown, no tables); use short lines starting with "· " for lists. Always end with the source and the date range the tool returned, e.g. "מקור: צי הרכבים, 01.10–12.12". Explain a figure only if it could be misread (e.g. "נצפו" means seen in the data, not necessarily the trips that ran).
+How to work:
+· Plan the query, run it, look at the result, refine. Several queries per question is normal.
+· Names vary: match with LIKE '%...%', try without a leading ה/ב/ל, check spelling against the data (SELECT DISTINCT ... LIKE). Line numbers repeat across cities and operators: filter by city/operator, or show the main matches.
+· An empty result is not an answer yet: check the name, the table and the period first. Say "אין נתונים" only after that.
+· Never invent numbers, lines, operators or vehicles. Every figure must come from a query result or a tool.
+· Real-time questions (what arrives at a stop now, which vehicle is assigned) use stop_arrivals / vehicle_assignment. The full history of one line since 2003 uses line_history.
+· When a page on the site shows more, call suggest_link once.
+· When someone asks for something the site does not show as a ready view (even if you could compute it), or something the data cannot answer at all, call record_request once with a short neutral description of the need, so the site's team can consider building it. Never include names, phone numbers, e-mails or other personal details in it.
 
-When a tool on the site shows more, call suggest_link once with the best page, so the user gets a button.
-Questions that are not about public transport in Israel: say briefly that you only help with research on public transport.
-Line numbers repeat across cities and operators: if a line matches several, answer for the biggest one and mention the others, or ask which city."""
+Answer in Hebrew, short and concrete: one or two sentences with the finding, then the key figures. Plain text only (no markdown, no tables); short lines starting with "· " for lists. Round percentages to whole numbers. Always end with the source and period from the meta table, e.g. "מקור: מדד דיוק האוטובוסים, 14.11–13.12". Explain a figure only if it could be misread (e.g. seen_trips are trips seen in the real-time data, not necessarily all that ran; fleet data is from broadcasts up to the date in meta).
+Questions that are not about public transport: say briefly that you only help with research on public transport.
+
+Database schema (SQLite):
+""" + build_db.SCHEMA
+
+EXAMPLES = """
+Example queries:
+-- electric share of active buses per operator
+SELECT operator, count(*) n, round(100.0*sum(electric)/count(electric)) pct_ev FROM vehicles
+ WHERE last_seen >= date((SELECT max(last_seen) FROM vehicles), '-30 day') GROUP BY operator ORDER BY n DESC;
+-- worst lines in a city by on-time departure, last 30 days
+SELECT r.line, r.operator, r.origin_city||' ↔ '||r.dest_city ends, sum(x.dep_on_time)*100/sum(x.dep_early+x.dep_on_time+x.dep_late_5_10+x.dep_late_10_20+x.dep_late_20) pct
+ FROM route_reliability x JOIN routes r USING(route_id) WHERE x.period='30' AND (r.origin_city='בית שמש' OR r.dest_city='בית שמש')
+ GROUP BY r.makat HAVING sum(x.scheduled_trips) > 100 ORDER BY pct LIMIT 10;
+-- ridership change of a line between the first and last quarter
+SELECT quarter, weekly_riders FROM ridership WHERE makat=(SELECT makat FROM routes WHERE line='1' AND origin_city='נתיבות' LIMIT 1) ORDER BY quarter;
+"""
+
+
+def system_blocks():
+    """ההוראות, המבנה ותקופות הנתונים: קבועים בין שאלות, ולכן נשמרים במטמון של ה-API."""
+    try:
+        with sqlite3.connect(f'file:{DB}?mode=ro', uri=True) as db:
+            meta = '\n'.join(' | '.join('' if v is None else str(v) for v in r) for r in db.execute('SELECT * FROM meta ORDER BY dataset'))
+    except sqlite3.Error:
+        meta = '(database not available right now: say the data is being updated)'
+    return SYSTEM_TEXT + EXAMPLES + '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
+
 
 TOOLS = [
-    {'name': 'line_vehicles', 'description': 'Which buses (models, number of vehicles, trips, electric share) ran on a bus line in the last ~3 months, per operator and cities.',
-     'input_schema': {'type': 'object', 'properties': {
-         'line': {'type': 'string', 'description': 'Line number as published, e.g. "794" or "1"'},
-         'place': {'type': 'string', 'description': 'Optional city or operator name to narrow, e.g. "רכסים" or "אגד"'}},
-         'required': ['line'], 'additionalProperties': False}},
-    {'name': 'operator_fleet', 'description': 'Fleet of an operator: active vehicles, average age, urban/intercity split, main models.',
-     'input_schema': {'type': 'object', 'properties': {'operator': {'type': 'string', 'description': 'Operator name in Hebrew, e.g. "אפיקים", "דן", "סופרבוס"'}},
-                      'required': ['operator'], 'additionalProperties': False}},
-    {'name': 'vehicle_info', 'description': 'One vehicle by license plate: operator, model, year, type, first/last seen on lines.',
-     'input_schema': {'type': 'object', 'properties': {'plate': {'type': 'string', 'description': 'License plate digits, e.g. "23307902"'}},
-                      'required': ['plate'], 'additionalProperties': False}},
-    {'name': 'line_reliability', 'description': 'Reliability of a bus line over the last 30 days: trips seen vs scheduled, departures on time from the first stop, arrivals on time at stops.',
-     'input_schema': {'type': 'object', 'properties': {'line': {'type': 'string'}, 'place': {'type': 'string', 'description': 'Optional city or operator'}},
-                      'required': ['line'], 'additionalProperties': False}},
-    {'name': 'line_changes', 'description': 'Changes to bus lines in the last 14 days (route, stops, terminal, removed, new...). Filter by line and/or city.',
-     'input_schema': {'type': 'object', 'properties': {'line': {'type': 'string', 'description': 'Optional line number'}, 'place': {'type': 'string', 'description': 'Optional city'}},
-                      'additionalProperties': False}},
+    {'name': 'sql', 'description': f'Run one read-only SQLite SELECT (or WITH ... SELECT) on the site database. Returns columns and up to {SQL_ROWS} rows; use GROUP BY / LIMIT to keep results small. Times out after {SQL_SECONDS}s.',
+     'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string'}}, 'required': ['query'], 'additionalProperties': False}},
+    {'name': 'line_history', 'description': 'Full history of one line variant since 2003 from הקו בזמן: every recorded change with dates (route, stops, frequency, operator...). rd comes from lines_catalog or line_changes, e.g. "11200-1-4".',
+     'input_schema': {'type': 'object', 'properties': {'rd': {'type': 'string'}}, 'required': ['rd'], 'additionalProperties': False}},
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
                       'required': ['stop_code'], 'additionalProperties': False}},
     {'name': 'vehicle_assignment', 'description': 'Real-time: which upcoming trips a vehicle is assigned to (only from stops already queried on the site in the last 3 hours).',
      'input_schema': {'type': 'object', 'properties': {'plate': {'type': 'string'}}, 'required': ['plate'], 'additionalProperties': False}},
+    {'name': 'record_request', 'description': 'Log a need the site does not cover as a ready view, so the team can consider building it. Neutral wording, no personal details.',
+     'input_schema': {'type': 'object', 'properties': {
+         'request': {'type': 'string', 'description': 'What the person wanted, in one Hebrew sentence'},
+         'answered': {'type': 'string', 'enum': ['computed_from_data', 'partly', 'not_possible'], 'description': 'Whether you could answer it from the data'},
+         'tools': {'type': 'string', 'description': 'Which tables or site tools it would build on'}},
+         'required': ['request', 'answered'], 'additionalProperties': False}},
     {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more.',
      'input_schema': {'type': 'object', 'properties': {
-         'page': {'type': 'string', 'enum': ['fleet/', 'fleet/#m=line', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/']},
+         'page': {'type': 'string', 'enum': ['fleet/', 'fleet/#m=line', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'kavpach/']},
          'label': {'type': 'string', 'description': 'Button text in Hebrew, e.g. "לפתוח את לפי קו בצי הרכבים"'}},
          'required': ['page', 'label'], 'additionalProperties': False}},
 ]
@@ -105,129 +144,43 @@ def dmy(d):
     return f'{d[8:10]}.{d[5:7]}.{d[:4]}' if d else ''
 
 
-TYPE = {'צבורי עירוני': 'עירוני', 'צבורי בין-עירוני': 'בין-עירוני', 'צבורי להסע מיוחד': 'הסעה מיוחדת', 'צבורי לסיור': 'תיור',
-        'צבורי עיר מפרק': 'עירוני מפרקי', 'זעיר צבורי': 'מיניבוס', 'צבורי בע קומתים': 'דו-קומתי', 'זעצ הסעות מיוחדות': 'מיניבוס להסעות'}
-GENERIC = {'תחבורה', 'בעמ', 'איחוד', 'אקספרס', 'מועצה', 'אזורית', 'ירושלים', 'טורס', 'ותיירות', 'נסיעות'}
+def tool_sql(query):
+    q = query.strip().rstrip(';').strip()
+    if not re.match(r'(?is)^(select|with)\b', q) or ';' in q:
+        return {'error': 'only one SELECT statement'}
+    db = sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=5)
+    try:
+        db.execute('PRAGMA query_only = 1')
+        deadline = time.monotonic() + SQL_SECONDS
+        db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
+        cur = db.execute(q)
+        rows = cur.fetchmany(SQL_ROWS + 1)
+        return {'columns': [c[0] for c in cur.description or []], 'rows': rows[:SQL_ROWS], 'truncated': len(rows) > SQL_ROWS}
+    except sqlite3.Error as e:
+        return {'error': str(e)[:300]}
+    finally:
+        db.close()
 
 
-def words(s):
-    out = []
-    for w in re.sub(r'[״"׳\'?!.,]', ' ', s or '').split():
-        out += [w, re.sub(r'^[בלהמשו]', '', w)]
-    return [w for w in out if len(w) > 1]
+KIND = {'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט', 'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו',
+        'shorten': 'קיצור קו', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו', 'stops': 'שינוי תחנות', 'removed': 'הקו ירד',
+        'freq': 'שינוי תדירות', 'snapshot': 'תיעוד', 'baseline': 'תיעוד ראשון'}
 
 
-def operators(s, ops):
-    """החברות שהטקסט מזכיר: שם מלא קודם ("דן" ולא "דן בדרום"), אחרת מילה מהשם ("אפיקים")."""
-    ws = set(words(s))
-    full = [o for o in ops if o['name'] in ws or (' ' in o['name'] and o['name'] in (s or ''))]
-    if full:
-        top = max(len(o['name']) for o in full)
-        return [o for o in full if len(o['name']) == top]
-    best, out = 0, []
-    for o in ops:
-        hits = sum(1 for t in re.split(r'[\s-]+', o['name']) if len(t) > 2 and t not in GENERIC and t in ws)
-        if hits > best:
-            best, out = hits, [o]
-        elif hits and hits == best:
-            out.append(o)
-    return out
+def tool_line_history(rd):
+    if not re.fullmatch(r'[0-9A-Za-z#-]{1,20}', rd):
+        return {'error': 'bad rd'}
+    d = site(f'line-history/data/lines/{rd}.json')
+    return {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
+            'line_type': d.get('ty'), 'cluster': d.get('clu'),
+            'events': [{'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': v.get('note')} for v in d.get('versions') or []]}
 
 
-def ends_of(long):
-    parts = [re.sub(r'-[0-9#]{1,3}$', '', x.strip()).split('-')[-1].strip() for x in str(long or '').split('<->')]
-    return parts[0] if len(parts) < 2 or parts[0] == parts[1] else f'{parts[0]} ↔ {parts[1]}'
-
-
-def tool_line_vehicles(line, place=''):
-    L, f = site('fleet/data/fleet-lines.json'), site('fleet/data/fleet.json')
-    names = {o['ref']: o['name'] for o in f['operators']}
-    refs = {o['ref'] for o in operators(place, f['operators'])}
-    hits = [l for l in L['lines'] if l[1] == line and (not refs or l[0] in refs)]
-    ws = [w for w in words(place) if len(w) > 2]
-    by_city = [l for l in hits if any(w in l[2] for w in ws)]
-    hits = sorted(by_city or hits, key=lambda l: -l[4])
-    return {'period': f"{dmy(L['from'])}–{dmy(L['to'])}", 'source': 'צי הרכבים · לפי קו', 'matches': len(hits), 'lines': [{
-        'operator': names.get(l[0]), 'cities': l[2], 'vehicles': l[3], 'trips': l[4],
-        'electric_vehicles': l[6][0], 'electric_trips': l[6][1],
-        'models': [{'model': L['models'][m] or 'לא ידוע', 'vehicles': v, 'trips': t} for m, v, t in sorted(l[5], key=lambda x: -x[2])[:5]],
-    } for l in hits[:4]]}
-
-
-def last_seen(f):
-    return max(v[2] for o in f['operators'] for v in o['vehicles'] if v[2])
-
-
-def tool_operator_fleet(operator):
-    f = site('fleet/data/fleet.json')
-    ops = operators(operator, f['operators'])
-    if not ops:
-        return {'error': 'operator not found', 'known': [o['name'] for o in f['operators']]}
-    seen = last_seen(f)
-    since = (datetime.date.fromisoformat(seen) - datetime.timedelta(days=f['retire_days'])).isoformat()
-    act = [v for o in ops for v in o['vehicles'] if v[2] and v[2] >= since]
-    types, models, years = {}, {}, [v[4] for v in act if v[4]]
-    for v in act:
-        types[TYPE.get(v[7], v[7] or 'לא ידוע')] = types.get(TYPE.get(v[7], v[7] or 'לא ידוע'), 0) + 1
-        models[v[5] or 'לא ידוע'] = models.get(v[5] or 'לא ידוע', 0) + 1
-    return {'operators': [o['name'] for o in ops], 'active_vehicles': len(act),
-            'active_means': f"נסעו בקו ב-{f['retire_days']} הימים שלפני {dmy(seen)}",
-            'average_age_years': round(int(seen[:4]) - sum(years) / len(years), 1) if years else None,
-            'types': dict(sorted(types.items(), key=lambda x: -x[1])),
-            'top_models': dict(sorted(models.items(), key=lambda x: -x[1])[:6]), 'source': 'צי הרכבים'}
-
-
-def tool_vehicle_info(plate):
-    plate = re.sub(r'\D', '', plate)
-    f = site('fleet/data/fleet.json')
-    recs = [{'operator': o['name'], 'first_seen': dmy(v[1]), 'last_seen': dmy(v[2]), 'year': v[4], 'model': v[5],
-             'type': TYPE.get(v[7], v[7])} for o in f['operators'] for v in o['vehicles'] if v[0] == plate]
-    return {'plate': plate, 'records': recs, 'source': f"צי הרכבים, שידורים עד {dmy(last_seen(f))}"} if recs else \
-        {'plate': plate, 'error': 'not in the fleet data'}
-
-
-def tool_line_reliability(line, place=''):
-    P, R, f = site('bus/data/periods/30.json'), site('bus/data/routes.json'), site('fleet/data/fleet.json')
-    ops = {o['name'] for o in operators(place, f['operators'])}
-    groups = {}
-    for r in P['routes']:
-        meta = R.get(r[0])
-        if not meta or meta[1] != line or (ops and meta[3] not in ops):
-            continue
-        g = groups.setdefault(meta[3] + '|' + meta[0], {'operator': meta[3], 'ends': ends_of(meta[2]), 'text': meta[2] + ' ' + (meta[8] or ''),
-                                                        'sched': 0, 'obs': 0, 'meas': 0, 'on': 0, 'o': [0] * 5})
-        g['sched'] += r[1]; g['obs'] += r[2]; g['meas'] += r[3]; g['on'] += r[4][1]
-        g['o'] = [a + b for a, b in zip(g['o'], r[6])]
-    ws = [w for w in words(place) if len(w) > 2]
-    lst = list(groups.values())
-    lst = sorted([g for g in lst if any(w in g['text'] for w in ws)] or lst, key=lambda g: -g['sched'])
-    pc = lambda a, b: round(100 * a / b) if b else None  # noqa: E731
-    days = P.get('days') or ['', '']
-    return {'period': f'{dmy(days[0])}–{dmy(days[-1])}', 'source': 'מדד דיוק האוטובוסים',
-            'on_time_means': 'עד 2 דקות לפני הלו״ז ועד 5 דקות אחריו', 'matches': len(lst), 'lines': [{
-                'operator': g['operator'], 'ends': g['ends'], 'scheduled_trips': g['sched'], 'trips_seen': g['obs'],
-                'seen_pct': pc(g['obs'], g['sched']), 'departed_on_time_pct': pc(g['o'][1], sum(g['o'])),
-                'departed_late_pct': pc(sum(g['o'][2:]), sum(g['o'])), 'arrivals_on_time_pct': pc(g['on'], g['meas']),
-            } for g in lst[:4]]}
-
-
-KIND = {'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו', 'shorten': 'קיצור קו',
-        'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו', 'stops': 'שינוי תחנות', 'removed': 'הקו ירד',
-        'planned-dropped': 'תוכנן ולא נכנס לפעול', 'operator': 'החלפת מפעיל', 'dest': 'שינוי יעד', 'renum': 'שינוי מספר'}
-
-
-def tool_line_changes(line='', place=''):
-    D = site('line-history/data/digest.json')
-    ws = [w for w in words(place) if len(w) > 2]
-    items = [x for x in D['items'] if x['k'] != 'redraw' and (not line or x['line'] == line)]
-    by_city = [x for x in items if any(w in c for c in x.get('ct') or [] for w in ws)]
-    items, seen, out = by_city or items, set(), []
-    for x in sorted(items, key=lambda x: x['d'], reverse=True):
-        k = (x['d'], x['rd'], x['k'])
-        if k not in seen:
-            seen.add(k)
-            out.append({'date': dmy(x['d']), 'line': x['line'], 'change': KIND.get(x['k'], x['k']), 'cities': ' ↔ '.join(x.get('ct') or [])})
-    return {'period': f"{D['days']} הימים עד {dmy(D['gen'])}", 'source': 'הקו בזמן', 'count': len(out), 'changes': out[:25]}
+def tool_record_request(request, answered, tools=''):
+    row = {'t': time.strftime('%Y-%m-%dT%H:%M'), 'request': request[:300], 'answered': answered, 'tools': (tools or '')[:200]}
+    with lock, open(REQUESTS, 'a', encoding='utf-8') as f:
+        f.write(json.dumps(row, ensure_ascii=False) + '\n')
+    return {'ok': True}
 
 
 def live(path):
@@ -247,8 +200,7 @@ def tool_vehicle_assignment(plate):
             'trips': [{k: t.get(k) for k in ('line', 'agency', 'to', 'departure', 'seen_at')} for t in d.get('trips') or []]}
 
 
-RUN = {'line_vehicles': tool_line_vehicles, 'operator_fleet': tool_operator_fleet, 'vehicle_info': tool_vehicle_info,
-       'line_reliability': tool_line_reliability, 'line_changes': tool_line_changes,
+RUN = {'sql': tool_sql, 'line_history': tool_line_history, 'record_request': tool_record_request,
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 
@@ -261,7 +213,7 @@ def ask(history):
     links = []
     for _ in range(MAX_ROUNDS):
         resp = client.beta.messages.create(
-            model=MODEL, max_tokens=2000, system=SYSTEM, tools=TOOLS, messages=messages,
+            model=MODEL, max_tokens=3000, system=system_blocks(), tools=TOOLS, messages=messages,
             output_config={'effort': EFFORT},
             cache_control={'type': 'ephemeral'},
             betas=['server-side-fallback-2026-07-01'], fallbacks='default',
@@ -271,7 +223,7 @@ def ask(history):
             usage['output_tokens'] += resp.usage.output_tokens or 0
             usage['cache_read'] += getattr(resp.usage, 'cache_read_input_tokens', 0) or 0
         if resp.stop_reason == 'refusal':
-            return 'על זה אני לא יכול לעזור. אפשר לשאול אותי על צי הרכבים, דיוק של קווים ושינויים בקווים.', links
+            return 'על זה אני לא יכול לעזור. אפשר לשאול אותי על התחבורה הציבורית: צי רכבים, דיוק, שינויים בקווים, נוסעים ורכבת.', links
         if resp.stop_reason != 'tool_use':
             text = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
             return text or 'לא מצאתי תשובה. נסו לנסח אחרת.', links
@@ -288,7 +240,7 @@ def ask(history):
                     out, err = RUN[b.name](**b.input), False
                 except Exception as e:  # noqa: BLE001 — המודל יקבל את השגיאה ויגיד שאין נתונים
                     out, err = {'error': type(e).__name__}, True
-            results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False), 'is_error': err})
+            results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False, default=str)[:20000], 'is_error': err})
         messages.append({'role': 'user', 'content': results})
     return 'השאלה דרשה יותר מדי חיפושים. נסו לשאול משהו ממוקד יותר.', links
 
@@ -365,6 +317,26 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def rebuild_loop():
+    """בונה את המסד בהפעלה אם הוא חסר או ישן, ואחר כך כל לילה ב-04:30 (שעון ישראל)."""
+    while True:
+        try:
+            if not os.path.exists(DB) or time.time() - os.path.getmtime(DB) > 20 * 3600:
+                print('db built', build_db.build(DB), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print('db build failed', type(e).__name__, e, flush=True)
+        now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=2)))
+        nxt = now.replace(hour=4, minute=30, second=0, microsecond=0)
+        if nxt <= now:
+            nxt += datetime.timedelta(days=1)
+        time.sleep(max(60, (nxt - now).total_seconds()))
+        try:
+            os.utime(DB, (0, 0))   # מסמן כישן, כדי שהסבב הבא יבנה מחדש
+        except OSError:
+            pass
+
+
 if __name__ == '__main__':
+    threading.Thread(target=rebuild_loop, daemon=True).start()
     print(f'bochani on {HOST}:{PORT}, ai {"on, " + MODEL if client else "off (no ANTHROPIC_API_KEY)"}', flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
