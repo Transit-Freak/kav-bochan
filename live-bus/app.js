@@ -1432,8 +1432,16 @@ async function vehPlanned(plate, st) {
   const refs = gs.filter(G => ops.has(String(G.op)) && mkts.has(G.mkt)).flatMap(G => G.routes.map(r => r.line_ref));
   if (!refs.length) return;
   const now = Date.now();
-  for (const x of await plannedTrips(refs)) {
-    if (!(x.vehicles || []).some(v => norm(v) === plate) || T(x.departure) < now - 5 * MIN) continue;
+  // כל הנסיעות שיוצאות מתחנות המוצא של הקווים האלה (בשני הכיוונים) — לא רק של הקווים עצמם: בתחנה מרכזית
+  // הרכב יוצא לפעמים לקו אחר (הגיע ב-470 לירושלים, יוצא משם ב-460). ובנוסף — התחנה האחרונה של הנסיעה הנוכחית
+  await plannedTrips(refs).catch(() => []);
+  const codes = [...new Set([...refs.map(r => ORIG[String(r)]), ...recent.map(r => LAST[String(r.line_ref)])].filter(Boolean))].slice(0, 8);
+  const found = [];
+  for (const j of await Promise.all(codes.map(c => arrivals(c))))
+    for (const x of (j && j.trips) || [])
+      if ((x.vehicles || []).some(v => norm(v) === plate) && T(x.departure) >= now - 5 * MIN) found.push(x);
+  await routesFor(found.map(x => x.route_id));
+  for (const x of found) {
     const g = gzRide(x);
     if (!st.rides.some(r => sameRide(r, g))) st.rides.push(g);
   }
