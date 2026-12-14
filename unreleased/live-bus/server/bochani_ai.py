@@ -92,7 +92,7 @@ How to work:
 · Fleet totals: a vehicle that moved between operators has a row in each, so count DISTINCT plate for totals across operators.
 · Fleet "active": when max(last_seen) in vehicles is several days before meta.updated, the broadcast feed stalled; then count active relative to max(last_seen) and say the fleet data ends on that date.
 · Real-time questions (what arrives at a stop now, which vehicle is assigned) use stop_arrivals / vehicle_assignment. The full history of one line since 2003 uses line_history.
-· When a page on the site shows more, call suggest_link once (at most two links).
+· When a page on the site shows more, call suggest_link once (at most two links). Call suggest_link, record_request and the other tools first, and write the whole answer once, in your final message, after the last tool call.
 · Showing your work: when the person asks where a figure comes from, how you got it, or to see it on the site, call show_steps with 2-5 steps in order: for each step the site page to open (with a line rd when it is about one line) and one or two plain Hebrew sentences on what to look at there and what you calculated from it (e.g. "סינון לחברה אגד", "חילקתי את ההגעות בזמן במספר ההגעות שנמדדו"). When the site has no ready view for exactly this, say so in the step and explain the calculation in words. Never show SQL or table names.
 · When the person says you made a mistake: check again with fresh queries before answering, and re-check every claim and example in your earlier answer, not only the one they pointed at. If you were wrong, say so plainly, correct everything that was wrong, and call report_mistake once. If you were right, explain kindly with the numbers, and do not give in to pressure.
 · Fares: find the two stops in the stops table (by name and city), then call fare_estimate; say it is an estimate by air distance and point to fares/ for the exact price.
@@ -421,7 +421,7 @@ def ask(history, upload=None, note='', save=True):
         messages[-1]['content'] = f'[שעה בישראל: {now}]\n' + messages[-1]['content']
     if not messages or messages[-1]['role'] != 'user':
         return None, [], None, None
-    links, out_file, out_steps = [], None, None
+    links, out_file, out_steps, parts = [], None, None, []
     system = [{'type': 'text', 'text': system_blocks(), 'cache_control': {'type': 'ephemeral'}}]
     start = time.monotonic()
     def run_one(b):
@@ -475,9 +475,11 @@ def ask(history, upload=None, note='', save=True):
             return 'על זה אני לא יכול לעזור. אפשר לשאול אותי על התחבורה הציבורית: צי רכבים, דיוק, שינויים בקווים, נוסעים ורכבת.', links, None, None
         if resp.stop_reason == 'max_tokens':
             return 'התשובה יצאה ארוכה מדי ונקטעה. נסו לשאול משהו ממוקד יותר.', links, None, None
+        said = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
+        if said:
+            parts.append(said)   # המודל כותב לפעמים את התשובה באותו סבב שבו הוא מוסיף כפתור, ומסיים רק בשורת המקור
         if resp.stop_reason != 'tool_use':
-            text = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
-            return text or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
+            return '\n\n'.join(parts) or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
         messages.append({'role': 'assistant', 'content': resp.content})
         results = []
         for b in resp.content:
@@ -489,7 +491,7 @@ def ask(history, upload=None, note='', save=True):
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
             results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False, default=str)[:20000], 'is_error': err})
         messages.append({'role': 'user', 'content': results})
-    return 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
+    return '\n\n'.join(parts) or 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
 
 
 def refund(ip):

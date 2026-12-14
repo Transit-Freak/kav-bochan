@@ -444,6 +444,7 @@
 
   async function tow(go, say) {
     const u = new URL(ROOT + go, location.href);
+    if (u.origin !== location.origin) { window.open(u.href, '_blank', 'noopener'); return; }   // דף בדיקה מחוץ לאתר: הדף נפתח בלשונית חדשה והצ'אט נשאר
     const same = u.pathname === location.pathname && u.search === location.search;
     const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { location.href = u.href; location.reload(); return; } open(true); } else location.href = u.href; };
     let link = null;
