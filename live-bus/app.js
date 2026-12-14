@@ -1322,11 +1322,29 @@ async function loadVeh(tok) {
   const trailP = st.cur ? api('/siri_vehicle_locations/list', { siri_rides__ids: st.cur.id, order_by: 'recorded_at_time asc', limit: 600 }).catch(() => []) : Promise.resolve([]);
   await Promise.all([routesFor(refs), loadLH()]);
   if (tok !== TOKEN) return;
+  const gzP = vehPlanned(plate, st).catch(() => {});
   const curP = st.cur && !(st.cur.siri_route__line_ref in PROF);
   if (!QUIET) renderVeh(plate, st, [], curP);
-  const [, trail] = await Promise.all([profP, trailP]);
+  const [, trail] = await Promise.all([profP, trailP, gzP]);
   if (tok !== TOKEN) return;
   renderVeh(plate, st, trail, false);
+}
+// הנסיעות הבאות של הרכב מהשיבוץ מראש: שואלים על תחנות המוצא של הקווים שהרכב נסע בהם היום (אותה חברה ואותו מק״ט, בשני הכיוונים)
+async function vehPlanned(plate, st) {
+  const recent = st.rides.slice(-4).map(r => ROUTES[r.siri_route__line_ref]).filter(Boolean);
+  if (!recent.length) return;
+  const ops = new Set(recent.map(r => String(r.operator_ref))), mkts = new Set(recent.map(r => r.route_mkt));
+  const names = [...new Set(recent.map(r => r.route_short_name))].slice(0, 3);
+  const gs = (await Promise.all(names.map(n => lineGroups(n).catch(() => [])))).flat();
+  const refs = gs.filter(G => ops.has(String(G.op)) && mkts.has(G.mkt)).flatMap(G => G.routes.map(r => r.line_ref));
+  if (!refs.length) return;
+  const now = Date.now();
+  for (const x of await plannedTrips(refs)) {
+    if (!(x.vehicles || []).some(v => norm(v) === plate) || T(x.departure) < now - 5 * MIN) continue;
+    const g = gzRide(x);
+    if (!st.rides.some(r => sameRide(r, g))) st.rides.push(g);
+  }
+  st.rides.sort((a, b) => T(a.scheduled_start_time) - T(b.scheduled_start_time));
 }
 function renderVeh(plate, st, trail, pending) {
   const now = Date.now();
