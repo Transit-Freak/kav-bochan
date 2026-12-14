@@ -69,6 +69,7 @@ CELL_CHARS = 500                # תא בקובץ
 OUT_BYTES = 2_000_000           # קובץ שבוחני מחזיר
 MAX_HISTORY = 8
 ORIGINS = {'https://kavbochan.app', 'https://www.kavbochan.app'}
+ASK_ORIGINS = ORIGINS | {'https://api.kavbochan.app'}   # דף הבדיקה הפרטי מוגש מהשרת עצמו
 LOCAL_ORIGIN = re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')
 
 client = anthropic.Anthropic(max_retries=1, timeout=40) if os.environ.get('ANTHROPIC_API_KEY') else None
@@ -773,6 +774,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {'error': 'not found'})
         if client is None:
             return self.reply(503, {'error': 'ai_off'})
+        # רק בוחני מוגבל לאתר: השאלות עולות כסף. כל שאר הכתובות בשרת (האוטובוס הבא) נשארות פתוחות לכל מי שחוקר
+        o = self.headers.get('Origin', '')
+        if not (o in ASK_ORIGINS or LOCAL_ORIGIN.match(o)):
+            return self.reply(403, {'error': 'site_only', 'answer': 'בוחני זמין רק מתוך האתר kavbochan.app.'})
         try:
             n = int(self.headers.get('Content-Length') or 0)
             if n > FILE_BYTES * 1.4 + 40000:
