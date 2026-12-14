@@ -95,7 +95,7 @@ const gzRide = x => { const all = x.vehicles || [], ok = all.filter(v => !bogus(
   scheduled_start_time: x.departure, siri_route__line_ref: x.route_id, siri_route__operator_ref: x.agency_id }; };
 const sameRide = (a, b) => !!a && !!b && (a.id === b.id || (String(a.siri_route__line_ref) === String(b.siri_route__line_ref) && T(a.scheduled_start_time) === T(b.scheduled_start_time)));
 // תחנת המוצא של כל מסלול (line_ref -> קוד תחנה), מנסיעה אחת שלו היום
-const ORIG = {};
+const ORIG = {}, LAST = {};
 async function originCodes(refs) {
   const need = [...new Set(refs.map(String))].filter(r => !(r in ORIG));
   if (need.length) {
@@ -105,15 +105,36 @@ async function originCodes(refs) {
       for (const r of rides) if (!one[r.gtfs_route__line_ref]) one[r.gtfs_route__line_ref] = r.id;
       const ids = Object.values(one);
       const st = ids.length ? (await Promise.all(chunks(ids, 20).map(part => api('/gtfs_ride_stops/list', { gtfs_ride_ids: part.join(','), arrival_time_from: iso(Date.now() - 30 * HOUR), arrival_time_to: iso(Date.now() + 30 * HOUR), limit: 5000 })))).flat() : [];
-      const first = {};
-      for (const x of st) if (!first[x.gtfs_ride_id] || x.stop_sequence < first[x.gtfs_ride_id].stop_sequence) first[x.gtfs_ride_id] = x;
-      for (const [ref, id] of Object.entries(one)) if (first[id]) ORIG[ref] = String(first[id].gtfs_stop__code);
+      const first = {}, last = {};
+      for (const x of st) {
+        if (!first[x.gtfs_ride_id] || x.stop_sequence < first[x.gtfs_ride_id].stop_sequence) first[x.gtfs_ride_id] = x;
+        if (!last[x.gtfs_ride_id] || x.stop_sequence > last[x.gtfs_ride_id].stop_sequence) last[x.gtfs_ride_id] = x;
+      }
+      for (const [ref, id] of Object.entries(one)) { if (first[id]) ORIG[ref] = String(first[id].gtfs_stop__code); if (last[id]) LAST[ref] = String(last[id].gtfs_stop__code); }
       for (const r of need) if (!(r in ORIG)) ORIG[r] = null;
     } catch (e) { /* בפעם הבאה */ }
   }
   return refs.map(r => ORIG[String(r)] || null);
 }
 // הנסיעות של המסלולים האלה שיוצאות בשעתיים הקרובות, עם הרכבים המשובצים
+// מתי הנסיעה הנוכחית של כל רכב תגיע לתחנה האחרונה, לפי משרד התחבורה (SIRI): שואלים על התחנה האחרונה של המסלול
+async function motEnds(states) {
+  const busy = states.filter(st => st && st.cur && !finished(st.cur, st.loc));
+  if (!busy.length) return;
+  const refs = [...new Set(busy.map(st => String(st.cur.siri_route__line_ref)))];
+  await originCodes(refs);
+  const codes = [...new Set(refs.map(r => LAST[r]).filter(Boolean))];
+  const res = {};
+  await Promise.all(codes.map(async c => { res[c] = await arrivals(c).catch(() => null); }));
+  const now = Date.now();
+  for (const st of busy) {
+    const ref = String(st.cur.siri_route__line_ref), j = res[LAST[ref]];
+    if (!j || !j.trips) continue;
+    const x = j.trips.find(t => String(t.route_id) === ref && T(t.departure) === T(st.cur.scheduled_start_time));
+    const a = x && T(x.arrival);
+    if (a && a > now - 5 * MIN) st.motEnd = a;
+  }
+}
 async function plannedTrips(refs) {
   const codes = [...new Set((await originCodes(refs)).filter(Boolean))];
   const set = new Set(refs.map(String)), out = [];
@@ -634,7 +655,8 @@ function plan(st, target) {
   if (!st) return res;
   const curDone = st.cur && finished(st.cur, st.loc);
   if (st.cur && !curDone && (!target || !sameRide(st.cur, target))) {
-    const e = estEnd(st.cur, st.loc);
+    let e = estEnd(st.cur, st.loc);
+    if (st.motEnd) e = { ...(e || {}), end: st.motEnd, mot: true };
     res.state = 'busy'; res.ride = st.cur; res.loc = st.loc; res.est = e; res.free = e ? e.end : null;
   } else if (st.cur && curDone) {
     res.state = 'done'; res.ride = st.cur; res.free = T(st.loc.recorded_at_time);
@@ -777,7 +799,7 @@ async function enrich(tok, dl, extraPlates, render0, wait) {
     for (const r of st.rides) { const t = T(r.scheduled_start_time); if (t > from && t < d.t) more.push(r.siri_route__line_ref); }
   }
   for (const p in vs) for (const r of vs[p].rides) names.push(r.siri_route__line_ref);
-  const profMore = Promise.all([ensureProfiles(more), wait]);
+  const profMore = Promise.all([ensureProfiles(more), wait, motEnds(Object.values(vs)).catch(() => {})]);
   await Promise.all([routesFor(names), loadFleet().then(() => ensureSeats(assigned.concat(extraPlates)))]);
   if (tok !== TOKEN) return;
   render(true);
@@ -809,7 +831,7 @@ function depState(d, pending) {
   const chain = p.chain.length ? `<br>לפני כן ייסע גם ב-${p.chain.length === 1 ? 'נסיעה נוספת' : p.chain.length + ' נסיעות נוספות'}: ${p.chain.map(c => 'קו ' + esc(lineName(c.siri_route__line_ref)) + ' ב-' + hm(T(c.scheduled_start_time))).join(', ')}${dhs ? ` (וביניהן נסיעות ריקות של כ-${Math.round(dhs / MIN)} דק׳)` : ''}.` : '';
   const dhLine = p.dh ? `<br>ואז ${dhText(p.dh)} — לתחנת המוצא של הנסיעה הזאת.` : '';
   let short;
-  if (p.state === 'busy') short = `עכשיו בקו ${lineName(p.ride.siri_route__line_ref)}` + (p.free ? ` · מסיים בסביבות ${hm(p.free)}` : '');
+  if (p.state === 'busy') short = `עכשיו בנסיעה של ${hm(T(p.ride.scheduled_start_time))}, קו ${lineName(p.ride.siri_route__line_ref)}`;
   else if (p.state === 'done') short = 'סיים נסיעה · פנוי';
   else short = 'לא בנסיעה כרגע';
   if (p.chain.length) short += ` · עוד ${p.chain.length === 1 ? 'נסיעה' : p.chain.length + ' נסיעות'} לפני`;
@@ -821,7 +843,7 @@ function curText(p, pending) {
     const r = p.ride, e = p.est;
     const pos = e && e.frac != null && e.L ? ` · ${km(Math.min(e.d || 0, e.L))} מתוך ${km(e.L)} ק״מ` : '';
     return `עכשיו בנסיעה בקו <b>${esc(lineName(r.siri_route__line_ref))}</b> ${esc(toLabel(ROUTES[r.siri_route__line_ref]))} (יצא ב-${hm(T(r.scheduled_start_time))})${pos}` +
-      (e ? ` · צפוי לסיים בסביבות <b>${hm(e.end)}</b>` : pending ? ' · מחשב מתי יסיים…' : ' · אין מספיק נתונים כדי להעריך מתי יסיים');
+      (e ? ' · ' + (e.mot ? `מגיע לתחנה האחרונה ב-<b>${hm(e.end)}</b> (לפי משרד התחבורה)` : `צפוי לסיים בסביבות <b>${hm(e.end)}</b> (הערכה בלבד)`) : pending ? ' · מחשב מתי יסיים…' : ' · אין מספיק נתונים כדי להעריך מתי יסיים');
   }
   if (p.state === 'done') return `סיים נסיעה בקו ${esc(lineName(p.ride.siri_route__line_ref))} ב-${hm(p.free)} — פנוי.`;
   if (p.state === 'idle-after') return `לא בנסיעה כרגע (נסיעה אחרונה שנראתה: קו ${esc(lineName(p.ride.siri_route__line_ref))}, ${hm(T(p.ride.scheduled_start_time))}).`;
@@ -898,7 +920,7 @@ function timeline(d) {
   if (!st || d.active) return '';
   const p = plan(st, d.ride), rows = [], prev = prevRide(d);
   if (prev) rows.push(['past', hm(T(prev.scheduled_start_time)), rideTxt(prev), 'נסיעה קודמת']);
-  if (p.state === 'busy') rows.push(['now', 'עכשיו', rideTxt(p.ride), p.est ? `צפוי לסיים בסביבות ${hm(p.est.end)}` : 'עוד לא ידוע מתי יסיים']);
+  if (p.state === 'busy') { const e = p.est; rows.push(['now', hm(T(p.ride.scheduled_start_time)), rideTxt(p.ride), 'בדרך עכשיו · ' + (e ? (e.mot ? `מגיע לתחנה האחרונה ב-<b>${hm(e.end)}</b> (לפי משרד התחבורה)` : `צפוי לסיים בסביבות <b>${hm(e.end)}</b> (הערכה בלבד)`) : 'עוד לא ידוע מתי יסיים')]); }
   else if (p.state === 'done') rows.push(['now', 'עכשיו', 'סיים נסיעה · פנוי', `בקו ${esc(lineName(p.ride.siri_route__line_ref))}, ב-${hm(p.free)}`]);
   else rows.push(['now', 'עכשיו', 'לא בנסיעה', st.loc ? '' : st.last ? `לא משדר מיקום · נראה לאחרונה ב-${hm(T(st.last[1].recorded_at_time))}` : 'הרכב לא משדר מיקום עכשיו']);
   for (const c of p.chain) rows.push(['next', hm(T(c.scheduled_start_time)), rideTxt(c), 'נסיעה נוספת לפני']);
@@ -1322,7 +1344,7 @@ async function loadVeh(tok) {
   const trailP = st.cur ? api('/siri_vehicle_locations/list', { siri_rides__ids: st.cur.id, order_by: 'recorded_at_time asc', limit: 600 }).catch(() => []) : Promise.resolve([]);
   await Promise.all([routesFor(refs), loadLH()]);
   if (tok !== TOKEN) return;
-  const gzP = vehPlanned(plate, st).catch(() => {});
+  const gzP = Promise.all([vehPlanned(plate, st), motEnds([st])]).catch(() => {});
   const curP = st.cur && !(st.cur.siri_route__line_ref in PROF);
   if (!QUIET) renderVeh(plate, st, [], curP);
   const [, trail] = await Promise.all([profP, trailP, gzP]);
@@ -1356,7 +1378,7 @@ function renderVeh(plate, st, trail, pending) {
   const nexts = st.rides.filter(r => T(r.scheduled_start_time) > after && T(r.scheduled_start_time) >= now - 5 * MIN && (!st.cur || r.id !== st.cur.id));
   const next = nexts[0];
   const nowLine = p.state === 'busy'
-    ? `<span class="lchip" title="קו">${esc(lineName(p.ride.siri_route__line_ref))}</span> ${esc(toLabel(ROUTES[p.ride.siri_route__line_ref]))}${p.free ? ` · מסיים בסביבות ${hm(p.free)}` : ''}`
+    ? `<span class="lchip" title="קו">${esc(lineName(p.ride.siri_route__line_ref))}</span> ${esc(toLabel(ROUTES[p.ride.siri_route__line_ref]))} · יצא ב-${hm(T(p.ride.scheduled_start_time))}${p.est ? ` · ${p.est.mot ? `מגיע לתחנה האחרונה ב-${hm(p.est.end)}` : `מסיים בסביבות ${hm(p.est.end)} (הערכה)`}` : ''}`
     : p.state === 'done' ? `סיים נסיעה בקו ${esc(lineName(p.ride.siri_route__line_ref))} · פנוי` : st.rides.length ? 'לא בנסיעה כרגע' : 'לא נמצאו נסיעות ב-5 השעות האחרונות';
   let vd = null, pn = null;
   if (next) {

@@ -159,9 +159,9 @@ const FONT=`font-family="Rubik,sans-serif"`;
 const ICON={
 /* האוטובוס הבא — לוח יציאות עם שעה בענבר, חזית אוטובוס ושעון */
 'live-bus':()=>tile('live-bus','#1e3f8a','#0a1226',`
-  <g filter="url(#kb-drop)"><rect x="14" y="12" width="92" height="22" rx="6" fill="#0b1220" stroke="#334155" stroke-width="1"/>
-    <text x="60" y="28.5" font-size="14" font-weight="800" fill="#ffc23d" text-anchor="middle" direction="ltr" ${FONT} letter-spacing="1.5">12:05</text>
-    <circle cx="23" cy="23" r="2.4" fill="#22c55e"/></g>
+  <g filter="url(#kb-drop)"><rect x="12" y="11" width="96" height="24" rx="5" fill="#FACC15" stroke="#0b1220" stroke-width="2"/>
+    <rect x="13" y="12" width="11" height="22" rx="4" fill="#1d4ed8"/><text x="18.5" y="27" font-size="7" font-weight="800" fill="#fff" text-anchor="middle" direction="ltr" ${FONT}>IL</text>
+    <text x="66" y="29" font-size="15" font-weight="800" fill="#111827" text-anchor="middle" direction="ltr" ${FONT} letter-spacing=".5">123-45-678</text></g>
   <g transform="translate(26 42) scale(.92)">${busFront('lb',{stripe:'#ffc23d'})}</g>
   <g filter="url(#kb-drop)"><circle cx="89" cy="91" r="17" fill="#ffc23d" stroke="#0b1220" stroke-width="3"/>
     <path d="M89 81.5 V91 l6.5 4.2" fill="none" stroke="#0b1220" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></g>`),
