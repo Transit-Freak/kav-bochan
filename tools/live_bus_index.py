@@ -150,7 +150,8 @@ def build_fleet(root):
     for p in plates:
         r, oo = idx.get(p), (ofc.get(p) if ofc else None)
         t = fix_t(r['type']) if r else ''
-        flag = 2 if oo else (1 if r and kab_type(t) else 0)
+        # ביטים: 1 — סוג רכב של הסעות/תיור/פרטי (רכב קבלן), 2 — במאגר ציי האוטובוסים, 4 — יש סוג רכב רשום
+        flag = (1 if r and kab_type(t) else 0) | (2 if oo else 0) | (4 if t else 0)
         seats = (js_num(oo[1]) if oo else None) or gov.get(p)
         o5 = oo[5] if oo and len(oo) > 5 else None
         kind = oo[4] if oo and len(oo) > 4 and oo[4] and oo[4] != 'לא ידוע' else ''

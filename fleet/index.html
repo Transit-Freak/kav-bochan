@@ -410,11 +410,12 @@ const isLight=h=>{const [r,g,b]=[1,3,5].map(k=>parseInt(h.slice(k,k+2),16)/255).
 // רכב פעיל שלא מופיע בו = רכב קבלן. רכב שירד ולא מופיע בו נקבע לפי סוג הרישוי: הסעות, הסע מיוחד,
 // סיור (טיולית), פרטי — קבלן; עירוני/בין-עירוני — היה רכב קו (המאגר מחזיק רק את הצי של היום).
 // עד שהמאגר נטען — לפי סוג הרישוי בלבד.
-const kabType=t=>!!t&&(t.includes('הסעות')||t.includes('מיוחד')||t.includes('סיור')||t.includes('טיולית')||t.includes('פרטי'));
+const kabType=t=>!!t&&(t.includes('הסעות')||t.includes('מיוחד')||t.includes('סיור')||t.includes('תיור')||t.includes('טיולית')||t.includes('פרטי'));
 const inOfc=v=>!!OFC.of[v[0].replace(/\D/g,'').replace(/^0+/,'')];
 // חברה שהמאגר לא מכסה בכלל (אף רכב שלה לא רשום, למשל דן נתיבים — צי חדש, 24.10) — רכביה לא "קבלן" רק כי
 // אינם במאגר; שם קובעים לפי סוג הרכב בלבד (v._nc, מסומן ב-buildOfficial)
-const isKab=v=>{const t=gT(v);if(!OFC||!OFC.of)return kabType(t);if(inOfc(v))return false;if(v._nc)return kabType(t);return kabType(t)||isActive(v);};
+// רכב קבלן (שלמה 14.12): רק לפי סוג הרכב שרשום במאגר הרישוי — הסעות, הסעה מיוחדת, תיור או פרטי. רכב בלי סוג רשום — לא ידוע, ולא קבלן
+const isKab=v=>kabType(gT(v));
 // חזר לאחרונה לכביש (יצחק 22.10): רכב פעיל שהיעדרות של חודש מלא ומעלה שלו נגמרה
 // בחודשיים האחרונים שנבדקו — כלומר חזר לנסוע בחודשיים-שלושה האחרונים
 const isBack=v=>{if(!v._gp||!GAPS||!GAPS.to||!isActive(v))return false;
@@ -464,7 +465,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const fold=(h,t)=>`<details class="note"><summary style="cursor:pointer;font-weight:800">${t||'איך זה מחושב'}</summary>${h}</details>`;
 // שורת הסבר קצרה מתחת לשבבי הסינון — גלויה גם בטלפון, שאין בו ריחוף (26.11)
 function fhint(kab){const t=[];
-  if(kab&&DATA.enriched)t.push('קבלן: לא רשום בצי החברה, בדרך כלל רכב הסעות');
+  if(kab&&DATA.enriched)t.push('קבלן: רשום במאגר הרישוי כרכב הסעות, תיור או פרטי');
   if(STATF===0&&BIT&&Object.keys(BIT).length)t.push('"לא יחזרו" — בוטלו סופית. "עשויים לחזור" — הרישיון רק הופקד זמנית');
   if(CHKF)t.push('לבדיקה: לפי המאגר ירד מהכביש, אבל עדיין נוסע');
   if(RTF)t.push('נפלו וחזרו לאחרונה: נעלמו חודש ומעלה וחזרו לנסוע בחודשיים-שלושה האחרונים');
@@ -530,9 +531,9 @@ function kpis(){
     ${kab?`<div class="kpi bad" title="רכבים מהצי הסדיר שלא שידרו מעל ${DATA.retire_days} יום. רכבי קבלן שלא נצפו מעל חודש לא נספרים כאן"><b>${fmt(tot-act-(kab-kabA))}</b><span>לא נצפו מעל חודש (צי סדיר)</span></div>`
         :`<div class="kpi bad"><b>${fmt(tot-act)}</b><span>לא נצפו מעל חודש</span></div>`}
     <div class="kpi"><b>${DATA.operators.length}</b><span>מפעילים</span></div>
-    ${kab?`<div class="kpi" title="לא רשומים בצי של החברות, בדרך כלל רכבי הסעות"><b>${fmt(kabA)}</b><span>רכבי קבלן פעילים</span></div>`:''}
+    ${kab?`<div class="kpi" title="רשומים במאגר הרישוי כרכבי הסעות, תיור או פרטי"><b>${fmt(kabA)}</b><span>רכבי קבלן פעילים</span></div>`:''}
   </div>
-  <div class="upd" title="הנתונים מתעדכנים כל לילה מעצמם">השידורים עד <b>${fd(last)}</b> · עדכון ${fd(DATA.updated)} · העדכון הבא בלילה<br>"פעיל" — נסע בחודש האחרון${kab?' · "קבלן" — לא רשום בצי החברה':''}</div>`;
+  <div class="upd" title="הנתונים מתעדכנים כל לילה מעצמם">השידורים עד <b>${fd(last)}</b> · עדכון ${fd(DATA.updated)} · העדכון הבא בלילה<br>"פעיל" — נסע בחודש האחרון${kab?' · "קבלן" — רשום כרכב הסעות, תיור או פרטי':''}</div>`;
 }
 
 function home(){
@@ -926,7 +927,7 @@ function cityVehPanel(c){
       return fgrp('מצב',cc.st)+fgrp('רכבי קו או קבלן',cc.kab)+fgrp('סוג רישוי',ty)+fgrp('שנתון',yr)+fgrp('הנעה',cc.el);})}${fhint(true)}
     ${rows.length?`<div class="tblbox"><table><thead><tr>${th('o','חברה')}${th('p','מספר רכב')}${DATA.enriched?th('t','סוג הרכב')+th('y','שנתון')+th('m','יצרן ודגם'):''}${th('dd','ימי פעילות שנמדדו')}${th('rt','נסיעות סה"כ')}${th('r','נסיעות ביום')}${th('f','נצפה לראשונה')}${th('l','נצפה לאחרונה')}<th>מצב</th></tr></thead><tbody>
     ${shown.map(r=>{const v=r.v,on=isActive(v),mv=on?null:movedTo(v);
-      return `<tr class="v ${on||mv?'':'off'}" tabindex="0" onclick="showV('${esc(v[0])}')"><td>${esc(r.o.name)}</td><td dir="ltr" style="text-align:right">${vl(v[0])}</td>${DATA.enriched?`<td class="sec">${gT(v)?`<span class="tg">${esc(gT(v).replace(/^אוטובוס /,''))}</span>`:'—'}</td><td>${gY(v)||'—'}</td><td class="tm">${esc(gM(v)||'—')}</td>`:''}<td class="sec">${r.dd!=null?fmt(r.dd):'—'}</td><td class="sec">${r.rt!=null?fmt(r.rt):'—'}</td><td class="sec">${gR(v)!=null?gR(v):'—'}</td><td class="sec">${fd(v[1])}</td><td class="sec">${fd(v[2])}</td><td><span class="st ${on?'on':mv?'mv':'off'}">${on?'פעיל':mv?'עבר ל'+esc(mv.name):offT(v)}</span></td></tr>`;}).join('')}
+      return `<tr class="v ${on||mv?'':'off'}" tabindex="0" onclick="showV('${esc(v[0])}')"><td>${esc(r.o.name)}</td><td dir="ltr" style="text-align:right">${vl(v[0])}</td>${DATA.enriched?`<td class="sec">${gT(v)?`<span class="tg">${esc(gT(v).replace(/^אוטובוס /,''))}</span>`:'לא ידוע'}</td><td>${gY(v)||'—'}</td><td class="tm">${esc(gM(v)||'—')}</td>`:''}<td class="sec">${r.dd!=null?fmt(r.dd):'—'}</td><td class="sec">${r.rt!=null?fmt(r.rt):'—'}</td><td class="sec">${gR(v)!=null?gR(v):'—'}</td><td class="sec">${fd(v[1])}</td><td class="sec">${fd(v[2])}</td><td><span class="st ${on?'on':mv?'mv':'off'}">${on?'פעיל':mv?'עבר ל'+esc(mv.name):offT(v)}</span></td></tr>`;}).join('')}
     </tbody></table></div>
     ${rows.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,rows.length-LIMIT))} מתוך ${fmt(rows.length-LIMIT)} שנותרו</button>`:''}`:'<div class="empty">אין רכבים בסינון הזה</div>'}
     <p class="note">רכב שייך לעיר אם נסע בקו שמתחיל או מסתיים בה. הנסיעות והימים כוללים גם ערים אחרות.${mon?' בחירת חודש: רכבים ששידרו באותו חודש, בכל מקום.':''}</p>
