@@ -207,7 +207,13 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path.split('?')[0]
-        if p in ('/admin', '/admin/'):
+        if p == '/admin':   # בלי לוכסן בסוף הכתובות היחסיות בדף (api/summary) הולכות למקום הלא נכון
+            self.send_response(301)
+            self.send_header('Location', '/admin/')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        if p == '/admin/':
             return self.send(200, PAGE, 'text/html; charset=utf-8')
         if p == '/admin/api/summary':
             return self.send(200, json.dumps(summary(), ensure_ascii=False), 'application/json; charset=utf-8')
