@@ -785,9 +785,10 @@ async function load(silent) {
 // לחכות לה לפני ההצגה הסופית (פרופיל משך הנסיעה של הקו עצמו)
 async function enrich(tok, dl, extraPlates, render0, wait) {
   // ברענון השקט מחליפים את הכול בבת אחת: בלי תצוגות ביניים
-  const quiet = QUIET, render = p => { if (!(quiet && p)) render0(p); };
+  // שיבוץ כפול: בוחרים מחדש בכל הצגה, כי ההערכה משתפרת כשמגיע משך הנסיעה של הקווים
+  const quiet = QUIET, render = p => { for (const d of dl) if (d.dblVs) { pickDbl(d, d.dblVs); d.st = d.dblVs[norm(d.ride.vehicle_ref)] || d.st; } if (!(quiet && p)) render0(p); };
   const now = Date.now();
-  const assigned = dl.filter(d => d.ride && d.ride.vehicle_ref && !d.active).map(d => d.ride.vehicle_ref);
+  const assigned = dl.filter(d => d.ride && d.ride.vehicle_ref && !d.active).flatMap(d => dblOf(d) ? d.ride.vehicles : [d.ride.vehicle_ref]);
   render(true);
   // צי הרכבים (לצבע של רכבי הקבלן) — כשמגיע, מציגים שוב בלי לחכות ל-Open Bus
   let vsDone = false;
@@ -798,6 +799,7 @@ async function enrich(tok, dl, extraPlates, render0, wait) {
   const more = [], names = [];
   for (const d of dl) {
     d.stDone = true;
+    if (dblOf(d) && !d.active) { d.dblVs = vs; pickDbl(d, vs); }
     const st = d.ride && d.ride.vehicle_ref && !d.active ? vs[norm(d.ride.vehicle_ref)] : null;
     if (!st) continue;
     d.st = st;
@@ -813,6 +815,22 @@ async function enrich(tok, dl, extraPlates, render0, wait) {
   await profMore;
   if (tok !== TOKEN) return;
   render(false);
+}
+// שיבוץ כפול: בודקים כל אחד מהרכבים ובוחרים את מי שיכול לצאת הכי קרוב לזמן (מי שכבר משדר את הנסיעה — קודם כול)
+function pickDbl(d, vs) {
+  const r = d.ride, first = r.vehicles[0];
+  const score = v => {
+    const st = vs[norm(v)];
+    if (!st) return d.t + 30 * MIN;
+    if (st.cur && sameRide(st.cur, { ...r, vehicle_ref: v })) return -Infinity;
+    const p = plan(st, { ...r, vehicle_ref: v });
+    if (p.ready != null) return Math.max(p.ready, d.t);
+    return d.t + (p.state === 'busy' ? MIN : st.loc ? 0 : 5 * MIN);
+  };
+  const sc = r.vehicles.map(v => [v, score(v)]);
+  const best = sc.reduce((a, b) => (b[1] < a[1] ? b : a));
+  r.vehicle_ref = best[0];
+  r.dblWhy = best[0] !== first ? (sc.find(x => x[0] === first)[1] > d.t ? 'late' : 'free') : '';
 }
 // מצב יציאה אחת שעוד לא יצאה: טקסט קצר, צבע ופירוט
 function depState(d, pending) {
@@ -980,7 +998,7 @@ function depBody(d, s, opRef, sib) {
   const plate = d.ride && d.ride.vehicle_ref;
   let h = '';
   if (!plate && d.ride && d.ride.bad) h += `<div class="odd">החברה דיווחה לנסיעה הזאת את מספר הרכב ${esc(d.ride.bad)}, אבל רכב כזה לא קיים במאגר הרכבים. כנראה זה מספר זמני, ולכן עוד לא ידוע איזה רכב ייסע.</div>`;
-  if (dblOf(d)) h += `<div class="odd">החברה שיבצה לנסיעה הזאת ${d.ride.vehicles.length} רכבים: ${d.ride.vehicles.map(v => esc(norm(v))).join(', ')}. כנראה רק אחד מהם ייסע — ההערכה כאן היא לרכב הראשון.</div>`;
+  if (dblOf(d)) h += `<div class="odd">החברה שיבצה לנסיעה הזאת ${d.ride.vehicles.length} רכבים: ${d.ride.vehicles.map(v => esc(norm(v))).join(', ')}. כנראה רק אחד מהם ייסע. ההערכה כאן היא ל-${esc(norm(d.ride.vehicle_ref))}${d.ride.dblWhy === 'late' ? `, כי ${esc(norm(d.ride.vehicles[0]))} לא יספיק להגיע בזמן` : d.ride.dblWhy ? ', כי הוא יכול לצאת בזמן' : ''}.</div>`;
   if (s.verdict) h += `<div class="vline ${s.verdict.cls ? 't-' + s.verdict.cls : ''}"><b>${s.verdict.txt}</b>${/^v-/.test(s.verdict.cls || '') ? '<span class="why">· הערכה בלבד</span>' : ''}</div>`;
   const tl = plate && !d.active && s.verdict && s.verdict.cls !== 'p-unk' && s.short !== 'ממתין בתחנת המוצא' ? timeline(d) : '';
   if (tl) h += tl; else if (s.long) h += `<div class="now">${s.long}</div>`;
@@ -1544,7 +1562,7 @@ function bindOut() {
   out.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); go('#v=' + b.dataset.v); }));
   const lh = (g, d) => '#l=' + encodeURIComponent(VIEW.num) + (g ? '&g=' + encodeURIComponent(g) : '') + (d ? '&d=' + encodeURIComponent(d) : '');
   out.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => go(lh(b.dataset.g, b.dataset.d))));
-  out.querySelectorAll('[data-dir]').forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', lh(VIEW.g || (GROUPS[VIEW.num] || [])[0]?.key, b.dataset.dir)); VIEW.d = b.dataset.dir; OPEN.clear(); load(true); }));
+  out.querySelectorAll('[data-dir]').forEach(b => b.addEventListener('click', () => { history.replaceState(null, '', lh(VIEW.g || (GROUPS[VIEW.num] || [])[0]?.key, b.dataset.dir)); VIEW.d = b.dataset.dir; OPEN.clear(); load(); }));
   out.querySelectorAll('[data-ladd],[data-lrm]').forEach(b => b.addEventListener('click', () => {
     const G = (GROUPS[VIEW.num] || []).find(g => g.key === VIEW.g) || (GROUPS[VIEW.num] || [])[0];
     if (!G) return;
