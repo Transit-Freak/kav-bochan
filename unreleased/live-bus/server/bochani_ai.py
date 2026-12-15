@@ -32,6 +32,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import sqlite3
+import subprocess
 import sys
 
 import anthropic
@@ -579,7 +580,7 @@ def tool_stop_changes(city, since='2016-01-01'):
         rds = [r[0] for r in db.execute(f'SELECT rd FROM lines_catalog WHERE makat IN ({",".join("?" * len(makats))}) ORDER BY historical_only', list(makats))] if makats else []
     if not city_codes:
         return {'error': 'no stops found for this city name; check spelling with SELECT DISTINCT city FROM stops'}
-    rds = rds[:200]
+    total_rds, rds = len(rds), rds[:200]
 
     def one(rd):
         try:
@@ -600,7 +601,8 @@ def tool_stop_changes(city, since='2016-01-01'):
 
     with ThreadPoolExecutor(8) as ex:
         changes = sorted((c for lst in ex.map(one, rds) for c in lst), key=lambda c: c['date'] or '', reverse=True)
-    return {'source': 'הקו בזמן', 'city': city, 'lines_checked': len(rds), 'since': since, 'changes': changes[:150],
+    return {'source': 'הקו בזמן', 'city': city, 'lines_checked': len(rds), 'lines_in_city': total_rds, 'since': since, 'changes': changes[:150],
+            **({'warning': f'only {len(rds)} of {total_rds} line variants were checked; say the list may be partial'} if total_rds > len(rds) else {}),
             'note': 'Only lines that stop in the city today; lines that stopped serving it earlier are not included.'}
 
 
@@ -912,13 +914,23 @@ def refund(ip):
             usage['ip'][ip] -= 1
 
 
+PER_IP_MINUTE = int(os.environ.get('BOCHANI_PER_IP_MINUTE', '4'))
+recent = {}   # ip → זמני השאלות בדקה האחרונה
+
+
 def allowed(ip):
-    today = time.strftime('%Y-%m-%d')
+    today = datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d')   # המכסה מתאפסת בחצות שעון ישראל
     with lock:
         if usage['day'] != today:
             usage.update(day=today, total=0, ip={})
+            recent.clear()
+        now = time.monotonic()
+        r = recent[ip] = [t for t in recent.get(ip, []) if now - t < 60]
         if usage['total'] >= PER_DAY or usage['ip'].get(ip, 0) >= PER_IP_DAY:
             return False
+        if len(r) >= PER_IP_MINUTE:
+            return 'minute'
+        r.append(now)
         usage['total'] += 1
         usage['ip'][ip] = usage['ip'].get(ip, 0) + 1
         return True
@@ -978,7 +990,10 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001
             return self.reply(400, {'error': 'bad request'})
         ip = (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip()   # Caddy מוסיף את הכתובת האמיתית בסוף
-        if not allowed(ip):
+        ok = allowed(ip)
+        if ok == 'minute':
+            return self.reply(429, {'error': 'limit', 'answer': 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'})
+        if not ok:
             return self.reply(429, {'error': 'limit', 'answer': 'הגעתם למספר השאלות להיום. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
         upload, note = None, ''
         try:
@@ -1043,7 +1058,10 @@ def rebuild_loop():
         try:
             due = now.hour >= 11 and last_day != now.date()
             if due or not os.path.exists(DB) or time.time() - os.path.getmtime(DB) > 26 * 3600:
-                print('db built', build_db.build(DB), flush=True)
+                # בתהליך נפרד: הבנייה כבדה, ולא תאט את התשובות של השרת
+                r = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_db.py'), DB],
+                                   capture_output=True, text=True, timeout=3 * 3600)
+                print('db build', r.returncode, (r.stdout or '')[-300:], (r.stderr or '')[-500:], flush=True)
                 if now.hour >= 11:
                     last_day = now.date()
             else:
