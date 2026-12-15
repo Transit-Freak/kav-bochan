@@ -99,12 +99,15 @@ lock = threading.Lock()
 TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write')
 usage = {'day': '', 'total': 0, 'ip': {}, **{k: 0 for k in TOKENS}}
 USAGE_LOG = os.environ.get('BOCHANI_USAGE', '/var/lib/kav-live/usage.jsonl')   # שורה לכל יום: שאלות ואסימונים (לדף הניהול)
-USAGE_NOW = USAGE_LOG.replace('.jsonl', '-today.json')                         # היום הנוכחי, כדי שהפעלה מחדש לא תאפס אותו
+USAGE_NOW = re.sub(r'(\.jsonl)?$', '', USAGE_LOG, count=1) + '-today.json'       # היום הנוכחי, כדי שהפעלה מחדש לא תאפס אותו
 try:
     with open(USAGE_NOW, encoding='utf-8') as _f:
         _u = json.load(_f)
     if _u.get('day') == datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d'):
         usage.update({k: _u.get(k, 0) for k in ('day', 'total', *TOKENS)})
+    elif _u.get('day') and _u.get('total'):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
+        with open(USAGE_LOG, 'a', encoding='utf-8') as _f:
+            _f.write(json.dumps({k: _u.get(k, 0) for k in ('day', 'total', *TOKENS)}) + '\n')
 except (OSError, ValueError):
     pass
 
@@ -145,8 +148,9 @@ How to work:
 · Averages over days or lines: weight by the measured counts (SUM(x*measured)/SUM(measured)), not a plain average of daily averages.
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…; הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, schedule; רכבת (rail/) rail_*; איפה האוטובוס נתקע (bus-speed/) city_speed; הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
+· Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
 · Codes and patterns: a code's structure is a hint, never a source. A makat's first two digits are usually the cluster and the last three usually the line number; an rd adds direction and alternative (94001-2-# = makat 94001, direction 2, alternative #). Use that to explain codes and to find related rows, but take every fact (line number, city, operator, direction) from the data itself. When the data breaks a pattern you expected, believe the data, check a few more rows to see how common the exception is, and say so in the answer. The same goes for any rule of thumb in these instructions.
-· Stop changes: line_change_stops (with line_changes), stop_changes and line_history give the exact stops added and removed in each change (name, code, position). Always give them: in the answer for a few changes, and for a long list a file from line_changes LEFT JOIN line_change_stops USING(date, rd), one row per stop with date, line, cities, change, rd, added or removed, stop name and stop code. Never say the data does not tell which stops changed.
+· Stop changes: line_change_stops, stop_changes, lines_history and line_history give the exact stops added and removed in each change (name, code, position). Give them: in the answer for a few changes, and for a long list a file. For the file, first group line_changes per (date, rd), since one change can have two kinds (SELECT date, rd, line, cities, group_concat(change, ' + ') AS change FROM line_changes GROUP BY date, rd), then LEFT JOIN line_change_stops USING(date, rd): one row per stop. No rows for a change means no stop was added or removed (a new or removed line, a reorder, or a drawing fix); check meta for line_change_stops before relying on it, and use line_history for the full picture of one line.
 · Joining by makat: ridership, kavpach_lines and schedule are per makat, and one makat can hold many lines (e.g. dozens of internal lines of one city). Before attributing a makat's riders or trips to one line, count the lines that share it in routes / lines_catalog; if more than one, say the figure is for all of them, or do not use it for that line.
 · Cancelled lines: schedule and kavpach_lines can still contain lines that were cancelled. Before counting a line as serving a stop or city today, check it is current (routes, lines_catalog end date, line_changes 'הקו ירד'). In line_changes keep the kinds apart: 'הקו ירד' (the line was removed) is not 'תחנות ירדו' (stops removed from a running line); count each kind separately.
 · Never state an operator change, a cancellation or a reason for a change unless a row says so; a change of terminal or route is not a change of operator.
@@ -336,9 +340,9 @@ PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/',
          'ratzif/', 'feeder/', 'skip-stops/', 'rail/reception/', 'next-station/', 'line-changes/']
 
 TOOLS = [
-    {'name': 'sql', 'description': f'Run one read-only SQLite SELECT (or WITH ... SELECT) on the site database. Returns columns and up to {SQL_ROWS} rows; use GROUP BY / LIMIT to keep results small. Times out after {SQL_SECONDS}s.',
+    {'name': 'sql', 'description': f'Run one read-only SQLite SELECT (or WITH ... SELECT) on the site database (plus the x.* tables saved from earlier tool results in this question). Returns columns and up to {SQL_ROWS} rows; use GROUP BY / LIMIT to keep results small. Times out after {SQL_SECONDS}s.',
      'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string'}}, 'required': ['query'], 'additionalProperties': False}},
-    {'name': 'make_file', 'description': f'Create a CSV file for the person to download from one read-only SELECT (may use f.upload). Up to {FILE_ROWS} rows. Use Hebrew column names with AS.',
+    {'name': 'make_file', 'description': f'Create a CSV file for the person to download from one read-only SELECT (may use f.upload and the x.* tables of this question). Up to {FILE_ROWS} rows. Use Hebrew column names with AS.',
      'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string'}, 'filename': {'type': 'string', 'description': 'File name without extension, e.g. "רכבים-מתוקן"'}},
                       'required': ['query', 'filename'], 'additionalProperties': False}},
     {'name': 'fare_estimate', 'description': 'Estimate the bus/train fare between two stops by air distance (fare bands). Stop codes from the stops table.',
@@ -359,6 +363,8 @@ TOOLS = [
                       'required': ['city'], 'additionalProperties': False}},
     {'name': 'line_history', 'description': 'Full history of one line variant since 2003 from הקו בזמן: every recorded change with dates (route, stops, frequency, operator...), the ordered stop list now and when first recorded, and with date (YYYY-MM-DD) the stop list in effect on that date. Events with stops_now are where the stops changed; stops_diff lists the stops added and removed (name and code). rd comes from lines_catalog or line_changes, e.g. "11200-1-4".',
      'input_schema': {'type': 'object', 'properties': {'rd': {'type': 'string'}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD: return the stops in effect on this date'}}, 'required': ['rd'], 'additionalProperties': False}},
+    {'name': 'lines_history', 'description': 'The history of many line variants at once (up to 60 rd, fetched in parallel), flat: lines, events (date, kind, note) and stop_changes (one row per stop added or removed). Use instead of calling line_history again and again. since (YYYY-MM-DD) keeps only events from that date.',
+     'input_schema': {'type': 'object', 'properties': {'rds': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 60}, 'since': {'type': 'string'}}, 'required': ['rds'], 'additionalProperties': False}},
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
                       'required': ['stop_code'], 'additionalProperties': False}},
@@ -398,14 +404,16 @@ TOOLS = [
 _data, _data_lock = {}, threading.Lock()
 
 
-def site(path):
+def site(path, cache=True, timeout=20):
     with _data_lock:
         hit = _data.get(path)
         if hit and time.time() - hit[0] < 3600:
             return hit[1]
     req = urllib.request.Request(SITE + path, headers={'User-Agent': 'bochani/1.0'})
-    with urllib.request.urlopen(req, timeout=20) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         val = json.load(r)
+    if not cache:   # קבצי קו בודדים: הרבה וגדולים, לא נשמרים בזיכרון
+        return val
     with _data_lock:
         for k in [k for k, (t, _) in _data.items() if time.time() - t > 3600]:
             del _data[k]
@@ -425,7 +433,7 @@ def fit(r):
     return r
 
 
-def run_select(query, upload=None, limit=SQL_ROWS, max_bytes=4 * RESULT_CHARS):
+def run_select(query, upload=None, limit=SQL_ROWS, max_bytes=4 * RESULT_CHARS, scratch=None):
     q = re.sub(r'^(\s*--[^\n]*\n|\s*/\*.*?\*/)*', '', query, flags=re.S).strip().rstrip(';').strip()
     if not re.match(r'(?is)^(select|with)\b', q):
         return {'error': 'only one SELECT statement'}
@@ -436,6 +444,8 @@ def run_select(query, upload=None, limit=SQL_ROWS, max_bytes=4 * RESULT_CHARS):
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 20_000)       # אין מחרוזת ענקית אחת (randomblob, group_concat)
         if upload:
             db.execute('ATTACH DATABASE ? AS f', (f'file:{upload}?mode=ro',))
+        if scratch:
+            db.execute('ATTACH DATABASE ? AS x', (f'file:{scratch}?mode=ro',))
         db.execute('PRAGMA query_only = 1')
         deadline = time.monotonic() + SQL_SECONDS
         db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10000)
@@ -454,13 +464,18 @@ def run_select(query, upload=None, limit=SQL_ROWS, max_bytes=4 * RESULT_CHARS):
         db.close()
 
 
-def tool_sql(query, upload=None):
-    r = run_select(query, upload)
+def clip(text, n=20000):
+    """תוצאת כלי ארוכה: נחתכת עם הודעה ברורה, כדי שהמודל לא יחשוב שראה הכול."""
+    return text if len(text) <= n else text[:n - 200] + ' …[CUT: the result was ' + str(len(text)) + ' chars and the rest is missing. Use the saved x tables with sql, or ask for less.]'
+
+
+def tool_sql(query, upload=None, scratch=None):
+    r = run_select(query, upload, scratch=scratch)
     return r if 'error' in r else fit(r)
 
 
-def tool_make_file(query, filename, upload=None):
-    r = run_select(query, upload, FILE_ROWS, OUT_BYTES)
+def tool_make_file(query, filename, upload=None, scratch=None):
+    r = run_select(query, upload, FILE_ROWS, OUT_BYTES, scratch=scratch)
     if 'error' in r:
         return r, None
     safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in ('=', '+', '-', '@', '\t', '\r') and not re.fullmatch(r'[-+]?\d[\d.,]*', v) else v   # אקסל לא יריץ נוסחה מתא
@@ -542,6 +557,80 @@ def upload_db(cols, data):
     return path
 
 
+STASH_ROWS = 20000
+
+
+def stash(holder, tool, out):
+    """כל רשימה שכלי מחזיר נשמרת גם כטבלה לשאלה הזאת (x.t1_changes...), כדי לחבר אותה ב-SQL לשאר המאגר ולהכניס לקובץ."""
+    if not isinstance(out, dict) or 'error' in out:
+        return []
+
+    def cell(v):
+        if v is None or isinstance(v, (float, str)):
+            return v
+        if isinstance(v, int) and not isinstance(v, bool) and -2 ** 63 <= v < 2 ** 63:
+            return v
+        return json.dumps(v, ensure_ascii=False, default=str)[:4000] if isinstance(v, (list, dict)) else str(v)[:4000]
+    made = []
+    for key, val in out.items():
+        if not (isinstance(val, list) and val and all(isinstance(r, dict) for r in val)):
+            continue
+        try:
+            keys = []
+            for r in val[:STASH_ROWS]:
+                keys += [c for c in r if c not in keys]
+            keys, cols, low = keys[:60], [], set()
+            for k in keys:
+                c = re.sub(r'[^\w\u0590-\u05FF ]', '_', str(k))[:60] or 'c'
+                while c.lower() in low:
+                    c += '_2'
+                low.add(c.lower())
+                cols.append(c)
+            if not holder['path']:
+                fd, holder['path'] = tempfile.mkstemp(suffix='.db', prefix='bochani-x-')
+                os.close(fd)
+            holder['n'] += 1
+            name = f't{holder["n"]}_' + re.sub(r'\W', '_', str(key))[:30]
+            with sqlite3.connect(holder['path']) as db:
+                db.execute(f'CREATE TABLE "{name}" (' + ', '.join(f'"{c}"' for c in cols) + ')')
+                db.executemany(f'INSERT INTO "{name}" VALUES ({", ".join("?" * len(cols))})', [[cell(r.get(k)) for k in keys] for r in val[:STASH_ROWS]])
+            made.append({'table': 'x.' + name, 'key': key, 'rows': min(len(val), STASH_ROWS), 'columns': cols})
+        except Exception as e:  # noqa: BLE001 — רשימה אחת שלא נשמרה לא מבטלת את האחרות
+            made.append({'key': key, 'error': 'not saved as a table: ' + type(e).__name__})
+    return made
+
+
+def tool_lines_history(rds, since=None):
+    """היסטוריה של כמה קווים יחד (עד 60), שטוחה: שורה לכל אירוע ושורה לכל תחנה שנוספה או ירדה."""
+    from concurrent.futures import ThreadPoolExecutor
+    rds = [r for r in (rds or []) if isinstance(r, str)][:60]
+    since = since or '0000'
+
+    def one(rd):
+        try:
+            return rd, tool_line_history(rd)
+        except Exception as e:  # noqa: BLE001
+            return rd, {'error': type(e).__name__}
+    lines, events, stops = [], [], []
+    with ThreadPoolExecutor(8) as ex:
+        for rd, h in ex.map(one, rds):
+            if 'error' in h:
+                lines.append({'rd': rd, 'error': h['error']})
+                continue
+            lines.append({'rd': rd, 'line': h.get('line'), 'operator': h.get('operator'), 'endpoints': h.get('endpoints'),
+                          'stops_now': len(h.get('current_stops') or []), 'events_total': h.get('events_total')})
+            for e in h.get('events') or []:
+                if (e.get('date') or '') < since:
+                    continue
+                events.append({'rd': rd, 'line': h.get('line'), 'date': e.get('date'), 'kind': e.get('kind'), 'note': e.get('note'), 'stops_now': e.get('stops_now')})
+                for act, key in (('נוספה', 'added'), ('ירדה', 'removed')):
+                    for x in (e.get('stops_diff') or {}).get(key) or []:
+                        name, _, code = x.rpartition(' (')
+                        stops.append({'rd': rd, 'line': h.get('line'), 'date': e.get('date'), 'action': act, 'stop_name': name, 'stop_code': code.rstrip(')')})
+    return {'source': 'הקו בזמן', 'lines': lines, 'events': events, 'stop_changes': stops,
+            'note': 'stops_diff lists at most 30 stops per change and side; a change with more is cut at 30.'}
+
+
 KIND = {'baseline': 'תיעוד ראשון', 'snapshot': 'תיעוד', 'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט',
         'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו', 'shorten': 'קיצור קו', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו',
         'notrips': 'אין נסיעות בקובץ', 'stops': 'שינוי תחנות', 'operator': 'החלפת מפעיל', 'dest': 'שינוי יעד', 'renum': 'שינוי מספר',
@@ -555,7 +644,7 @@ def tool_line_history(rd, date=None):
     """אירועי הקו, ובכל אירוע שבו השתנו התחנות: מספר התחנות. עם date: רשימת התחנות שהייתה בתוקף באותו תאריך."""
     if not re.fullmatch(r'[\w#.-]{1,80}', rd or ''):
         return {'error': 'bad rd'}
-    d = site('line-history/data/lines/' + urllib.parse.quote(rd.replace('#', 'H')) + '.json')   # באתר # נשמר כ-H
+    d = site('line-history/data/lines/' + urllib.parse.quote(rd.replace('#', 'H')) + '.json', cache=False, timeout=8)   # באתר # נשמר כ-H
     pool = d.get('pool') or []
 
     def stops_of(raw):
@@ -704,7 +793,7 @@ def log_failure(reason, q, save, trail, secs, rescued=False):
 
 
 def live(path):
-    with urllib.request.urlopen(LIVE + path, timeout=30) as r:
+    with urllib.request.urlopen(LIVE + path, timeout=10) as r:
         return json.load(r)
 
 
@@ -722,7 +811,7 @@ def tool_vehicle_assignment(plate):
                                 'scheduled_start_time_from': day0.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
     rides, err = [], None
     try:
-        with urllib.request.urlopen('https://open-bus-stride-api.hasadna.org.il/siri_rides/list?' + q, timeout=40) as r:
+        with urllib.request.urlopen('https://open-bus-stride-api.hasadna.org.il/siri_rides/list?' + q, timeout=12) as r:
             raw = json.load(r)
         ids = {str(x.get('siri_route__line_ref')) for x in raw}
         with sqlite3.connect(f'file:{DB}?mode=ro', uri=True) as db:
@@ -745,7 +834,7 @@ def tool_vehicle_assignment(plate):
             'for the full list send the person to live-bus/ with the plate (the page checks the origin stops of the vehicle\'s lines)'}
 
 
-RUN = {'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
+RUN = {'lines_history': tool_lines_history, 'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 
@@ -772,6 +861,18 @@ def apply_inline(answer, links):
 
 
 def ask(history, upload=None, note='', save=True):
+    holder = {'path': None, 'n': 0}
+    try:
+        return _ask(history, upload, note, save, holder)
+    finally:
+        if holder['path']:
+            try:
+                os.remove(holder['path'])
+            except OSError:
+                pass
+
+
+def _ask(history, upload, note, save, holder):
     """לולאת כלים ידנית: עד MAX_ROUNDS סבבים. בלוקי החשיבה חוזרים למודל כמו שהם."""
     messages = [{'role': m['role'], 'content': INLINE.sub(r'\1', str(m['content']))[:2000]} for m in history[-MAX_HISTORY:]
                 if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and m.get('content')]
@@ -817,10 +918,10 @@ def ask(history, upload=None, note='', save=True):
             if b.name == 'make_file' and out_file:
                 out, err = {'error': 'one file per answer'}, True
             elif b.name == 'make_file':
-                out, f = tool_make_file(upload=upload, **b.input)
+                out, f = tool_make_file(upload=upload, scratch=holder['path'], **b.input)
                 err, out_file = 'error' in out, f or out_file
             else:
-                out = tool_sql(upload=upload, **b.input)
+                out = tool_sql(upload=upload, scratch=holder['path'], **b.input)
                 err = 'error' in out
         elif b.name == 'point_at':
             pg = b.input.get('page', '')
@@ -854,6 +955,18 @@ def ask(history, upload=None, note='', save=True):
                 out, err = RUN[b.name](**b.input), False
             except Exception as e:  # noqa: BLE001 — המודל יקבל את השגיאה ויגיד שאין נתונים
                 out, err = {'error': type(e).__name__}, True
+            if not err:
+                try:
+                    made = stash(holder, b.name, out)
+                except Exception as e:  # noqa: BLE001 — שמירה שנכשלה לא מפילה את התוצאה עצמה
+                    made = [{'key': '', 'error': 'could not save as table: ' + type(e).__name__}]
+                if made:
+                    out = dict(out)
+                    for m in made:
+                        if 'table' in m and len(out.get(m['key']) or []) > 20:
+                            out[m['key']] = {'first_rows': out[m['key']][:20], 'rows_total': len(out[m['key']]),
+                                             'full_list': f"in {m['table']}; query it with sql"}
+                    out = {'saved_tables': made, **out}
         return out, err
 
     def best(final=''):
@@ -943,7 +1056,7 @@ def ask(history, upload=None, note='', save=True):
             except Exception as e:  # noqa: BLE001 — קלט שגוי מהמודל: הוא מקבל שגיאה ומתקן, והתשובה לא נופלת
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
             trail.append(b.name + ('!' if err else ''))
-            results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False, default=str)[:20000], 'is_error': err})
+            results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': clip(json.dumps(out, ensure_ascii=False, default=str)), 'is_error': err})
         messages.append({'role': 'user', 'content': results})
     # כאן רק כשנגמרו הזמן או הסבבים בלי תשובה סופית
     why = 'timeout' if trail and trail[-1] == 'timeout' else 'rounds' if trail.count('|') >= MAX_ROUNDS else 'time'

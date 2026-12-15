@@ -181,7 +181,8 @@ CREATE TABLE line_changes (date TEXT, rd TEXT, makat TEXT, line TEXT, change TEX
 CREATE TABLE line_change_stops (date TEXT, rd TEXT, makat TEXT, line TEXT, action TEXT, stop_code TEXT, stop_name TEXT, seq INTEGER);
 -- The stops behind line_changes: one row per stop added or removed in a change of the same period (action 'נוספה' / 'ירדה'),
 -- seq = the stop's position in the version where it appears (new version for added, old for removed). JOIN line_changes
--- ON date, rd for the change kind and cities. A change with no rows here changed the route drawing or times, not the stops.
+-- ON date, rd for the change kind and cities. No rows for a change = no stop was added or removed (a new or removed line,
+-- a reorder or a drawing fix: see line_history). meta.note says how many line files could not be read.
 
 CREATE TABLE ridership (makat TEXT, quarter TEXT, weekly_riders INTEGER, mot_recommendation TEXT);
 -- Weekly boardings per line (makat, both directions together) per quarter, from MOT ridership data published by quarter
@@ -593,11 +594,15 @@ def build(path):
 
         def diff(rd):
             req = urllib.request.Request(SITE + 'line-history/data/lines/' + urllib.parse.quote(rd.replace('#', 'H')) + '.json', headers={'User-Agent': 'bochani-db/1.0'})
-            try:
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    h = json.load(r)
-            except Exception:  # noqa: BLE001
-                return []
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(req, timeout=60) as r:
+                        h = json.load(r)
+                    break
+                except Exception:  # noqa: BLE001
+                    if attempt == 2:
+                        return None
+                    time.sleep(5)
             pool, cur, out = h.get('pool') or [], None, []
             for v in h.get('versions') or []:
                 raw = v.get('stops')
@@ -608,18 +613,34 @@ def build(path):
                 except (ValueError, TypeError, IndexError):
                     continue
                 if cur is not None and st != cur and (v.get('d') or '') >= since:
-                    old, new = {x[0] for x in cur}, {x[0] for x in st}
-                    out += [(v['d'], rd, rd.split('-')[0], h.get('line'), 'נוספה', x[0], x[1], i + 1) for i, x in enumerate(st) if x[0] not in old]
-                    out += [(v['d'], rd, rd.split('-')[0], h.get('line'), 'ירדה', x[0], x[1], i + 1) for i, x in enumerate(cur) if x[0] not in new]
+                    # לפי ספירה, לא לפי קבוצה: תחנה שמופיעה פעם נוספת במסלול נחשבת כתחנה שנוספה
+                    old, new = Counter(x[0] for x in cur), Counter(x[0] for x in st)
+                    seen_n, seen_o = Counter(), Counter()
+                    for i, x in enumerate(st):
+                        seen_n[x[0]] += 1
+                        if seen_n[x[0]] > old[x[0]]:
+                            out.append((v['d'], rd, rd.split('-')[0], h.get('line'), 'נוספה', x[0], x[1], i + 1))
+                    for i, x in enumerate(cur):
+                        seen_o[x[0]] += 1
+                        if seen_o[x[0]] > new[x[0]]:
+                            out.append((v['d'], rd, rd.split('-')[0], h.get('line'), 'ירדה', x[0], x[1], i + 1))
                 cur = st
             return out
 
+        from collections import Counter
         from concurrent.futures import ThreadPoolExecutor
         rds = sorted({x['rd'] for x in D['items']})[:1500]
+        failed = 0
         with ThreadPoolExecutor(8) as ex:
             for rows in ex.map(diff, rds):
+                if rows is None:
+                    failed += 1
+                    continue
                 db.executemany('INSERT INTO line_change_stops VALUES (?,?,?,?,?,?,?,?)', rows)
-        meta('line_change_stops', 'הקו בזמן', None, D['gen'], D['gen'], f'{len(rds)} line variants changed in the last {D["days"]} days')
+        if failed > max(5, len(rds) // 20):   # האתר לא זמין: נשארים עם הטבלאות של אתמול ולא עם טבלה חסרה
+            raise RuntimeError(f'line_change_stops: {failed} of {len(rds)} line files could not be read')
+        meta('line_change_stops', 'הקו בזמן', None, D['gen'], D['gen'],
+             f'{len(rds)} line variants changed in the last {D["days"]} days' + (f'; {failed} line files could not be read, their stops are missing' if failed else ''))
 
     def reliability_more():
         for per in ('7', '30'):
