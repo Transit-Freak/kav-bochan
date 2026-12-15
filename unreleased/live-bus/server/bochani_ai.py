@@ -1059,9 +1059,11 @@ def rebuild_loop():
             due = now.hour >= 11 and last_day != now.date()
             if due or not os.path.exists(DB) or time.time() - os.path.getmtime(DB) > 26 * 3600:
                 # בתהליך נפרד: הבנייה כבדה, ולא תאט את התשובות של השרת
+                # הפלט של הבנייה הולך ישר ליומן; בלי מפתח ה-API בסביבה של התהליך
+                env = {k: v for k, v in os.environ.items() if k != 'ANTHROPIC_API_KEY'}
                 r = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_db.py'), DB],
-                                   capture_output=True, text=True, timeout=3 * 3600)
-                print('db build', r.returncode, (r.stdout or '')[-300:], (r.stderr or '')[-500:], flush=True)
+                                   env=env, timeout=3 * 3600, check=True)   # נכשלה: חריגה, ונסיון חוזר בשעה הבאה
+                print('db build ok', flush=True)
                 if now.hour >= 11:
                     last_day = now.date()
             else:
