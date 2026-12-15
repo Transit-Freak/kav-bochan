@@ -125,5 +125,13 @@
       })
       .catch(function () { /* בלי גרסה — לא מפריע לשום דבר אחר בדף */ });
   }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+  // בוחני (בטא, שלמה 15.12): העוזר נטען בכל דפי האתר. לא במשחק, ולא כשהקובץ נטען מאתר אחר (קו באג):
+  // השאלות לשרת עובדות רק מתוך kavbochan.app
+  function bochani() {
+    if (!/(^|\.)kavbochan\.app$|^localhost$|^127\.0\.0\.1$/.test(location.hostname)) return;
+    if (/\/game\//.test(location.pathname) || (me && me.getAttribute("data-tool") === "kavbug") || document.querySelector(".kbb")) return;
+    var s = document.createElement("script"); s.src = base + "bochani/bot.js?v=20261215"; s.defer = true; s.setAttribute("data-root", base);
+    document.body.appendChild(s);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { start(); bochani(); }); else { start(); bochani(); }
 })();
