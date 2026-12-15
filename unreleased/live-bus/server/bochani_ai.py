@@ -341,7 +341,7 @@ TOOLS = [
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
                       'required': ['stop_code'], 'additionalProperties': False}},
-    {'name': 'vehicle_assignment', 'description': 'Real-time: which upcoming trips a vehicle is assigned to (only from stops already queried on the site in the last 3 hours).',
+    {'name': 'vehicle_assignment', 'description': 'A vehicle today: every trip it has made since midnight (Open Bus / דאטאבוס, near real time) and any upcoming assignment the site has already seen. For its full upcoming plan, link live-bus/ with the plate.',
      'input_schema': {'type': 'object', 'properties': {'plate': {'type': 'string'}}, 'required': ['plate'], 'additionalProperties': False}},
     {'name': 'point_at', 'description': 'Show the person a button, setting or section ON the site page: Bochani drives there, marks it and, '
      'for action "click", clicks it for them. Use when they ask how or where to do something on the site, after explaining it in words. '
@@ -694,9 +694,34 @@ def tool_stop_arrivals(stop_code):
 
 
 def tool_vehicle_assignment(plate):
-    d = live('/vehicle/' + re.sub(r'\D', '', plate))
-    return {'plate': d.get('plate'), 'source': 'האוטובוס הבא', 'note': 'רק מתחנות שמישהו שאל עליהן ב-3 השעות האחרונות',
-            'trips': [{k: t.get(k) for k in ('line', 'agency', 'to', 'departure', 'seen_at')} for t in d.get('trips') or []]}
+    """מה הרכב עשה היום (דאטאבוס, נסיעות שכבר יצאו) ולאן הוא משובץ (מה שהשרת של האוטובוס הבא כבר ראה)."""
+    plate = re.sub(r'\D', '', plate)
+    day0 = datetime.datetime.now(ISRAEL).replace(hour=0, minute=0, second=0, microsecond=0)
+    q = urllib.parse.urlencode({'limit': 200, 'vehicle_refs': plate, 'order_by': 'scheduled_start_time asc',
+                                'scheduled_start_time_from': day0.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
+    rides, err = [], None
+    try:
+        with urllib.request.urlopen('https://open-bus-stride-api.hasadna.org.il/siri_rides/list?' + q, timeout=40) as r:
+            raw = json.load(r)
+        ids = {str(x.get('siri_route__line_ref')) for x in raw}
+        with sqlite3.connect(f'file:{DB}?mode=ro', uri=True) as db:
+            meta = {r[0]: r[1:] for r in db.execute(f'SELECT route_id, line, operator, long_name FROM routes WHERE route_id IN ({",".join("?" * len(ids))})', list(ids))} if ids else {}
+        for x in raw:
+            m = meta.get(str(x.get('siri_route__line_ref'))) or (None, None, None)
+            dep = datetime.datetime.fromisoformat(x['scheduled_start_time']).astimezone(ISRAEL).strftime('%H:%M') if x.get('scheduled_start_time') else None
+            rides.append({'departure': dep, 'line': m[0], 'operator': m[1], 'route': m[2], 'route_id': x.get('siri_route__line_ref')})
+    except Exception as e:  # noqa: BLE001
+        err = type(e).__name__
+    planned = []
+    try:
+        d = live('/vehicle/' + plate)
+        planned = [{k: t.get(k) for k in ('line', 'agency', 'to', 'departure')} for t in d.get('trips') or []]
+    except Exception:  # noqa: BLE001 — בשרת בלי חיפוש לפי רכב: בלי שיבוץ מראש
+        pass
+    return {'plate': plate, 'today_rides': rides, 'today_source': 'דאטאבוס (נסיעות שכבר יצאו היום, שעת יציאה מתוכננת)',
+            **({'today_error': err} if err else {}),
+            'planned_ahead': planned, 'planned_note': 'upcoming assignments are only those already seen on the site; '
+            'for the full list send the person to live-bus/ with the plate (the page checks the origin stops of the vehicle\'s lines)'}
 
 
 RUN = {'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
