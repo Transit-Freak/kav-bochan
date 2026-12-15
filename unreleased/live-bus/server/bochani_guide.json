@@ -1,0 +1,730 @@
+{
+ "tools": [
+  {
+   "page": "line-changes/",
+   "name_he": "מצגת לשינוי בקו",
+   "guide_en": "Builds a passenger notice (PDF deck, A4 sign or WhatsApp status image) explaining a line change, or a current timetable. Three steps in the top bar: \"איזה קו?\" (1), \"איזה שינוי?\" (2), \"המצגת\" (3); \"חזרה\" goes back, \"איפוס\" clears all. Step 1: choose \"הודעה על שינוי\" or \"לו״ז עדכני\" (any line, even unchanged), search by line number, street, neighbourhood, city or operator, or tap a city under \"שינויים קרובים ב:\". Filters: when (\"הכול\" / \"ייכנסו בקרוב\" / \"כבר נכנסו\") and kind (\"שינוי מסלול\", \"חלופה חדשה\", \"קו חדש\", \"קו מבוטל\", \"שינוי בלו״ז\", \"לו״ז לחג\"); both default to \"הכול\" and are remembered in the browser. Step 3: \"+ להוסיף קו נוסף\", deck size (one page vs full), \"שפת המצגת\" (עברית/English), \"צורה\", \"עיצוב\", \"עריכת הטקסט\", \"השקפים במצגת\", file name, \"הורדת PDF\" (Excel export in timetable views), credit checkbox. Timetable mode adds \"איך להציג את לוח הזמנים\" (לוח מודעות recommended, תקציר, טבלה לכל קו, טבלה משולבת); under \"אפשרויות ללוח המודעות\" the folded section \"בחירת תאריכים\" shows a calendar of every date in the data (holidays named): \"כל השבוע\" next to a week builds the board from that week only (e.g. a week after Hanukkah), clicking a date removes or restores it, \"לבטל את הבחירה\" resets. \"הלוחות שלי\" saves boards to an account; \"עברית | English\" switches the UI. URL uses query string, not hash: ?l=<makat> opens step 2, ?c=<ids> step 3, ?m=tt timetable mode, ?k=route|var|new|ended|tt|hol, ?w=soon|in. Data refreshed nightly; a change that already started stays listed 14 days; holiday-timetable entries stay until a week after the holiday period ends; future changes the ministry withdrew disappear.",
+   "targets": [
+    {
+     "key": "mode_change",
+     "label_he": "הודעה על שינוי",
+     "selector": "#modes [data-mode=\"chg\"]",
+     "action": "click",
+     "needs": "step 1",
+     "verified": true
+    },
+    {
+     "key": "mode_timetable",
+     "label_he": "לו״ז עדכני",
+     "selector": "#modes [data-mode=\"tt\"]",
+     "action": "click",
+     "needs": "step 1",
+     "verified": true
+    },
+    {
+     "key": "line_search",
+     "label_he": "חיפוש קו (מספר קו, רחוב, שכונה, עיר או חברה)",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "step 1",
+     "verified": true
+    },
+    {
+     "key": "kind_filter",
+     "label_he": "סינון לפי סוג השינוי",
+     "selector": "#kfil",
+     "action": "highlight",
+     "needs": "step 1, change mode",
+     "verified": true
+    },
+    {
+     "key": "when_filter",
+     "label_he": "מתי: הכול / ייכנסו בקרוב / כבר נכנסו",
+     "selector": "#wfil",
+     "action": "highlight",
+     "needs": "step 1, change mode",
+     "verified": true
+    },
+    {
+     "key": "change_cards",
+     "label_he": "איזה שינוי? (כרטיסי השינויים של הקו)",
+     "selector": "#cards",
+     "action": "highlight",
+     "needs": "step 2 after choosing a line (or ?l=<makat>)",
+     "verified": true
+    },
+    {
+     "key": "form_picker",
+     "label_he": "צורה: מצגת / שלט להדפסה / סטטוס",
+     "selector": "#forms",
+     "action": "highlight",
+     "needs": "step 3 (or ?c=<id>)",
+     "verified": true
+    },
+    {
+     "key": "edit_text",
+     "label_he": "עריכת הטקסט",
+     "selector": "#editbtn",
+     "action": "click",
+     "needs": "step 3 (or ?c=<id>)",
+     "verified": true
+    },
+    {
+     "key": "download_pdf",
+     "label_he": "הורדת PDF",
+     "selector": "#dl",
+     "action": "highlight",
+     "needs": "step 3 (or ?c=<id>)",
+     "verified": true
+    },
+    {
+     "key": "my_boards",
+     "label_he": "הלוחות שלי",
+     "selector": "#acctbtn",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "board_dates",
+     "label_he": "בחירת תאריכים",
+     "selector": "#bdaysw > summary",
+     "action": "click",
+     "needs": "the current timetable of a line (line-changes/?m=tt&c=<makat>), shown as לוח מודעות",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "live-bus/",
+   "name_he": "האוטובוס הבא",
+   "guide_en": "Shows which vehicle the operator assigned to each upcoming trip (up to ~2 hours ahead, all operators) and whether it will make it in time. First pick a search type: \"לפי מספר רכב\" or \"לפי קו או תחנה\"; only then the search box and \"חיפוש\" button appear. Line search accepts a number, number + city (\"4 קרית גת\"), a stop code or stop name. A line number used by several lines shows a picker of cards with a filter box (when many). Line view: upcoming departures as expandable cards (vehicle, timeline, map), with \"החלף כיוון\", \"קו N אחר\" and \"+ לרשימה שלי\". \"הרשימה שלי\" combines several lines into one table of departures in the next 2 hours, with \"הדפסה\"; it is saved in this browser only. Verdicts \"יספיק / על הגבול / לא יספיק\" are estimates from trips that ended in the last two days on the same line. \"שיבוץ כפול\" = several vehicles assigned. Assignments are cached 5 minutes server-side; positions come from Open Bus with a few minutes delay; the page auto-refreshes every minute while visible. Explanation in footer \"איך זה עובד\". Hash: #v=<plate>, #l=<line>&c=<city>(&g=<group>&d=<direction>), #s=<stop code>, #m=<list>.",
+   "targets": [
+    {
+     "key": "mode_vehicle",
+     "label_he": "לפי מספר רכב",
+     "selector": ".big[data-m=\"veh\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "mode_line_stop",
+     "label_he": "לפי קו או תחנה",
+     "selector": ".big[data-m=\"ls\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "search",
+     "label_he": "תיבת החיפוש",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "only after choosing a search type (form hidden before)",
+     "verified": true
+    },
+    {
+     "key": "switch_direction",
+     "label_he": "החלף כיוון",
+     "selector": "#out [data-dir]",
+     "action": "click",
+     "needs": "line view, e.g. #l=4&c=קרית גת",
+     "verified": true
+    },
+    {
+     "key": "add_to_list",
+     "label_he": "+ לרשימה שלי",
+     "selector": "#out [data-ladd]",
+     "action": "click",
+     "needs": "line view, e.g. #l=4&c=קרית גת",
+     "verified": true
+    },
+    {
+     "key": "line_picker_filter",
+     "label_he": "סינון הקווים (לפי עיר, תחנה או חברה)",
+     "selector": "#pf",
+     "action": "highlight",
+     "needs": "line number with many matching lines, e.g. #l=1",
+     "verified": true
+    },
+    {
+     "key": "how_it_works",
+     "label_he": "איך זה עובד",
+     "selector": "details.how",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "fleet/",
+   "name_he": "צי הרכבים",
+   "guide_en": "Every bus seen in the ministry's SIRI feed, by operator: first/last seen, trips per day, model and year from licensing, contractor buses. Tabs in the top nav: \"חברות\" (default), \"ערים\", \"דגמים\", \"לפי קו\", \"כל הרכבים\", \"מעברים\" (buses moving between operators/cities), \"אשכול ביום\", \"נתונים חשודים\". One search box: operator, city, model or vehicle number. An operator page has sub-tabs \"סקירה\", \"רכבים\", \"שנתונים\". \"לפי קו\" lists busiest lines (models over the last ~3 months) with a \"לפי נסיעות\" / \"לפי רכבים\" toggle. Menu \"עוד ▾\": \"שיתוף\", \"הורדה לאקסל\" (table on screen), \"על המקורות\". Rules: a bus not seen for more than retire_days (30) is counted as \"לא נצפו מעל חודש\"; a contractor bus (רכב קבלן) is an active bus not in the official \"ציי רכב אוטובוסים\" registry; operators 2, 20, 21 are hidden; a few trips at a second operator are shown as \"נסיעות בודדות\", not a move. Data rebuilt nightly. Hash: #m=city|type|line|plate|moves|cluster|suspect, #op=<ref>&tab=veh|yr, #q=, #city=, #model=, #ln=<op>|<line>|<label>, #lb=v, #v=<plate> opens a vehicle card.",
+   "targets": [
+    {
+     "key": "search",
+     "label_he": "חיפוש: חברה, עיר, דגם או מספר רכב",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_line",
+     "label_he": "לפי קו",
+     "selector": "nav.nav .mode[data-m=\"line\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_models",
+     "label_he": "דגמים",
+     "selector": "nav.nav .mode[data-m=\"type\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_moves",
+     "label_he": "מעברים",
+     "selector": "nav.nav .mode[data-m=\"moves\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "more_menu",
+     "label_he": "עוד ▾ (שיתוף, הורדה לאקסל, מקורות)",
+     "selector": "button.dmore",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "op_vehicles_tab",
+     "label_he": "רכבים (בדף חברה)",
+     "selector": ".ctabs a[href*=\"tab=veh\"]",
+     "action": "click",
+     "needs": "operator page, e.g. #op=5",
+     "verified": true
+    },
+    {
+     "key": "line_by_vehicles",
+     "label_he": "לפי רכבים",
+     "selector": "button[onclick=\"LNBY='v';render()\"]",
+     "action": "click",
+     "needs": "a single line in \"לפי קו\" (#m=line&ln=...)",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "fares/",
+   "name_he": "המחירון",
+   "guide_en": "Official full fare for a trip. Search modes (top of the calculator): \"לפי קו\" (default: type a line number, pick it, then \"תחנת עלייה\" and \"תחנת ירידה\"; ⇄ swaps direction), \"לפי תחנות\" (\"מתחנת…\" / \"עד תחנת…\": stop name, city or address, or click the map: origin first, then destination), \"לפי רכבת\" (two train stations, exact price from the official rail price list). Result appears in the result panel. \"🏷️ מגיעה לי הנחה?\" opens a city+street(+house number) check for periphery/neighbourhood discount eligibility. Below: \"טבלת התעריפים המלאה\" (zones by air distance: 0–15, 15–40, 40–75, 75–120, 120–225, 225+ km; single ride includes free transfer within 90 minutes; daily/monthly passes). Rules: distance is straight-line between boarding and alighting stops; more than half the lines have one flat fare, detected automatically; Eilat trips are ~15% cheaper (no VAT); age/student discounts are not applied; service taxis and cable cars excluded; only lines currently running are searchable. Help: \"איך זה מחושב\" and \"📚 מאיפה המידע ומה המגבלות?\". Hash: #l=<route id>&a=<board idx>&b=<alight idx>, #m=st&f=<stop>&t=<stop>, #m=rail&f=&t=.",
+   "targets": [
+    {
+     "key": "mode_line",
+     "label_he": "לפי קו",
+     "selector": "#modeLine",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "mode_stops",
+     "label_he": "לפי תחנות",
+     "selector": "#modeStop",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "mode_rail",
+     "label_he": "לפי רכבת",
+     "selector": "#modeRail",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "line_search",
+     "label_he": "הקלידו מספר קו",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "mode לפי קו",
+     "verified": true
+    },
+    {
+     "key": "board_stop",
+     "label_he": "תחנת עלייה",
+     "selector": "#fromSel",
+     "action": "highlight",
+     "needs": "after picking a line (e.g. #l=10351-1-1&a=0&b=42)",
+     "verified": true
+    },
+    {
+     "key": "alight_stop",
+     "label_he": "תחנת ירידה",
+     "selector": "#toSel",
+     "action": "highlight",
+     "needs": "after picking a line",
+     "verified": true
+    },
+    {
+     "key": "discount_check",
+     "label_he": "🏷️ מגיעה לי הנחה?",
+     "selector": "#dscBtn",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "fare_table",
+     "label_he": "טבלת התעריפים המלאה",
+     "selector": "#reftable",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "alerts/",
+   "name_he": "הקו המודיע",
+   "guide_en": "All temporary service changes (works, events, protests, closures) from the ministry via bus-alerts.com, updated twice a day. Layout: filter card on top, alert list on the right, details panel beside it (on phones the details open alone with \"→ לכל ההתראות\"). Filters: search box (line number matches exactly, plus city, street or stop; all words must match), time toggle \"פעיל עכשיו\" (default) / \"היום\" / \"הכול, כולל עתידי\", switch \"רק עם מפה\", and cause chips (\"הכול\", עבודות etc., with counts). If the user has a saved city, a 📍 button next to the search searches it. Details: cause, dates, operators, title, line buttons (\"בחרו קו כדי לראות אותו במפה\"; \"חלופה\" is a timetable variant, not the detour), map with estimated detour, message text (\"נוסח ההודעה\"), \"תחנות שבוטלו זמנית\" / \"תחנות חלופיות\", departure-time changes. Several operators' messages about the same works are merged into one card. On desktop the first alert opens automatically. Expired/deleted alerts are dropped; alerts with impossible dates are hidden. Hash: #<alert id> opens that alert (and switches the time filter if it is not active now).",
+   "targets": [
+    {
+     "key": "search",
+     "label_he": "חיפוש: מספר קו, עיר, רחוב או תחנה",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "show_all_future",
+     "label_he": "הכול, כולל עתידי",
+     "selector": "#when [data-v=\"all\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "time_filter",
+     "label_he": "פעיל עכשיו / היום / הכול",
+     "selector": "#when",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "only_map",
+     "label_he": "רק עם מפה",
+     "selector": "#onlyMap",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "cause_chips",
+     "label_he": "סינון לפי סיבה",
+     "selector": "#causes",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "alert_list",
+     "label_he": "רשימת ההתראות",
+     "selector": "#list",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "route_buttons",
+     "label_he": "בחרו קו כדי לראות אותו במפה",
+     "selector": "#routes",
+     "action": "highlight",
+     "needs": "an open alert that has a map (desktop opens the first automatically)",
+     "verified": true
+    },
+    {
+     "key": "alert_map",
+     "label_he": "המפה של ההתראה",
+     "selector": "#map",
+     "action": "highlight",
+     "needs": "an open alert that has a map",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "bus/",
+   "name_he": "מדד דיוק האוטובוסים",
+   "guide_en": "Compares every bus, stop by stop, to that day's GTFS timetable (SIRI positions via Databus). Top: period chips \"היום (עד HH:MM)\" (partial, refreshes), \"יום\" (default: latest computed day; ‹ › and the date button open a calendar), \"7 ימים\", \"30 ימים\"; for 7/30 a day-type row \"כל הימים / ימי חול / שישי / מוצ״ש\". Below the summary, one category at a time in the tab bar: \"מבט כללי\", \"יציאה מוקדמת\", \"דוח יציאות\", \"מפעילים ואשכולות\", \"הסדרנים והפקקים\", \"לפי אזור\", \"לפי עיר\", \"לפי תחנה\", \"לפי קו\", \"התקבצות\", \"איפה האוטובוס נעלם\", \"חריגה מסוג הרכב\", \"הנסיעות שאיחרו\", \"אמינות השידורים\". \"לפי קו\" has operator/cluster selects, ranking chips (\"הכי לא מדייקים\", \"הכי מדייקים\"…; ranked lists need ≥10 observed trips) and search. Rules: on time = 2 min early to 5 min late, each stop arrival counted; \"לא נצפו\" (no broadcast) shown apart; bunching only on lines every ≤20 min; days with <30% trips observed excluded; \"מעל 20 דק׳\" = worst trips. Hash: #<YYYY-MM-DD|7|30[-wk|-fri|-sat]>/<tab>/<params>, e.g. #30/city/city=חיפה, #30/line/line=<route_id>&ag=<operator>, #/stop/st=<code>, #/dep/dl=<line> (values double URI-encoded). Method in \"איך זה מחושב\" at page bottom.",
+   "targets": [
+    {
+     "key": "period_30",
+     "label_he": "30 ימים",
+     "selector": "#periods .pchip[data-p=\"30\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "day_picker",
+     "label_he": "בחירת יום (תאריך)",
+     "selector": "#dpick",
+     "action": "click",
+     "needs": "shows the date only in single-day mode",
+     "verified": true
+    },
+    {
+     "key": "tab_bar",
+     "label_he": "שורת הקטגוריות",
+     "selector": "#tabbar",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_line",
+     "label_he": "לפי קו",
+     "selector": "#tabbar a.tab[data-t=\"line\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_city",
+     "label_he": "לפי עיר",
+     "selector": "#tabbar a.tab[data-t=\"city\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "line_search",
+     "label_he": "חיפוש קו: מספר, יעד…",
+     "selector": "#lq",
+     "action": "highlight",
+     "needs": "only in tab \"לפי קו\" (e.g. bus/#30/line)",
+     "verified": true
+    },
+    {
+     "key": "city_search",
+     "label_he": "חיפוש עיר או יישוב…",
+     "selector": "#cq",
+     "action": "highlight",
+     "needs": "only in tab \"לפי עיר\" (e.g. bus/#30/city)",
+     "verified": true
+    },
+    {
+     "key": "stop_search",
+     "label_he": "חיפוש תחנה (שם תחנה, עיר או מק״ט)",
+     "selector": "#stq",
+     "action": "highlight",
+     "needs": "only in tab \"לפי תחנה\" (bus/#/stop)",
+     "verified": true
+    },
+    {
+     "key": "method",
+     "label_he": "איך זה מחושב",
+     "selector": "#method summary",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "bus-speed/",
+   "name_he": "איפה האוטובוס נתקע",
+   "guide_en": "GIS-style map of average bus speed (incl. stops and lights) on ~100 m street segments, per direction and hour, from Databus SIRI. Left toolbar tools: \"מהירות\" (main panel), \"שכבות\", \"מקום\" (clicked segment, all hours), \"יישובים\" (compare towns of similar size, Sun–Thu), \"מקרא\", \"אקסל\" (xlsx download), \"מידע\". Main panel: day type \"א׳–ה׳\" (default, monthly weekday average) / \"שישי\" / \"לפי יום\" (chosen days vs monthly average); view \"מהירות\" (km/h) or \"האטה\" (% slower than the 3 fastest hours 06:00–21:00 at that spot); \"שעה\" slider (default 08:00) with play button. Layers: \"מהירות האוטובוסים\", \"התקבצות בתחנות\", \"עומס בתחנות\" (3+ buses), \"זיופי GPS\". Search box \"חיפוש יישוב…\" in the header. Below zoom 13 each town is one circle; clicking a segment shows all hours. Period: weekdays/Fridays of the last 28 days, holidays excluded, nightly update; an hour with <5 samples is hidden. Hash: #h=<0-23>&d=<wd|fr|y>[&dd=YYYY-MM-DD,…]&m=<sp|sl>[&l=<s,b,q,g letters>]&@lat,lng,zoom.",
+   "targets": [
+    {
+     "key": "city_search",
+     "label_he": "חיפוש יישוב…",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "on narrow screens the field opens via the search button #q-btn",
+     "verified": true
+    },
+    {
+     "key": "hour_slider",
+     "label_he": "שעה",
+     "selector": "#hour",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "play",
+     "label_he": "הפעלה — המפה עוברת שעה אחרי שעה",
+     "selector": "#play",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "day_type",
+     "label_he": "סוג היום (א׳–ה׳ / שישי / לפי יום)",
+     "selector": "#dtype",
+     "action": "highlight",
+     "needs": "inside panel \"מהירות\" (open by default)",
+     "verified": true
+    },
+    {
+     "key": "slowdown_mode",
+     "label_he": "האטה",
+     "selector": "#mode button[data-v=\"sl\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tool_layers",
+     "label_he": "שכבות",
+     "selector": ".tool[data-tool=\"layers\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tool_cities",
+     "label_he": "יישובים",
+     "selector": ".tool[data-tool=\"cities\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tool_about",
+     "label_he": "מידע (על הנתונים)",
+     "selector": ".tool[data-tool=\"about\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "rail/",
+   "name_he": "מדד אמינות הרכבת",
+   "guide_en": "Nightly comparison of every Israel Railways trip to the timetable using Databus positions. On time = up to 5 min late (also 5–10, 10–20, 20+). Headline \"בזמן ליעד\" counts each train once at its last measured station; station arrivals counted separately. Departure from origin is not measured; trains with no broadcast are shown apart, not as late/cancelled; days with partial broadcast are excluded from period averages. Period chips: \"7 ימים\", \"30 ימים\", \"90 ימים\", \"כל התקופה\" (chips appear only if enough history; with ≤30 days the default is \"כל התקופה\"), or \"או יום אחד:\" via ‹ › and \"בחירת יום ▾\". A \"היום עד עכשיו\" button opens today (partial, updated every 10 min). Tabs: \"מבט כללי\", \"לוח הנסיעות\" (single day only; search + chips \"הכול / איחור מעל 5 דק׳ / מעל 20 דק׳ / ללא שידור\"), \"לפי קו\" (row opens station-by-station line window), \"לפי תחנה\", \"איפה נצבר איחור\" (line select, map, segments, late origin departures, meets), \"תקלות GPS\". Hash: #<YYYY-MM-DD>/<tab>/<params> or #/<tab>/p=<7|30|90|all>; params ln=<line>, ride=<index> (day only), gl=<gain line>.",
+   "targets": [
+    {
+     "key": "periods",
+     "label_he": "בחירת תקופה",
+     "selector": "#periods",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "day_picker",
+     "label_he": "בחירת יום ▾",
+     "selector": "#dpick",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "today_btn",
+     "label_he": "היום עד עכשיו",
+     "selector": "#todaybtn",
+     "action": "click",
+     "needs": "only when today's partial data is fresh and another period is shown",
+     "verified": true
+    },
+    {
+     "key": "tab_lines",
+     "label_he": "לפי קו",
+     "selector": "#tabbar a.tab[data-t=\"lines\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_stations",
+     "label_he": "לפי תחנה",
+     "selector": "#tabbar a.tab[data-t=\"stations\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tab_gain",
+     "label_he": "איפה נצבר איחור",
+     "selector": "#tabbar a.tab[data-t=\"gain\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "gain_line_select",
+     "label_he": "בחירת קו (כל הקווים)",
+     "selector": "#gline",
+     "action": "highlight",
+     "needs": "only in tab \"איפה נצבר איחור\" (rail/#/gain)",
+     "verified": true
+    },
+    {
+     "key": "method",
+     "label_he": "איך זה מחושב",
+     "selector": "#method details",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "rail/reception/",
+   "name_he": "קליטה ברכבת",
+   "guide_en": "Map estimating cellular reception along the rail line, from open data (not measurement, not from the carriers). Top: \"איזו חברה קולטת הכי טוב בנסיעה שלך?\" with \"מוצא\" and \"יעד\" station selects (\"נקה\" clears) to compare carriers on a route. Controls: carrier buttons \"פלאפון\" (default), \"סלקום\", \"פרטנר / הוט (PHI)\", \"כל החברות\" (median score across carriers); generation \"כל הדורות\" (default) / \"דור 4 ומעלה\" / \"דור 5\" (affects data speed, not reception); \"סוג רכבת\" select (default דו-קומתי טווינדקס; coefficients etched 1.0, Viaggio 0.7, Twindexx 0.55, Desiro HC 0.4 shrink distance ranges); checkboxes \"הצג אנטנות\" (on) and \"צבע לפי מהירות\". Below the map: \"כל המסילה, לפי רמת קליטה\" totals. Scoring per track step by nearest carrier antenna: ≤1.5 km טובה, ≤3.5 סבירה, ≤6 חלשה, beyond אין קליטה; cutting −1 level, deep trench (Ayalon) −2, tunnels = none, speed above 120 km/h −1. Antennas: Ministry of Environmental Protection list (data.gov.il), within 8 km. No URL hash parameters.",
+   "targets": [
+    {
+     "key": "route_from",
+     "label_he": "מוצא",
+     "selector": "#rFrom",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "route_to",
+     "label_he": "יעד",
+     "selector": "#rTo",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "carriers",
+     "label_he": "בחירת חברה",
+     "selector": "#ops",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "all_carriers",
+     "label_he": "כל החברות",
+     "selector": "#ops button[data-op=\"all\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "generation",
+     "label_he": "דור (כל הדורות / דור 4 ומעלה / דור 5)",
+     "selector": "#gen",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "train_type",
+     "label_he": "סוג רכבת",
+     "selector": "#train",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "speed_color",
+     "label_he": "צבע לפי מהירות",
+     "selector": "#showSpd",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "method",
+     "label_he": "איך זה מחושב",
+     "selector": "#method details",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "feeder/",
+   "name_he": "הקו המזין",
+   "guide_en": "Planner workbench: do buses near rail stations arrive in time for the train and leave after it. Header: mode \"אוטובוס ← רכבת\" (default; first train departing after the bus arrives) / \"רכבת ← אוטובוס\" (last train arriving before the bus leaves); day select (default \"ימי חול · ממוצע 5 ימים\", also שישי 3 days, מוצאי שבת 3 days, or \"יום בודד\"). Side panel \"⚙️ טווחים, סינון ותחנות\" (collapsed on phones): \"טווחי זמן (דקות)\" (defaults דורש עדכון 0–4, גבולי 5–7, תקין 8–12, לבדיקה 13–17, רחוק מרכבת 18+, gap incl. walking; \"ברירת מחדל\" resets), line filter (default \"מזינים + מסוף ליד הרכבת\"), walk (default \"עד 7 דק' הליכה\"), operator, \"כיוון הרכבת\" (default trains toward Tel Aviv), station search and list (red count = needs update). Main: KPIs, table \"קווים לטיפול\" (row click opens per-trip detail; \"המלצה\" = minutes to shift so median is mid-range), \"ייצוא לאקסל (CSV)\". Non-default ranges/walk/all lines show only the latest day. Buses with no train within an hour aren't counted. Hash (only non-defaults): m=from, w, l, st=<station code>, op, dir=<ta|away|main|all|dk:…|via:…>, day=<wk|fri|sat|YYYY-MM-DD>, o=<open row>; e.g. feeder/#st=17080.",
+   "targets": [
+    {
+     "key": "mode_from",
+     "label_he": "רכבת ← אוטובוס",
+     "selector": "#mode button[data-m=\"from\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "day_select",
+     "label_he": "בחירת ימים",
+     "selector": "#day",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "side_panel",
+     "label_he": "⚙️ טווחים, סינון ותחנות",
+     "selector": "#side > summary",
+     "action": "click",
+     "needs": "summary is visible/clickable only on narrow screens; on desktop the panel is already open (highlight #side instead)",
+     "verified": true
+    },
+    {
+     "key": "walk",
+     "label_he": "זמן הליכה (עד 7 דק' הליכה)",
+     "selector": "#walk",
+     "action": "highlight",
+     "needs": "inside side panel (open by default on desktop)",
+     "verified": true
+    },
+    {
+     "key": "train_dir",
+     "label_he": "כיוון הרכבת",
+     "selector": "#dir",
+     "action": "highlight",
+     "needs": "inside side panel",
+     "verified": true
+    },
+    {
+     "key": "station_search",
+     "label_he": "חיפוש תחנה",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "inside side panel",
+     "verified": true
+    },
+    {
+     "key": "csv",
+     "label_he": "ייצוא לאקסל (CSV)",
+     "selector": "#csv",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "method",
+     "label_he": "איך זה מחושב",
+     "selector": "details.meth > summary",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  }
+ ]
+}

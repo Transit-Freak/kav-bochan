@@ -233,6 +233,10 @@
   .kbb-arm b{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:50%;background:#475569;border:2px solid #e2e8f0}
   .kbb-arm svg{position:absolute;top:-16px;width:44px;height:32px;transform:scaleX(-1);transition:scale .12s;filter:drop-shadow(0 2px 2px #0f172a55)}
   .kbb-arm.press svg{scale:.82}
+  .kbb-mark{position:fixed;z-index:2147483000;border:3px solid #f59e0b;border-radius:12px;pointer-events:none;box-shadow:0 0 0 4px rgba(245,158,11,.25);animation:kbbMk 1s ease-in-out infinite alternate}
+  .kbb-mark span{position:absolute;top:-30px;inset-inline-start:0;background:#f59e0b;color:#111;font:700 13px/1.2 system-ui,sans-serif;padding:5px 9px;border-radius:8px;white-space:nowrap}
+  @keyframes kbbMk{from{box-shadow:0 0 0 2px rgba(245,158,11,.2)}to{box-shadow:0 0 0 9px rgba(245,158,11,.35)}}
+  @media (prefers-reduced-motion:reduce){.kbb-mark{animation:none}}
   .kbb-rip{position:fixed;z-index:2147483001;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid #f59e0b;pointer-events:none;animation:kbbRip .7s ease-out forwards}
   @keyframes kbbRip{from{transform:scale(.2);opacity:1}to{transform:scale(1.6);opacity:0}}
   @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .kbb-panel{background:#0b1220;color:#e2e8f0}:root:not([data-theme=light]) .kbb-log{background:#0f172a}:root:not([data-theme=light]) .kbb-m.b,:root:not([data-theme=light]) .kbb-chip,:root:not([data-theme=light]) .kbb-f,:root:not([data-theme=light]) .kbb-f input{background:#111a2e;color:#e2e8f0;border-color:#24324d}}
@@ -370,6 +374,13 @@
       d.appendChild(ol);
     }
     if (a.src) { const p = document.createElement('small'); p.textContent = 'מקור: ' + a.src; d.appendChild(p); }
+    if (a.ui && a.ui.length) for (const t of a.ui) {
+      // "להראות לך": בוחני נוסע אל הכפתור או ההגדרה בדף, מסמן אותו, ולוחץ עליו כשזה מה שעוזר
+      if (!t || typeof t.sel !== 'string' || typeof t.path !== 'string') continue;
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go kbb-ui';
+      btn.textContent = (t.action === 'click' ? 'ללחוץ בשבילך: ' : 'להראות לך: ') + (t.label || '') + ' ←';
+      btn.onclick = () => point(t); d.appendChild(btn);
+    }
     for (const [go, label] of [[a.go, a.goLabel], [a.go2, a.go2Label]]) if (go) {
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go'; btn.textContent = label + ' ←';
       btn.onclick = () => tow(go, label); d.appendChild(btn);
@@ -388,7 +399,7 @@
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label };
+      return { text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 3) : null };
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 
@@ -450,6 +461,11 @@
     let link = null;
     try { link = [...document.querySelectorAll('a[href]')].find(a => { const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
+    await reach(link, true);
+    leave();
+  }
+  // נוסע אל אלמנט בדף, היד יוצאת מהחזית ומצביעה עליו (press — גם לוחצת), וחוזר לפינה
+  async function reach(link, press) {
     open(false);
     link.scrollIntoView({ block: 'center', behavior: 'instant' });
     const W = innerWidth, H = innerHeight, BH = 70, FX = BW * 158 / 170, FY = BH * 34 / 84, GAP = 56;
@@ -473,15 +489,58 @@
     const ax = want > 0 ? bx + FX : bx + (BW - FX), ay = by + FY;
     host.appendChild(arm);
     await anim(340, p => armTo(ax, ay, px, ty, p));
-    arm.classList.add('press'); ripple(px, ty); link.style.transition = 'transform .12s'; link.style.transform = 'scale(.94)';
-    await anim(200, () => {}); arm.classList.remove('press'); link.style.transform = '';
+    if (press) { arm.classList.add('press'); ripple(px, ty); link.style.transition = 'transform .12s'; link.style.transform = 'scale(.94)'; }
+    await anim(press ? 200 : 650, () => {}); arm.classList.remove('press'); link.style.transform = '';
     await anim(260, p => armTo(ax, ay, px, ty, 1 - p)); arm.remove();
     // 3. חוזר לכביש ולפינה
     const home = fr.left - (BW - 64) / 2;
     await drive(rampX(bx, by, road, home), road);
     await drive(home, road);
     await drive(fr.left - (BW - 64) / 2, fr.top, 220);
-    done(); leave();
+    done();
+  }
+
+  // ---------- להראות דברים בדף (ui מבוחני: {path, sel, action, label}) ----------
+  const samePage = u => u.pathname === location.pathname && u.search === location.search;
+  async function point(t) {
+    const u = new URL(ROOT + t.path, location.href);
+    if (u.origin !== location.origin) { window.open(u.href, '_blank', 'noopener'); return; }
+    if (!samePage(u)) {   // דף אחר: עוברים אליו, והסימון קורה שם אחרי הטעינה
+      try { sessionStorage.setItem('kbbUi', JSON.stringify(t)); } catch (e) {}
+      tow(t.path, t.label); return;
+    }
+    if (u.hash && u.hash !== location.hash) {   // יש דפים שקוראים את הכתובת רק בטעינה: טוענים מחדש, והסימון קורה אחרי הטעינה
+      try { sessionStorage.setItem('kbbUi', JSON.stringify(t)); } catch (e) {}
+      save(); location.href = u.href; location.reload(); return;
+    }
+    pointHere(t);
+  }
+  async function pointHere(t) {
+    let el = null;
+    for (let i = 0; i < 50; i++) {   // הדף יכול להיטען לאט: מחכים עד 10 שניות שהאלמנט יופיע
+      try { el = document.querySelector(t.sel); } catch (e) { break; }
+      if (el) break;
+      await anim(200, () => {});
+    }
+    if (!el) { open(true); msg('לא מצאתי בדף את "' + (t.label || '') + '".' + (t.needs ? ' ' + t.needs : '')); return; }
+    for (let p = el.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open) p.open = true;
+    const click = t.action === 'click';
+    if (!RM()) await reach(el, click); else el.scrollIntoView({ block: 'center' });
+    if (click) { try { el.click(); } catch (e) {} }
+    mark(el, t.label);
+    open(true);
+    msg(click ? 'לחצתי על "' + (t.label || '') + '".' : 'זה כאן: "' + (t.label || '') + '".');
+  }
+  // מסגרת מהבהבת סביב האלמנט עם שם קטן, עד לחיצה או 6 שניות
+  function mark(el, label) {
+    document.querySelectorAll('.kbb-mark').forEach(x => x.remove());
+    const r = el.getBoundingClientRect(), m = document.createElement('div'); m.className = 'kbb-mark';
+    Object.assign(m.style, { left: (r.left - 6) + 'px', top: (r.top - 6) + 'px', width: (r.width + 12) + 'px', height: (r.height + 12) + 'px' });
+    if (label) { const b = document.createElement('span'); b.textContent = label; m.appendChild(b); }
+    host.appendChild(m);
+    const off = () => { m.remove(); removeEventListener('scroll', off, true); removeEventListener('pointerdown', off, true); };
+    setTimeout(() => { addEventListener('scroll', off, true); addEventListener('pointerdown', off, true); }, 300);
+    setTimeout(off, 6000);
   }
   function done() { car.remove(); arm.remove(); fab.style.visibility = ''; }
 
@@ -492,5 +551,9 @@
     const L = JSON.parse(sessionStorage.getItem('kbbLog') || 'null'), was = sessionStorage.getItem('kbbOpen');
     sessionStorage.removeItem('kbbOpen');
     if (L && L.length) { L.forEach(([w, t]) => w === 'c' ? card(t, true) : msg(t, w)); privacyNote(true); if (was) { open(true); msg('הגענו ✓').classList.add('kbb-tmp'); } }
+  } catch (e) {}
+  try {
+    const P = JSON.parse(sessionStorage.getItem('kbbUi') || 'null'); sessionStorage.removeItem('kbbUi');
+    if (P && P.sel && samePage(new URL(ROOT + P.path, location.href))) setTimeout(() => pointHere(P), 600);
   } catch (e) {}
 })();
