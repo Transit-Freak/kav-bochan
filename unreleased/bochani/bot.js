@@ -351,7 +351,7 @@
       p.appendChild(document.createTextNode(text.slice(i, m.index))); i = re.lastIndex;
       const path = m[2], label = m[1];
       let okp = !/^[a-z][\w+.-]*:|^[\/\\]/i.test(path);
-      try { okp = okp && new URL(ROOT + path, location.href).origin === location.origin; } catch (e) { okp = false; }
+      try { okp = okp && new URL(ROOT + path, location.href).origin === new URL(ROOT, location.href).origin; } catch (e) { okp = false; }
       if (!okp) { p.appendChild(document.createTextNode(label)); continue; }
       const l = document.createElement('a'); l.className = 'kbb-in'; l.href = ROOT + path; l.textContent = label;
       l.onclick = e => { e.preventDefault(); tow(path, label); };
