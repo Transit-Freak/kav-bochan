@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""דף הניהול של השרת (שלמה 15.12.2026): מה בוחני רושם — רעיונות, שאלות בלי תשובה, כשלים, טעויות ושימוש —
+וכפתורים קבועים לפעולות בשרת, בעברית ומותאם לטלפון.
+
+רץ כמשתמש kavlive על 127.0.0.1:8790, מאחורי Caddy שדורש סיסמה (basic_auth) בכתובת /admin.
+הפעולות לא מריצות פקודה חופשית: כל כפתור הוא שם קבוע שעובר ל-/usr/local/sbin/kav-admin דרך sudo,
+והסקריפט הזה (של root) מקבל רק את השמות שברשימה שלו.
+רק ספריות שבאות עם Python.
+"""
+import csv
+import datetime
+import io
+import json
+import os
+import re
+import subprocess
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOST, PORT = '127.0.0.1', int(os.environ.get('KAV_ADMIN_PORT', '8790'))
+DATA = os.environ.get('KAV_DATA', '/var/lib/kav-live')
+ORIGIN = os.environ.get('KAV_ADMIN_ORIGIN', 'https://api.kavbochan.app')
+try:   # שרת בלי נתוני אזורי זמן: שעון חורף של ישראל
+    from zoneinfo import ZoneInfo
+    IL = ZoneInfo('Asia/Jerusalem')
+except Exception:  # noqa: BLE001
+    IL = datetime.timezone(datetime.timedelta(hours=2))
+ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule'}
+# מחירי Claude Opus 5.5 לכל מיליון אסימונים (דולר): קלט, פלט, קריאה מהזיכרון השמור, כתיבה אליו
+PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}
+
+
+def rows(name, limit=400):
+    try:
+        with open(os.path.join(DATA, name), encoding='utf-8') as f:
+            lines = f.readlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for ln in lines:
+        try:
+            out.append(json.loads(ln))
+        except ValueError:
+            pass
+    return out
+
+
+def health(port):
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/health' if port == 8787 else f'http://127.0.0.1:{port}/ask/health', timeout=5) as r:
+            return json.load(r)
+    except Exception:  # noqa: BLE001
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}/health', timeout=5) as r:
+                return json.load(r)
+        except Exception:  # noqa: BLE001
+            return None
+
+
+def cost(u):
+    return round(sum(u.get(k, 0) * p for k, p in PRICE.items()) / 1e6, 2)
+
+
+def summary():
+    req = rows('requests.jsonl')
+    groups = {}
+    for r in req:
+        k = r.get('same_as') or r.get('request') or ''
+        g = groups.setdefault(k, {'text': k, 'count': 0, 'kind': r.get('kind'), 'value': r.get('value'), 'last': '', 'why': r.get('why')})
+        g['count'] += 1
+        g['last'] = max(g['last'], r.get('t') or '')
+    ideas = sorted(groups.values(), key=lambda g: (-g['count'], g['last']), reverse=False)
+    fails = rows('failures.jsonl')
+    by_reason = {}
+    for f in fails:
+        by_reason[f.get('reason', '?')] = by_reason.get(f.get('reason', '?'), 0) + 1
+    days = rows('usage.jsonl', 60)
+    b = health(8788) or {}
+    today = {'day': datetime.datetime.now(IL).strftime('%Y-%m-%d'), 'total': b.get('today', 0), **(b.get('tokens') or {})}
+    days = [d for d in days if d.get('day') != today['day']] + [today]
+    for d in days:
+        d['cost'] = cost(d)
+    metro = []
+    mdir = os.path.join(DATA, 'metro-swaps')
+    if os.path.isdir(mdir):
+        for name in sorted(os.listdir(mdir), reverse=True):
+            if name.endswith('-summary.json'):
+                try:
+                    metro.append({'day': name[:10], **json.load(open(os.path.join(mdir, name), encoding='utf-8'))})
+                except (OSError, ValueError):
+                    pass
+    return {'ideas': [g for g in ideas if g['kind'] != 'question'], 'questions': [g for g in ideas if g['kind'] == 'question'],
+            'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': rows('mistakes.jsonl')[::-1][:60],
+            'days': days[::-1], 'bochani': b, 'live': health(8787), 'metro': metro}
+
+
+def act(name):
+    if name not in ACTIONS:
+        return 400, 'פעולה לא מוכרת'
+    try:
+        r = subprocess.run(['sudo', '-n', '/usr/local/sbin/kav-admin', name], capture_output=True, text=True, timeout=600)
+        return 200, (r.stdout + ('\n' + r.stderr if r.stderr else '')).strip()[-6000:] or 'בוצע'
+    except subprocess.TimeoutExpired:
+        return 200, 'הפעולה עדיין רצה ברקע. רעננו בעוד דקה.'
+
+
+def metro_csv(day):
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day or ''):
+        return None
+    p = os.path.join(DATA, 'metro-swaps', day + '.csv')
+    return open(p, 'rb').read() if os.path.exists(p) else None
+
+
+PAGE = r'''<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f172a"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>ניהול הקו הבוחן</title>
+<style>
+:root{--bg:#f1f5f9;--card:#fff;--ink:#0f172a;--mut:#64748b;--line:#e2e8f0;--acc:#0369a1;--bad:#b91c1c;--ok:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#111a2e;--ink:#e2e8f0;--mut:#94a3b8;--line:#1e293b;--acc:#38bdf8;--bad:#f87171;--ok:#4ade80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Heebo,Arial,sans-serif}
+header{position:sticky;top:0;z-index:2;background:#0f172a;color:#fff;padding:12px 16px calc(10px);display:flex;gap:10px;align-items:center}
+header b{font-size:17px}header small{opacity:.7;margin-inline-start:auto}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:var(--bg);position:sticky;top:46px;z-index:1}
+nav button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 13px;font:inherit;font-size:14px}
+nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+main{padding:4px 12px 40px;max-width:760px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
+.k{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.k div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.k b{display:block;font-size:22px}.k span{color:var(--mut);font-size:13px}
+.n{display:inline-block;min-width:26px;text-align:center;background:var(--acc);color:#fff;border-radius:999px;padding:0 7px;font-weight:700;font-size:13px}
+.mut{color:var(--mut);font-size:13px}.bad{color:var(--bad)}.ok{color:var(--ok)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}.btns button{padding:14px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+.btns button.main{background:var(--acc);color:#fff;border-color:var(--acc)}
+pre{white-space:pre-wrap;word-break:break-word;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:12px;font-size:12px;max-height:60vh;overflow:auto;direction:ltr;text-align:left}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut);font-weight:500}
+.tw{overflow-x:auto}h2{font-size:16px;margin:16px 4px 4px}a{color:var(--acc)}
+</style></head><body>
+<header><b>ניהול הקו הבוחן</b><small id="upd"></small></header>
+<nav id="tabs"></nav><main id="m"><p class="mut">טוען…</p></main>
+<script>
+const T=[['home','סקירה'],['ideas','רעיונות'],['q','שאלות בלי תשובה'],['fail','כשלים'],['mist','טעויות'],['use','שימוש'],['act','פעולות']];
+let D=null,tab=(location.hash||'#home').slice(1);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t=s=>s?String(s).replace('T',' ').slice(5,16).replace(/^(\d\d)-(\d\d)/,'$2.$1'):'';
+const V={high:'חשוב',medium:'בינוני',low:'נמוך'},dm=d=>String(d||'').slice(8,10)+'.'+String(d||'').slice(5,7);
+const num=x=>(x||0).toLocaleString('he-IL');
+const R={reason:{timeout:'נגמר הזמן',rounds:'יותר מדי סבבים',time:'נגמר הזמן',max_tokens:'תשובה ארוכה מדי',refusal:'סירוב',no_final_text:'בלי תשובה בסוף',no_answer:'בלי תשובה',many_tool_errors:'הרבה כלים נכשלו'}};
+function nav(){document.getElementById('tabs').innerHTML=T.map(([k,l])=>`<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');}
+document.getElementById('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;location.hash=tab;nav();draw();};
+function list(items,f){return items.length?items.map(f).join(''):'<p class="mut">עוד אין כלום.</p>';}
+function draw(){const m=document.getElementById('m');if(!D){return;}
+ const b=D.bochani||{},today=D.days[0]||{};
+ if(tab==='home'){m.innerHTML=`<div class="k">
+  <div><b>${num(today.total)}</b><span>שאלות היום</span></div><div><b>$${today.cost||0}</b><span>עלות משוערת היום</span></div>
+  <div><b>${num(D.ideas.length)}</b><span>רעיונות שונים</span></div><div><b class="${D.fails.length?'bad':''}">${num(D.fails.length)}</b><span>כשלים אחרונים</span></div></div>
+  <div class="card">בוחני: ${b.ai?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · מודל ${esc(b.model||'?')} · מכסה ${num(b.per_day)} ביום<br>
+  האוטובוס הבא: ${D.live&&D.live.ok?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · ${num(D.live&&D.live.upstream_last_minute)} בקשות לגינזבורג בדקה האחרונה</div>
+  <h2>הרעיונות שביקשו הכי הרבה</h2>${list(D.ideas.slice(0,5),g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}<div class="mut">${t(g.last)}</div></div>`)}
+  ${D.metro.length?`<h2>ניסוי מטרופולין</h2>`+D.metro.map(x=>`<div class="card">${esc(dm(x.day))}: ${num(x.trips)} נסיעות · השיבוץ השתנה ב-${num(x.plan_changed)} · נסע רכב אחר ב-${num(x.ran_other)} · <a href="metro/${esc(x.day)}.csv">קובץ</a></div>`).join(''):''}`;}
+ if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}<div class="mut">${t(g.last)} · ${esc(V[g.value]||g.value||'')}</div></div>`);
+ if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.</p>'+list(D.questions,g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}<div class="mut">${t(g.last)}</div></div>`);
+ if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card"><b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div><div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
+ if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card"><div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
+ if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
+ if(tab==='act')m.innerHTML=`<div class="btns">
+  <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button>
+  <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button>
+  <button data-a="log_bochani">יומן בוחני</button><button data-a="log_live">יומן האוטובוס הבא</button>
+  <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
+document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;
+ if(['update','rollback','restart_bochani','restart_live','metro_schedule'].includes(b.dataset.a)&&!confirm(b.textContent+'?'))return;
+ const o=document.getElementById('out');o.hidden=false;o.textContent='רץ…';
+ try{const r=await fetch('act/'+b.dataset.a,{method:'POST'});o.textContent=await r.text();}catch(x){o.textContent='שגיאה: '+x;}});
+async function load(){try{const r=await fetch('api/summary',{cache:'no-store'});D=await r.json();document.getElementById('upd').textContent=new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});draw();}catch(e){document.getElementById('m').innerHTML='<p class="bad">לא הצלחתי לטעון. נסו שוב.</p>';}}
+addEventListener('hashchange',()=>{tab=(location.hash||'#home').slice(1);nav();draw();});
+nav();load();
+</script></body></html>'''
+
+
+class H(BaseHTTPRequestHandler):
+    def send(self, code, body, ctype='text/plain; charset=utf-8', extra=None):
+        b = body if isinstance(body, bytes) else body.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(b)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Robots-Tag', 'noindex')
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        p = self.path.split('?')[0]
+        if p in ('/admin', '/admin/'):
+            return self.send(200, PAGE, 'text/html; charset=utf-8')
+        if p == '/admin/api/summary':
+            return self.send(200, json.dumps(summary(), ensure_ascii=False), 'application/json; charset=utf-8')
+        m = re.fullmatch(r'/admin/metro/(\d{4}-\d{2}-\d{2})\.csv', p)
+        if m:
+            data = metro_csv(m.group(1))
+            if data:
+                return self.send(200, data, 'text/csv; charset=utf-8', {'Content-Disposition': f'attachment; filename="metro-{m.group(1)}.csv"'})
+        self.send(404, 'לא נמצא')
+
+    def do_POST(self):
+        # רק מהדף עצמו: דפדפן ששמר את הסיסמה לא ילחץ על כפתור בשביל אתר אחר
+        if self.headers.get('Origin') != ORIGIN:
+            return self.send(403, 'רק מתוך דף הניהול')
+        m = re.fullmatch(r'/admin/act/(\w+)', self.path)
+        if not m:
+            return self.send(404, 'לא נמצא')
+        code, out = act(m.group(1))
+        self.send(code, out)
+
+    def log_message(self, *a):
+        pass
+
+
+if __name__ == '__main__':
+    print(f'kav-admin on {HOST}:{PORT}', flush=True)
+    ThreadingHTTPServer((HOST, PORT), H).serve_forever()

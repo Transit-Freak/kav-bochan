@@ -1,0 +1,46 @@
+#!/bin/bash
+# הפעולות של דף הניהול (kav_admin.py). רץ כ-root דרך sudo, ומקבל רק את השמות שכאן — בלי פקודה חופשית.
+set -u
+REPO=https://raw.githubusercontent.com/Transit-Freak/kav-bochan/claude/stoic-allen-3g21ru/unreleased/live-bus/server
+DIR=/opt/kav-live
+FILES="bochani_ai.py build_db.py bochani_guide.json metro_swaps.py kav_admin.py kav-admin.sh"
+PY=$DIR/venv/bin/python
+later() { systemd-run --quiet --on-active=3 /bin/systemctl restart "$1" >/dev/null 2>&1; }   # בלי לנתק את הבקשה של הדף עצמו
+case "${1:-}" in
+  update)
+    T=$(mktemp -d); ok=1
+    for f in $FILES; do curl -fsSL --max-time 60 -o "$T/$f" "$REPO/$f?$(date +%s)" || { echo "לא הצלחתי להוריד $f"; ok=0; }; done
+    [ $ok = 1 ] || { rm -rf "$T"; exit 1; }
+    for f in $T/*.py; do $PY -m py_compile "$f" 2>&1 || { echo "שגיאה בקוד של $(basename $f) — לא עדכנתי כלום"; rm -rf "$T"; exit 1; }; done
+    $PY -c "import json,sys;json.load(open(sys.argv[1]))" "$T/bochani_guide.json" || { echo "המדריך לא תקין — לא עדכנתי כלום"; rm -rf "$T"; exit 1; }
+    bash -n "$T/kav-admin.sh" || { echo "סקריפט הניהול לא תקין — לא עדכנתי כלום"; rm -rf "$T"; exit 1; }
+    mkdir -p $DIR/prev && cp -p $(for f in $FILES; do [ -f $DIR/$f ] && echo $DIR/$f; done) $DIR/prev/ 2>/dev/null
+    changed=""
+    for f in $FILES; do cmp -s "$T/$f" "$DIR/$f" || changed="$changed $f"; done
+    for f in bochani_ai.py build_db.py bochani_guide.json metro_swaps.py kav_admin.py; do install -m 644 "$T/$f" $DIR/$f; done
+    install -m 755 -o root -g root "$T/kav-admin.sh" /usr/local/sbin/kav-admin
+    rm -rf "$T"
+    if [ -z "$changed" ]; then echo "כבר בגרסה האחרונה. לא היה מה לעדכן."; exit 0; fi
+    echo "עודכן:$changed"
+    systemctl restart bochani && sleep 4 && echo "בוחני הופעל מחדש: $(systemctl is-active bochani)"
+    case "$changed" in *kav_admin.py*|*kav-admin.sh*) later kav-admin; echo "דף הניהול יופעל מחדש בעוד כמה שניות — רעננו את הדף.";; esac ;;
+  rollback)
+    [ -d $DIR/prev ] || { echo "אין גרסה קודמת שמורה."; exit 1; }
+    for f in bochani_ai.py build_db.py bochani_guide.json metro_swaps.py kav_admin.py; do [ -f $DIR/prev/$f ] && install -m 644 $DIR/prev/$f $DIR/$f; done
+    systemctl restart bochani && sleep 4 && echo "חזרתי לגרסה הקודמת. בוחני: $(systemctl is-active bochani)"
+    later kav-admin ;;
+  restart_bochani) systemctl restart bochani && sleep 4 && echo "בוחני: $(systemctl is-active bochani)" ;;
+  restart_live) systemctl restart kav-live && sleep 3 && echo "האוטובוס הבא: $(systemctl is-active kav-live)" ;;
+  status)
+    for s in bochani kav-live kav-admin caddy; do printf "%-10s %s\n" $s "$(systemctl is-active $s)"; done
+    echo; uptime; echo; free -h | head -2; echo; df -h / | tail -1
+    echo; ls -la /var/lib/kav-live | grep -v "^total" ;;
+  log_bochani) journalctl -u bochani -n 80 --no-pager -o short-iso ;;
+  log_live) journalctl -u kav-live -n 80 --no-pager -o short-iso ;;
+  metro_schedule)
+    d=1; while :; do D=$(TZ=Asia/Jerusalem date -d "+$d day" +%Y-%m-%d); w=$(TZ=Asia/Jerusalem date -d "+$d day" +%u); [ $w = 5 ] || [ $w = 6 ] || break; d=$((d+1)); done
+    mkdir -p /var/lib/kav-live/metro-swaps && chown kavlive /var/lib/kav-live/metro-swaps
+    systemd-run --quiet --uid=kavlive --unit="metro-swaps-$D" --on-calendar="$D 06:58:00 Asia/Jerusalem" /usr/bin/python3 $DIR/metro_swaps.py "$D" 2>&1 \
+      && echo "הניסוי נקבע ל-$D ב-06:58. התוצאות יופיעו בסקירה אחרי 10:30." || echo "כבר נקבע ניסוי ל-$D." ;;
+  *) echo "פעולה לא מוכרת"; exit 2 ;;
+esac

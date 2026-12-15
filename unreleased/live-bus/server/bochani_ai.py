@@ -96,7 +96,26 @@ LOCAL_ORIGIN = re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')
 
 client = anthropic.Anthropic(max_retries=1, timeout=40) if os.environ.get('ANTHROPIC_API_KEY') else None
 lock = threading.Lock()
-usage = {'day': '', 'total': 0, 'ip': {}, 'input_tokens': 0, 'output_tokens': 0, 'cache_read': 0}
+TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write')
+usage = {'day': '', 'total': 0, 'ip': {}, **{k: 0 for k in TOKENS}}
+USAGE_LOG = os.environ.get('BOCHANI_USAGE', '/var/lib/kav-live/usage.jsonl')   # שורה לכל יום: שאלות ואסימונים (לדף הניהול)
+USAGE_NOW = USAGE_LOG.replace('.jsonl', '-today.json')                         # היום הנוכחי, כדי שהפעלה מחדש לא תאפס אותו
+try:
+    with open(USAGE_NOW, encoding='utf-8') as _f:
+        _u = json.load(_f)
+    if _u.get('day') == datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d'):
+        usage.update({k: _u.get(k, 0) for k in ('day', 'total', *TOKENS)})
+except (OSError, ValueError):
+    pass
+
+
+def save_usage():
+    try:
+        with open(USAGE_NOW + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump({k: usage[k] for k in ('day', 'total', *TOKENS)}, f)
+        os.replace(USAGE_NOW + '.tmp', USAGE_NOW)
+    except OSError:
+        pass
 
 SYSTEM_TEXT = """You are בוחני (Bochani), the research assistant of הקו הבוחן (kavbochan.app), a non-profit site of open tools for analysing Israeli public transport.
 
@@ -857,6 +876,7 @@ def ask(history, upload=None, note='', save=True):
             usage['input_tokens'] += r.usage.input_tokens or 0
             usage['output_tokens'] += r.usage.output_tokens or 0
             usage['cache_read'] += getattr(r.usage, 'cache_read_input_tokens', 0) or 0
+            usage['cache_write'] += getattr(r.usage, 'cache_creation_input_tokens', 0) or 0
         t = '\n'.join(b.text for b in r.content if b.type == 'text').strip()
         return t if r.stop_reason not in ('refusal',) and answer_like(t, he) else ''
 
@@ -884,6 +904,8 @@ def ask(history, upload=None, note='', save=True):
             usage['input_tokens'] += resp.usage.input_tokens or 0
             usage['output_tokens'] += resp.usage.output_tokens or 0
             usage['cache_read'] += getattr(resp.usage, 'cache_read_input_tokens', 0) or 0
+            usage['cache_write'] += getattr(resp.usage, 'cache_creation_input_tokens', 0) or 0
+            save_usage()
         said = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
         trail.append('|')
         if resp.stop_reason == 'refusal':
@@ -947,7 +969,13 @@ def allowed(ip):
     today = datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d')   # המכסה מתאפסת בחצות שעון ישראל
     with lock:
         if usage['day'] != today:
-            usage.update(day=today, total=0, ip={})
+            if usage['day'] and usage['total']:
+                try:
+                    with open(USAGE_LOG, 'a', encoding='utf-8') as f:
+                        f.write(json.dumps({k: usage[k] for k in ('day', 'total', *TOKENS)}) + '\n')
+                except OSError:
+                    pass
+            usage.update(day=today, total=0, ip={}, **{k: 0 for k in TOKENS})
             recent.clear()
         now = time.monotonic()
         r = recent[ip] = [t for t in recent.get(ip, []) if now - t < 60]
@@ -993,7 +1021,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
                 return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
-                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in ('input_tokens', 'output_tokens', 'cache_read')}})
+                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in TOKENS}})
         self.reply(404, {'error': 'not found'})
 
     def do_POST(self):
