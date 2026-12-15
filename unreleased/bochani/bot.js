@@ -531,6 +531,8 @@
         el = find(t.sel);
         if (el) unfold(el);
         if (shown(el)) break;
+        // כותרת של חלונית שבמסך רחב כבר פתוחה ונסתרת: מסמנים את החלונית עצמה
+        if (el && el.tagName === 'SUMMARY' && el.parentElement && el.parentElement.open && shown(el.parentElement)) { el = el.parentElement; t = Object.assign({}, t, { action: 'highlight' }); break; }
         el = null; await anim(200, () => {});
       }
       wait.remove();
