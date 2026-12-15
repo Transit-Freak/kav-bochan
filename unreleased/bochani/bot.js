@@ -194,6 +194,7 @@
   const css = `
   .kbb,.kbb *{box-sizing:border-box;font-family:Assistant,Rubik,system-ui,sans-serif}
   .kbb-fab svg{display:block}.kbb-fab{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:64px;height:64px;border:0;border-radius:18px;background:none;box-shadow:0 8px 24px #0f172a55;cursor:pointer;padding:0}
+  .kbb-in{color:inherit;text-decoration:underline;text-underline-offset:2px;font-weight:600}
   .kbb-fab:focus-visible{outline:3px solid #f59e0b;outline-offset:3px}
   .kbb-panel{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:min(360px,calc(100vw - 32px));max-height:min(520px,70vh);display:flex;flex-direction:column;background:#fff;color:#0f172a;border-radius:18px;box-shadow:0 18px 50px #0f172a40;overflow:hidden;direction:rtl}
   .kbb-panel[hidden]{display:none}
@@ -343,13 +344,26 @@
   host.querySelector('.kbb-x').onclick = () => open(false);
   host.querySelector('form').onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } };
 
+  // [מילים](נתיב) מהשרת: קישור לדף באתר בלבד (נתיב יחסי, בלי כתובת חיצונית). השאר טקסט רגיל
+  function rich(p, text) {
+    const re = /\[([^\[\]\n]{1,120})\]\(([^()\s]{1,400})\)/g; let i = 0, m;
+    while ((m = re.exec(text))) {
+      p.appendChild(document.createTextNode(text.slice(i, m.index))); i = re.lastIndex;
+      const path = m[2], label = m[1];
+      if (/^[a-z][\w+.-]*:|^\/\/|^\\/i.test(path)) { p.appendChild(document.createTextNode(label)); continue; }
+      const l = document.createElement('a'); l.className = 'kbb-in'; l.href = ROOT + path; l.textContent = label;
+      l.onclick = e => { e.preventDefault(); tow(path, label); };
+      p.appendChild(l);
+    }
+    p.appendChild(document.createTextNode(text.slice(i)));
+  }
   function card(a, restoring) {
     const d = document.createElement('div'); d.className = 'kbb-m b kbb-card';
     d._card = Object.assign({}, a, { file: null, hadFile: !!(a.file || a.hadFile) });   // נשמר בין הדפים בלי הקובץ (הוא יכול להיות גדול)
     const blocks = a.blocks || [a];
     for (const b of blocks) {
       if (b.title) { const h = document.createElement('b'); h.textContent = b.title; d.appendChild(h); }
-      if (b.text) { const p = document.createElement('p'); p.textContent = b.text; d.appendChild(p); }
+      if (b.text) { const p = document.createElement('p'); rich(p, b.text); d.appendChild(p); }
       if (b.rows && b.rows.length) {
         const w = document.createElement('div'); w.className = 'kbb-tw'; const t = document.createElement('table');
         const isN = c => /^[\d,.%—]+$/.test(String(c));

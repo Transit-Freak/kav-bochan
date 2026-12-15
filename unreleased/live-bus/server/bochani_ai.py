@@ -129,6 +129,7 @@ How to work:
 · Cancelled lines: schedule and kavpach_lines can still contain lines that were cancelled. Before counting a line as serving a stop or city today, check it is current (routes, lines_catalog end date, line_changes 'הקו ירד'). In line_changes keep the kinds apart: 'הקו ירד' (the line was removed) is not 'תחנות ירדו' (stops removed from a running line); count each kind separately.
 · Never state an operator change, a cancellation or a reason for a change unless a row says so; a change of terminal or route is not a change of operator.
 · Vehicle size: before calling trips "regular bus" (אוטובוס רגיל), check size / seats in vehicles (a minibus has ≤ about 20 seats) and suspect_data.
+· Inline links: when the answer names several specific items that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons.
 · Links: every answer about specific lines, stops, stations, vehicles or operators gets suggest_link with the exact item (see the fields). Link only to a page that shows the figure you cite; if no page shows it, say so plainly instead of sending the person to look.
 · Questions on how to use a page ("where do I choose…", "how do I…", "why do I still see…"): answer from the Site guide below; when the guide does not say, say you are not sure instead of guessing what the page has. Then call point_at to show the setting or button (action click when clicking it is what helps). Combine it with the data when that helps (e.g. which dates are holidays, when a list item drops off).
 · Archive lines (rd starting 'archive2012' = the 7.7.2012 snapshot, 'website' = 2013 site snapshot): before describing such a line, read ALL its rows (same line + operator + rd prefix) and count the alternatives exactly; never describe a line from one or two rows. Before saying what happened to it later, search lines_catalog for the same line number and operator with similar endpoints in non-archive rows: the same line often continues under a MOT makat until a later last_change_date. Give that last date, or say it continues today.
@@ -307,7 +308,7 @@ def link_for(page, a):
     return page
 
 
-ANSWER_TOOLS = {'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file', 'point_at'}
+ANSWER_TOOLS = {'inline_links', 'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file', 'point_at'}
 
 PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'kavpach/',
          'ratzif/', 'feeder/', 'skip-stops/', 'rail/reception/', 'next-station/', 'line-changes/']
@@ -357,6 +358,11 @@ TOOLS = [
          'answered': {'type': 'string', 'enum': ['computed_from_data', 'partly', 'not_possible'], 'description': 'Whether you could answer it from the data'},
          'tools': {'type': 'string', 'description': 'Which tables or site tools it would build on'}},
          'required': ['request', 'kind', 'value', 'answered'], 'additionalProperties': False}},
+    {'name': 'inline_links', 'description': 'Get link ids for items you name inside the answer (lines, stops, vehicles, operators, alerts...). '
+     'Call ONCE with every item; then write each as [visible words](L1) right where you mention it. Only ids you got here work.' + TARGET_NOTE,
+     'input_schema': {'type': 'object', 'properties': {'items': {'type': 'array', 'maxItems': 20, 'items': {
+         'type': 'object', 'properties': {'page': {'type': 'string', 'enum': PAGES}, **TARGET}, 'required': ['page'], 'additionalProperties': False}}},
+         'required': ['items'], 'additionalProperties': False}},
     {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more.' + TARGET_NOTE,
      'input_schema': {'type': 'object', 'properties': {
          'page': {'type': 'string', 'enum': PAGES},
@@ -705,9 +711,18 @@ def answer_like(t, he=True):
     return heb >= 3 or (lat > 0 and len(t) >= (120 if he else 20) and not re.match(r'(?i)(let me|i need|i will|i\'ll|now i|next,? i|check|looking|first,? )', t))
 
 
+INLINE = re.compile(r'\[([^\[\]\n]{1,120})\]\(([^()\s]{1,400})\)')
+
+
+def apply_inline(answer, links):
+    """[מילים](L1) — רק מזהים שהכלי נתן הופכים לקישור לדף באתר. כל קישור אחר נשאר מילים בלבד."""
+    refs = {l['ref']: l['path'] for l in links if 'ref' in l}
+    return INLINE.sub(lambda m: f'[{m.group(1)}]({refs[m.group(2)]})' if m.group(2) in refs else m.group(1), answer or '')
+
+
 def ask(history, upload=None, note='', save=True):
     """לולאת כלים ידנית: עד MAX_ROUNDS סבבים. בלוקי החשיבה חוזרים למודל כמו שהם."""
-    messages = [{'role': m['role'], 'content': str(m['content'])[:2000]} for m in history[-MAX_HISTORY:]
+    messages = [{'role': m['role'], 'content': INLINE.sub(r'\1', str(m['content']))[:2000]} for m in history[-MAX_HISTORY:]
                 if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and m.get('content')]
     while messages and messages[0]['role'] != 'user':
         messages.pop(0)
@@ -728,9 +743,20 @@ def ask(history, upload=None, note='', save=True):
     start = time.monotonic()
     def run_one(b):
         nonlocal out_file, out_steps
-        if b.name == 'suggest_link':
+        if b.name == 'inline_links':
+            refs = []
+            for it in (b.input.get('items') or [])[:20]:
+                path = link_for(it.get('page'), it) if isinstance(it, dict) and it.get('page') in PAGES else None
+                if not path:
+                    refs.append(None); continue
+                old = next((l['ref'] for l in links if l.get('path') == path and 'ref' in l), None)
+                if not old:
+                    old = 'L' + str(1 + sum('ref' in l for l in links)); links.append({'ref': old, 'path': path})
+                refs.append(old)
+            out, err = {'refs': refs, 'write_as': '[words](L1)'}, False
+        elif b.name == 'suggest_link':
             path = link_for(b.input.get('page'), b.input) if b.input.get('page') in PAGES else None
-            if path and sum('sel' not in l for l in links) < 2 and all(l['path'] != path for l in links if 'sel' not in l):
+            if path and sum(not ('sel' in l or 'ref' in l) for l in links) < 2 and all(l['path'] != path for l in links if not ('sel' in l or 'ref' in l)):
                 links.append({'path': path, 'label': b.input.get('label')})
             out, err = {'ok': True}, False
         elif b.name in ('sql', 'make_file'):
@@ -984,8 +1010,9 @@ class Handler(BaseHTTPRequestHandler):
                     os.remove(upload)
                 except OSError:
                     pass
+        answer = apply_inline(answer, links)
         ui = [l for l in links if 'sel' in l][:2]
-        links = [l for l in links if 'sel' not in l]
+        links = [l for l in links if 'sel' not in l and 'ref' not in l]
         self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui})
 
     def log_message(self, fmt, *args):
