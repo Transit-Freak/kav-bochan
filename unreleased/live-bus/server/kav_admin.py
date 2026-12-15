@@ -61,7 +61,19 @@ def cost(u):
     return round(sum(u.get(k, 0) * p for k, p in PRICE.items()) / 1e6, 2)
 
 
+DONE = os.path.join(DATA, 'done.jsonl')   # מה שסומן "טופל" בדף: נעלם מהרשימה (ומה שנשאל שוב אחר כך חוזר)
+
+
+def done_map():
+    out = {}
+    for r in rows('done.jsonl', 100000):
+        if r.get('k'):
+            out[r['k']] = max(out.get(r['k'], ''), r.get('t') or '')
+    return out
+
+
 def summary():
+    done = done_map()
     req = rows('requests.jsonl', 100000)
     groups, unsaved = {}, 0
     for r in req:
@@ -80,8 +92,18 @@ def summary():
     for g in groups.values():
         g['answered'] = sorted(x for x in g['answered'] if x)
         g['wordings'] = g['wordings'][-5:]
-    ideas = sorted(groups.values(), key=lambda g: (g['count'], g['last']), reverse=True)
-    fails = rows('failures.jsonl')
+    for g in groups.values():
+        g['key'] = 'g:' + (g['kind'] or '') + '|' + g['text']
+    ideas = sorted((g for g in groups.values() if not (g['key'] in done and g['last'] <= done[g['key']])),
+                   key=lambda g: (g['count'], g['last']), reverse=True)
+    fails = rows('failures.jsonl', 100000)
+    for f in fails:
+        f['key'] = 'f:' + (f.get('t') or '') + '|' + str(f.get('reason')) + '|' + str(f.get('q') or '')[:100]
+    fails = [f for f in fails if f['key'] not in done]
+    mistakes = rows('mistakes.jsonl', 100000)
+    for x in mistakes:
+        x['key'] = 'm:' + (x.get('t') or '') + '|' + str(x.get('wrong') or '')[:100]
+    mistakes = [x for x in mistakes if x['key'] not in done]
     by_reason = {}
     for f in fails:
         by_reason[f.get('reason', '?')] = by_reason.get(f.get('reason', '?'), 0) + 1
@@ -103,7 +125,7 @@ def summary():
     return {'ideas': [g for g in ideas if g['kind'] != 'question'], 'unsaved': unsaved,
             'questions': [g for g in ideas if g['kind'] == 'question' and g['answered'] != ['computed_from_data']],
             'computed': [g for g in ideas if g['kind'] == 'question' and g['answered'] == ['computed_from_data']],
-            'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': rows('mistakes.jsonl')[::-1][:60],
+            'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': mistakes[::-1][:60],
             'days': days[::-1], 'bochani': b, 'live': health(8787), 'metro': metro}
 
 
@@ -139,6 +161,7 @@ nav button{flex:none;border:1px solid var(--line);background:var(--card);color:v
 nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 main{padding:4px 12px 40px;max-width:760px;margin:auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
+.dn{float:left;margin:0 8px 4px 0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:13px}
 .k{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.k div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
 .k b{display:block;font-size:22px}.k span{color:var(--mut);font-size:13px}
 .n{display:inline-block;min-width:26px;text-align:center;background:var(--acc);color:#fff;border-radius:999px;padding:0 7px;font-weight:700;font-size:13px}
@@ -163,6 +186,10 @@ const more=g=>(g.wordings&&g.wordings.length?`<div class="mut">גם: ${g.wording
 function nav(){document.getElementById('tabs').innerHTML=T.map(([k,l])=>`<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');}
 document.getElementById('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;location.hash=tab;nav();draw();};
 function list(items,f){return items.length?items.map(f).join(''):'<p class="mut">עוד אין כלום.</p>';}
+const ok=x=>`<button class="dn" data-k="${esc(x.key)}">✓ טופל</button>`;
+document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('.dn');if(!b)return;b.disabled=true;
+ try{const r=await fetch('done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:b.dataset.k})});
+  if(!r.ok)throw 0;b.closest('.card').remove();load();}catch(x){b.disabled=false;b.textContent='לא נשמר, נסו שוב';}});
 function draw(){const m=document.getElementById('m');if(!D){return;}
  const b=D.bochani||{},today=D.days[0]||{};
  if(tab==='home'){m.innerHTML=`<div class="k">
@@ -170,12 +197,12 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <div><b>${num(D.ideas.length)}</b><span>רעיונות שונים</span></div><div><b class="${D.fails.length?'bad':''}">${num(D.fails.length)}</b><span>כשלים אחרונים</span></div></div>
   <div class="card">בוחני: ${b.ai?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · מודל ${esc(b.model||'?')} · מכסה ${num(b.per_day)} ביום<br>
   האוטובוס הבא: ${D.live&&D.live.ok?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · ${num(D.live&&D.live.upstream_last_minute)} בקשות לגינזבורג בדקה האחרונה</div>
-  <h2>הרעיונות שביקשו הכי הרבה</h2>${list(D.ideas.slice(0,5),g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}<div class="mut">${t(g.last)}</div></div>`)}
+  <h2>הרעיונות שביקשו הכי הרבה</h2>${list(D.ideas.slice(0,5),g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}<div class="mut">${t(g.last)}</div></div>`)}
   ${D.metro.length?`<h2>ניסוי מטרופולין</h2>`+D.metro.map(x=>`<div class="card">${esc(dm(x.day))}: ${num(x.trips)} נסיעות · השיבוץ השתנה ב-${num(x.plan_changed)} · נסע רכב אחר ב-${num(x.ran_other)} · <a href="metro/${esc(x.day)}.csv">קובץ</a></div>`).join(''):''}`;}
- if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}<div class="mut">${esc(V[g.value]||g.value||'')}</div></div>`);
- if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.'+(D.unsaved?` ועוד ${num(D.unsaved)} משיחות בלי שמירה (בלי הטקסט).`:'')+'</p>'+list(D.questions,g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}</div>`)+(D.computed.length?'<h2>שאלות שבוחני חישב בעצמו (אין להן תצוגה מוכנה באתר)</h2>'+list(D.computed,g=>`<div class="card"><span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`):'');
- if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card"><b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div><div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
- if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card"><div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
+ if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}<div class="mut">${esc(V[g.value]||g.value||'')}</div></div>`);
+ if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.'+(D.unsaved?` ועוד ${num(D.unsaved)} משיחות בלי שמירה (בלי הטקסט).`:'')+'</p>'+list(D.questions,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}</div>`)+(D.computed.length?'<h2>שאלות שבוחני חישב בעצמו (אין להן תצוגה מוכנה באתר)</h2>'+list(D.computed,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`):'');
+ if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div><div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
+ if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='act')m.innerHTML=`<div class="btns">
   <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button>
@@ -228,6 +255,17 @@ class H(BaseHTTPRequestHandler):
         # רק מהדף עצמו: דפדפן ששמר את הסיסמה לא ילחץ על כפתור בשביל אתר אחר
         if self.headers.get('Origin') != ORIGIN:
             return self.send(403, 'רק מתוך דף הניהול')
+        if self.path == '/admin/done':
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                k = json.loads(self.rfile.read(min(n, 4000)) or b'{}').get('k')
+            except (ValueError, AttributeError):
+                k = None
+            if not isinstance(k, str) or not k[:2] in ('g:', 'f:', 'm:') or len(k) > 1000:
+                return self.send(400, 'בקשה לא תקינה')
+            with open(DONE, 'a', encoding='utf-8') as f:
+                f.write(json.dumps({'k': k, 't': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M')}, ensure_ascii=False) + '\n')
+            return self.send(200, 'ok')
         m = re.fullmatch(r'/admin/act/(\w+)', self.path)
         if not m:
             return self.send(404, 'לא נמצא')
