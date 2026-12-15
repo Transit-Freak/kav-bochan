@@ -346,11 +346,13 @@
 
   // [מילים](נתיב) מהשרת: קישור לדף באתר בלבד (נתיב יחסי, בלי כתובת חיצונית). השאר טקסט רגיל
   function rich(p, text) {
-    const re = /\[([^\[\]\n]{1,120})\]\(([^()\s]{1,400})\)/g; let i = 0, m;
+    const re = /\[([^\[\]\n]{1,120})\]\(([^()\s\x00-\x1f\x85]{1,900})\)/g; let i = 0, m;
     while ((m = re.exec(text))) {
       p.appendChild(document.createTextNode(text.slice(i, m.index))); i = re.lastIndex;
       const path = m[2], label = m[1];
-      if (/^[a-z][\w+.-]*:|^\/\/|^\\/i.test(path)) { p.appendChild(document.createTextNode(label)); continue; }
+      let okp = !/^[a-z][\w+.-]*:|^[\/\\]/i.test(path);
+      try { okp = okp && new URL(ROOT + path, location.href).origin === location.origin; } catch (e) { okp = false; }
+      if (!okp) { p.appendChild(document.createTextNode(label)); continue; }
       const l = document.createElement('a'); l.className = 'kbb-in'; l.href = ROOT + path; l.textContent = label;
       l.onclick = e => { e.preventDefault(); tow(path, label); };
       p.appendChild(l);
@@ -474,7 +476,7 @@
     const same = u.pathname === location.pathname && u.search === location.search;
     const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { location.href = u.href; location.reload(); return; } open(true); } else location.href = u.href; };
     let link = null;
-    try { link = [...document.querySelectorAll('a[href]')].find(a => { const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
+    try { link = [...document.querySelectorAll('a[href]')].find(a => { if (host.contains(a)) return false; const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
     await reach(link, true);
     leave();

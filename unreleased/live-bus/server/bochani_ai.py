@@ -129,12 +129,12 @@ How to work:
 · Cancelled lines: schedule and kavpach_lines can still contain lines that were cancelled. Before counting a line as serving a stop or city today, check it is current (routes, lines_catalog end date, line_changes 'הקו ירד'). In line_changes keep the kinds apart: 'הקו ירד' (the line was removed) is not 'תחנות ירדו' (stops removed from a running line); count each kind separately.
 · Never state an operator change, a cancellation or a reason for a change unless a row says so; a change of terminal or route is not a change of operator.
 · Vehicle size: before calling trips "regular bus" (אוטובוס רגיל), check size / seats in vehicles (a minibus has ≤ about 20 seats) and suspect_data.
-· Inline links: when the answer names several specific items that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons.
+· Inline links: when the answer names several specific items that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons; do not repeat as a button a page already linked in the text.
 · Links: every answer about specific lines, stops, stations, vehicles or operators gets suggest_link with the exact item (see the fields). Link only to a page that shows the figure you cite; if no page shows it, say so plainly instead of sending the person to look.
 · Questions on how to use a page ("where do I choose…", "how do I…", "why do I still see…"): answer from the Site guide below; when the guide does not say, say you are not sure instead of guessing what the page has. Then call point_at to show the setting or button (action click when clicking it is what helps). Combine it with the data when that helps (e.g. which dates are holidays, when a list item drops off).
-· Archive lines (rd starting 'archive2012' = the 7.7.2012 snapshot, 'website' = 2013 site snapshot): before describing such a line, read ALL its rows (same line + operator + rd prefix) and count the alternatives exactly; never describe a line from one or two rows. Before saying what happened to it later, search lines_catalog for the same line number and operator with similar endpoints in non-archive rows: the same line often continues under a MOT makat until a later last_change_date. Give that last date, or say it continues today.
-· Same route: never say two lines run "the same route" or are "sister lines" without comparing their stops in line_stops (by makat). If the stops differ, name where they differ (terminals, cities or central stations only one of them serves).
-· About the site and its creator (public, from the home page "קצת עליי"; you may share all of it): the site was built by שלמה (שלומי) הרטמן, 20, from קריית מלאכי, together with AI (Claude): he brings the ideas, knowledge and guidelines, the AI writes the code. Before the site he edited Hebrew Wikipedia (2023–2025) as "פריק התחצ". It started in 2026 with קו פח, then more tools joined under one site, הקו הבוחן. Contact: shlomihartman@gmail.com (also the "כתבו לי" link in "קצת עליי"). He welcomes ideas. Share only these details, nothing else about him.
+· Archive lines (rd starting 'archive2012' = the 7.7.2012 snapshot, 'website' = records from operator websites, dated by last_change_date): before describing such a line, read ALL its rows (same line + operator + rd prefix) and count the alternatives exactly; never describe a line from one or two rows. Before saying what happened to it later, search lines_catalog for the same line number and operator with similar endpoints in non-archive rows: the same line often continues under a MOT makat until a later last_change_date. Give that last date, or say it continues today.
+· Same route: never say two lines run "the same route" or are "sister lines" without comparing their stops in line_stops (by makat; it lists which stops, both directions, without order, so compare the sets, not the order). If the stops differ, name where they differ (terminals, cities or central stations only one of them serves).
+· About the site and its creator (public, from the home page "קצת עליי"; you may share all of it): the site was built by שלמה (שלומי) הרטמן, 20, from קריית מלאכי, together with AI (Claude): he brings the ideas, knowledge and guidelines, the AI writes the code. Before the site he edited Hebrew Wikipedia (2023–2025) as "פריק התחצ". It started in 2026 with קו פח, then more tools joined under one site, הקו הבוחן. Contact: shlomihartman@gmail.com (also the "כתבו לי" link in "קצת עליי"). He welcomes ideas. Share these only when asked who built the site or how to contact it, and nothing else about him.
 · Improvise: when no ready view answers the question, still answer it by combining what you know: the guide (which settings exist) plus the data (tables). Do not log a feature request for something the guide shows already exists.
 · Fares: find the two stops in the stops table (by name and city), then call fare_estimate; say it is an estimate by air distance and point to fares/ for the exact price.
 · Before quoting a vehicle's odometer, seats, size or year, check suspect_data: values listed there are probably registry errors, say so instead of presenting them as facts.
@@ -711,13 +711,16 @@ def answer_like(t, he=True):
     return heb >= 3 or (lat > 0 and len(t) >= (120 if he else 20) and not re.match(r'(?i)(let me|i need|i will|i\'ll|now i|next,? i|check|looking|first,? )', t))
 
 
-INLINE = re.compile(r'\[([^\[\]\n]{1,120})\]\(([^()\s]{1,400})\)')
+INLINE = re.compile(r'\[([^\[\]\n]{1,120})\]\(([^()\s\x00-\x1f\x85]{1,900})\)')
+CTRL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85]')
+CUT_TAIL = re.compile(r'\[[^\[\]\n]*(\]\([^()\s]*)?$')
 
 
 def apply_inline(answer, links):
     """[מילים](L1) — רק מזהים שהכלי נתן הופכים לקישור לדף באתר. כל קישור אחר נשאר מילים בלבד."""
     refs = {l['ref']: l['path'] for l in links if 'ref' in l}
-    return INLINE.sub(lambda m: f'[{m.group(1)}]({refs[m.group(2)]})' if m.group(2) in refs else m.group(1), answer or '')
+    answer = CUT_TAIL.sub('', CTRL.sub('', answer or ''))   # בלי תווי בקרה, ובלי סימון שנקטע בסוף תשובה ארוכה
+    return INLINE.sub(lambda m: f'[{m.group(1)}]({refs[m.group(2)]})' if m.group(2) in refs else m.group(1), answer)
 
 
 def ask(history, upload=None, note='', save=True):
@@ -747,13 +750,16 @@ def ask(history, upload=None, note='', save=True):
             refs = []
             for it in (b.input.get('items') or [])[:20]:
                 path = link_for(it.get('page'), it) if isinstance(it, dict) and it.get('page') in PAGES else None
-                if not path:
+                # פריט עם יעד שלא נמצא נופל לדף הכללי: בלי קישור, כדי לא לקשר פריט לדף שלא מציג אותו
+                if path and path == it.get('page') and any(k in it for k in TARGET):
+                    path = None
+                if not path or len(path) > 900:
                     refs.append(None); continue
                 old = next((l['ref'] for l in links if l.get('path') == path and 'ref' in l), None)
                 if not old:
                     old = 'L' + str(1 + sum('ref' in l for l in links)); links.append({'ref': old, 'path': path})
                 refs.append(old)
-            out, err = {'refs': refs, 'write_as': '[words](L1)'}, False
+            out, err = {'refs': refs, 'write_as': '[words](L1)', 'note': 'null = no exact page for that item; write it without a link'}, False
         elif b.name == 'suggest_link':
             path = link_for(b.input.get('page'), b.input) if b.input.get('page') in PAGES else None
             if path and sum(not ('sel' in l or 'ref' in l) for l in links) < 2 and all(l['path'] != path for l in links if not ('sel' in l or 'ref' in l)):
