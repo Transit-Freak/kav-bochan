@@ -712,7 +712,7 @@
      "key": "csv",
      "label_he": "ייצוא לאקסל (CSV)",
      "selector": "#csv",
-     "action": "click",
+     "action": "highlight",
      "needs": "",
      "verified": true
     },
@@ -722,6 +722,432 @@
      "selector": "details.meth > summary",
      "action": "click",
      "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "",
+   "name_he": "הקו הבוחן (דף הבית)",
+   "guide_en": "Home page of kavbochan.app. Header line: 'שמונה-עשר כלים לניתוח התחבורה הציבורית — במה לבחור?' (COUNT in home/home.js = 18 tool cards incl. קו פח and קו באג; 'נגישות אזורי תעשייה' is separate under 'שיתופי פעולה'). Hero buttons: 'לכל הכלים' (scrolls to #tools) and 'קצת עליי' (expands the about box). The 'eye' stage shows all tools as orbiting icons; a logged-in user with favourites sees only those, plus a group 'המועדפים שלי'. Section 'הכלים' has a jump bar and groups: 'קווים ותחנות' (#g-lines: קו פח, הקו המוזהב, קו באג, התחנה הבאה, הקו המדלג, הקו בזמן, מצגת לשינוי בקו), 'ביצועים בשטח' (#g-live), 'רכבת' (#g-rail), 'מחירים ומסופים' (#g-plan: המחירון, רציף כפול), 'משחק' (beta). Each card shows its version ('גרסה X.Y') and 'נתונים: DD.MM.YYYY' (data date). קו פח opens inside the same page at #פח (or #kavpach), הקו המוזהב at #מוזהב; קו באג is an external site. Header: version chip ('מה השתנה'), 'האזור האישי', GitHub link.",
+   "targets": [
+    {
+     "key": "all_tools_btn",
+     "label_he": "לכל הכלים",
+     "selector": "a.btn.btn-p[href=\"#tools\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tools_section",
+     "label_he": "הכלים",
+     "selector": "#tools",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "group_lines",
+     "label_he": "קווים ותחנות",
+     "selector": "#g-lines",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "group_live",
+     "label_he": "ביצועים בשטח",
+     "selector": "#g-live",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "group_plan",
+     "label_he": "מחירים ומסופים",
+     "selector": "#g-plan",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "card_line_history",
+     "label_he": "הקו בזמן (כרטיס)",
+     "selector": "a.card[data-k=\"line-history\"]",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "card_kavpach",
+     "label_he": "קו פח (כרטיס)",
+     "selector": "a.card[data-k=\"kavpach\"]",
+     "action": "highlight",
+     "needs": "any tool card works with a.card[data-k=\"<key>\"], keys as in home.js GROUPS",
+     "verified": true
+    },
+    {
+     "key": "about_btn",
+     "label_he": "קצת עליי",
+     "selector": "button[data-about-btn]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "line-history/",
+   "name_he": "הקו בזמן",
+   "guide_en": "History of every Israeli bus, rail and service-taxi line since 2003 (passenger-website snapshots 2003+, partial GTFS 2012, continuous from March 2017). Main tabs (links): '🚌 קווים', '🚏 תחנות' (#t=stops), '🗺️ מפה' (#t=map, pick city + month), '🚆 רכבת' (#t=rail), '🚕 מוניות שירות' (#t=taxi). Lines tab: search box 'חיפוש קו: מספר קו, מק״ט, יעד או מפעיל…'; button '🗓️ שינויים לפי יום' (chronological feed by year/month, #t=early opens July 2012); '🗂️ סינון לפי סוג שינוי' (category checkboxes; vehicle-count/תגבור only since 08.2026). Without a search, recent changes are shown. Line page: '#<makat-direction-alternative>' e.g. #19016-1-0, optional '@YYYY-MM-DD' to land on an event; 'החלפת חלופה' switches alternatives; timeline chips: routine kinds (לו\"ז, תגבור, registry fixes) and 'שינוי זמני' are OFF by default, 'הכול' shows all; '⇄ השווה' compares versions; '🕐 הלו\"ז המלא של החלופה'. Stop page: #stop=<code> ('🚌 הקווים בתחנה הזו לאורך זמן'). Other hashes: #digest=<city>@<days>, #t=rail@YYYY-MM-DD@<train>. Menu '⋯' (alerts, view toggle, share); '📚 המקורות' at the bottom. Dates are publication dates, not necessarily field dates.",
+   "targets": [
+    {
+     "key": "tab_stops",
+     "label_he": "🚏 תחנות",
+     "selector": ".tabs a[role=tab][href=\"#t=stops\"]",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "line_search",
+     "label_he": "חיפוש קו",
+     "selector": "input.search[placeholder^=\"חיפוש קו\"]",
+     "action": "highlight",
+     "needs": "lines tab, no line open",
+     "verified": true
+    },
+    {
+     "key": "by_day",
+     "label_he": "🗓️ שינויים לפי יום",
+     "selector": "button.kathead[aria-pressed]",
+     "action": "click",
+     "needs": "lines tab, no line open",
+     "verified": true
+    },
+    {
+     "key": "change_filter",
+     "label_he": "🗂️ סינון לפי סוג שינוי (בתחנות: קטגוריות לבחירה)",
+     "selector": "button.kathead:has(> .katarrow)",
+     "action": "click",
+     "needs": "lines or stops tab list view",
+     "verified": true
+    },
+    {
+     "key": "timeline_kinds",
+     "label_he": "סרגל סוגי השינויים בציר הזמן (הכול / שינוי מסלול / …)",
+     "selector": ".kfilter",
+     "action": "highlight",
+     "needs": "a line page open, e.g. #19016-1-0",
+     "verified": true
+    },
+    {
+     "key": "switch_alt",
+     "label_he": "החלפת חלופה",
+     "selector": "button[aria-controls=\"alternative-options\"]",
+     "action": "click",
+     "needs": "a line page open",
+     "verified": true
+    },
+    {
+     "key": "stop_lines",
+     "label_he": "🚌 הקווים בתחנה הזו לאורך זמן",
+     "selector": ".lat",
+     "action": "highlight",
+     "needs": "stop selected, e.g. #stop=25358",
+     "verified": true
+    },
+    {
+     "key": "sources",
+     "label_he": "📚 המקורות",
+     "selector": "#data-sources > summary",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "#פח",
+   "name_he": "קו פח",
+   "guide_en": "Finds empty/wasteful bus lines (candidates for cancelling or cutting). Runs inside the home SPA. Open with https://kavbochan.app/#פח or #kavpach (NOTE: '#kavpach/' with a trailing slash does NOT match and shows the home page). Tabs (links): 'קווים לא יעילים' (#פח), 'ניתוח אזורי' (#פח/areas), 'כל הנסיעות' (#פח/allTrips), 'אלגוריתם ייעול' (#פח/simulator), 'נסיעות תפעוליות' (#פח/deadhead), 'על המערכת' (#פח/about). Single line: #פח/קו/<makat>. Main tab: sort ('מיון: לפי אי-יעילות' etc.), 'מספר קו / מק״ט', operator, district, category, city search ('הקלד עיר ולחץ Enter...'); 'רמת ציון' chips; 'ייצוא לאקסל'; '⚙️ מה נחשב קו לא יעיל?' panel (points per component, protections, entry threshold, saved in this browser only); '🔎 סינון' numeric filters. Rules: score 0–100 from 5 components minus protections; a line enters the list from score 25 (default); efficient lines shown only with operator/line filter + 'גם אם הקו יעיל'. Status: 0–24 תקין, 25–44 סטייה קלה, 45–64 טעון בדיקה, 65–79 לא יעיל, 80+ חמור. 'ניתוח אזורי' counts only 80+ lines ('לפי עיר'/'לפי מחוז'). Lines without ministry ridership counts (quarterly) are excluded from deadhead.",
+   "targets": [
+    {
+     "key": "tab_areas",
+     "label_he": "ניתוח אזורי",
+     "selector": "nav a[href=\"#פח/areas\"]",
+     "action": "click",
+     "needs": "kavpach open (#פח or #kavpach), data loaded (~10-30 s)",
+     "verified": true
+    },
+    {
+     "key": "tab_simulator",
+     "label_he": "אלגוריתם ייעול",
+     "selector": "nav a[href=\"#פח/simulator\"]",
+     "action": "click",
+     "needs": "kavpach open",
+     "verified": true
+    },
+    {
+     "key": "tab_deadhead",
+     "label_he": "נסיעות תפעוליות",
+     "selector": "nav a[href=\"#פח/deadhead\"]",
+     "action": "click",
+     "needs": "kavpach open",
+     "verified": true
+    },
+    {
+     "key": "line_filter",
+     "label_he": "מספר קו / מק״ט",
+     "selector": "input[aria-label=\"מספר קו או מק״ט\"]",
+     "action": "highlight",
+     "needs": "tab קווים לא יעילים",
+     "verified": true
+    },
+    {
+     "key": "operator_filter",
+     "label_he": "כל החברות המפעילות",
+     "selector": "select[aria-label=\"חברה מפעילה\"]",
+     "action": "highlight",
+     "needs": "tab קווים לא יעילים",
+     "verified": true
+    },
+    {
+     "key": "score_bands",
+     "label_he": "רמת ציון",
+     "selector": "div[role=group][aria-label=\"בחירה לפי ציון\"]",
+     "action": "highlight",
+     "needs": "tab קווים לא יעילים",
+     "verified": true
+    },
+    {
+     "key": "score_settings",
+     "label_he": "⚙️ מה נחשב קו לא יעיל? כאן קובעים את הניקוד",
+     "selector": "div.border-rose-200 > button[aria-expanded]",
+     "action": "click",
+     "needs": "tab קווים לא יעילים",
+     "verified": true
+    },
+    {
+     "key": "export_excel",
+     "label_he": "ייצוא לאקסל",
+     "selector": "button.bg-emerald-700",
+     "action": "highlight",
+     "needs": "tab קווים לא יעילים",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "ratzif/",
+   "name_he": "רציף כפול",
+   "guide_en": "Departure-platform conflicts: two or more buses scheduled to leave the same origin platform in the same minute, from the national licensing timetable (GTFS), rebuilt nightly. Planned schedule only, not field measurement. One filter bar: scope (#fScope: default 'מסופים ותחנות מרכזיות'; 'רק רציפים ממוספרים (הכי ודאי)'; 'כל תחנות המוצא'), city 'מרחב: כל הארץ — הקלידו עיר…', operator, time window ('חלון: יום שלם' / morning peak 06:00–09:00 / evening 15:00–19:00 / hide 00:00 departures), 'יוצאים יחד' (לפחות/בדיוק/פחות מ- + number of buses), view ('תצוגה: תחנה לפי שעות' default, 'צמד קווים בשורה אחת', 'כל מופע בנפרד'), search 'חיפוש תחנה או מספר קו…', 'ייצוא CSV ↓'. Per station card: 'שתף' and '🕐 מתי הרציף תפוס' (busy-minute panel). Rules: same-line alternatives in same direction merged, rail/cable excluded, conflict only if service days overlap, counted in buses (a doubled trip counts). 'אין מספור' = no platform numbers, maybe adjacent platforms. Filters are written to the hash (fScope, fCity, fOp, fWin, fSevOp, fSevN, fView, q, s/sd sort) and saved in the browser; #st=<stop code> opens that station (scope switches to all).",
+   "targets": [
+    {
+     "key": "scope",
+     "label_he": "מסופים ותחנות מרכזיות (היקף)",
+     "selector": "#fScope",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "city",
+     "label_he": "מרחב: כל הארץ — הקלידו עיר…",
+     "selector": "#fCity",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "window",
+     "label_he": "חלון: יום שלם",
+     "selector": "#fWin",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "together",
+     "label_he": "יוצאים יחד (מספר אוטובוסים)",
+     "selector": "#fSevN",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "view",
+     "label_he": "תצוגה",
+     "selector": "#fView",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "search",
+     "label_he": "חיפוש תחנה או מספר קו…",
+     "selector": "#q",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "busy_panel",
+     "label_he": "🕐 מתי הרציף תפוס",
+     "selector": ".sc .acts a.pill:nth-of-type(2)",
+     "action": "click",
+     "needs": "view 'תחנה לפי שעות' (default) with results, e.g. #st=25358; first match = first station",
+     "verified": true
+    },
+    {
+     "key": "how",
+     "label_he": "איך זה מחושב",
+     "selector": ".legend details.how > summary",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "skip-stops/",
+   "name_he": "הקו המדלג",
+   "guide_en": "Lines that pass right by an active stop, stop before and after it, but skip it (from MoT GTFS). Top: stats, overview map ('לחיצה על נקודה פותחת את הדילוג'; area tools 'עיגול סביב צומת' / 'סימון שטח' / 'ביטול האזור'). Controls: city select ('כל הארץ (N)'), search 'קו, תחנה, עיר או מק״ט', 'לפי תחנה (N)' (one card per stop skipped by 2+ lines), 'סינון' panel: line type (default 'קווים עירוניים'; בין-עירוניים, אזוריים, כל סוגי הקווים, 'קווים מהירים (רשימה נפרדת)' = express lines passing junctions), operator, 'מחוז הקו', 'סוג שירות', min distance of neighbouring stops, hide lines skipping N+ stops, checkbox 'גם תחנות ש-3 קווים או יותר מדלגים עליהן' (hidden by default — usually intentional), 'איפוס הסינון'. 'הבולטים ביותר' shows top picks when no filter. Cards group skips per line+city; '✨' marks findings new since last visit. Rules: skip = passes ≤10 m, correct side, along the street; student lines, park-and-ride shuttles, terminal platforms not checked; sorted most suspicious first. Hash: q, city, op, mahoz, uniq, type, exp=1, gap, skips, bystop=1, sys=1, area; old #ק/<line> still works.",
+   "targets": [
+    {
+     "key": "city",
+     "label_he": "בחירת עיר",
+     "selector": "select.city-sel",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "search",
+     "label_he": "קו, תחנה, עיר או מק״ט",
+     "selector": "input.search[aria-label=\"חיפוש\"]",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "by_stop",
+     "label_he": "לפי תחנה",
+     "selector": "button.bystop",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "filter_toggle",
+     "label_he": "סינון",
+     "selector": "button.ftog",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "line_type",
+     "label_he": "סוג הקו (קווים עירוניים)",
+     "selector": "select[aria-label=\"סינון לפי סוג הקו\"]",
+     "action": "highlight",
+     "needs": "filter panel open (click button.ftog)",
+     "verified": true
+    },
+    {
+     "key": "show_systematic",
+     "label_he": "גם תחנות ש-3 קווים או יותר מדלגים עליהן",
+     "selector": ".fpanel label.fchk",
+     "action": "highlight",
+     "needs": "filter panel open; hidden in express mode",
+     "verified": true
+    },
+    {
+     "key": "first_card",
+     "label_he": "כרטיס הקו (מדלג על N תחנות)",
+     "selector": ".list button.it-head",
+     "action": "click",
+     "needs": "results present, e.g. #q=316; first match = first card",
+     "verified": true
+    },
+    {
+     "key": "how",
+     "label_he": "איך זה מחושב",
+     "selector": "details.how-bottom > summary",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "next-station/",
+   "name_he": "התחנה הבאה",
+   "guide_en": "Bus stops whose name does not match the street in their official address (MoT GTFS + OpenStreetMap). Category tiles (clickable filters): 'סה\"כ חשודות' (all error categories; excludes general suggestions, translation errors and separate checks), 'אי-התאמה מלאה', 'היפוך / ציון-דרך', 'טעות כתיב', 'אי-התאמה ברחוב', 'ספק / כתיב חלופי', 'הצעות כלליות' (a nearer crossing street), plus '🌐 טעויות תרגום לאנגלית' and separate checks '🏁 חסרה תחנת יעד לפרסום', '🏷️ סוג תחנה לא מתאים'. Clicking an active tile returns to all. Bar '🔧 N תחנות שונו מאז …' lists stops fixed/renamed at the ministry. Left panel: search 'חיפוש: עיר / שם תחנה / מספר…', checkbox 'הסתר תחנות לא פעילות (שאינן בקו פעיל)' (off by default), '⬇ אקסל' (current view), '📨 מכתב לרשות' (letter to a city, certain errors only). Clicking a stop opens a detail card on the map: address street, map street, suggested name, places within ~5–6 min walk, walking routes, Google Maps, share, '🚩 דווח על תחנה זו'. Hash: #stop=<code>, &cat=<mismatch|reversal|spelling|streetvar|uncertain|closer|translation|nohs|stype>, &chk=<check>.",
+   "targets": [
+    {
+     "key": "cat_tiles",
+     "label_he": "קטגוריות (סה\"כ חשודות, אי-התאמה מלאה…)",
+     "selector": ".stats",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "cat_mismatch",
+     "label_he": "אי-התאמה מלאה",
+     "selector": ".stats a.stat[href=\"#cat=mismatch\"]",
+     "action": "click",
+     "needs": "href changes while that category is active",
+     "verified": true
+    },
+    {
+     "key": "cat_translation",
+     "label_he": "🌐 טעויות תרגום לאנגלית",
+     "selector": ".stats a.stat[href=\"#cat=translation\"]",
+     "action": "click",
+     "needs": "href changes while that category is active",
+     "verified": true
+    },
+    {
+     "key": "search",
+     "label_he": "חיפוש: עיר / שם תחנה / מספר…",
+     "selector": "input.search",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "active_only",
+     "label_he": "הסתר תחנות לא פעילות",
+     "selector": "label.toggle",
+     "action": "click",
+     "needs": "not in translation/check categories",
+     "verified": true
+    },
+    {
+     "key": "letter",
+     "label_he": "📨 מכתב לרשות",
+     "selector": "button.letter-btn",
+     "action": "highlight",
+     "needs": "name-error categories (not translation/checks)",
+     "verified": true
+    },
+    {
+     "key": "fixed_bar",
+     "label_he": "🔧 תחנות שונו מאז…",
+     "selector": "button.fixedbar-h",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "stop_detail",
+     "label_he": "כרטיס התחנה",
+     "selector": ".detail",
+     "action": "highlight",
+     "needs": "stop selected, e.g. #stop=10886",
      "verified": true
     }
    ]

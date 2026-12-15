@@ -202,7 +202,9 @@ CREATE TABLE upcoming_changes (id TEXT, eff TEXT, line TEXT, makat TEXT, operato
   kind TEXT, summary TEXT, stops_added INTEGER, stops_removed INTEGER, last_day TEXT);
 -- מצגת לשינוי בקו: changes in the published GTFS that start soon or started recently (eff = effective date; window in meta):
 -- new lines, route changes, timetable changes, holiday timetables. summary is the site's Hebrew description. cities = where the change is.
--- Changes already in effect also appear in הקו בזמן (line_changes / line_history).
+-- Changes already in effect also appear in הקו בזמן (line_changes / line_history). last_day = last day of a temporary change; for kind 'holiday'
+-- (לו״ז לחג) the last holiday date. On the site a change that already started stays listed 14 days after eff; a holiday timetable stays
+-- until 7 days after last_day, then drops off in the nightly update.
 
 CREATE TABLE stop_events (stop_code TEXT, date TEXT, kind TEXT, name TEXT, city TEXT, old_name TEXT, new_name TEXT, moved_m INTEGER, lines TEXT);
 -- הקו בזמן · history of every stop: kind 'new' (stop opened), 'del' (removed), 'renamed' (old_name → new_name), 'moved' (moved_m metres),
@@ -477,7 +479,7 @@ def build(path):
         for x in C['changes']:
             od, t = (x.get('od') or [None, None]) + [None], x.get('tot') or {}
             rows.append((x.get('id'), x.get('eff'), x.get('line'), x.get('makat'), x.get('op'), od[0], od[1], ', '.join(x.get('chcities') or []),
-                         x.get('kind'), x.get('summary'), t.get('add'), t.get('rem'), x.get('last')))
+                         x.get('kind'), x.get('summary'), t.get('add'), t.get('rem'), x.get('last') or ((x.get('hds') or [None])[-1])))
         db.executemany(f'INSERT INTO upcoming_changes VALUES ({",".join("?" * 13)})', rows)
         meta('upcoming_changes', 'מצגת לשינוי בקו', C.get('ref'), None, C.get('gen'), f"changes effective from {C.get('ref')} up to {C.get('horizon')} days after {C.get('feed')}")
 

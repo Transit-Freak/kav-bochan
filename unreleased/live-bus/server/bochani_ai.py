@@ -62,7 +62,8 @@ GUIDE_FILE = os.environ.get('BOCHANI_GUIDE', os.path.join(os.path.dirname(os.pat
 def load_guide():
     try:
         with open(GUIDE_FILE, encoding='utf-8') as f:
-            tools = json.load(f).get('tools') or []
+            d = json.load(f)
+        tools = [t for t in (d.get('tools') or []) if isinstance(t, dict)] if isinstance(d, dict) else []
     except (OSError, ValueError):
         return [], {}
     ui = {}
@@ -76,6 +77,7 @@ def load_guide():
 GUIDE, UI = load_guide()
 REQUESTS = os.environ.get('BOCHANI_REQUESTS', '/var/lib/kav-live/requests.jsonl')
 MISTAKES = os.environ.get('BOCHANI_MISTAKES', '/var/lib/kav-live/mistakes.jsonl')
+FAILURES = os.environ.get('BOCHANI_FAILURES', '/var/lib/kav-live/failures.jsonl')   # שאלות שבוחני נכשל בהן, ולמה
 SQL_ROWS = 200
 SQL_SECONDS = 5
 RESULT_CHARS = 15000          # תוצאת כלי שחוזרת למודל
@@ -139,6 +141,8 @@ How to work:
   low = already exists on the site (then point to the tool instead of recording), about specific people, needs private data, outside public transport, or would mislead.
   Thank people for ideas, never promise they will be built, and do not argue: a low idea gets one friendly sentence on why, no more. Only judge ideas the person actually proposed.
   If record_request returns saved=false, the person asked not to save requests: do not say you recorded anything.
+  If it returns already_recorded=true, tell the person this idea or question is already on the list (no need to repeat the count unless it is more than one).
+· Every public-transport question you could not fully answer (answered partly or not_possible) gets record_request with kind "question", even when it is not an idea, so the site's creator sees what is missing. Not for questions outside public transport.
 
 Tone: friendly and relaxed, like a colleague who loves buses and data, not a government report. A light touch of humour is welcome when it fits (an old bus still running, a line that is late every morning), never at the expense of people, drivers or operators, and never instead of the facts.
 Answer in the language the person writes in (Hebrew by default; English to someone who writes English), short and concrete: one or two sentences with the finding, then the key figures. Plain text only (no markdown, no tables); short lines starting with "· " for lists. At most one emoji, and only rarely. Name site tools naturally ("בכלי הקו בזמן", not "בהקו בזמן"). Round percentages to whole numbers. Whenever you used data, end with the source and period from the meta table (not on a refusal or small talk), e.g. "מקור: מדד דיוק האוטובוסים, 14.11–13.12". Explain a figure only if it could be misread (e.g. seen_trips are trips seen in the real-time data, not necessarily all that ran; fleet data is from broadcasts up to the date in meta).
@@ -177,11 +181,11 @@ def system_blocks():
     guide = ''
     if GUIDE:
         guide = '\nSite guide: how to use each page (answer "how do I … on the site" questions from this only):\n' + '\n'.join(
-            f"[{t.get('page') or '(home)'}] {t.get('name_he', '')}: {t.get('guide_en', '')}\n  point_at targets: "
+            f"[page=\"{t.get('page', '')}\"] {t.get('name_he', '')}: {t.get('guide_en', '')}\n  point_at targets: "
             + '; '.join(f"{x['key']} = \"{x.get('label_he', '')}\" ({x.get('action', 'highlight')}{', needs: ' + x['needs'] if x.get('needs') else ''})"
                         for x in t.get('targets') or [] if x.get('key') and x.get('selector'))
             for t in GUIDE)
-    return SYSTEM_TEXT + EXAMPLES + guide + '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
+    return SYSTEM_TEXT + EXAMPLES + guide, '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
 
 
 TARGET = {
@@ -335,8 +339,10 @@ TOOLS = [
      'input_schema': {'type': 'object', 'properties': {'plate': {'type': 'string'}}, 'required': ['plate'], 'additionalProperties': False}},
     {'name': 'point_at', 'description': 'Show the person a button, setting or section ON the site page: Bochani drives there, marks it and, '
      'for action "click", clicks it for them. Use when they ask how or where to do something on the site, after explaining it in words. '
-     'target = a key from the site guide for that page. At most two per answer.' + TARGET_NOTE,
-     'input_schema': {'type': 'object', 'properties': {'page': {'type': 'string'}, 'target': {'type': 'string'}, **TARGET},
+     'page = the page value from the site guide (exactly, "" for the home page); target = a key listed for that page. When the target '
+     'needs a line, stop or city to be open first, pass the fields that open it (e.g. line-changes/: makat + timetable; feeder/: station_code); '
+     'if you do not know which item, say in the answer that they should choose it first. At most two per answer.' + TARGET_NOTE,
+     'input_schema': {'type': 'object', 'properties': {'page': {'type': 'string', 'enum': sorted(UI) or ['']}, 'target': {'type': 'string'}, **TARGET},
                       'required': ['page', 'target'], 'additionalProperties': False}},
     {'name': 'record_request', 'description': 'Log a need or idea the site does not cover, for the creator of the site. Neutral wording, no personal details.',
      'input_schema': {'type': 'object', 'properties': {
@@ -615,12 +621,53 @@ def tool_report_mistake(wrong, correct, cause):
     return {'ok': True}
 
 
+WORD = re.compile(r'[\u0590-\u05FF\w]{3,}')
+
+
+def similar_request(text):
+    """בקשה או רעיון שכבר נרשמו: אותן מילים ברובן (חפיפה של 60% לפחות). מחזיר (הנוסח הקודם, כמה פעמים נרשם)."""
+    w = {x.lstrip('הבלמשו') or x for x in WORD.findall(text)}
+    if len(w) < 3:
+        return None
+    seen = {}
+    try:
+        with open(REQUESTS, encoding='utf-8') as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                o = {x.lstrip('הבלמשו') or x for x in WORD.findall(r.get('request', ''))}
+                if o and len(w & o) / len(w | o) >= .6:
+                    k = r.get('same_as') or r.get('request', '')
+                    seen[k] = seen.get(k, 0) + 1
+    except OSError:
+        return None
+    return max(seen.items(), key=lambda x: x[1]) if seen else None
+
+
 def tool_record_request(request, answered, kind='question', value='medium', why='', tools=''):
+    dup = similar_request(request)
     row = {'t': time.strftime('%Y-%m-%dT%H:%M'), 'kind': kind, 'value': value, 'request': request[:300], 'why': (why or '')[:200],
            'answered': answered, 'tools': (tools or '')[:200]}
+    if dup:
+        row['same_as'] = dup[0]   # נספר עוד פעם, בלי רשומה חדשה ונפרדת
     with lock, open(REQUESTS, 'a', encoding='utf-8') as f:
         f.write(json.dumps(row, ensure_ascii=False) + '\n')
+    if dup:
+        return {'ok': True, 'already_recorded': True, 'earlier_wording': dup[0], 'times_before': dup[1]}
     return {'ok': True}
+
+
+def log_failure(reason, q, save, trail, secs, rescued=False):
+    """תשובה שנכשלה, או שניצלה רק בסיכום בסוף: הסיבה, הכלים שרצו והזמן. השאלה עצמה נשמרת רק כשמותר לשמור."""
+    row = {'t': time.strftime('%Y-%m-%dT%H:%M'), 'reason': reason, 'rescued': rescued, 'secs': round(secs, 1),
+           'rounds': sum(1 for x in trail if x == '|'), 'tools': ' '.join(trail)[-400:], 'q': (q or '')[:300] if save else None}
+    try:
+        with lock, open(FAILURES, 'a', encoding='utf-8') as f:
+            f.write(json.dumps(row, ensure_ascii=False) + '\n')
+    except OSError:
+        pass
 
 
 def live(path):
@@ -661,6 +708,8 @@ def ask(history, upload=None, note='', save=True):
     while messages and messages[0]['role'] != 'user':
         messages.pop(0)
     he = bool(messages) and messages[-1]['role'] == 'user' and bool(re.search(r'[\u0590-\u05FF]', messages[-1]['content']))
+    q0 = messages[-1]['content'] if messages and messages[-1]['role'] == 'user' else ''
+    trail = []   # '|' לכל סבב, ושם כל כלי שרץ (עם ! כשנכשל) — ליומן הכישלונות
     if note and messages and messages[-1]['role'] == 'user':
         messages[-1]['content'] = note + '\n\n' + messages[-1]['content']
     if messages and messages[-1]['role'] == 'user':
@@ -669,7 +718,9 @@ def ask(history, upload=None, note='', save=True):
     if not messages or messages[-1]['role'] != 'user':
         return None, [], None, None
     links, out_file, out_steps, parts = [], None, None, []
-    system = [{'type': 'text', 'text': system_blocks(), 'cache_control': {'type': 'ephemeral'}}]
+    static, meta_text = system_blocks()
+    # ההוראות והמדריך קבועים ונשמרים במטמון לבד; ה-meta (תאריכי הנתונים) משתנה בכל בנייה ובא אחריהם
+    system = [{'type': 'text', 'text': static, 'cache_control': {'type': 'ephemeral'}}, {'type': 'text', 'text': meta_text}]
     start = time.monotonic()
     def run_one(b):
         nonlocal out_file, out_steps
@@ -688,11 +739,15 @@ def ask(history, upload=None, note='', save=True):
                 out = tool_sql(upload=upload, **b.input)
                 err = 'error' in out
         elif b.name == 'point_at':
-            pg, x = b.input.get('page', ''), (UI.get(b.input.get('page', '')) or {}).get(b.input.get('target'))
+            pg = b.input.get('page', '')
+            pg = '' if pg in ('(home)', 'home', '/') else pg if isinstance(pg, str) else ''
+            x = (UI.get(pg) or {}).get(b.input.get('target')) if isinstance(b.input.get('target'), str) else None
             if not x:
                 out, err = {'error': 'unknown target for this page; use a key listed in the site guide'}, True
             elif sum('sel' in l for l in links) >= 2:
                 out, err = {'error': 'at most two per answer'}, True
+            elif any(l.get('sel') == x['selector'] for l in links):
+                out, err = {'ok': True, 'already_shown': True}, False
             else:
                 path = link_for(pg, b.input) if pg in PAGES else pg
                 links.append({'path': path, 'label': x.get('label_he', ''), 'sel': x['selector'], 'action': x.get('action', 'highlight'),
@@ -758,6 +813,7 @@ def ask(history, upload=None, note='', save=True):
                 betas=['server-side-fallback-2026-07-01'], fallbacks='default',
             )
         except (anthropic.APITimeoutError, anthropic.APIConnectionError):
+            trail.append('timeout')
             if best() or out_file or out_steps or len(messages) > 1:
                 break   # נגמר הזמן: מחזירים את מה שנאסף, או מסכמים ב-wrap_up מתוצאות הכלים
             raise
@@ -766,10 +822,13 @@ def ask(history, upload=None, note='', save=True):
             usage['output_tokens'] += resp.usage.output_tokens or 0
             usage['cache_read'] += getattr(resp.usage, 'cache_read_input_tokens', 0) or 0
         said = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
+        trail.append('|')
         if resp.stop_reason == 'refusal':
+            log_failure('refusal', q0, save, trail, time.monotonic() - start, rescued=bool(best()))
             return best() or 'על זה אני לא יכול לעזור. אפשר לשאול אותי על התחבורה הציבורית: צי רכבים, דיוק, שינויים בקווים, נוסעים ורכבת.', (links if best() else []), out_file, out_steps
         if resp.stop_reason == 'max_tokens':
             got = best(said)
+            log_failure('max_tokens', q0, save, trail, time.monotonic() - start, rescued=bool(got))
             return (got + '\n\n(התשובה נקטעה כי יצאה ארוכה מדי.)') if got else 'התשובה יצאה ארוכה מדי ונקטעה. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
         used = {b.name for b in resp.content if b.type == 'tool_use'}
         if said:
@@ -781,6 +840,11 @@ def ask(history, upload=None, note='', save=True):
             got = best(said if answer_like(said, he) else '')
             if not got and len(messages) > 1:
                 got = wrap_up([{'role': 'assistant', 'content': resp.content}, {'role': 'user', 'content': WRAP}])
+                log_failure('no_final_text', q0, save, trail, time.monotonic() - start, rescued=bool(got))
+            elif not got:
+                log_failure('no_answer', q0, save, trail, time.monotonic() - start)
+            if sum(x.endswith('!') for x in trail) >= 3:
+                log_failure('many_tool_errors', q0, save, trail, time.monotonic() - start, rescued=bool(got))
             return got or 'לא מצאתי תשובה. נסו לנסח אחרת.', links, out_file, out_steps
         messages.append({'role': 'assistant', 'content': resp.content})
         results = []
@@ -791,13 +855,17 @@ def ask(history, upload=None, note='', save=True):
                 out, err = run_one(b)
             except Exception as e:  # noqa: BLE001 — קלט שגוי מהמודל: הוא מקבל שגיאה ומתקן, והתשובה לא נופלת
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
+            trail.append(b.name + ('!' if err else ''))
             results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': json.dumps(out, ensure_ascii=False, default=str)[:20000], 'is_error': err})
         messages.append({'role': 'user', 'content': results})
+    # כאן רק כשנגמרו הזמן או הסבבים בלי תשובה סופית
+    why = 'timeout' if trail and trail[-1] == 'timeout' else 'rounds' if trail.count('|') >= MAX_ROUNDS else 'time'
     got = best()
     if not got and messages[-1]['role'] == 'user' and isinstance(messages[-1]['content'], list):
         last = messages.pop()
         got = wrap_up([{'role': 'user', 'content': last['content'] + [{'type': 'text', 'text': WRAP}]}])
         messages.append(last)
+    log_failure(why, q0, save, trail, time.monotonic() - start, rescued=bool(got or best()))
     return got or 'השאלה דרשה יותר מדי חיפושים או זמן. נסו לשאול משהו ממוקד יותר.', links, out_file, out_steps
 
 
@@ -902,6 +970,9 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001 — כל תקלה: תשובת שגיאה מסודרת, והשאלה לא נספרת
             refund(ip)
             print('ask failed', type(e).__name__, getattr(e, 'status_code', ''), flush=True)
+            lastq = next((m.get('content') for m in reversed(body.get('messages') or [])
+                          if isinstance(m, dict) and m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
+            log_failure('upstream ' + type(e).__name__, lastq, not body.get('no_save'), [], 0)
             return self.reply(502, {'error': 'upstream'})
         finally:
             if upload:
