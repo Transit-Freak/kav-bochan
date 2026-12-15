@@ -15,6 +15,7 @@ import re
 import sqlite3
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 SITE = os.environ.get('BOCHANI_SITE', 'https://kavbochan.app/')
@@ -177,6 +178,11 @@ CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoint
 CREATE TABLE line_changes (date TEXT, rd TEXT, makat TEXT, line TEXT, change TEXT, cities TEXT);
 -- הקו בזמן: changes in the last 14 days. change in Hebrew ('שינוי מסלול', 'תחנות נוספו', 'הקו ירד', 'וריאנט חדש'...).
 
+CREATE TABLE line_change_stops (date TEXT, rd TEXT, makat TEXT, line TEXT, action TEXT, stop_code TEXT, stop_name TEXT, seq INTEGER);
+-- The stops behind line_changes: one row per stop added or removed in a change of the same period (action 'נוספה' / 'ירדה'),
+-- seq = the stop's position in the version where it appears (new version for added, old for removed). JOIN line_changes
+-- ON date, rd for the change kind and cities. A change with no rows here changed the route drawing or times, not the stops.
+
 CREATE TABLE ridership (makat TEXT, quarter TEXT, weekly_riders INTEGER, mot_recommendation TEXT);
 -- Weekly boardings per line (makat, both directions together) per quarter, from MOT ridership data published by quarter
 -- (quarters list in meta.note). weekly_riders NULL = no data that quarter. Line number/city: join routes on makat
@@ -298,7 +304,7 @@ def ends(long):
 
 TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
-          'history': ['lines_catalog', 'line_changes'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
+          'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
@@ -583,6 +589,37 @@ def build(path):
             seen.add(k)
             db.execute('INSERT INTO line_changes VALUES (?,?,?,?,?,?)', (x['d'], x['rd'], x.get('mk'), x.get('line'), kinds.get(x['k'], x['k']), ' ↔ '.join(x.get('ct') or [])))
         meta('line_changes', 'הקו בזמן', None, D['gen'], D['gen'], f'last {D["days"]} days')
+        since = min((x['d'] for x in D['items']), default='9999')
+
+        def diff(rd):
+            req = urllib.request.Request(SITE + 'line-history/data/lines/' + urllib.parse.quote(rd.replace('#', 'H')) + '.json', headers={'User-Agent': 'bochani-db/1.0'})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    h = json.load(r)
+            except Exception:  # noqa: BLE001
+                return []
+            pool, cur, out = h.get('pool') or [], None, []
+            for v in h.get('versions') or []:
+                raw = v.get('stops')
+                if not raw:
+                    continue
+                try:
+                    st = [pool[i] for i in (json.loads(raw) if isinstance(raw, str) else raw)]
+                except (ValueError, TypeError, IndexError):
+                    continue
+                if cur is not None and st != cur and (v.get('d') or '') >= since:
+                    old, new = {x[0] for x in cur}, {x[0] for x in st}
+                    out += [(v['d'], rd, rd.split('-')[0], h.get('line'), 'נוספה', x[0], x[1], i + 1) for i, x in enumerate(st) if x[0] not in old]
+                    out += [(v['d'], rd, rd.split('-')[0], h.get('line'), 'ירדה', x[0], x[1], i + 1) for i, x in enumerate(cur) if x[0] not in new]
+                cur = st
+            return out
+
+        from concurrent.futures import ThreadPoolExecutor
+        rds = sorted({x['rd'] for x in D['items']})[:1500]
+        with ThreadPoolExecutor(8) as ex:
+            for rows in ex.map(diff, rds):
+                db.executemany('INSERT INTO line_change_stops VALUES (?,?,?,?,?,?,?,?)', rows)
+        meta('line_change_stops', 'הקו בזמן', None, D['gen'], D['gen'], f'{len(rds)} line variants changed in the last {D["days"]} days')
 
     def reliability_more():
         for per in ('7', '30'):
