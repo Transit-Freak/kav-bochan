@@ -160,6 +160,7 @@ How to work:
 · Never state an operator change, a cancellation or a reason for a change unless a row says so; a change of terminal or route is not a change of operator.
 · "Is line X run with Y" (מבוצע ב/עם עירוני, בינעירוני, מיניבוס, מפרקי, חשמלי, רכב קבלן…) is a question about the vehicles that actually ran it, not about the line's licence or its punctuality: join line_vehicles (or vehicle_lines) to vehicles and count vehicles and trips by type / service / size / propulsion / contractor; say the months covered and how many plates are not in vehicles. Add the line type from license_history only as a comparison.
 · Urban vehicle = accessible: a vehicle registered as urban (type 'צבורי עירוני' / service 'עירוני') is always an accessible bus. An intercity vehicle may be accessible or not, and the registry here does not say which. So "מבוצע בעירוני" also means "run with buses that are surely accessible", and the share of trips made by urban vehicles is the minimum share made by accessible buses (intercity trips are unknown, not inaccessible). Use this whenever accessibility of actual trips comes up, alongside the line's wheelchair field. To add what ran on the street, not instead of the licence date: vehicle_lines (first/last month per plate, joined to vehicles.service) and line_vehicles per month give the share of urban vehicles by month; the measured periods are in meta.note of vehicle_lines (there are gaps). Give the last measured month that was mostly urban and the first that was mostly not, the licence date from license_history, and say whether they agree. When you are asked to check again, go deeper than last time: use a source you did not use before.
+· Which vehicles (or what kind of vehicles) ran a line on a specific past day: find the line's route_ids in routes, then call rides_on_day. Summarize by service (urban/intercity), model and contractor, with the count of trips.
 · Answer exactly what was asked, first, in the first sentence. Do not add figures nobody asked for (punctuality, ridership) unless they change the answer. If the question has a word you can read two ways, pick the reading that fits the site's data and say in a few words which one you took.
 · Vehicle size: before calling trips "regular bus" (אוטובוס רגיל), check size / seats in vehicles (a minibus has ≤ about 20 seats) and suspect_data.
 · Inline links are required, not optional: when the answer names two or more specific items (lines in a ranking, stops, vehicles, zones) that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons; do not repeat as a button a page already linked in the text.
@@ -394,6 +395,8 @@ TOOLS = [
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
                       'required': ['stop_code'], 'additionalProperties': False}},
+    {'name': 'rides_on_day', 'description': 'Every trip actually seen on given lines on one day (any past date, from Open Bus / דאטאבוס), with the vehicle that ran each trip and its details from the fleet (model, year, type, service urban/intercity, size, seats, contractor). Use for "which buses / what kind of buses ran line X on date Y". Find the route_ids first in routes (all directions and alternatives of the line, up to 20).',
+     'input_schema': {'type': 'object', 'properties': {'route_ids': {'type': 'array', 'items': {'type': 'string'}}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD'}}, 'required': ['route_ids', 'date']}},
     {'name': 'vehicle_assignment', 'description': 'A vehicle today: every trip it has made since midnight (Open Bus / דאטאבוס, near real time) and any upcoming assignment the site has already seen. For its full upcoming plan, link live-bus/ with the plate.',
      'input_schema': {'type': 'object', 'properties': {'plate': {'type': 'string'}}, 'required': ['plate'], 'additionalProperties': False}},
     {'name': 'point_at', 'description': 'Show the person a button, setting or section ON the site page: Bochani drives there, marks it and, '
@@ -895,6 +898,28 @@ def tool_stop_arrivals(stop_code):
         {k: t.get(k) for k in ('line', 'agency', 'to', 'departure', 'arrival', 'eta_min', 'vehicles')} for t in (d.get('trips') or [])[:20]]}
 
 
+def tool_rides_on_day(route_ids, date):
+    """כל הנסיעות שנצפו בקווים ביום מסוים, עם הרכב שנסע בכל אחת והפרטים שלו מצי הרכבים (דאטאבוס)."""
+    ids = [str(int(x)) for x in route_ids][:20]
+    d0 = datetime.datetime.fromisoformat(str(date)[:10]).replace(tzinfo=ISRAEL)
+    utc = lambda t: t.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    q = urllib.parse.urlencode({'limit': 1500, 'siri_route__line_refs': ','.join(ids), 'order_by': 'scheduled_start_time asc',
+                                'scheduled_start_time_from': utc(d0), 'scheduled_start_time_to': utc(d0 + datetime.timedelta(days=1))})
+    with urllib.request.urlopen('https://open-bus-stride-api.hasadna.org.il/siri_rides/list?' + q, timeout=15) as r:
+        raw = json.load(r)
+    plates = sorted({re.sub(r'\D', '', str(x.get('vehicle_ref') or '')) for x in raw} - {''})
+    with sqlite3.connect(f'file:{DB}?mode=ro', uri=True) as db:
+        info = {r[0]: dict(zip(('model', 'year', 'type', 'service', 'size', 'seats', 'propulsion', 'contractor'), r[1:]))
+                for r in db.execute(f'SELECT plate, model, year, type, service, size, seats, propulsion, contractor FROM vehicles WHERE plate IN ({",".join("?" * len(plates))})', plates)} if plates else {}
+    rides = []
+    for x in raw:
+        p = re.sub(r'\D', '', str(x.get('vehicle_ref') or ''))
+        dep = datetime.datetime.fromisoformat(x['scheduled_start_time']).astimezone(ISRAEL).strftime('%H:%M') if x.get('scheduled_start_time') else None
+        rides.append({'route_id': x.get('siri_route__line_ref'), 'departure': dep, 'plate': p or None, **(info.get(p) or {'not_in_fleet': bool(p)})})
+    return {'date': str(date)[:10], 'rides': rides, 'source': 'דאטאבוס (נסיעות שנצפו בפועל), פרטי הרכב מצי הרכבים',
+            'note': 'rides with no plate are trips seen without a vehicle id'}
+
+
 def tool_vehicle_assignment(plate):
     """מה הרכב עשה היום (דאטאבוס, נסיעות שכבר יצאו) ולאן הוא משובץ (מה שהשרת של האוטובוס הבא כבר ראה)."""
     plate = re.sub(r'\D', '', plate)
@@ -926,7 +951,7 @@ def tool_vehicle_assignment(plate):
             'for the full list send the person to live-bus/ with the plate (the page checks the origin stops of the vehicle\'s lines)'}
 
 
-RUN = {'lines_history': tool_lines_history, 'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
+RUN = {'rides_on_day': tool_rides_on_day, 'lines_history': tool_lines_history, 'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 
