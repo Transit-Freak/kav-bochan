@@ -210,6 +210,7 @@
   .kbb-tw{overflow-x:auto}.kbb-card table{border-collapse:collapse;width:100%;font-size:13.5px}
   .kbb-card th{text-align:start;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;padding:3px 4px}
   .kbb-card td{padding:3px 4px;border-bottom:1px solid #f1f5f9}.kbb-card .n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .kbb-fb{display:flex;gap:6px;align-items:center;font-size:13px;color:#475569}.kbb-fb button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 10px;font-size:14px;cursor:pointer;color:#0f172a}.kbb-fb input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font:inherit;font-size:13.5px}
   .kbb-go{align-self:flex-start;border:1px solid #0f172a;background:#fff;color:#0f172a;border-radius:999px;padding:5px 12px;font-size:13.5px;cursor:pointer}
   .kbb-go:hover{background:#0f172a;color:#fff}
   .kbb-chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -302,7 +303,7 @@
   function privacyNote(top) {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
-    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
+    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. כשמסמנים 👎 מתחת לתשובה, השאלה והתשובה נשלחות אליו. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
     const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
     c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
     l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור את הבקשות, הרעיונות והתיקונים שלי'));
@@ -401,7 +402,29 @@
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go'; btn.textContent = label + ' ←';
       btn.onclick = () => tow(go, label); d.appendChild(btn);
     }
+    if (a.ai && a.text && !restoring) feedback(d, a);
     log.appendChild(d); log.scrollTop = 1e9; if (!restoring) save();
+  }
+
+  // 👍 / 👎 מתחת לכל תשובה של ה-AI. 👎 שולח ליוצר האתר את השאלה והתשובה (ואם ביקשו לא לשמור: רק שהייתה בעיה)
+  function feedback(d, a) {
+    const f = document.createElement('div'); f.className = 'kbb-fb';
+    const send = (vote, note) => {
+      f.textContent = vote === 'up' ? 'תודה!' : 'תודה, העברתי ליוצר האתר.';
+      fetch(AI_URL.replace(/\/?$/, '/feedback'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: a.q || '', a: a.text, note: note || '' }) }).catch(() => {});
+    };
+    const up = document.createElement('button'); up.type = 'button'; up.textContent = '👍'; up.setAttribute('aria-label', 'התשובה עזרה');
+    const dn = document.createElement('button'); dn.type = 'button'; dn.textContent = '👎'; dn.setAttribute('aria-label', 'התשובה לא טובה');
+    up.onclick = () => send('up');
+    dn.onclick = () => {
+      f.textContent = '';
+      const i = document.createElement('input'); i.type = 'text'; i.maxLength = 300; i.placeholder = 'מה לא היה טוב? (לא חובה)';
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'שליחה';
+      b.onclick = () => send('down', i.value.trim()); i.onkeydown = e => { if (e.key === 'Enter') b.click(); };
+      f.append(i, b); i.focus();
+    };
+    f.append(up, dn); d.appendChild(f);
   }
 
   async function askAI(q) {
@@ -415,7 +438,7 @@
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
+      return { q, text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 
