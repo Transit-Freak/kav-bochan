@@ -112,6 +112,20 @@ CREATE TABLE operator_reliability (period TEXT, operator TEXT, scheduled_trips I
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
 CREATE TABLE city_reliability (period TEXT, city TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER, arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER);
+CREATE TABLE operator_daily (date TEXT, operator TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
+  arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
+  dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
+CREATE TABLE route_daily (date TEXT, route_id TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
+  arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
+  dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER,
+  avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
+CREATE TABLE city_daily (date TEXT, city TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER, arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER);
+-- route_daily: one line (route_id, JOIN routes for line/operator/cities) per day, the same as choosing a day in מדד הדיוק.
+-- operator_daily / city_daily: the same figures per single day, for the days of the 30-day period. Use them for any split the period tables
+-- do not have: weekday vs Friday vs Saturday per operator or city (strftime('%w', date): 5 = Friday, 6 = Saturday), one week vs another,
+-- a specific date. Sum the counts over the days, then divide (on time % = SUM(arr_on_time)*100.0/SUM(measured_arrivals)); summed over all
+-- the days they equal operator_reliability / city_reliability of period '30'. Holidays and holiday eves count as their weekday here;
+-- say so when one falls in the days you use. meta says how many of the 30 days were loaded.
 CREATE TABLE daily_reliability (date TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
@@ -329,7 +343,7 @@ def ends(long):
 TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
-          'reliability_more': ['hourly_reliability', 'region_reliability'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
+          'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
@@ -678,6 +692,35 @@ def _build(path, tmp):
         meta('line_change_stops', 'הקו בזמן', None, D['gen'], D['gen'],
              f'{len(rds)} line variants changed in the last {D["days"]} days' + (f'; {failed} line files could not be read, their stops are missing' if failed else ''))
 
+    def rel_daily():
+        idx = get('bus/data/periods/index.json')
+        days = (idx.get('periods') or {}).get('30') or []
+        ops, cities, rts, got, miss = [], [], [], [], 0
+        for d in days:
+            try:   # ניסיון אחד לכל יום (בלי ההמתנות של get), ועוצרים אחרי 3 ימים חסרים ברצף
+                req = urllib.request.Request(f'{SITE}bus/data/days/{d}.json.gz', headers={'User-Agent': 'bochani-db/1.0'})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    D = json.load(gzip.GzipFile(fileobj=r))
+                ops += [(d, a[0], a[1], a[2], a[3], *(list(a[4] or []) + [None] * 5)[:5], *(list(a[6] or []) + [None] * 5)[:5]) for a in D.get('agencies') or []]
+                cities += [(d, c[0], c[4] if len(c) > 4 else None, c[5] if len(c) > 5 else None, c[1], *(list(c[2] or []) + [None] * 5)[:5])
+                           for c in D.get('cities') or [] if len(c) > 2]
+                rts += [(d, r[0], r[1], r[2], r[3], *(list(r[4] or []) + [None] * 5)[:5], *(list(r[6] or []) + [None] * 5)[:5],
+                         *(list(r[5] or []) + [None] * 3)[:3]) for r in D.get('routes') or [] if len(r) > 6]
+                got.append(d)
+                miss = 0
+            except Exception:  # noqa: BLE001
+                print('rel_daily: no day file', d, flush=True)
+                miss += 1
+                if miss >= 3:
+                    break
+        if len(got) < max(1, len(days) - 5):
+            raise RuntimeError(f'rel_daily: only {len(got)} of {len(days)} day files')   # נשארים עם הטבלאות של אתמול
+        db.executemany(f'INSERT INTO operator_daily VALUES ({",".join("?" * 15)})', ops)
+        db.executemany(f'INSERT INTO city_daily VALUES ({",".join("?" * 10)})', cities)
+        db.executemany(f'INSERT INTO route_daily VALUES ({",".join("?" * 18)})', rts)
+        for t in ('operator_daily', 'city_daily', 'route_daily'):
+            meta(t, 'מדד דיוק האוטובוסים', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
+
     def reliability_more():
         for per in ('7', '30'):
             P = get(f'bus/data/periods/{per}.json')
@@ -852,7 +895,11 @@ def _build(path, tmp):
         for src, fn in (('country', 'country-scan.json'), ('gps', 'gps-scan.json')):
             d = get(base + fn)
             for it in d.get('issues') or []:
-                f = lambda k: (float(it[k]) if it.get(k) not in (None, '') else None)  # noqa: E731
+                def f(k):
+                    try:
+                        return float(it[k]) if it.get(k) not in (None, '') else None
+                    except (TypeError, ValueError):
+                        return None
                 rows.append((src, it.get('line'), it.get('operator'), it.get('rd'), it.get('type') if src == 'country' else 'gps', it.get('from'), it.get('to'),
                              it.get('city') or None, f('lat'), f('lng'), f('excessKm'), f('tripsDay'), f('wasteDayKm'), f('ratio'), it.get('verdict'),
                              it.get('reason'), it.get('since') or it.get('firstDate'), f('share'), it.get('ridesChecked')))
@@ -953,7 +1000,7 @@ def _build(path, tmp):
 
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
-                     ('reliability_more', reliability_more), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
+                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
                      ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug)]:
         step(name, fn)
@@ -965,7 +1012,7 @@ def _build(path, tmp):
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
                 'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)',
                 'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
-                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i37 ON kavbug_issues(rd)']:
+                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i38 ON route_daily(route_id)', 'CREATE INDEX i37 ON kavbug_issues(rd)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}

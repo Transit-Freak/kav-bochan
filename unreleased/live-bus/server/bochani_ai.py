@@ -162,6 +162,9 @@ How to work:
 · "Is line X run with Y" (מבוצע ב/עם עירוני, בינעירוני, מיניבוס, מפרקי, חשמלי, רכב קבלן…) is a question about the vehicles that actually ran it, not about the line's licence or its punctuality: join line_vehicles (or vehicle_lines) to vehicles and count vehicles and trips by type / service / size / propulsion / contractor; say the months covered and how many plates are not in vehicles. Add the line type from license_history only as a comparison.
 · Urban vehicle = accessible: a vehicle registered as urban (type 'צבורי עירוני' / service 'עירוני') is always an accessible bus. An intercity vehicle may be accessible or not, and the registry here does not say which. So "מבוצע בעירוני" also means "run with buses that are surely accessible", and the share of trips made by urban vehicles is the minimum share made by accessible buses (intercity trips are unknown, not inaccessible). Use this whenever accessibility of actual trips comes up, alongside the line's wheelchair field. To add what ran on the street, not instead of the licence date: vehicle_lines (first/last month per plate, joined to vehicles.service) and line_vehicles per month give the share of urban vehicles by month; the measured periods are in meta.note of vehicle_lines (there are gaps). Give the last measured month that was mostly urban and the first that was mostly not, the licence date from license_history, and say whether they agree. When you are asked to check again, go deeper than last time: use a source you did not use before.
 · Which vehicles (or what kind of vehicles) ran a line on a specific past day: find the line's route_ids in routes, then call rides_on_day. Summarize by service (urban/intercity), model and contractor, with the count of trips.
+· A link must open the tool you mean; if suggest_link cannot give a page that shows it, give no link rather than a wrong one, and never write in the answer that a link or button is wrong.
+· Counting per item (lines, stops, cities): leave out rows whose key is empty or NULL (an alert with no rd is not a line), and if a total does not match the rows you can see, say so instead of explaining it away.
+· Definitions that change the answer: alerts "active" / "now" = an alert_periods window covers now (not future or past alerts); compare a city's peak hour with its typical daytime hour (median of 07–19), not with its single fastest hour; a ranking is sorted by the measure you rank by. When a question needs a per-line tool for many lines (e.g. license history of 55 lines), go through all of them with lines_history in batches of 60 (up to about 300 lines; beyond that say the answer is partial) instead of sampling a few, and say how many you checked.
 · Answer exactly what was asked, first, in the first sentence. Do not add figures nobody asked for (punctuality, ridership) unless they change the answer. If the question has a word you can read two ways, pick the reading that fits the site's data and say in a few words which one you took.
 · Vehicle size: before calling trips "regular bus" (אוטובוס רגיל), check size / seats in vehicles (a minibus has ≤ about 20 seats) and suspect_data.
 · Inline links are required, not optional: when the answer names two or more specific items (lines in a ranking, stops, vehicles, zones) that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons; do not repeat as a button a page already linked in the text.
@@ -272,6 +275,37 @@ def op_ref(name):
         return None
 
 
+def canon_rd(rd):
+    """rd כמו שהוא בהקו בזמן. מק״ט בלבד (10201) או חלופה שלא קיימת פותחים שם דף ריק: משלימים רק כשיש בדיוק חלופה אחת מתאימה
+    (פעילה, ואם אין — היסטורית). אחרת None, ואין קישור לקו מסוים."""
+    try:
+        with sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=5) as c:
+            if c.execute('SELECT 1 FROM lines_catalog WHERE rd=? LIMIT 1', (rd,)).fetchone():
+                return rd
+            parts = rd.split('-')
+            if len(parts) == 1 and parts[0].isdigit():      # מק״ט בלבד: החלופה הקיימת הראשונה
+                pre = parts[0]
+            elif len(parts) >= 2 and parts[0].isdigit():    # חלופה שלא קיימת: אותו מק״ט ואותו כיוון בלבד
+                pre = parts[0] + '-' + parts[1]
+            else:
+                return rd
+            rows = [r for (r,) in c.execute("SELECT rd FROM lines_catalog WHERE rd > ? AND rd < ? AND coalesce(historical_only, 0) = 0 LIMIT 3",
+                                            (pre + '-', pre + '.'))] or \
+                   [r for (r,) in c.execute("SELECT rd FROM lines_catalog WHERE rd > ? AND rd < ? LIMIT 3", (pre + '-', pre + '.'))]
+            return rows[0] if len(rows) == 1 else None   # כמה כיוונים או חלופות: לא בוחרים אחד באקראי
+    except sqlite3.Error:
+        pass
+    return rd
+
+
+def kavbug_exists(parts):
+    try:
+        with sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=5) as c:
+            return bool(c.execute('SELECT 1 FROM kavbug_issues WHERE line=? AND operator=? AND from_stop=? AND to_stop=? LIMIT 1', parts).fetchone())
+    except sqlite3.Error:
+        return False
+
+
 def canon_city(city, table):
     """שם העיר כמו שהוא כתוב בנתונים של הכלי (קריית / קרית, רווחים, מקפים), כדי שהקישור ייפתח על העיר."""
     key = lambda v: re.sub(r"[\sיו'\"״׳.-]", '', str(v))
@@ -296,7 +330,9 @@ def link_for(page, a):
     num = lambda k: ok(k, r'\d{1,12}')
     if page == 'line-history/':
         if ok('rd', r'[\w#.-]{1,80}'):
-            return page + '#' + q(a['rd'].strip())
+            rd = canon_rd(a['rd'].strip())
+            if rd:
+                return page + '#' + q(rd)
         if num('stop_code'):
             return page + '#stop=' + num('stop_code')
     elif page == 'bus/':
@@ -357,10 +393,11 @@ def link_for(page, a):
         return h
     elif page == 'kavbug/':
         parts = [str(a.get(k) or '').strip() for k in ('line', 'operator', 'kav_from', 'kav_to')]
-        if all(parts) and all(len(x) <= 80 for x in parts):
+        if all(parts) and all(len(x) <= 60 and '~' not in x for x in parts) and kavbug_exists(parts):
             return 'kavbug/#' + q('עיקוף') + '/' + '~'.join(q(x) for x in parts)
         if city:
             return 'kavbug/#' + q('עיר') + '/' + q(city)
+        return page
     elif page == 'parks/' and ok('zone_id', r'p\d{1,4}\.json'):
         return 'parks/#' + a['zone_id'].strip()
     elif page == 'next-station/' and num('stop_code'):
@@ -965,6 +1002,9 @@ RUN = {'rides_on_day': tool_rides_on_day, 'lines_history': tool_lines_history, '
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 
+EN_WORDS = re.compile(r'(?i)\b(the|is|are|was|were|from|and|of|for|with|there|which|this|that|runs|every|has|have)\b')
+
+
 def answer_like(t, he=True):
     """טקסט שאפשר להציג כתשובה: לא הערה קצרה לעצמו באנגלית ("Check upcoming arrivals...")."""
     t = (t or '').strip()
@@ -972,12 +1012,38 @@ def answer_like(t, he=True):
         return False
     heb = len(re.findall(r'[\u0590-\u05FF]', t))
     lat = len(re.findall(r'[A-Za-z]', t))
+    if he and heb >= 3 and len(EN_WORDS.findall(t)) >= 4:
+        return False   # שאלה בעברית ותשובה כתובה באנגלית (עם שמות תחנות בעברית) — מבקשים מחדש בעברית. שמות דגמים באנגלית לא נחשבים
     return heb >= 3 or (lat > 0 and len(t) >= (120 if he else 20) and not re.match(r'(?i)(let me|i need|i will|i\'ll|now i|next,? i|check|looking|first,? )', t))
 
 
 INLINE = re.compile(r'\[([^\[\]\n]{1,120})\]\(([^()\s\x00-\x1f\x85]{1,900})\)')
 CTRL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85]')
 CUT_TAIL = re.compile(r'\[[^\[\]\n]*(\]\([^()\s]*)?$')
+SOURCE_PAGES = [('קו באג', 'kavbug/', 'את קו באג'), ('צי הרכבים', 'fleet/', 'את צי הרכבים'), ('מדד דיוק האוטובוסים', 'bus/', 'את מדד הדיוק'),
+                ('מדד הדיוק', 'bus/', 'את מדד הדיוק'), ('קליטה ברכבת', 'rail/reception/', 'את קליטה ברכבת'), ('מדד אמינות הרכבת', 'rail/', 'את מדד אמינות הרכבת'),
+                ('אמינות הרכבת', 'rail/', 'את מדד אמינות הרכבת'), ('הקו בזמן', 'line-history/', 'את הקו בזמן'), ('קו פח', 'kavpach/', 'את קו פח'),
+                ('איפה האוטובוס נתקע', 'bus-speed/', 'את איפה האוטובוס נתקע'), ('הקו המודיע', 'alerts/', 'את הקו המודיע'), ('מחירון', 'fares/', 'את המחירון'),
+                ('רציף כפול', 'ratzif/', 'את רציף כפול'), ('הקו המזין', 'feeder/', 'את הקו המזין'), ('הקו המדלג', 'skip-stops/', 'את הקו המדלג'),
+                ('התחנה הבאה', 'next-station/', 'את התחנה הבאה'), ('אזורי תעשייה', 'parks/', 'את נגישות אזורי תעשייה'), ('האוטובוס הבא', 'live-bus/', 'את האוטובוס הבא')]
+_TOOLNAMES = '|'.join(re.escape(n) for n, _, _ in SOURCE_PAGES)
+STRAY_OPEN = re.compile(r'[ \t]?\((?:לפתוח|לצפייה) ב[^()\[\]\n]{0,30}(?:' + _TOOLNAMES + r')[^()\[\]\n]{0,20}\)')   # "(לפתוח בהקו המודיע)" שנשאר בלי קישור
+SOURCE_LINE = re.compile(r'^[·•\-\s]*מקור(?:ות)?(?: המידע)?\s*:')
+
+
+def source_links(answer, links):
+    """התשובה כותבת "מקור: <כלי>" ואין קישור לכלי הזה: מוסיפים קישור לכלי (בבדיקה 16.12 חסר ב-46 מ-105 תשובות)."""
+    line = next((ln for ln in reversed((answer or '').splitlines()) if SOURCE_LINE.match(ln)), '')
+    tool = lambda h: (re.match(r'[#/]*([a-z-]+(?:/reception)?)', h or '') or [None, ''])[1]  # noqa: E731
+    have = {tool(l.get('path')) for l in links} | {tool(h) for h in re.findall(r'\]\(([^()\s]+)\)', answer or '')}
+    out = []
+    for name, page, label in SOURCE_PAGES:
+        m = re.search(r'(?<![\u0590-\u05FF])[ובמהל]?' + re.escape(name) + r'(?![\u0590-\u05FF])', line)
+        if m and page.rstrip('/') not in have and page not in (o['path'] for o in out):
+            out.append({'path': page, 'label': 'לפתוח ' + label, 'at': m.start()})
+        if m:
+            line = line.replace(name, ' ' * len(name))
+    return [{k: v for k, v in o.items() if k != 'at'} for o in sorted(out, key=lambda o: o['at'])]
 
 
 def apply_inline(answer, links):
@@ -1010,7 +1076,8 @@ def _ask(history, upload, note, save, holder):
                 if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and m.get('content')]
     while messages and messages[0]['role'] != 'user':
         messages.pop(0)
-    he = bool(messages) and messages[-1]['role'] == 'user' and bool(re.search(r'[\u0590-\u05FF]', messages[-1]['content']))
+    he = bool(messages) and messages[-1]['role'] == 'user' and \
+        len(re.findall(r'[\u0590-\u05FF]', messages[-1]['content'])) >= len(re.findall(r'[A-Za-z]', messages[-1]['content']))
     q0 = messages[-1]['content'] if messages and messages[-1]['role'] == 'user' else ''
     trail = []   # '|' לכל סבב, ושם כל כלי שרץ (עם ! כשנכשל) — ליומן הכישלונות
     if note and messages and messages[-1]['role'] == 'user':
@@ -1132,7 +1199,7 @@ def _ask(history, upload, note, save, holder):
         t = '\n'.join(b.text for b in r.content if b.type == 'text').strip()
         return t if r.stop_reason not in ('refusal',) and answer_like(t, he) else ''
 
-    WRAP = ('Stop searching now. Write the final answer to the person, from what you already found, in their language. '
+    WRAP = ('Stop searching now. Write the final answer to the person, from what you already found, ' + ('in Hebrew. ' if he else 'in their language. ') +
             'If something is still missing, say so in one sentence.')
 
     spoken = []
@@ -1171,7 +1238,7 @@ def _ask(history, upload, note, save, holder):
         if said:
             spoken.append(said)
             # טקסט לצד כלים שרק מוסיפים כפתור, קובץ או שלבים הוא כנראה התשובה. טקסט לצד חיפושים הוא מחשבות בדרך
-            if used and used <= ANSWER_TOOLS:
+            if used and used <= ANSWER_TOOLS and answer_like(said, he):
                 parts.append(said)
         if resp.stop_reason != 'tool_use':
             got = best(said if answer_like(said, he) else '')
@@ -1406,9 +1473,10 @@ class Handler(BaseHTTPRequestHandler):
                     os.remove(upload)
                 except OSError:
                     pass
-        answer = apply_inline(answer, links)
+        answer = STRAY_OPEN.sub('', apply_inline(answer, links))
         ui = [l for l in links if 'sel' in l][:2]
         links = [l for l in links if 'sel' not in l and 'ref' not in l]
+        links += source_links(answer, links)[:max(0, 2 - len(links))]
         self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui})
 
     def log_message(self, fmt, *args):
