@@ -60,7 +60,7 @@ def parse(b):
     return out
 
 
-MIN_FILES = 1400   # מתחת לזה היום נחשב חלקי (fleet_scan מוריד את הסף ליום ישן שלא יתמלא)
+MIN_FILES = 1400   # מתחת לזה היום נחשב חלקי (fleet_scan מבטל את הסף ליום ישן שלא יתמלא)
 
 
 def day_rides(day, threads=THREADS):
