@@ -14,6 +14,7 @@ import { INSPECTOR_DAY, FINE, RESERVE_COST } from './ops.js';
 import { DispUI } from './dispui.js';
 import { Cloud, GOOGLE, userOk, hash } from './cloud.js';
 import { CITY_ID, DEFAULT_CITY, cityKey, legacyKey, cityInfo, loadCities, switchCity, backToDefault, ownKey, busLots } from './cityconf.js';
+const NEXT_ROLE = 'busgame.nextRole';     // מתכנן שבחר עיר אחרת: אחרי הטעינה ממשיכים ישר לתכנון (askPlannerCity)
 import { Coverage, Career, CoverageLayer, STAGES, newCareer, COVER_M } from './career.js';
 import { MODES, MODE_ORDER, modeOf, normMode, HARD_GONE } from './difficulty.js';
 import { setupLook, updateLook } from './look.js';
@@ -207,7 +208,9 @@ async function init() {
   }
   // משחק ריק שעוד לא נבחר בו תפקיד (פעם ראשונה, או אחרי "התחל מחדש" ורענון) — מסך הפתיחה
   let picked = false; try { picked = localStorage.getItem(legacyKey('rolePicked')) === '1'; } catch { }
-  if (!lineDefs.length && (!saved || !picked)) setTimeout(() => askRole(), 400);
+  let nextRole = null; try { nextRole = localStorage.getItem(NEXT_ROLE); localStorage.removeItem(NEXT_ROLE); } catch { }
+  if (nextRole === 'planner') setTimeout(() => chooseRole('planner', true), 400);
+  else if (!lineDefs.length && (!saved || !picked)) setTimeout(() => askRole(), 400);
   night = new NightFast(sim, () => lines, { setSpeed, toast, busy: () => !!planning || !$('#lineForm').hidden });
   bindUI(); applyModeUI(); renderLines(); renderMoney();
   // תפקיד הפקח מוסתר בגרסה הזו (עוד בעבודה). שמירה ישנה של פקח — עוברת לסדרן
@@ -1350,7 +1353,21 @@ const realHw = (def, h) => { const m = def.real?.hw?.[h]; return m ? snapHw(m) :
 const LINE_COLOR = { 1: '#0ea5e9', 2: '#ef4444', 3: '#22c55e', 11: '#f59e0b' };
 const ROLE_OFF = new Set([]);   // תפקידים שלא מוצעים עדיין (הפקח חזר לבטא 0.5)
 const ROLE_NAME = { driver: 'נהג', planner: 'מתכנן', dispatcher: 'סדרן', inspector: 'פקח' };
-function askRole() { if (cams.current !== 'free') cams.set('free'); $('#inspHud').hidden = true; renderCityPick(); $('#roleAsk').hidden = false; }
+function askRole() { if (cams.current !== 'free') cams.set('free'); $('#inspHud').hidden = true; renderCityPick(); $('#roleStep').hidden = false; $('#cityStep').hidden = true; $('#roleAsk').hidden = false; }
+// מתכנן, כשיש כמה ערים: קודם בוחרים עיר (שלמה 16.12: "שלוחצים מתכנן יופיעו ישר האפשרויות"). עיר אחרת — הדף נטען בה
+// ומסך התפקידים מדולג (NEXT_ROLE), כדי שהשחקן ימשיך ישר לתכנון
+function askPlannerCity() {
+  const ids = Object.keys(cityInfo.all || {});
+  const box = $('#cityCards');
+  box.innerHTML = ids.map(id => { const c = cityInfo.all[id], cur = id === CITY_ID;
+    return `<button type="button" data-city="${esc(id)}"${cur ? ' class="on" aria-pressed="true"' : ''}><b>${esc(c.name)}</b><span>${c.residents ? esc(Number(c.residents).toLocaleString('he-IL')) + ' תושבים' : ''}${cur ? ' · כאן עכשיו' : ''}</span></button>`; }).join('');
+  box.onclick = e => { const b = e.target.closest('[data-city]'); if (!b) return;
+    if (b.dataset.city === CITY_ID) { chooseRole('planner', true); return; }
+    try { localStorage.setItem(NEXT_ROLE, 'planner'); } catch { }
+    bank.save(sim.time); switchCity(b.dataset.city); };
+  $('#cityBack').onclick = () => { $('#cityStep').hidden = true; $('#roleStep').hidden = false; };
+  $('#roleStep').hidden = true; $('#cityStep').hidden = false;
+}
 // ---------- בחירת עיר (במסך הפתיחה, מעל התפקידים): כל עיר — מפה נפרדת ושמירה נפרדת. מעבר עיר טוען את הדף מחדש
 function showCityName(name) {
   document.title = 'משחק הקווים · ' + name;
@@ -1383,8 +1400,9 @@ function renderBarCity() {
   document.addEventListener('pointerdown', e => { if (!box.hidden && !box.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) close(); });
 }
-async function chooseRole(role) {
+async function chooseRole(role, cityChosen = false) {
   if (ROLE_OFF.has(role)) return;
+  if (role === 'planner' && !cityChosen && Object.keys(cityInfo.all || {}).length > 1) { askPlannerCity(); return; }
   $('#roleAsk').hidden = true;
   if (role !== 'dispatcher') sim.ops.shift = null;          // משמרת של סדרן נגמרת כשעוברים תפקיד
   try { localStorage.setItem(legacyKey('rolePicked'), '1'); } catch { }

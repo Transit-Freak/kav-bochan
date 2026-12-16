@@ -181,6 +181,7 @@
 </div>
 <div class="modal" id="roleAsk" hidden>
   <div class="card">
+    <div id="roleStep">
     <div class="citypick" id="cityPick" role="group" aria-label="עיר" hidden></div>
     <h2>מי אתה רוצה להיות?</h2>
     <div class="rolepick" role="group" aria-label="תפקיד">
@@ -190,6 +191,12 @@
       <button type="button" data-role="inspector"><i>🎫</i><b>פקח</b><span>עולים לאוטובוסים ובודקים כרטיסים</span></button>
     </div>
     <button type="button" class="link-del" id="roleStartOver">התחל מחדש — למחוק את כל ההתקדמות</button>
+    </div>
+    <div id="cityStep" hidden>
+      <h2>באיזו עיר מתכננים?</h2>
+      <div class="citycards" id="cityCards" role="group" aria-label="בחירת עיר"></div>
+      <button type="button" class="link-back" id="cityBack">→ חזרה לתפקידים</button>
+    </div>
   </div>
 </div>
 <div class="modal" id="wipeAsk" hidden>
