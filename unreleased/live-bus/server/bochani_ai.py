@@ -78,6 +78,8 @@ def load_guide():
 GUIDE, UI = load_guide()
 REQUESTS = os.environ.get('BOCHANI_REQUESTS', '/var/lib/kav-live/requests.jsonl')
 MISTAKES = os.environ.get('BOCHANI_MISTAKES', '/var/lib/kav-live/mistakes.jsonl')
+FB_SEEN = {}
+FEEDBACK = os.environ.get('BOCHANI_FEEDBACK', '/var/lib/kav-live/feedback.jsonl')   # 👍 / 👎 על תשובות
 FAILURES = os.environ.get('BOCHANI_FAILURES', '/var/lib/kav-live/failures.jsonl')   # שאלות שבוחני נכשל בהן, ולמה
 SQL_ROWS = 200
 SQL_SECONDS = 5
@@ -159,7 +161,7 @@ How to work:
 · Urban vehicle = accessible: a vehicle registered as urban (type 'צבורי עירוני' / service 'עירוני') is an accessible bus. So "מבוצע בעירוני" also means "run with accessible buses", and the share of trips made by urban vehicles is the share made by accessible buses. Use this whenever accessibility of actual trips comes up, alongside the line's wheelchair field.
 · Answer exactly what was asked, first, in the first sentence. Do not add figures nobody asked for (punctuality, ridership) unless they change the answer. If the question has a word you can read two ways, pick the reading that fits the site's data and say in a few words which one you took.
 · Vehicle size: before calling trips "regular bus" (אוטובוס רגיל), check size / seats in vehicles (a minibus has ≤ about 20 seats) and suspect_data.
-· Inline links: when the answer names several specific items that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons; do not repeat as a button a page already linked in the text.
+· Inline links are required, not optional: when the answer names two or more specific items (lines in a ranking, stops, vehicles, zones) that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons; do not repeat as a button a page already linked in the text.
 · Links: every answer about specific lines, stops, stations, vehicles or operators gets suggest_link with the exact item (see the fields). Link only to a page that shows the figure you cite; if no page shows it, say so plainly instead of sending the person to look.
 · Questions on how to use a page ("where do I choose…", "how do I…", "why do I still see…"): answer from the Site guide below; when the guide does not say, say you are not sure instead of guessing what the page has. Then call point_at to show the setting or button (action click when clicking it is what helps). Combine it with the data when that helps (e.g. which dates are holidays, when a list item drops off).
 · Archive lines (rd starting 'archive2012' = the 7.7.2012 snapshot, 'website' = records from operator websites, dated by last_change_date): before describing such a line, read ALL its rows (same line + operator + rd prefix) and count the alternatives exactly; never describe a line from one or two rows. Before saying what happened to it later, search lines_catalog for the same line number and operator with similar endpoints in non-archive rows: the same line often continues under a MOT makat until a later last_change_date. Give that last date, or say it continues today.
@@ -1219,6 +1221,35 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def feedback(self):
+        o = self.headers.get('Origin', '')
+        if not (o in ASK_ORIGINS or LOCAL_ORIGIN.match(o)):
+            return self.reply(403, {'error': 'site_only'})
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+            assert 0 < n <= 20000
+            b = json.loads(self.rfile.read(n))
+            vote = b.get('vote')
+            assert vote in ('up', 'down')
+        except Exception:  # noqa: BLE001
+            return self.reply(400, {'error': 'bad request'})
+        ip = (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip()
+        with lock:
+            if len(FB_SEEN) > 5000:
+                FB_SEEN.clear()
+            k = (ip, now_il()[:13])
+            FB_SEEN[k] = FB_SEEN.get(k, 0) + 1
+            if FB_SEEN[k] > 30:   # עד 30 בשעה לכתובת
+                return self.reply(429, {'error': 'limit'})
+        row = {'t': now_il(), 'vote': vote}
+        if not b.get('no_save'):
+            row.update(q=scrub(str(b.get('q') or ''))[:500], a=scrub(str(b.get('a') or ''))[:4000], note=scrub(str(b.get('note') or ''))[:300])
+        try:
+            append(FEEDBACK, row)
+        except OSError:
+            return self.reply(500, {'error': 'save'})
+        return self.reply(200, {'ok': True})
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
@@ -1235,6 +1266,8 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {'error': 'not found'})
 
     def do_POST(self):
+        if self.path.rstrip('/') == '/ask/feedback':
+            return self.feedback()
         if self.path.rstrip('/') != '/ask':
             return self.reply(404, {'error': 'not found'})
         if client is None:

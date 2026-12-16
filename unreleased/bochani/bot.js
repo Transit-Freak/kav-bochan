@@ -1,4 +1,4 @@
-/* הקו הבוחן · עוזר באתר (טיוטה, לא באוויר) */
+/* בוחני · העוזר של הקו הבוחן (בטא). נטען מ-version.js בכל דפי האתר */
 (function () {
   'use strict';
   if (window.__kbBot) return; window.__kbBot = 1;
@@ -210,6 +210,7 @@
   .kbb-tw{overflow-x:auto}.kbb-card table{border-collapse:collapse;width:100%;font-size:13.5px}
   .kbb-card th{text-align:start;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;padding:3px 4px}
   .kbb-card td{padding:3px 4px;border-bottom:1px solid #f1f5f9}.kbb-card .n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .kbb-fb{display:flex;gap:6px;align-items:center;font-size:13px;color:#475569}.kbb-fb button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 10px;font-size:14px;cursor:pointer;color:#0f172a}.kbb-fb input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font:inherit;font-size:13.5px}
   .kbb-go{align-self:flex-start;border:1px solid #0f172a;background:#fff;color:#0f172a;border-radius:999px;padding:5px 12px;font-size:13.5px;cursor:pointer}
   .kbb-go:hover{background:#0f172a;color:#fff}
   .kbb-chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -289,7 +290,7 @@
   // מחוץ ל-body, כדי שהאוטובוס לא יזוז יחד עם הדף כשגוררים אותו
   const host = document.createElement('div'); host.className = 'kbb'; document.documentElement.appendChild(host);
   host.innerHTML = `<button class="kbb-fab" type="button" aria-label="בוחני, העוזר של הקו הבוחן" aria-expanded="false">${bochani('kbbF')}</button>
-  <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block">${bochani('kbbH')}</span>בוחני <small>טיוטה</small><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
+  <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block">${bochani('kbbH')}</span>בוחני <small>בטא</small><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
   <div class="kbb-log" aria-live="polite"></div>
   <div class="kbb-att" hidden></div>
   <form class="kbb-f"><label class="kbb-clip" title="צירוף קובץ CSV או Excel" aria-label="צירוף קובץ CSV או Excel"><input type="file" accept=".csv,.xlsx" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></label><input id="kbb-q" autocomplete="off" placeholder="למשל: באילו אוטובוסים נוסע קו 794 ברכסים" aria-label="מה לחפש"><button>שלח</button></form></section>`;
@@ -302,7 +303,7 @@
   function privacyNote(top) {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
-    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
+    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. כשמסמנים 👎 מתחת לתשובה, השאלה והתשובה נשלחות אליו. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
     const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
     c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
     l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור את הבקשות, הרעיונות והתיקונים שלי'));
@@ -339,7 +340,7 @@
 
   function msg(t, who = 'b') { const d = document.createElement('div'); d.className = 'kbb-m ' + who; d.textContent = t; log.appendChild(d); log.scrollTop = 1e9; return d; }
   function chips(list) { const d = document.createElement('div'); d.className = 'kbb-chips'; for (const c of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip'; b.textContent = c; b.onclick = () => ask(c); d.appendChild(b); } log.appendChild(d); log.scrollTop = 1e9; }
-  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים.'); chips(START); privacyNote(); } inp.focus(); } }
+  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); chips(START); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
   host.querySelector('.kbb-x').onclick = () => open(false);
   host.querySelector('form').onsubmit = e => { e.preventDefault(); const q = inp.value.trim(); if (q) { inp.value = ''; ask(q); } };
@@ -401,7 +402,29 @@
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go'; btn.textContent = label + ' ←';
       btn.onclick = () => tow(go, label); d.appendChild(btn);
     }
+    if (a.ai && a.text && !restoring) feedback(d, a);
     log.appendChild(d); log.scrollTop = 1e9; if (!restoring) save();
+  }
+
+  // 👍 / 👎 מתחת לכל תשובה של ה-AI. 👎 שולח ליוצר האתר את השאלה והתשובה (ואם ביקשו לא לשמור: רק שהייתה בעיה)
+  function feedback(d, a) {
+    const f = document.createElement('div'); f.className = 'kbb-fb';
+    const send = (vote, note) => {
+      f.textContent = vote === 'up' ? 'תודה!' : 'תודה, העברתי ליוצר האתר.';
+      fetch(AI_URL.replace(/\/?$/, '/feedback'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: a.q || '', a: a.text, note: note || '' }) }).catch(() => {});
+    };
+    const up = document.createElement('button'); up.type = 'button'; up.textContent = '👍'; up.setAttribute('aria-label', 'התשובה עזרה');
+    const dn = document.createElement('button'); dn.type = 'button'; dn.textContent = '👎'; dn.setAttribute('aria-label', 'התשובה לא טובה');
+    up.onclick = () => send('up');
+    dn.onclick = () => {
+      f.textContent = '';
+      const i = document.createElement('input'); i.type = 'text'; i.maxLength = 300; i.placeholder = 'מה לא היה טוב? (לא חובה)';
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'שליחה';
+      b.onclick = () => send('down', i.value.trim()); i.onkeydown = e => { if (e.key === 'Enter') b.click(); };
+      f.append(i, b); i.focus();
+    };
+    f.append(up, dn); d.appendChild(f);
   }
 
   async function askAI(q) {
@@ -415,7 +438,7 @@
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
+      return { q, text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 

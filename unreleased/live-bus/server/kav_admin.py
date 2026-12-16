@@ -104,6 +104,12 @@ def summary():
     for x in mistakes:
         x['key'] = 'm:' + (x.get('t') or '') + '|' + str(x.get('wrong') or '')[:100]
     mistakes = [x for x in mistakes if x['key'] not in done]
+    fb = rows('feedback.jsonl', 100000)
+    fb_up = sum(1 for x in fb if x.get('vote') == 'up')
+    downs = [x for x in fb if x.get('vote') == 'down']
+    for x in downs:
+        x['key'] = 'b:' + (x.get('t') or '') + '|' + str(x.get('q') or '')[:100]
+    downs = [x for x in downs if x['key'] not in done]
     by_reason = {}
     for f in fails:
         by_reason[f.get('reason', '?')] = by_reason.get(f.get('reason', '?'), 0) + 1
@@ -125,7 +131,7 @@ def summary():
     return {'ideas': [g for g in ideas if g['kind'] != 'question'], 'unsaved': unsaved,
             'questions': [g for g in ideas if g['kind'] == 'question' and g['answered'] != ['computed_from_data']],
             'computed': [g for g in ideas if g['kind'] == 'question' and g['answered'] == ['computed_from_data']],
-            'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': mistakes[::-1][:60],
+            'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': mistakes[::-1][:60], 'fb_up': fb_up, 'fb_down': sum(1 for x in fb if x.get('vote') == 'down'), 'downs': downs[::-1][:60],
             'days': days[::-1], 'bochani': b, 'live': health(8787), 'metro': metro}
 
 
@@ -175,7 +181,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
 <header><b>ניהול הקו הבוחן</b><small id="upd"></small></header>
 <nav id="tabs"></nav><main id="m"><p class="mut">טוען…</p></main>
 <script>
-const T=[['home','סקירה'],['ideas','רעיונות'],['q','שאלות בלי תשובה'],['fail','כשלים'],['mist','טעויות'],['use','שימוש'],['act','פעולות']];
+const T=[['home','סקירה'],['ideas','רעיונות'],['q','שאלות בלי תשובה'],['fail','כשלים'],['mist','טעויות'],['fb','👎 משוב'],['use','שימוש'],['act','פעולות']];
 let D=null,tab=(location.hash||'#home').slice(1);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=s=>s?String(s).replace('T',' ').slice(5,16).replace(/^(\d\d)-(\d\d)/,'$2.$1'):'';
@@ -202,6 +208,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}<div class="mut">${esc(V[g.value]||g.value||'')}</div></div>`);
  if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.'+(D.unsaved?` ועוד ${num(D.unsaved)} משיחות בלי שמירה (בלי הטקסט).`:'')+'</p>'+list(D.questions,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}</div>`)+(D.computed.length?'<h2>שאלות שבוחני חישב בעצמו (אין להן תצוגה מוכנה באתר)</h2>'+list(D.computed,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`):'');
  if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div><div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
+ if(tab==='fb')m.innerHTML=`<div class="card">👍 <b>${num(D.fb_up)}</b> · 👎 <b>${num(D.fb_down)}</b></div><p class="mut">תשובות שאנשים סימנו 👎, עם השאלה והתשובה. משיחות בלי שמירה נספר רק הסימון.</p>`+list(D.downs,x=>`<div class="card">${ok(x)}${x.q?`<div><b>${esc(x.q)}</b></div>`:'<span class="mut">בלי שמירה</span>'}${x.note?`<div class="bad">💬 ${esc(x.note)}</div>`:''}${x.a?`<details><summary class="mut">התשובה של בוחני</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details>`:''}<div class="mut">${t(x.t)}</div></div>`);
  if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='act')m.innerHTML=`<div class="btns">
@@ -262,7 +269,7 @@ class H(BaseHTTPRequestHandler):
                 k = json.loads(self.rfile.read(min(n, 4000)) or b'{}').get('k')
             except (ValueError, AttributeError):
                 k = None
-            if not isinstance(k, str) or not k[:2] in ('g:', 'f:', 'm:') or len(k) > 1000:
+            if not isinstance(k, str) or not k[:2] in ('g:', 'f:', 'm:', 'b:') or len(k) > 1000:
                 return self.send(400, 'בקשה לא תקינה')
             with open(DONE, 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'k': k, 't': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M')}, ensure_ascii=False) + '\n')
