@@ -207,7 +207,7 @@ const more=g=>(g.wordings&&g.wordings.length?`<div class="mut">גם: ${g.wording
 function nav(){document.getElementById('tabs').innerHTML=T.map(([k,l])=>`<button class="${k===tab?'on':''}" data-t="${k}">${l}</button>`).join('');}
 document.getElementById('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;location.hash=tab;nav();draw();};
 function list(items,f){return items.length?items.map(f).join(''):'<p class="mut">עוד אין כלום.</p>';}
-const ok=x=>`<button class="dn" data-k="${esc(x.key)}">✓ טופל</button>`;
+const ok=x=>`<button class="dn" data-k="${esc(x.key)}">לסמן כטופל</button>`;
 const back=x=>`<button class="dn" data-k="${esc(x.key)}" data-u="1">↩ להחזיר</button>`;
 function doneBox(items,f){if(!items||!items.length)return'';return`<details class="done"><summary>טופל (${items.length})</summary>${items.map(x=>f(x,back)).join('')}</details>`;}
 document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('.dn');if(!b)return;b.disabled=true;
