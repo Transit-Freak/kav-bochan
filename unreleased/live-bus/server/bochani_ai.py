@@ -1174,6 +1174,19 @@ def refund(ip):
             usage['ip'][ip] -= 1
 
 
+MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
+exam_used = {'until': 0, 'n': 0}
+
+
+def maintenance():
+    """מצב בדיקה פעיל: {'until': epoch, 'cap': N}, או None. בזמן הזה האתר מקבל "בוחני בבדיקה", ורק שאלות הבדיקה עוברות, עד N שאלות."""
+    try:
+        m = json.load(open(MAINT, encoding='utf-8'))
+        return m if float(m.get('until', 0)) > time.time() else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 PER_IP_MINUTE = int(os.environ.get('BOCHANI_PER_IP_MINUTE', '4'))
 recent = {}   # ip → זמני השאלות בדקה האחרונה
 
@@ -1263,7 +1276,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
                 return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
-                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in TOKENS}})
+                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in TOKENS},
+                                        'maintenance': maintenance(), 'exam_used': exam_used['n']})
         self.reply(404, {'error': 'not found'})
 
     def do_POST(self):
@@ -1287,7 +1301,21 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:  # noqa: BLE001
             return self.reply(400, {'error': 'bad request'})
         ip = (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip()   # Caddy מוסיף את הכתובת האמיתית בסוף
-        ok = allowed(ip)
+        m = maintenance()
+        if m:
+            back = datetime.datetime.fromtimestamp(float(m['until']), ISRAEL).strftime('%H:%M')
+            if self.headers.get('X-Bochani-Exam') != '1':
+                return self.reply(503, {'error': 'maintenance', 'answer': f'בוחני בבדיקה כדי להשתפר, ויחזור עד {back}. בינתיים אפשר לחפש ישירות בכלים.'})
+            with lock:
+                if exam_used['until'] != m['until']:
+                    exam_used.update(until=m['until'], n=0)
+                if exam_used['n'] >= int(m.get('cap', 150)):
+                    return self.reply(429, {'error': 'limit', 'answer': 'נגמרו השאלות של הבדיקה.'})
+                exam_used['n'] += 1
+                usage['total'] += 1   # נספר בשימוש של היום, בלי המגבלות לכתובת
+            ok = True
+        else:
+            ok = allowed(ip)
         if ok == 'minute':
             return self.reply(429, {'error': 'limit', 'answer': 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'})
         if not ok:

@@ -439,7 +439,12 @@
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000);
     try {
       const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ messages: hist }, upFile ? { file: upFile } : {}, noSave ? { no_save: true } : {})), signal: ctl.signal });
-      if (r.status === 503) { aiOff = true; hist.pop(); return null; }
+      if (r.status === 503) {
+        const j = await r.json().catch(() => ({}));
+        hist.pop();
+        if (j.error === 'maintenance' && j.answer) { msg(j.answer); return null; }   // בוחני בבדיקה: מודיעים, ועונים מהתשובות הקבועות
+        aiOff = true; return null;
+      }
       if (r.status === 429) { aiOff = true; hist.pop(); msg('הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null; }
       const j = await r.json().catch(() => ({}));
       if (!r.ok && !j.answer) { hist.pop(); return null; }

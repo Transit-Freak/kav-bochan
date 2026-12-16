@@ -35,6 +35,11 @@ case "${1:-}" in
     for s in bochani kav-live kav-admin caddy; do printf "%-10s %s\n" $s "$(systemctl is-active $s)"; done
     echo; uptime; echo; free -h | head -2; echo; df -h / | tail -1
     echo; ls -la /var/lib/kav-live | grep -v "^total" ;;
+  exam_on)
+    U=$(( $(date +%s) + 3*3600 ))
+    echo "{\"until\": $U, \"cap\": 150}" > /var/lib/kav-live/maintenance.json && chown kavlive /var/lib/kav-live/maintenance.json
+    echo "מצב בדיקה עד $(TZ=Asia/Jerusalem date -d @$U +%H:%M): באתר כתוב שבוחני בבדיקה, ורק שאלות הבדיקה עוברות (עד 150)." ;;
+  exam_off) rm -f /var/lib/kav-live/maintenance.json; echo "מצב בדיקה כבוי. בוחני חזר לאתר." ;;
   rebuild)
     if systemctl is-active --quiet bochani-rebuild-now.service; then echo "בנייה כבר רצה. נסו שוב בעוד כמה דקות."; exit 0; fi
     systemctl reset-failed bochani-rebuild-now.service >/dev/null 2>&1

@@ -25,7 +25,7 @@ try:   # שרת בלי נתוני אזורי זמן: שעון חורף של יש
     IL = ZoneInfo('Asia/Jerusalem')
 except Exception:  # noqa: BLE001
     IL = datetime.timezone(datetime.timedelta(hours=2))
-ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule', 'metro_week', 'rebuild'}
+ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule', 'metro_week', 'rebuild', 'exam_on', 'exam_off'}
 # מחירי Claude Opus 5.5 לכל מיליון אסימונים (דולר): קלט, פלט, קריאה מהזיכרון השמור, כתיבה אליו
 PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}
 
@@ -201,7 +201,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='home'){m.innerHTML=`<div class="k">
   <div><b>${num(today.total)}</b><span>שאלות היום</span></div><div><b>$${today.cost||0}</b><span>עלות משוערת היום</span></div>
   <div><b>${num(D.ideas.length)}</b><span>רעיונות שונים</span></div><div><b class="${D.fails.length?'bad':''}">${num(D.fails.length)}</b><span>כשלים אחרונים</span></div></div>
-  <div class="card">בוחני: ${b.ai?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · מודל ${esc(b.model||'?')} · מכסה ${num(b.per_day)} ביום<br>
+  <div class="card">בוחני: ${b.ai?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · מודל ${esc(b.model||'?')} · מכסה ${num(b.per_day)} ביום${b.maintenance?` · <b class="bad">במצב בדיקה עד ${new Date(b.maintenance.until*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})} (${num(b.exam_used)} שאלות)</b>`:''}<br>
   האוטובוס הבא: ${D.live&&D.live.ok?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · ${num(D.live&&D.live.upstream_last_minute)} בקשות לגינזבורג בדקה האחרונה</div>
   <h2>הרעיונות שביקשו הכי הרבה</h2>${list(D.ideas.slice(0,5),g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}<div class="mut">${t(g.last)}</div></div>`)}
   ${D.metro.length?`<h2>ניסוי מטרופולין</h2>`+D.metro.map(x=>`<div class="card">${esc(dm(x.day))}: ${num(x.trips)} נסיעות · השיבוץ השתנה ב-${num(x.plan_changed)} · נסע רכב אחר ב-${num(x.ran_other)}${x.not_in_fleet?` · <b>${num(x.not_in_fleet)} רכבים לא בצי הרכבים</b>`:''}${x.rounds?`<div class="mut">${Object.entries(x.rounds).map(([k,v])=>`${esc(k)}: ${num(v.ran_other)}/${num(v.trips)}`).join(' · ')}</div>`:''}<div><a href="metro/${esc(x.day)}.xlsx">Excel</a> · <a href="metro/${esc(x.day)}.csv">CSV</a></div></div>`).join(''):''}`;}
@@ -212,7 +212,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='act')m.innerHTML=`<div class="btns">
-  <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
+  <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button><button data-a="exam_on">מצב בדיקה ל-3 שעות</button><button data-a="exam_off">סיום מצב בדיקה</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button>
   <button data-a="log_bochani">יומן בוחני</button><button data-a="log_live">יומן האוטובוס הבא</button>
   <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="metro_week">ניסוי מטרופולין: חמישה ימי חול, מהיום</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
