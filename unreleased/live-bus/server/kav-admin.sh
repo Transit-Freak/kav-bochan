@@ -41,11 +41,20 @@ case "${1:-}" in
     # metro_schedule: יום החול הבא; metro_week: ראשון עד חמישי הקרובים. כל יום: שישה סבבים, מ-05:00 עד כ-22:00
     PY=/opt/kav-live/venv/bin/python3; [ -x $PY ] || PY=/usr/bin/python3
     mkdir -p /var/lib/kav-live/metro-swaps && chown kavlive /var/lib/kav-live/metro-swaps
-    n=1; [ "$1" = metro_week ] && n=5; d=1; done_n=0
+    # metro_week מתחיל כבר היום: אם השעה עברה 04:55 הניסוי מתחיל עכשיו, והסבבים שכבר עברו מדולגים
+    n=1; d=1; [ "$1" = metro_week ] && { n=5; d=0; }; done_n=0
+    M=/var/lib/kav-live/metro-swaps
     while [ $done_n -lt $n ] && [ $d -lt 14 ]; do
       D=$(TZ=Asia/Jerusalem date -d "+$d day" +%Y-%m-%d); w=$(TZ=Asia/Jerusalem date -d "+$d day" +%u); d=$((d+1))
       { [ $w = 5 ] || [ $w = 6 ]; } && continue
       done_n=$((done_n+1))
+      if [ "$D" = "$(TZ=Asia/Jerusalem date +%Y-%m-%d)" ] && [ "$(TZ=Asia/Jerusalem date +%H%M)" -ge 0455 ]; then
+        if systemctl is-active --quiet "metro-swaps-$D-now.service"; then echo "כבר רץ: $D"; continue; fi
+        [ -f "$M/$D.csv" ] && { mkdir -p "$M/old"; for f in "$M/$D".* "$M/$D"-summary.json; do [ -f "$f" ] && mv "$f" "$M/old/"; done; }
+        systemd-run --quiet --uid=kavlive --unit="metro-swaps-$D-now" $PY $DIR/metro_swaps.py "$D" >/dev/null 2>&1 \
+          && echo "התחיל עכשיו: $D (הסבבים שנשארו היום; תוצאות של כל סבב שעה אחריו)" || echo "לא הצלחתי להתחיל היום: $D"
+        continue
+      fi
       systemd-run --quiet --uid=kavlive --unit="metro-swaps-$D" --on-calendar="$D 04:55:00 Asia/Jerusalem" $PY $DIR/metro_swaps.py "$D" >/dev/null 2>&1 \
         && echo "נקבע: $D (סבבים 06, 09, 12, 15, 18, 21; תוצאות של כל סבב שעה אחריו)" || echo "כבר נקבע: $D"
     done ;;

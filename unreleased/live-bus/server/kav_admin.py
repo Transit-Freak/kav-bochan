@@ -208,7 +208,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button>
   <button data-a="log_bochani">יומן בוחני</button><button data-a="log_live">יומן האוטובוס הבא</button>
-  <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="metro_week">ניסוי מטרופולין: ראשון עד חמישי</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
+  <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="metro_week">ניסוי מטרופולין: חמישה ימי חול, מהיום</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
 document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;
  if(['update','rollback','restart_bochani','restart_live','metro_schedule'].includes(b.dataset.a)&&!confirm(b.textContent+'?'))return;
  const o=document.getElementById('out');o.hidden=false;o.textContent='רץ…';
