@@ -35,6 +35,11 @@ case "${1:-}" in
     for s in bochani kav-live kav-admin caddy; do printf "%-10s %s\n" $s "$(systemctl is-active $s)"; done
     echo; uptime; echo; free -h | head -2; echo; df -h / | tail -1
     echo; ls -la /var/lib/kav-live | grep -v "^total" ;;
+  rebuild)
+    if systemctl is-active --quiet bochani-rebuild-now.service; then echo "בנייה כבר רצה. נסו שוב בעוד כמה דקות."; exit 0; fi
+    systemctl reset-failed bochani-rebuild-now.service >/dev/null 2>&1
+    systemd-run --quiet --uid=kavlive --unit=bochani-rebuild-now $PY -I $DIR/build_db.py /var/lib/kav-live/bochani.db >/dev/null 2>&1 \
+      && echo "הבנייה התחילה. היא לוקחת כ-10 דקות, ובוחני ממשיך לענות מהמאגר הקודם עד שהיא נגמרת." || echo "לא הצלחתי להתחיל את הבנייה" ;;
   log_bochani) journalctl -u bochani -n 80 --no-pager -o short-iso ;;
   log_live) journalctl -u kav-live -n 80 --no-pager -o short-iso ;;
   metro_schedule|metro_week)
