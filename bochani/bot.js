@@ -509,7 +509,7 @@
     if (!/^https?:$/.test(u.protocol)) return;
     if (u.origin !== location.origin) { window.open(u.href, '_blank', 'noopener'); return; }   // דף בדיקה מחוץ לאתר: הדף נפתח בלשונית חדשה והצ'אט נשאר
     const same = u.pathname === location.pathname && u.search === location.search;
-    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { location.href = u.href; location.reload(); return; } open(true); } else location.href = u.href; };
+    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { goTo(u); return; } open(true); } else location.href = u.href; };
     let link = null;
     try { link = [...document.querySelectorAll('a[href]')].find(a => { if (host.contains(a)) return false; const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
@@ -571,6 +571,12 @@
     await drive(fr.left - (BW - 64) / 2, fr.top, 220);
   }
 
+  // מעבר לכתובת אחרת באותו דף. דפים שקוראים את הכתובת רק בטעינה צריכים טעינה מחדש — אבל רק כשההבדל הוא אחרי ה-#:
+  // הקו בזמן מוסיף "?" לכתובת, ואז location.href מתחיל ניווט, ו-reload מיד אחריו היה טוען שוב את הקו הקודם
+  function goTo(u) {
+    if (u.href.split('#')[0] === location.href.split('#')[0]) { location.hash = u.hash; location.reload(); }
+    else location.href = u.href;
+  }
   // ---------- להראות דברים בדף (ui מבוחני: {path, sel, action, label}) ----------
   const samePage = u => u.pathname === location.pathname && u.search === location.search;
   let busy = false;
@@ -581,7 +587,7 @@
     if (u.origin !== location.origin || !/^https?:$/.test(u.protocol)) return;   // רק דפים של האתר
     if (!samePage(u)) { handOff(t); tow(t.path, t.label); return; }   // דף אחר: עוברים אליו, והסימון קורה שם אחרי הטעינה
     // אותו דף עם כתובת אחרת (גם דף הבית, שהכתובת שלו בלי #): יש דפים שקוראים את הכתובת רק בטעינה — טוענים מחדש
-    if (u.hash !== location.hash && !(u.hash === '' && location.hash === '#')) { handOff(t); save(); location.href = u.href; location.reload(); return; }
+    if (u.hash !== location.hash && !(u.hash === '' && location.hash === '#')) { handOff(t); save(); goTo(u); return; }
     pointHere(t);
   }
   const shown = el => !!el && el.isConnected && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
