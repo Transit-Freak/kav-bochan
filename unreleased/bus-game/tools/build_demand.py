@@ -153,8 +153,9 @@ def assign(s):
     if inside: return min(inside, key=lambda i: H[i]['geom'].area), 'in'
     dh = min(hoods, key=lambda i: H[i]['geom'].distance(pt))
     if H[dh]['geom'].distance(pt) <= 150: return dh, 'near'
-    dv = min(vill, key=lambda i: H[i]['geom'].distance(pt))
-    if H[dv]['geom'].distance(pt) <= 400: return dv, 'near'
+    if vill:      # עיר בלי מושבים מסביב (נוף הגליל) — אין כפרים לשייך אליהם
+        dv = min(vill, key=lambda i: H[i]['geom'].distance(pt))
+        if H[dv]['geom'].distance(pt) <= 400: return dv, 'near'
     return dh, 'far'
 def zones_from_file():
     global lab0, how, hw
