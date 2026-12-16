@@ -37,10 +37,17 @@ case "${1:-}" in
     echo; ls -la /var/lib/kav-live | grep -v "^total" ;;
   log_bochani) journalctl -u bochani -n 80 --no-pager -o short-iso ;;
   log_live) journalctl -u kav-live -n 80 --no-pager -o short-iso ;;
-  metro_schedule)
-    d=1; while :; do D=$(TZ=Asia/Jerusalem date -d "+$d day" +%Y-%m-%d); w=$(TZ=Asia/Jerusalem date -d "+$d day" +%u); [ $w = 5 ] || [ $w = 6 ] || break; d=$((d+1)); done
+  metro_schedule|metro_week)
+    # metro_schedule: יום החול הבא; metro_week: ראשון עד חמישי הקרובים. כל יום: שישה סבבים, מ-05:00 עד כ-22:00
+    PY=/opt/kav-live/venv/bin/python3; [ -x $PY ] || PY=/usr/bin/python3
     mkdir -p /var/lib/kav-live/metro-swaps && chown kavlive /var/lib/kav-live/metro-swaps
-    systemd-run --quiet --uid=kavlive --unit="metro-swaps-$D" --on-calendar="$D 06:58:00 Asia/Jerusalem" /usr/bin/python3 $DIR/metro_swaps.py "$D" 2>&1 \
-      && echo "הניסוי נקבע ל-$D ב-06:58. התוצאות יופיעו בסקירה אחרי 10:30." || echo "כבר נקבע ניסוי ל-$D." ;;
+    n=1; [ "$1" = metro_week ] && n=5; d=1; done_n=0
+    while [ $done_n -lt $n ] && [ $d -lt 14 ]; do
+      D=$(TZ=Asia/Jerusalem date -d "+$d day" +%Y-%m-%d); w=$(TZ=Asia/Jerusalem date -d "+$d day" +%u); d=$((d+1))
+      { [ $w = 5 ] || [ $w = 6 ]; } && continue
+      done_n=$((done_n+1))
+      systemd-run --quiet --uid=kavlive --unit="metro-swaps-$D" --on-calendar="$D 04:55:00 Asia/Jerusalem" $PY $DIR/metro_swaps.py "$D" >/dev/null 2>&1 \
+        && echo "נקבע: $D (סבבים 06, 09, 12, 15, 18, 21; תוצאות של כל סבב שעה אחריו)" || echo "כבר נקבע: $D"
+    done ;;
   *) echo "פעולה לא מוכרת"; exit 2 ;;
 esac

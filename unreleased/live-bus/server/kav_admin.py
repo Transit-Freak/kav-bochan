@@ -25,7 +25,7 @@ try:   # שרת בלי נתוני אזורי זמן: שעון חורף של יש
     IL = ZoneInfo('Asia/Jerusalem')
 except Exception:  # noqa: BLE001
     IL = datetime.timezone(datetime.timedelta(hours=2))
-ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule'}
+ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule', 'metro_week'}
 # מחירי Claude Opus 5.5 לכל מיליון אסימונים (דולר): קלט, פלט, קריאה מהזיכרון השמור, כתיבה אליו
 PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}
 
@@ -139,10 +139,10 @@ def act(name):
         return 200, 'הפעולה עדיין רצה ברקע. רעננו בעוד דקה.'
 
 
-def metro_csv(day):
-    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day or ''):
+def metro_csv(day, ext='csv'):
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day or '') or ext not in ('csv', 'xlsx'):
         return None
-    p = os.path.join(DATA, 'metro-swaps', day + '.csv')
+    p = os.path.join(DATA, 'metro-swaps', day + '.' + ext)
     return open(p, 'rb').read() if os.path.exists(p) else None
 
 
@@ -198,7 +198,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <div class="card">בוחני: ${b.ai?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · מודל ${esc(b.model||'?')} · מכסה ${num(b.per_day)} ביום<br>
   האוטובוס הבא: ${D.live&&D.live.ok?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · ${num(D.live&&D.live.upstream_last_minute)} בקשות לגינזבורג בדקה האחרונה</div>
   <h2>הרעיונות שביקשו הכי הרבה</h2>${list(D.ideas.slice(0,5),g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}<div class="mut">${t(g.last)}</div></div>`)}
-  ${D.metro.length?`<h2>ניסוי מטרופולין</h2>`+D.metro.map(x=>`<div class="card">${esc(dm(x.day))}: ${num(x.trips)} נסיעות · השיבוץ השתנה ב-${num(x.plan_changed)} · נסע רכב אחר ב-${num(x.ran_other)} · <a href="metro/${esc(x.day)}.csv">קובץ</a></div>`).join(''):''}`;}
+  ${D.metro.length?`<h2>ניסוי מטרופולין</h2>`+D.metro.map(x=>`<div class="card">${esc(dm(x.day))}: ${num(x.trips)} נסיעות · השיבוץ השתנה ב-${num(x.plan_changed)} · נסע רכב אחר ב-${num(x.ran_other)}${x.not_in_fleet?` · <b>${num(x.not_in_fleet)} רכבים לא בצי הרכבים</b>`:''}${x.rounds?`<div class="mut">${Object.entries(x.rounds).map(([k,v])=>`${esc(k)}: ${num(v.ran_other)}/${num(v.trips)}`).join(' · ')}</div>`:''}<div><a href="metro/${esc(x.day)}.xlsx">Excel</a> · <a href="metro/${esc(x.day)}.csv">CSV</a></div></div>`).join(''):''}`;}
  if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}<div class="mut">${esc(V[g.value]||g.value||'')}</div></div>`);
  if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.'+(D.unsaved?` ועוד ${num(D.unsaved)} משיחות בלי שמירה (בלי הטקסט).`:'')+'</p>'+list(D.questions,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}</div>`)+(D.computed.length?'<h2>שאלות שבוחני חישב בעצמו (אין להן תצוגה מוכנה באתר)</h2>'+list(D.computed,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`):'');
  if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div><div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
@@ -208,7 +208,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button>
   <button data-a="log_bochani">יומן בוחני</button><button data-a="log_live">יומן האוטובוס הבא</button>
-  <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
+  <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="metro_week">ניסוי מטרופולין: ראשון עד חמישי</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
 document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;
  if(['update','rollback','restart_bochani','restart_live','metro_schedule'].includes(b.dataset.a)&&!confirm(b.textContent+'?'))return;
  const o=document.getElementById('out');o.hidden=false;o.textContent='רץ…';
@@ -244,11 +244,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, PAGE, 'text/html; charset=utf-8')
         if p == '/admin/api/summary':
             return self.send(200, json.dumps(summary(), ensure_ascii=False), 'application/json; charset=utf-8')
-        m = re.fullmatch(r'/admin/metro/(\d{4}-\d{2}-\d{2})\.csv', p)
+        m = re.fullmatch(r'/admin/metro/(\d{4}-\d{2}-\d{2})\.(csv|xlsx)', p)
         if m:
-            data = metro_csv(m.group(1))
+            data = metro_csv(m.group(1), m.group(2))
             if data:
-                return self.send(200, data, 'text/csv; charset=utf-8', {'Content-Disposition': f'attachment; filename="metro-{m.group(1)}.csv"'})
+                ct = 'text/csv; charset=utf-8' if m.group(2) == 'csv' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                return self.send(200, data, ct, {'Content-Disposition': f'attachment; filename="metro-{m.group(1)}.{m.group(2)}"'})
         self.send(404, 'לא נמצא')
 
     def do_POST(self):
