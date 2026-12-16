@@ -263,6 +263,12 @@ CREATE TABLE rail_reception (from_code TEXT, to_code TEXT, from_name TEXT, to_na
 -- not a measurement. from_code/to_code are the two ends of the segment (not a travel direction). trains = trains on the segment in the
 -- tool's period (meta). Share of a level = level_km / length_km. Link: rail/reception/.
 
+CREATE TABLE industrial_zones (zone_id TEXT, name TEXT, city TEXT, area_km2 REAL, zone_type TEXT, score INTEGER, score_strong_line INTEGER, score_far_walk INTEGER, score_peak_freq INTEGER, score_near_walk INTEGER, mot_score REAL, peak_departures INTEGER, strong_line TEXT, strong_line_stop TEXT, strong_line_morning_departures INTEGER, far_walk_min REAL, center_walk_min REAL, stops_inside INTEGER, lines_inside INTEGER, lines_near INTEGER, lines_far INTEGER, day_departures_inside INTEGER, day_departures_near INTEGER, lat REAL, lon REAL);
+-- נגישות אזורי תעשייה (parks/): how well each industrial / employment zone is served by buses, not wheelchair access. score 0-100 is the site's weighted score:
+-- strong line 40% (the most frequent single line in the 06-09 morning peak, strong_line_morning_departures in 3 hours), far walk 30% (walk from the farthest point
+-- in the zone to the nearest stop, far_walk_min), peak frequency 20% (peak_departures = useful departures in the 7 peak hours toward/from the zone), near walk 10%
+-- (center_walk_min from the zone's center). lines_inside = lines stopping inside the zone, lines_near = stop within 5 min walk, lines_far = 5-14 min walk.
+-- mot_score = the Ministry of Transport service score when it exists. Link: parks/#<zone_id>.
 CREATE TABLE stop_names (stop_code TEXT, name TEXT, city TEXT, street_by_map TEXT, category TEXT, category_he TEXT, suspect INTEGER);
 -- התחנה הבאה (next-station/) · stop names checked against the street they stand on (OpenStreetMap). The table holds ONLY the flagged stops;
 -- totals per category for all stops (exact, landmark, settlement, mapok, noaddr…) are in meta.note of stop_names, and there is no per-city
@@ -310,7 +316,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
-          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks']}
+          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones']}
 
 
 def build(path):
@@ -832,6 +838,17 @@ def build(path):
         rows += [(x.get('c'), x.get('n'), x.get('t'), 'stype', x.get('why'), ', '.join(x.get('ln') or [])) for x in c.get('stype') or []]
         db.executemany('INSERT INTO stop_checks VALUES (?,?,?,?,?,?)', rows)
 
+    def parks():
+        d = get('parks/data/parks.json')
+        rows = []
+        for x in d:
+            sp = x.get('sparts') or {}
+            rows.append((x.get('f'), x.get('name'), x.get('city') or None, x.get('area'), x.get('zt'), x.get('score'), sp.get('bl'), sp.get('far'), sp.get('uf'), sp.get('near'),
+                         x.get('sf'), x.get('pkd'), x.get('bln'), x.get('blst'), x.get('bl1') if x.get('bl1') is not None else x.get('bl'), x.get('ww'), x.get('nearw'),
+                         x.get('in'), x.get('li'), x.get('lg'), x.get('ln'), x.get('dwi'), x.get('dwg'), x.get('la'), x.get('lo')))
+        db.executemany('INSERT INTO industrial_zones VALUES (' + ','.join('?' * 25) + ')', rows)
+        meta('industrial_zones', 'נגישות אזורי תעשייה', None, None, None, None)
+
     def keep_old(name):
         """מקור שנכשל הלילה: משאירים את הטבלאות שלו מהבנייה הקודמת, ולא מאבדים אותן בגלל תקלה רגעית."""
         if not os.path.exists(path):
@@ -866,7 +883,7 @@ def build(path):
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
-                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station)]:
+                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
                 'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i10 ON line_stops(stop_code)', 'CREATE INDEX i11 ON line_stops(makat)',
@@ -876,7 +893,7 @@ def build(path):
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
                 'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)',
                 'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
-                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)']:
+                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}

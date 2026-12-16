@@ -147,7 +147,7 @@ How to work:
 · Never reassure someone that their stop or line is not affected by an alert without checking alert_stops, alert_lines and alerts.description for that alert. If you cannot tell, say so.
 · Averages over days or lines: weight by the measured counts (SUM(x*measured)/SUM(measured)), not a plain average of daily averages.
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
-· The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…; הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, schedule; רכבת (rail/) rail_*; איפה האוטובוס נתקע (bus-speed/) city_speed; הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
+· The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…; הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, schedule; רכבת (rail/) rail_*; איפה האוטובוס נתקע (bus-speed/) city_speed; הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
 · Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
 · Accessibility and vehicle type: line_history (and lines_history per line) gives wheelchair (accessible / not accessible / unknown, from the national feed, same for all trips of the line), wheelchair_changed (the date the feed changed it, when recorded), license_history (from date, line type and vehicle size in the MOT bus licensing) and line_type_history. For "when did the line stop being accessible": give wheelchair_changed if there is one; if not, say there is no recorded date, and look at license_history: a change of line type or vehicle size (for example urban to intercity, or bus to minibus) around that time is a likely cause, so give its date as a likely answer and say clearly it is an inference. For a city or area, use lines_history on its lines (up to 60 per call) and count by wheelchair.
 · Codes and patterns: a code's structure is a hint, never a source. A makat's first two digits are usually the cluster and the last three usually the line number; an rd adds direction and alternative (94001-2-# = makat 94001, direction 2, alternative #). Use that to explain codes and to find related rows, but take every fact (line number, city, operator, direction) from the data itself. When the data breaks a pattern you expected, believe the data, check a few more rows to see how common the exception is, and say so in the answer. The same goes for any rule of thumb in these instructions.
@@ -243,13 +243,14 @@ TARGET = {
     'day_kind': {'type': 'string', 'enum': ['wk', 'fri', 'sat'], 'description': 'feeder/: feeder.day_kind of the figures you cite'},
     'list': {'type': 'string', 'enum': ['urban', 'inter', 'express'], 'description': 'skip-stops/: skipped_stops.list of the rows you cite'},
     'systematic': {'type': 'boolean', 'description': 'skip-stops/: true when the rows you cite have 3 or more skipping lines'},
+    'zone_id': {'type': 'string', 'description': 'parks/: an industrial zone (industrial_zones.zone_id, e.g. p119.json)'},
     'check_kind': {'type': 'string', 'enum': ['nohs', 'stype'], 'description': 'next-station/: for a stop from stop_checks'},
     'to_stop': {'type': 'string', 'description': 'fares/: destination stop code'},
 }
 TARGET_NOTE = (' Open the exact item when the answer is about one city, line, stop or vehicle: pass the matching field '
                '(bus/: city or route_id or stop_code; fleet/: plate, city or operator; fleet/#m=line: line + operator + cities; '
                'live-bus/: stop_code or plate; line-history/: rd or stop_code; alerts/: alert_id; kavpach/ or line-changes/: makat (+ timetable); fares/: from_stop and to_stop; '
-               'rail/: rail_line; ratzif/: stop_code; feeder/: station_code + train_dir_code + mode + day_kind; skip-stops/: line + list (+ systematic); next-station/: stop_code (+ check_kind)). Never tell the person there is no direct link before trying these fields.')
+               'rail/: rail_line; ratzif/: stop_code; feeder/: station_code + train_dir_code + mode + day_kind; skip-stops/: line + list (+ systematic); next-station/: stop_code (+ check_kind); parks/: zone_id). Never tell the person there is no direct link before trying these fields.')
 
 
 def op_ref(name):
@@ -346,6 +347,8 @@ def link_for(page, a):
         if a.get('systematic') is True and a.get('list') != 'express':
             h += '&sys=1'
         return h
+    elif page == 'parks/' and ok('zone_id', r'p\d{1,4}\.json'):
+        return 'parks/#' + a['zone_id'].strip()
     elif page == 'next-station/' and num('stop_code'):
         h = 'next-station/#stop=' + num('stop_code')
         if a.get('check_kind') in ('nohs', 'stype'):
@@ -357,7 +360,7 @@ def link_for(page, a):
 ANSWER_TOOLS = {'inline_links', 'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file', 'point_at'}
 
 PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'kavpach/',
-         'ratzif/', 'feeder/', 'skip-stops/', 'rail/reception/', 'next-station/', 'line-changes/']
+         'ratzif/', 'feeder/', 'skip-stops/', 'rail/reception/', 'next-station/', 'line-changes/', 'parks/']
 
 TOOLS = [
     {'name': 'sql', 'description': f'Run one read-only SQLite SELECT (or WITH ... SELECT) on the site database (plus the x.* tables saved from earlier tool results in this question). Returns columns and up to {SQL_ROWS} rows; use GROUP BY / LIMIT to keep results small. Times out after {SQL_SECONDS}s.',
