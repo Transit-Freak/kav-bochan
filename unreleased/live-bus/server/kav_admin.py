@@ -119,6 +119,13 @@ def summary():
     days = [d for d in days if d.get('day') != today['day']] + [today]
     for d in days:
         d['cost'] = cost(d)
+    secs = {}
+    for x in rows('timings.jsonl', 100000):
+        secs.setdefault((x.get('t') or '')[:10], []).append(float(x.get('secs') or 0))
+    for d in days:
+        v = sorted(secs.get(d.get('day'), []))
+        if v:
+            d['med_s'], d['p90_s'] = v[len(v) // 2], v[min(len(v) - 1, int(len(v) * .9))]
     metro = []
     mdir = os.path.join(DATA, 'metro-swaps')
     if os.path.isdir(mdir):
@@ -210,7 +217,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div>${f.said?`<div class="mut">בוחני כתב: ${esc(f.said)}</div>`:''}<div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
  if(tab==='fb')m.innerHTML=`<div class="card">👍 <b>${num(D.fb_up)}</b> · 👎 <b>${num(D.fb_down)}</b></div><p class="mut">תשובות שאנשים סימנו 👎, עם השאלה והתשובה. משיחות בלי שמירה נספר רק הסימון.</p>`+list(D.downs,x=>`<div class="card">${ok(x)}${x.q?`<div><b>${esc(x.q)}</b></div>`:'<span class="mut">בלי שמירה</span>'}${x.note?`<div class="bad">💬 ${esc(x.note)}</div>`:''}${x.a?`<details><summary class="mut">התשובה של בוחני</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details>`:''}<div class="mut">${t(x.t)}</div></div>`);
  if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
- if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
+ if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='act')m.innerHTML=`<div class="btns">
   <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button><button data-a="exam_on">מצב בדיקה ל-3 שעות</button><button data-a="exam_off">סיום מצב בדיקה</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button>

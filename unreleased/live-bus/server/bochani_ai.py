@@ -79,6 +79,7 @@ GUIDE, UI = load_guide()
 REQUESTS = os.environ.get('BOCHANI_REQUESTS', '/var/lib/kav-live/requests.jsonl')
 MISTAKES = os.environ.get('BOCHANI_MISTAKES', '/var/lib/kav-live/mistakes.jsonl')
 FB_SEEN = {}
+TIMINGS = os.environ.get('BOCHANI_TIMINGS', '/var/lib/kav-live/timings.jsonl')   # כמה שניות לקחה כל שאלה (בלי הטקסט)
 FEEDBACK = os.environ.get('BOCHANI_FEEDBACK', '/var/lib/kav-live/feedback.jsonl')   # 👍 / 👎 על תשובות
 FAILURES = os.environ.get('BOCHANI_FAILURES', '/var/lib/kav-live/failures.jsonl')   # שאלות שבוחני נכשל בהן, ולמה
 SQL_ROWS = 200
@@ -953,9 +954,14 @@ def apply_inline(answer, links):
 
 def ask(history, upload=None, note='', save=True):
     holder = {'path': None, 'n': 0}
+    t0 = time.monotonic()
     try:
         return _ask(history, upload, note, save, holder)
     finally:
+        try:
+            append(TIMINGS, {'t': now_il(), 'secs': round(time.monotonic() - t0, 1), 'file': bool(upload)})
+        except OSError:
+            pass
         if holder['path']:
             try:
                 os.remove(holder['path'])
