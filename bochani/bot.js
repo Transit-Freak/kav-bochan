@@ -419,7 +419,7 @@
     const send = (vote, note) => {
       f.textContent = vote === 'up' ? 'תודה!' : 'תודה, העברתי ליוצר האתר.';
       fetch(AI_URL.replace(/\/?$/, '/feedback'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: a.q || '', a: a.text, note: note || '' }) }).catch(() => {});
+        body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: (a.q || '').slice(0, 2000), a: (a.text || '').slice(0, 4000), note: (note || '').slice(0, 1000) }) }).catch(() => {});
     };
     const up = document.createElement('button'); up.type = 'button'; up.textContent = '👍'; up.setAttribute('aria-label', 'התשובה עזרה');
     const dn = document.createElement('button'); dn.type = 'button'; dn.textContent = '👎'; dn.setAttribute('aria-label', 'התשובה לא טובה');
@@ -513,14 +513,15 @@
     let link = null;
     try { link = [...document.querySelectorAll('a[href]')].find(a => { if (host.contains(a)) return false; const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
-    await reach(link, true);
+    if (busy) return; busy = true;
+    try { await reach(link, true); } finally { busy = false; }
     leave();
   }
   // נוסע אל אלמנט בדף, היד יוצאת מהחזית ומצביעה עליו (press — גם לוחצת), וחוזר לפינה
   // סוף הנסיעה (גם אחרי תקלה באמצע): האוטובוס והיד יורדים מהמסך והכפתור חוזר
   function done() { arm.remove(); arm.classList.remove('press'); car.remove(); fab.style.visibility = ''; tilt = 0; }
   async function reach(link, press) {
-    try { await reachGo(link, press); } finally { done(); }
+    try { await reachGo(link, press); } catch (e) { } finally { done(); }
   }
   async function reachGo(link, press) {
     open(false);
@@ -530,7 +531,7 @@
     const r = link.getBoundingClientRect(), ty = r.top + r.height * .5;
     // חונה ליד הקישור, בצד שבו יש מקום, החזית אליו. אלמנט רחב שאין לידו מקום (כרטיס, שורה בטבלה):
     // חונה מתחתיו או מעליו, בקצה המסך, והיד יוצאת מהחזית קדימה אל תוך האלמנט — אף פעם לא מאחורי האוטובוס
-    const roomL = r.left - GAP - FX, roomR = W - r.right - GAP - (BW - FX);
+    const roomL = r.left - GAP - FX, roomR = W - r.right - GAP - FX;
     let left, bx, by, px, py = ty;
     if (roomL > 8 || roomR > 8) {
       left = roomL >= roomR;
@@ -544,7 +545,7 @@
       const below = r.bottom + 10 + BH <= road + BH;
       by = below ? Math.min(road, r.bottom + 10) : Math.max(10, r.top - BH - 10);
       px = Math.max(r.left + 6, Math.min(r.right - 6, fx + (left ? 1 : -1) * GAP));
-      py = below ? r.bottom - Math.min(10, r.height / 3) : r.top + Math.min(10, r.height / 3);
+      py = Math.max(8, Math.min(H - 8, below ? r.bottom - Math.min(10, r.height / 3) : r.top + Math.min(10, r.height / 3)));
     }
     const want = left ? 1 : -1;
     host.append(car); fab.style.visibility = 'hidden'; lx = null;
@@ -622,11 +623,12 @@
       if (click) {
         // לוחצים על החלק הלחיץ באמת (קישור, כפתור, לשונית) — גם כשהסימון הוא על העטיפה שלו
         const CL = 'a[href],button,summary,[role=button],[role=tab],label,select,[onclick]';
-        const tgt = (el.matches && el.matches(CL)) ? el : (el.closest && el.closest(CL)) || (el.querySelector && el.querySelector(CL)) || el;
-        let changed = 0; const mo = new MutationObserver(ms => { for (const m of ms) if (!host.contains(m.target) && (m.type === 'childList' || /^(open|hidden|aria-expanded|aria-selected|aria-pressed|aria-hidden)$/.test(m.attributeName || ''))) changed++; }); const href0 = location.href;
+        const tgt = el.tagName === 'DETAILS' ? el : (el.matches && el.matches(CL)) ? el : (el.closest && el.closest(CL)) || (el.querySelector && el.querySelector(CL)) || el;
+        // שינוי של class על הכפתור עצמו או על מה שמעליו נחשב (כפתור הפעלה שנצבע), לא רק תוכן חדש
+        let changed = 0; const mo = new MutationObserver(ms => { for (const m of ms) if (!host.contains(m.target) && (m.type === 'childList' || /^(open|hidden|aria-expanded|aria-selected|aria-pressed|aria-hidden)$/.test(m.attributeName || '') || (m.attributeName === 'class' && m.target.contains && m.target.contains(tgt)))) changed++; }); const href0 = location.href;
         try { mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } catch (e) {}
-        try { if (tgt.tagName === 'DETAILS') tgt.open = true; else tgt.click(); } catch (e) {}
-        await anim(700, () => {}); mo.disconnect();
+        try { if (tgt.tagName === 'DETAILS') tgt.open = true; else if (!(tgt.tagName === 'SUMMARY' && tgt.parentElement && tgt.parentElement.open)) tgt.click(); } catch (e) {}
+        await anim(1500, () => {}); mo.disconnect();
         opened = changed > 0 || location.href !== href0;
       }
       requestAnimationFrame(() => requestAnimationFrame(() => mark(el, t.label)));
