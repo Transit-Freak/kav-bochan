@@ -850,16 +850,17 @@ def tool_record_request(request, answered='not_possible', kind='question', value
 
 
 NO_DATA = re.compile(r'אין לי (את ה)?(נתונ|מידע)|אין (באתר |במאגר |בנתונים )?(נתונ|מידע)|לא קיים במאגר|המאגר לא כולל|הנתונים לא (כוללים|מראים)|'
-                     r'לא מצאתי|אין לי דרך|לא (יכול|אוכל) (לדעת|לענות|לבדוק)|I don.t have|no data', re.I)
+                     r'לא מצאתי|אין לי דרך|לפי השם שלה|רק לפי השם|לא נכלל בנתונים|אין בידי|לא (יכול|אוכל) (לדעת|לענות|לבדוק)|I don.t have|no data', re.I)
 
 
 def auto_record(q, answer, trail, save, wrapped):
     """רשת ביטחון: תשובה שאומרת שחסר מידע (או שנכתבה רק בסיכום) בלי ש-record_request נקרא — נרשמת בכל זאת."""
-    if any(x.startswith('record_request') for x in trail) or not q:
+    if any(x.startswith('record_request:question') for x in trail) or not q:   # רעיון שנרשם לא מכסה שאלה שלא נענתה
         return
     if not (wrapped or NO_DATA.search(answer or '')):
         return
-    answered = 'partly' if wrapped and not NO_DATA.search(answer or '') else 'not_possible'
+    # תשובה ארוכה שאומרת שחסר משהו היא תשובה חלקית; קצרה - לא נענתה
+    answered = 'partly' if (wrapped and not NO_DATA.search(answer or '')) or len(answer or '') > 300 else 'not_possible'
     try:
         if save:
             tool_record_request(q, answered, 'question', 'medium', 'נרשם אוטומטית: התשובה אמרה שחסר מידע' if not wrapped else 'נרשם אוטומטית: התשובה נכתבה רק בסיכום', ' '.join(trail)[-200:], auto=True)
@@ -1148,7 +1149,7 @@ def _ask(history, upload, note, save, holder):
                 out, err = run_one(b)
             except Exception as e:  # noqa: BLE001 — קלט שגוי מהמודל: הוא מקבל שגיאה ומתקן, והתשובה לא נופלת
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
-            trail.append(b.name + ('!' if err else ''))
+            trail.append(b.name + (':' + str((b.input or {}).get('kind') or 'question') if b.name == 'record_request' else '') + ('!' if err else ''))
             results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': clip(json.dumps(out, ensure_ascii=False, default=str)), 'is_error': err})
         messages.append({'role': 'user', 'content': results})
     # כאן רק כשנגמרו הזמן או הסבבים בלי תשובה סופית
