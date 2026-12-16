@@ -1151,6 +1151,12 @@
      "verified": true
     }
    ]
+  },
+  {
+   "page": "kavbug/",
+   "name_he": "קו באג",
+   "guide_en": "Finds places where a line's planned route (the MOT shape) is longer than it needs to be: detours compared with other lines on the same stops, loops, segments longer than the shortest drivable road, and planned segments buses no longer drive (compared with GPS). Address kavbochan.app/kavbug/ (the old address transit-freak.github.io/kav-bug/ redirects there). The national list has three tabs: the main list of lines, \"#nav\" (compared with navigation, mostly candidates marked ספק) and \"#gps\" (compared with where buses actually drove). Search by line number or city; clicking a finding draws it on the map: orange = the planned segment, green = the comparison (another line, the shortest road, or the GPS track; the GPS track is drawn as straight lines between one-minute points, not as a road). Each finding shows the extra length, trips per day and daily wasted km. Deep links: #עיר/<city> opens a city, #עיקוף/<line>~<operator>~<from>~<to> opens one finding. A separate page rail.html covers train timetable gaps.",
+   "targets": []
   }
  ]
 }

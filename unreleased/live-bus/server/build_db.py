@@ -252,6 +252,15 @@ CREATE TABLE feeder (day_kind TEXT, mode TEXT, station_code TEXT, station_name T
 -- 'terminal' = a line that starts or ends by the station; main = 1 for the line's main variant.
 -- Link: feeder/#st=<station_code>&dir=dk:<train_dir_code>&m=<mode>&day=<day_kind> (suggest_link builds it).
 
+CREATE TABLE kavbug_issues (source TEXT, line TEXT, operator TEXT, rd TEXT, kind TEXT, from_stop TEXT, to_stop TEXT, city TEXT,
+  lat REAL, lng REAL, excess_km REAL, trips_day REAL, waste_day_km REAL, ratio REAL, verdict TEXT, reason TEXT, since TEXT, share REAL, rides_checked INTEGER);
+-- קו באג (kavbug/) · places where a line's planned route (MOT shape) looks longer than it needs to be. source 'country' = the weekly national
+-- scan of the plan (kind: עיקוף = detour vs another line on the same stops, לולאה = loop, ניווט = vs the shortest drivable road, ...);
+-- source 'gps' = the plan vs where buses actually drove (share = part of checked rides that drove the planned segment, since = first date).
+-- verdict is the tool's own judgement ('אמיתי', 'ספק', 'חשד לקידוד מיותר', 'כנראה עבודות תשתית'...); a 'ספק' row is a candidate, not a proven error.
+-- excess_km = extra length of the planned segment; waste_day_km = excess_km × trips_day. The tool checks the planned shape, not stops or timetables.
+-- Link: kavbug/#עיקוף/<line>~<operator>~<from_stop>~<to_stop> for one finding, kavbug/#עיר/<city> for a city (suggest_link builds it).
+
 CREATE TABLE skipped_stops (list TEXT, line TEXT, line_dest TEXT, line_type TEXT, operator TEXT, city TEXT, stop_name TEXT, stop_code TEXT,
   dist_m INTEGER, before_m INTEGER, after_m INTEGER, prev_stop TEXT, next_stop TEXT, skipping_lines TEXT, other_lines_count INTEGER, other_lines TEXT);
 -- הקו המדלג (skip-stops/) · a line passes right by a stop (dist_m metres from it) that other lines use, without stopping.
@@ -296,7 +305,7 @@ _cache = {}
 def get(path):
     if path in _cache:
         return _cache[path]
-    req = urllib.request.Request(SITE + path, headers={'User-Agent': 'bochani-db/1.0'})
+    req = urllib.request.Request(path if path.startswith('https://') else SITE + path, headers={'User-Agent': 'bochani-db/1.0'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
@@ -324,7 +333,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
-          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones']}
+          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues']}
 
 
 def build(path):
@@ -837,6 +846,20 @@ def _build(path, tmp):
             meta('skipped_stops_' + lst, 'הקו המדלג', None, None, d.get('gen'), f'{lst}: {len(rows)} rows')
             _cache.pop('skip-stops/' + fn, None)
 
+    def kavbug():
+        base = 'https://transit-freak.github.io/kav-bug/'
+        rows = []
+        for src, fn in (('country', 'country-scan.json'), ('gps', 'gps-scan.json')):
+            d = get(base + fn)
+            for it in d.get('issues') or []:
+                f = lambda k: (float(it[k]) if it.get(k) not in (None, '') else None)  # noqa: E731
+                rows.append((src, it.get('line'), it.get('operator'), it.get('rd'), it.get('type') if src == 'country' else 'gps', it.get('from'), it.get('to'),
+                             it.get('city') or None, f('lat'), f('lng'), f('excessKm'), f('tripsDay'), f('wasteDayKm'), f('ratio'), it.get('verdict'),
+                             it.get('reason'), it.get('since') or it.get('firstDate'), f('share'), it.get('ridesChecked')))
+            meta('kavbug_' + src, 'קו באג', None, None, d.get('generatedAt'), f'{len(d.get("issues") or [])} rows')
+            _cache.pop(base + fn, None)
+        db.executemany(f'INSERT INTO kavbug_issues VALUES ({",".join("?" * 19)})', rows)
+
     def reception():
         d = get('rail/data/reception.json')
         cols, stn = d['cols'], d.get('stations') or {}
@@ -932,7 +955,7 @@ def _build(path, tmp):
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
-                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks)]:
+                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
                 'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i10 ON line_stops(stop_code)', 'CREATE INDEX i11 ON line_stops(makat)',
@@ -942,7 +965,7 @@ def _build(path, tmp):
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
                 'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)',
                 'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
-                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)']:
+                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i37 ON kavbug_issues(rd)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
