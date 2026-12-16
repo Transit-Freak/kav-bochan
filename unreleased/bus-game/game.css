@@ -694,3 +694,7 @@ body:has(#dutyAsk:not([hidden])) #panel{visibility:hidden}
 .drvctl .dc-x.wait{background:rgba(146,64,14,.9)}
 .drvctl .dc-x.done{background:rgba(21,128,61,.92)}
 @media (orientation:landscape) and (max-height:520px){.drvctl .dc-x{top:auto;bottom:calc(10px + env(safe-area-inset-bottom))}}
+
+#planBuild.on{background:var(--accent,#0ea5e9);color:#fff;border-color:transparent}
+#stopAsk .row{display:flex;gap:10px;margin-top:14px}
+#stopAsk p{line-height:1.5}

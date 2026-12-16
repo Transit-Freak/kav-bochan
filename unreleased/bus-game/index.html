@@ -126,6 +126,7 @@
   <div id="planInfo" class="plan-info" hidden></div>
   <div id="planSel" class="plan-sel" hidden></div>
   <div class="plan-btns">
+    <button id="planBuild" type="button" aria-pressed="false">＋ הקמת תחנה</button>
     <button id="planUndo">בטל אחרונה</button>
     <button id="planCancel">ביטול</button>
     <button id="planDone" class="primary" disabled>המשך</button>
@@ -177,6 +178,13 @@
     </div>
     <p class="hint">לשמור את המשחק הנוכחי לפני?</p>
     <div class="col-btns"><button type="button" id="resetSave" class="primary">שמור והתחל מחדש</button><button type="button" id="resetNoSave" class="del">התחל בלי לשמור</button><button type="button" id="resetCancel">ביטול</button></div>
+  </div>
+</div>
+<div class="modal" id="stopAsk" hidden>
+  <div class="card">
+    <h2>תחנה חדשה</h2>
+    <p id="stopAskTxt"></p>
+    <div class="row"><button type="button" id="stopAskOk" class="primary">להקים</button><button type="button" id="stopAskNo">ביטול</button></div>
   </div>
 </div>
 <div class="modal" id="roleAsk" hidden>
