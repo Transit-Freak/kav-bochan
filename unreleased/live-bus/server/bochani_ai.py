@@ -263,6 +263,22 @@ def op_ref(name):
         return None
 
 
+def canon_city(city, table):
+    """שם העיר כמו שהוא כתוב בנתונים של הכלי (קריית / קרית, רווחים, מקפים), כדי שהקישור ייפתח על העיר."""
+    key = lambda v: re.sub(r"[\sיו'\"״׳.-]", '', str(v))
+    try:
+        with sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=5) as c:
+            if c.execute(f'SELECT 1 FROM {table} WHERE city=? LIMIT 1', (city,)).fetchone():
+                return city
+            k = key(city)
+            for (nm,) in c.execute(f'SELECT DISTINCT city FROM {table} WHERE city IS NOT NULL'):
+                if key(nm) == k:
+                    return nm
+    except sqlite3.Error:
+        pass
+    return city
+
+
 def link_for(page, a):
     """כתובת שפותחת ישר את הפריט בדף (עיר, קו, תחנה, רכב), לפי הכתובות שהאתר מקבל. ערך לא תקין: הדף הכללי."""
     q = lambda v: urllib.parse.quote(str(v), safe='')
@@ -280,7 +296,7 @@ def link_for(page, a):
         if num('stop_code'):
             return f'bus/#30/stop/st={num("stop_code")}'
         if city:
-            return f'bus/#30/city/city={q(q(city))}'
+            return f'bus/#30/city/city={q(q(canon_city(city, "city_reliability")))}'
     elif page in ('fleet/', 'fleet/#m=line'):
         if ok('plate', r'[\d-]{4,12}'):
             return 'fleet/#v=' + a['plate'].replace('-', '').strip()
@@ -290,7 +306,7 @@ def link_for(page, a):
         if line and ref and cities:
             return 'fleet/#m=line&ln=' + q(f'{ref}|{line}|{cities}')
         if city:
-            return 'fleet/#m=city&city=' + q(city)
+            return 'fleet/#m=city&city=' + q(canon_city(city, 'city_vehicles'))
         if line:
             return 'fleet/#m=line&q=' + q(line)
         if ref:
