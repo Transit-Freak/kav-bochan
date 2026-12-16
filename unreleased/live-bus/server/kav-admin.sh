@@ -14,9 +14,10 @@ case "${1:-}" in
     for f in $T/*.py; do $PY -m py_compile "$f" 2>&1 || { echo "שגיאה בקוד של $(basename $f) — לא עדכנתי כלום"; rm -rf "$T"; exit 1; }; done
     $PY -c "import json,sys;json.load(open(sys.argv[1]))" "$T/bochani_guide.json" || { echo "המדריך לא תקין — לא עדכנתי כלום"; rm -rf "$T"; exit 1; }
     bash -n "$T/kav-admin.sh" || { echo "סקריפט הניהול לא תקין — לא עדכנתי כלום"; rm -rf "$T"; exit 1; }
-    mkdir -p $DIR/prev && cp -p $(for f in $FILES; do [ -f $DIR/$f ] && echo $DIR/$f; done) $DIR/prev/ 2>/dev/null
     changed=""
     for f in $FILES; do cmp -s "$T/$f" "$DIR/$f" || changed="$changed $f"; done
+    # הגרסה הקודמת נשמרת רק כשבאמת מתעדכן משהו — אחרת לחיצה שנייה הייתה דורסת אותה ו"חזרה לגרסה הקודמת" לא הייתה עוזרת
+    [ -n "$changed" ] && mkdir -p $DIR/prev && cp -p $(for f in $FILES; do [ -f $DIR/$f ] && echo $DIR/$f; done) $DIR/prev/ 2>/dev/null
     for f in bochani_ai.py build_db.py bochani_guide.json metro_swaps.py kav_admin.py; do install -m 644 "$T/$f" $DIR/$f; done
     install -m 755 -o root -g root "$T/kav-admin.sh" /usr/local/sbin/kav-admin
     rm -rf "$T"
@@ -36,9 +37,14 @@ case "${1:-}" in
     echo; uptime; echo; free -h | head -2; echo; df -h / | tail -1
     echo; ls -la /var/lib/kav-live | grep -v "^total" ;;
   exam_on)
-    U=$(( $(date +%s) + 3*3600 ))
-    echo "{\"until\": $U, \"cap\": 200, \"budget_usd\": 25}" > /var/lib/kav-live/maintenance.json && chown kavlive /var/lib/kav-live/maintenance.json
-    echo "מצב בדיקה עד $(TZ=Asia/Jerusalem date -d @$U +%H:%M): באתר כתוב שבוחני בבדיקה, ורק שאלות הבדיקה עוברות (עד 200 שאלות או 25 דולר)." ;;
+    U=$(( $(date +%s) + 3*3600 )); F=/var/lib/kav-live/maintenance.json
+    # כתיבה בטוחה בתיקייה שהמשתמש kavlive כותב בה: קובץ זמני חדש ו-mv (לא עוקבים אחרי קישור), וקוד בדיקה אקראי לכל פעם
+    [ -L "$F" ] && { echo "הקובץ של מצב הבדיקה הוא קישור — לא נוגע בו"; exit 1; }
+    TOK=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    TMP=$(mktemp /var/lib/kav-live/.maint.XXXXXX) || exit 1
+    printf '{"until": %s, "cap": 200, "budget_usd": 25, "token": "%s"}\n' "$U" "$TOK" > "$TMP" && chown -h kavlive "$TMP" && chmod 640 "$TMP" && mv -fT "$TMP" "$F" || { rm -f "$TMP"; echo "לא הצלחתי להפעיל"; exit 1; }
+    echo "מצב בדיקה עד $(TZ=Asia/Jerusalem date -d @$U +%H:%M): באתר כתוב שבוחני בבדיקה, ורק שאלות הבדיקה עוברות (עד 200 שאלות או 25 דולר)."
+    echo "קוד הבדיקה (בתוקף רק עד סוף מצב הבדיקה): $TOK" ;;
   exam_off) rm -f /var/lib/kav-live/maintenance.json; echo "מצב בדיקה כבוי. בוחני חזר לאתר." ;;
   rebuild)
     if systemctl is-active --quiet bochani-rebuild-now.service; then echo "בנייה כבר רצה. נסו שוב בעוד כמה דקות."; exit 0; fi
@@ -50,7 +56,8 @@ case "${1:-}" in
   metro_schedule|metro_week)
     # metro_schedule: יום החול הבא; metro_week: ראשון עד חמישי הקרובים. כל יום: שישה סבבים, מ-05:00 עד כ-22:00
     PY=/opt/kav-live/venv/bin/python3; [ -x $PY ] || PY=/usr/bin/python3
-    mkdir -p /var/lib/kav-live/metro-swaps && chown kavlive /var/lib/kav-live/metro-swaps
+    [ -L /var/lib/kav-live/metro-swaps ] && { echo "תיקיית הניסוי היא קישור — לא נוגע בה"; exit 1; }
+    mkdir -p /var/lib/kav-live/metro-swaps && chown -h kavlive /var/lib/kav-live/metro-swaps
     # metro_week מתחיל כבר היום: אם השעה עברה 04:55 הניסוי מתחיל עכשיו, והסבבים שכבר עברו מדולגים
     n=1; d=1; [ "$1" = metro_week ] && { n=5; d=0; }; done_n=0
     M=/var/lib/kav-live/metro-swaps

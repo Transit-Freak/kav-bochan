@@ -7,6 +7,7 @@
 שימוש: python3 build_db.py /var/lib/kav-live/bochani.db
 SCHEMA למטה הוא גם התיעוד שבוחני מקבל, ולכן כל עמודה מתוארת בו.
 """
+import fcntl
 import datetime
 import gzip
 import json
@@ -328,7 +329,20 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
 
 def build(path):
     _cache.clear()
-    tmp = path + '.tmp'
+    # בנייה אחת בכל פעם (הבנייה היומית בשרת והכפתור בדף הניהול): נעילה על קובץ, וקובץ זמני משלה
+    lock = open(path + '.lock', 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        raise RuntimeError('another build is running')
+    try:
+        return _build(path, f'{path}.{os.getpid()}.tmp')
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN); lock.close()
+
+
+def _build(path, tmp):
     if os.path.exists(tmp):
         os.remove(tmp)
     db = sqlite3.connect(tmp, uri=True)

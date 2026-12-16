@@ -20,6 +20,7 @@ GET  /health   ← מצב: האם ה-AI פעיל, כמה שאלות היום
 import base64
 import csv
 import datetime
+import hmac
 import io
 import json
 import os
@@ -905,7 +906,7 @@ def tool_rides_on_day(route_ids, date):
     d0 = datetime.datetime.fromisoformat(str(date)[:10]).replace(tzinfo=ISRAEL)
     utc = lambda t: t.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     q = urllib.parse.urlencode({'limit': 1500, 'siri_route__line_refs': ','.join(ids), 'order_by': 'scheduled_start_time asc',
-                                'scheduled_start_time_from': utc(d0), 'scheduled_start_time_to': utc(d0 + datetime.timedelta(days=1))})
+                                'scheduled_start_time_from': utc(d0), 'scheduled_start_time_to': utc(d0 + datetime.timedelta(days=1, seconds=-1))})
     with urllib.request.urlopen('https://open-bus-stride-api.hasadna.org.il/siri_rides/list?' + q, timeout=15) as r:
         raw = json.load(r)
     plates = sorted({re.sub(r'\D', '', str(x.get('vehicle_ref') or '')) for x in raw} - {''})
@@ -917,7 +918,7 @@ def tool_rides_on_day(route_ids, date):
         p = re.sub(r'\D', '', str(x.get('vehicle_ref') or ''))
         dep = datetime.datetime.fromisoformat(x['scheduled_start_time']).astimezone(ISRAEL).strftime('%H:%M') if x.get('scheduled_start_time') else None
         rides.append({'route_id': x.get('siri_route__line_ref'), 'departure': dep, 'plate': p or None, **(info.get(p) or {'not_in_fleet': bool(p)})})
-    return {'date': str(date)[:10], 'rides': rides, 'source': 'דאטאבוס (נסיעות שנצפו בפועל), פרטי הרכב מצי הרכבים',
+    return {'date': str(date)[:10], 'rides': rides, 'truncated': len(raw) >= 1500, 'source': 'דאטאבוס (נסיעות שנצפו בפועל), פרטי הרכב מצי הרכבים',
             'note': 'rides with no plate are trips seen without a vehicle id'}
 
 
@@ -1105,7 +1106,7 @@ def _ask(history, upload, note, save, holder):
 
     def wrap_up(extra):
         """אין עדיין תשובה כתובה: קריאה אחת בלי כלים שמבקשת לכתוב את התשובה ממה שכבר נמצא."""
-        left = ANSWER_SECONDS + 25 - (time.monotonic() - start)
+        left = ANSWER_SECONDS + 7 - (time.monotonic() - start)     # הצ'אט מוותר אחרי 90 שניות: לא ממשיכים לשלם אחרי זה
         if left < 8:
             return ''
         try:
@@ -1314,7 +1315,7 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
                                         'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in TOKENS},
-                                        'maintenance': maintenance(), 'exam_used': exam_used['n'],
+                                        'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
         self.reply(404, {'error': 'not found'})
 
@@ -1342,7 +1343,8 @@ class Handler(BaseHTTPRequestHandler):
         m = maintenance()
         if m:
             back = datetime.datetime.fromtimestamp(float(m['until']), ISRAEL).strftime('%H:%M')
-            if self.headers.get('X-Bochani-Exam') != '1':
+            tok = str(m.get('token') or '')
+            if not tok or not hmac.compare_digest(self.headers.get('X-Bochani-Exam', ''), tok):
                 return self.reply(503, {'error': 'maintenance', 'answer': f'בוחני בבדיקה כדי להשתפר, ויחזור עד {back}. בינתיים אפשר לחפש ישירות בכלים.'})
             with lock:
                 if exam_used['until'] != m['until']:
