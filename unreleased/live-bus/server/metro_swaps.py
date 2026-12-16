@@ -101,19 +101,15 @@ def write(rows, n):
     with open(os.path.join(OUT, DAY + '.csv'), 'w', encoding='utf-8-sig', newline='') as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader(); w.writerows(rows)
-    try:   # גם Excel, עם צהוב לשורות שיש בהן רכב שלא בצי הרכבים
+    try:   # גם Excel
         import openpyxl
-        from openpyxl.styles import PatternFill, Font
+        from openpyxl.styles import Font
         wb = openpyxl.Workbook(); ws = wb.active; ws.title = DAY; ws.sheet_view.rightToLeft = True
         ws.append(cols)
         for c in ws[1]:
             c.font = Font(bold=True)
-        yellow = PatternFill('solid', fgColor='FFF2A8')
         for r in rows:
             ws.append([r.get(c, '') for c in cols])
-            if r.get('לא בצי הרכבים'):
-                for c in ws[ws.max_row]:
-                    c.fill = yellow
         ws.freeze_panes = 'A2'; ws.auto_filter.ref = ws.dimensions
         s = wb.create_sheet('סיכום'); s.sheet_view.rightToLeft = True
         s.append(['סבב', 'נסיעות', 'נסע ידוע', 'השיבוץ השתנה', 'נסע רכב אחר', 'בלי רכב משובץ', 'רכבים שלא בצי'])
