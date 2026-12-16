@@ -37,13 +37,15 @@ case "${1:-}" in
     echo; uptime; echo; free -h | head -2; echo; df -h / | tail -1
     echo; ls -la /var/lib/kav-live | grep -v "^total" ;;
   exam_on)
-    U=$(( $(date +%s) + 3*3600 )); F=/var/lib/kav-live/maintenance.json
+    M=${2:-180}
+    [[ "$M" =~ ^[0-9]+$ ]] && [ "$M" -ge 10 ] && [ "$M" -le 1440 ] || { echo "זמן לא תקין: בין 10 דקות ל-24 שעות"; exit 1; }
+    U=$(( $(date +%s) + M*60 )); F=/var/lib/kav-live/maintenance.json
     # כתיבה בטוחה בתיקייה שהמשתמש kavlive כותב בה: קובץ זמני חדש ו-mv (לא עוקבים אחרי קישור), וקוד בדיקה אקראי לכל פעם
     [ -L "$F" ] && { echo "הקובץ של מצב הבדיקה הוא קישור — לא נוגע בו"; exit 1; }
     TOK=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
     TMP=$(mktemp /var/lib/kav-live/.maint.XXXXXX) || exit 1
     printf '{"until": %s, "cap": 200, "budget_usd": 25, "token": "%s"}\n' "$U" "$TOK" > "$TMP" && chown -h kavlive "$TMP" && chmod 640 "$TMP" && mv -fT "$TMP" "$F" || { rm -f "$TMP"; echo "לא הצלחתי להפעיל"; exit 1; }
-    echo "מצב בדיקה עד $(TZ=Asia/Jerusalem date -d @$U +%H:%M): באתר כתוב שבוחני בבדיקה, ורק שאלות הבדיקה עוברות (עד 200 שאלות או 25 דולר)."
+    echo "מצב בדיקה עד $(TZ=Asia/Jerusalem date -d @$U '+%d.%m %H:%M'): באתר כתוב שבוחני בבדיקה, ורק שאלות הבדיקה עוברות (עד 200 שאלות או 25 דולר)."
     echo "קוד הבדיקה (בתוקף רק עד סוף מצב הבדיקה): $TOK" ;;
   exam_off) rm -f /var/lib/kav-live/maintenance.json; echo "מצב בדיקה כבוי. בוחני חזר לאתר." ;;
   rebuild)

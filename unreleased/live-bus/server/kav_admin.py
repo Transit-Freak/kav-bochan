@@ -67,7 +67,9 @@ DONE = os.path.join(DATA, 'done.jsonl')   # מה שסומן "טופל" בדף: �
 def done_map():
     out = {}
     for r in rows('done.jsonl', 100000):
-        if r.get('k'):
+        if r.get('k') and r.get('undo'):   # "להחזיר": הפריט חוזר לרשימה
+            out.pop(r['k'], None)
+        elif r.get('k'):
             out[r['k']] = max(out.get(r['k'], ''), r.get('t') or '')
     return out
 
@@ -94,21 +96,25 @@ def summary():
         g['wordings'] = g['wordings'][-5:]
     for g in groups.values():
         g['key'] = 'g:' + (g['kind'] or '') + '|' + g['text']
-    ideas = sorted((g for g in groups.values() if not (g['key'] in done and g['last'] <= done[g['key']])),
-                   key=lambda g: (g['count'], g['last']), reverse=True)
+    is_done = lambda g: g['key'] in done and g['last'] <= done[g['key']]  # noqa: E731
+    ideas = sorted((g for g in groups.values() if not is_done(g)), key=lambda g: (g['count'], g['last']), reverse=True)
+    ideas_done = sorted((g for g in groups.values() if is_done(g)), key=lambda g: done[g['key']], reverse=True)
     fails = rows('failures.jsonl', 100000)
     for f in fails:
         f['key'] = 'f:' + (f.get('t') or '') + '|' + str(f.get('reason')) + '|' + str(f.get('q') or '')[:100]
+    fails_done = [f for f in fails if f['key'] in done]
     fails = [f for f in fails if f['key'] not in done]
     mistakes = rows('mistakes.jsonl', 100000)
     for x in mistakes:
         x['key'] = 'm:' + (x.get('t') or '') + '|' + str(x.get('wrong') or '')[:100]
+    mistakes_done = [x for x in mistakes if x['key'] in done]
     mistakes = [x for x in mistakes if x['key'] not in done]
     fb = rows('feedback.jsonl', 100000)
     fb_up = sum(1 for x in fb if x.get('vote') == 'up')
     downs = [x for x in fb if x.get('vote') == 'down']
     for x in downs:
         x['key'] = 'b:' + (x.get('t') or '') + '|' + str(x.get('q') or '')[:100]
+    downs_done = [x for x in downs if x['key'] in done]
     downs = [x for x in downs if x['key'] not in done]
     by_reason = {}
     for f in fails:
@@ -139,14 +145,16 @@ def summary():
             'questions': [g for g in ideas if g['kind'] == 'question' and g['answered'] != ['computed_from_data']],
             'computed': [g for g in ideas if g['kind'] == 'question' and g['answered'] == ['computed_from_data']],
             'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': mistakes[::-1][:60], 'fb_up': fb_up, 'fb_down': sum(1 for x in fb if x.get('vote') == 'down'), 'downs': downs[::-1][:60],
-            'days': days[::-1], 'bochani': b, 'live': health(8787), 'metro': metro}
+            'days': days[::-1], 'bochani': b, 'live': health(8787), 'metro': metro,
+            'done': {'ideas': [g for g in ideas_done if g['kind'] != 'question'][:100], 'q': [g for g in ideas_done if g['kind'] == 'question'][:100],
+                     'fail': fails_done[::-1][:60], 'mist': mistakes_done[::-1][:60], 'fb': downs_done[::-1][:60]}}
 
 
-def act(name):
+def act(name, arg=None):
     if name not in ACTIONS:
         return 400, 'פעולה לא מוכרת'
     try:
-        r = subprocess.run(['sudo', '-n', '/usr/local/sbin/kav-admin', name], capture_output=True, text=True, timeout=600)
+        r = subprocess.run(['sudo', '-n', '/usr/local/sbin/kav-admin', name] + ([arg] if arg else []), capture_output=True, text=True, timeout=600)
         return 200, (r.stdout + ('\n' + r.stderr if r.stderr else '')).strip()[-6000:] or 'בוצע'
     except subprocess.TimeoutExpired:
         return 200, 'הפעולה עדיין רצה ברקע. רעננו בעוד דקה.'
@@ -183,7 +191,7 @@ main{padding:4px 12px 40px;max-width:760px;margin:auto}
 .btns button.main{background:var(--acc);color:#fff;border-color:var(--acc)}
 pre{white-space:pre-wrap;word-break:break-word;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:12px;font-size:12px;max-height:60vh;overflow:auto;direction:ltr;text-align:left}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut);font-weight:500}
-.tw{overflow-x:auto}h2{font-size:16px;margin:16px 4px 4px}a{color:var(--acc)}
+.tw{overflow-x:auto}details.done{margin:14px 0}details.done summary{cursor:pointer;color:var(--mut);padding:8px 4px;font-weight:600}details.done .card{opacity:.7}input[type=datetime-local]{font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}h2{font-size:16px;margin:16px 4px 4px}a{color:var(--acc)}
 </style></head><body>
 <header><b>ניהול הקו הבוחן</b><small id="upd"></small></header>
 <nav id="tabs"></nav><main id="m"><p class="mut">טוען…</p></main>
@@ -200,8 +208,10 @@ function nav(){document.getElementById('tabs').innerHTML=T.map(([k,l])=>`<button
 document.getElementById('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;location.hash=tab;nav();draw();};
 function list(items,f){return items.length?items.map(f).join(''):'<p class="mut">עוד אין כלום.</p>';}
 const ok=x=>`<button class="dn" data-k="${esc(x.key)}">✓ טופל</button>`;
+const back=x=>`<button class="dn" data-k="${esc(x.key)}" data-u="1">↩ להחזיר</button>`;
+function doneBox(items,f){if(!items||!items.length)return'';return`<details class="done"><summary>טופל (${items.length})</summary>${items.map(x=>f(x,back)).join('')}</details>`;}
 document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('.dn');if(!b)return;b.disabled=true;
- try{const r=await fetch('done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:b.dataset.k})});
+ try{const r=await fetch('done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b.dataset.u?{k:b.dataset.k,undo:true}:{k:b.dataset.k})});
   if(!r.ok)throw 0;b.closest('.card').remove();load();}catch(x){b.disabled=false;b.textContent='לא נשמר, נסו שוב';}});
 function draw(){const m=document.getElementById('m');if(!D){return;}
  const b=D.bochani||{},today=D.days[0]||{};
@@ -212,21 +222,29 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   האוטובוס הבא: ${D.live&&D.live.ok?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · ${num(D.live&&D.live.upstream_last_minute)} בקשות לגינזבורג בדקה האחרונה</div>
   <h2>הרעיונות שביקשו הכי הרבה</h2>${list(D.ideas.slice(0,5),g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}<div class="mut">${t(g.last)}</div></div>`)}
   ${D.metro.length?`<h2>ניסוי מטרופולין</h2>`+D.metro.map(x=>`<div class="card">${esc(dm(x.day))}: ${num(x.trips)} נסיעות · השיבוץ השתנה ב-${num(x.plan_changed)} · נסע רכב אחר ב-${num(x.ran_other)}${x.not_in_fleet?` · <b>${num(x.not_in_fleet)} רכבים לא בצי הרכבים</b>`:''}${x.rounds?`<div class="mut">${Object.entries(x.rounds).map(([k,v])=>`${esc(k)}: ${num(v.ran_other)}/${num(v.trips)}`).join(' · ')}</div>`:''}<div><a href="metro/${esc(x.day)}.xlsx">Excel</a> · <a href="metro/${esc(x.day)}.csv">CSV</a></div></div>`).join(''):''}`;}
- if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}<div class="mut">${esc(V[g.value]||g.value||'')}</div></div>`);
- if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.'+(D.unsaved?` ועוד ${num(D.unsaved)} משיחות בלי שמירה (בלי הטקסט).`:'')+'</p>'+list(D.questions,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}</div>`)+(D.computed.length?'<h2>שאלות שבוחני חישב בעצמו (אין להן תצוגה מוכנה באתר)</h2>'+list(D.computed,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`):'');
- if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div>${f.said?`<div class="mut">בוחני כתב: ${esc(f.said)}</div>`:''}<div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`);
- if(tab==='fb')m.innerHTML=`<div class="card">👍 <b>${num(D.fb_up)}</b> · 👎 <b>${num(D.fb_down)}</b></div><p class="mut">תשובות שאנשים סימנו 👎, עם השאלה והתשובה. משיחות בלי שמירה נספר רק הסימון.</p>`+list(D.downs,x=>`<div class="card">${ok(x)}${x.q?`<div><b>${esc(x.q)}</b></div>`:'<span class="mut">בלי שמירה</span>'}${x.note?`<div class="bad">💬 ${esc(x.note)}</div>`:''}${x.a?`<details><summary class="mut">התשובה של בוחני</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details>`:''}<div class="mut">${t(x.t)}</div></div>`);
- if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`);
+ if(tab==='ideas')m.innerHTML='<p class="mut">רעיונות לכלים ולשיפורים שאנשים הציעו או ביקשו. רעיון שחזר כמה פעמים מופיע פעם אחת עם המספר.</p>'+list(D.ideas,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}<div class="mut">${esc(V[g.value]||g.value||'')}</div></div>`)+doneBox(D.done.ideas,(g,bt)=>`<div class="card">${bt(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`);
+ if(tab==='q')m.innerHTML='<p class="mut">שאלות על תחבורה ציבורית שבוחני לא ידע לענות עליהן עד הסוף.'+(D.unsaved?` ועוד ${num(D.unsaved)} משיחות בלי שמירה (בלי הטקסט).`:'')+'</p>'+list(D.questions,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${g.why?`<div class="mut">${esc(g.why)}</div>`:''}${more(g)}</div>`)+(D.computed.length?'<h2>שאלות שבוחני חישב בעצמו (אין להן תצוגה מוכנה באתר)</h2>'+list(D.computed,g=>`<div class="card">${ok(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`):'')+doneBox(D.done.q,(g,bt)=>`<div class="card">${bt(g)}<span class="n">${g.count}</span> ${esc(g.text)}${more(g)}</div>`);
+ if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div>${f.said?`<div class="mut">בוחני כתב: ${esc(f.said)}</div>`:''}<div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`)+doneBox(D.done.fail,(f,bt)=>`<div class="card">${bt(f)}<b>${esc(R.reason[f.reason]||f.reason)}</b><div>${f.q?esc(f.q):''}</div><div class="mut">${t(f.t)}</div></div>`);
+ if(tab==='fb')m.innerHTML=`<div class="card">👍 <b>${num(D.fb_up)}</b> · 👎 <b>${num(D.fb_down)}</b></div><p class="mut">תשובות שאנשים סימנו 👎, עם השאלה והתשובה. משיחות בלי שמירה נספר רק הסימון.</p>`+list(D.downs,x=>`<div class="card">${ok(x)}${x.q?`<div><b>${esc(x.q)}</b></div>`:'<span class="mut">בלי שמירה</span>'}${x.note?`<div class="bad">💬 ${esc(x.note)}</div>`:''}${x.a?`<details><summary class="mut">התשובה של בוחני</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details>`:''}<div class="mut">${t(x.t)}</div></div>`)+doneBox(D.done.fb,(x,bt)=>`<div class="card">${bt(x)}<div>${x.q?esc(x.q):'בלי שמירה'}</div><div class="mut">${t(x.t)}</div></div>`);
+ if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`)+doneBox(D.done.mist,(x,bt)=>`<div class="card">${bt(x)}<div>✗ ${esc(x.wrong)}</div><div class="mut">${t(x.t)}</div></div>`);
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
- if(tab==='act')m.innerHTML=`<div class="btns">
-  <button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="status">מצב השרת</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button><button data-a="exam_on">מצב בדיקה ל-3 שעות</button><button data-a="exam_off">סיום מצב בדיקה</button>
-  <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button>
-  <button data-a="log_bochani">יומן בוחני</button><button data-a="log_live">יומן האוטובוס הבא</button>
-  <button data-a="metro_schedule">ניסוי מטרופולין ליום החול הבא</button><button data-a="metro_week">ניסוי מטרופולין: חמישה ימי חול, מהיום</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div><pre id="out" hidden></pre>`;}
+ if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
+  m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
+  <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="log_bochani">יומן בוחני</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div>
+  <h2>מצב בדיקה</h2><p class="mut">בזמן הבדיקה בוחני לא עונה באתר, רק לשאלות הבדיקה.</p>${b.maintenance?`<div class="card bad">פעיל עד ${new Date(b.maintenance.until*1000).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>`:''}
+  <div class="card"><label>עד מתי: <input type="datetime-local" id="until" value="${dv}"></label></div>
+  <div class="btns"><button data-a="exam_on">הפעלת מצב בדיקה</button><button data-a="exam_off">סיום מצב בדיקה</button></div>
+  <h2>האוטובוס הבא</h2><div class="btns"><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button><button data-a="log_live">יומן האוטובוס הבא</button></div>
+  <h2>ניסוי מטרופולין</h2><div class="btns"><button data-a="metro_schedule">ליום החול הבא</button><button data-a="metro_week">חמישה ימי חול, מהיום</button></div>
+  <h2>השרת</h2><div class="btns"><button data-a="status">מצב השרת</button></div><pre id="out" hidden></pre>`;}}
 document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;
  if(['update','rollback','restart_bochani','restart_live','metro_schedule'].includes(b.dataset.a)&&!confirm(b.textContent+'?'))return;
+ let opt={method:'POST'};
+ if(b.dataset.a==='exam_on'){const v=document.getElementById('until').value,mins=Math.round((new Date(v)-Date.now())/60000);
+  if(!v||!(mins>=10&&mins<=1440)){const o=document.getElementById('out');o.hidden=false;o.textContent='בחרו זמן בין 10 דקות ל-24 שעות מעכשיו';return;}
+  opt={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({min:mins})};}
  const o=document.getElementById('out');o.hidden=false;o.textContent='רץ…';
- try{const r=await fetch('act/'+b.dataset.a,{method:'POST'});o.textContent=await r.text();}catch(x){o.textContent='שגיאה: '+x;}});
+ try{const r=await fetch('act/'+b.dataset.a,opt);o.textContent=await r.text();}catch(x){o.textContent='שגיאה: '+x;}});
 async function load(){try{const r=await fetch('api/summary',{cache:'no-store'});D=await r.json();document.getElementById('upd').textContent=new Date().toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});draw();}catch(e){document.getElementById('m').innerHTML='<p class="bad">לא הצלחתי לטעון. נסו שוב.</p>';}}
 addEventListener('hashchange',()=>{tab=(location.hash||'#home').slice(1);nav();draw();});
 nav();load();
@@ -273,18 +291,29 @@ class H(BaseHTTPRequestHandler):
         if self.path == '/admin/done':
             try:
                 n = int(self.headers.get('Content-Length') or 0)
-                k = json.loads(self.rfile.read(min(n, 4000)) or b'{}').get('k')
+                body = json.loads(self.rfile.read(min(n, 4000)) or b'{}')
+                k, undo = body.get('k'), body.get('undo') is True
             except (ValueError, AttributeError):
-                k = None
+                k, undo = None, False
             if not isinstance(k, str) or not k[:2] in ('g:', 'f:', 'm:', 'b:') or len(k) > 1000:
                 return self.send(400, 'בקשה לא תקינה')
             with open(DONE, 'a', encoding='utf-8') as f:
-                f.write(json.dumps({'k': k, 't': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M')}, ensure_ascii=False) + '\n')
+                f.write(json.dumps({'k': k, 't': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M'), **({'undo': True} if undo else {})}, ensure_ascii=False) + '\n')
             return self.send(200, 'ok')
         m = re.fullmatch(r'/admin/act/(\w+)', self.path)
         if not m:
             return self.send(404, 'לא נמצא')
-        code, out = act(m.group(1))
+        arg = None
+        if m.group(1) == 'exam_on':   # עד מתי: מספר דקות מהדף, נבדק כאן וגם בסקריפט
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                mins = int(json.loads(self.rfile.read(min(n, 200)) or b'{}').get('min', 180))
+            except (ValueError, TypeError, AttributeError):
+                mins = -1
+            if not 10 <= mins <= 1440:
+                return self.send(400, 'זמן לא תקין: בין 10 דקות ל-24 שעות')
+            arg = str(mins)
+        code, out = act(m.group(1), arg)
         self.send(code, out)
 
     def log_message(self, *a):

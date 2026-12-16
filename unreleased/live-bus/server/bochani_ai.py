@@ -20,6 +20,7 @@ GET  /health   ← מצב: האם ה-AI פעיל, כמה שאלות היום
 import base64
 import csv
 import datetime
+import zlib
 import hmac
 import io
 import json
@@ -28,6 +29,7 @@ import re
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -153,6 +155,7 @@ How to work:
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…; הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed; הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
 · Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
+· The database is a summary. Every data file of the site is also open to you with read_site_file (find it in site_files: per-day files, per-line files, per-zone files, raw lists that the database does not keep). When the database lacks a detail the site shows or computes from its files, read the file instead of saying there is no data. Code files are not available.
 · Accessibility and vehicle type: line_history (and lines_history per line) gives wheelchair (accessible / not accessible / unknown, from the national feed, same for all trips of the line), wheelchair_changed (the date the feed changed it, when recorded), license_history (from date, line type and vehicle size in the MOT bus licensing) and line_type_history. For "when did the line stop (or start) being accessible": an urban line is always accessible; an intercity line can be accessible or not, depending on its buses. So the date in license_history when the line type changed from urban to intercity is the date the line stopped having to be accessible. When the feed marks the line not accessible today, give that licence date plainly as the answer ("עד 27.3.2026 הקו היה רשום כעירוני, ולכן נגיש; מאז הוא בינעירוני, והיום הוא מסומן כלא נגיש"), as a fact from the MOT licensing and without calling it a guess. Never say an intercity line or bus is not accessible only because it is intercity. Use wheelchair_changed if it exists and give both if they differ. A change to minibus can also end accessibility. For a city or area, use lines_history on its lines (up to 60 per call) and count by wheelchair.
 · Codes and patterns: a code's structure is a hint, never a source. A makat's first two digits are usually the cluster and the last three usually the line number; an rd adds direction and alternative (94001-2-# = makat 94001, direction 2, alternative #). Use that to explain codes and to find related rows, but take every fact (line number, city, operator, direction) from the data itself. When the data breaks a pattern you expected, believe the data, check a few more rows to see how common the exception is, and say so in the answer. The same goes for any rule of thumb in these instructions.
 · Stop changes: line_change_stops, stop_changes, lines_history and line_history give the exact stops added and removed in each change (name, code, position). Give them: in the answer for a few changes, and for a long list a file. For the file, first group line_changes per (date, rd), since one change can have two kinds (SELECT date, rd, line, cities, group_concat(change, ' + ') AS change FROM line_changes GROUP BY date, rd), then LEFT JOIN line_change_stops USING(date, rd): one row per stop. No rows for a change means no stop was added or removed (a new or removed line, a reorder, or a drawing fix); check meta for line_change_stops before relying on it, and use line_history for the full picture of one line.
@@ -419,6 +422,13 @@ TOOLS = [
     {'name': 'make_file', 'description': f'Create a CSV file for the person to download from one read-only SELECT (may use f.upload and the x.* tables of this question). Up to {FILE_ROWS} rows. Use Hebrew column names with AS.',
      'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string'}, 'filename': {'type': 'string', 'description': 'File name without extension, e.g. "רכבים-מתוקן"'}},
                       'required': ['query', 'filename'], 'additionalProperties': False}},
+    {'name': 'read_site_file', 'description': 'Read any data file of the site (JSON or CSV, also .json.gz; never code) when the database does not have what you need. '
+     'Take the exact path from site_files (path, dir, size_kb), e.g. SELECT path, size_kb FROM site_files WHERE dir LIKE \'bus-speed/%\' LIMIT 50. '
+     'Every table inside the file is saved as an x.* table for sql (lists of rows, rows given as arrays get their column names from the file\'s cols/columns); '
+     'the rest of the file comes back as a short structure. Files up to 40 MB, up to 25 tables per file. '
+     'Columns named c0, c1... have no name in the file: do not guess what they mean; check them against a known table or say it is not known.',
+     'input_schema': {'type': 'object', 'properties': {'path': {'type': 'string', 'description': 'Path from site_files, e.g. "bus/data/days/2026-12-01.json.gz"'}},
+                      'required': ['path'], 'additionalProperties': False}},
     {'name': 'fare_estimate', 'description': 'Estimate the bus/train fare between two stops by air distance (fare bands). Stop codes from the stops table.',
      'input_schema': {'type': 'object', 'properties': {'from_stop': {'type': 'string'}, 'to_stop': {'type': 'string'}}, 'required': ['from_stop', 'to_stop'], 'additionalProperties': False}},
     {'name': 'show_steps', 'description': 'Give the person a guided walk-through on the site: the pages to open in order and what you did in each.' + TARGET_NOTE,
@@ -647,14 +657,14 @@ def stash(holder, tool, out):
         if isinstance(v, int) and not isinstance(v, bool) and -2 ** 63 <= v < 2 ** 63:
             return v
         return json.dumps(v, ensure_ascii=False, default=str)[:4000] if isinstance(v, (list, dict)) else str(v)[:4000]
-    made = []
+    made, db = [], None
     for key, val in out.items():
         if not (isinstance(val, list) and val and all(isinstance(r, dict) for r in val)):
             continue
         try:
-            keys = []
-            for r in val[:STASH_ROWS]:
-                keys += [c for c in r if c not in keys]
+            keys = list(dict.fromkeys(c for r in val[:STASH_ROWS] for c in r))
+            if len(keys) > 60:
+                made.append({'key': key, 'note': f'{len(keys)} columns, only the first 60 saved'})
             keys, cols, low = keys[:60], [], set()
             for k in keys:
                 c = re.sub(r'[^\w\u0590-\u05FF ]', '_', str(k))[:60] or 'c'
@@ -667,12 +677,15 @@ def stash(holder, tool, out):
                 os.close(fd)
             holder['n'] += 1
             name = f't{holder["n"]}_' + re.sub(r'\W', '_', str(key))[:30]
-            with sqlite3.connect(holder['path']) as db:
-                db.execute(f'CREATE TABLE "{name}" (' + ', '.join(f'"{c}"' for c in cols) + ')')
-                db.executemany(f'INSERT INTO "{name}" VALUES ({", ".join("?" * len(cols))})', [[cell(r.get(k)) for k in keys] for r in val[:STASH_ROWS]])
+            db = db or sqlite3.connect(holder['path'])
+            db.execute(f'CREATE TABLE "{name}" (' + ', '.join(f'"{c}"' for c in cols) + ')')
+            db.executemany(f'INSERT INTO "{name}" VALUES ({", ".join("?" * len(cols))})', [[cell(r.get(k)) for k in keys] for r in val[:STASH_ROWS]])
+            db.commit()
             made.append({'table': 'x.' + name, 'key': key, 'rows': min(len(val), STASH_ROWS), 'columns': cols})
         except Exception as e:  # noqa: BLE001 — רשימה אחת שלא נשמרה לא מבטלת את האחרות
             made.append({'key': key, 'error': 'not saved as a table: ' + type(e).__name__})
+    if db:
+        db.close()
     return made
 
 
@@ -799,6 +812,192 @@ def tool_stop_changes(city, since='2016-01-01'):
     return {'source': 'הקו בזמן', 'city': city, 'lines_checked': len(rds), 'lines_in_city': total_rds, 'since': since, 'changes': changes[:150],
             **({'warning': f'only {len(rds)} of {total_rds} line variants were checked; say the list may be partial'} if total_rds > len(rds) else {}),
             'note': 'Only lines that stop in the city today; lines that stopped serving it earlier are not included.'}
+
+
+FILE_MAX = 40 * 1024 * 1024
+FILE_TABLES, FILE_CELLS, FILE_SECONDS = 25, 600_000, 20
+HEAD_KEYS = ('cols', 'columns', 'fields', 'header', 'headers', 'keys', 'c')
+RESERVED = {'file', 'size_kb', 'structure', 'error', 'saved_tables', 'note'}
+
+
+def file_tables(obj):
+    """מוציא מקובץ JSON את הטבלאות שבו (רשימות של שורות, שורות כמערכים עם שמות העמודות שבקובץ, מילונים של רשומות),
+    עם תקרה על מספר הטבלאות, התאים והזמן, כדי שקובץ אחד לא יתקע את השרת."""
+    tables, notes, deadline, cells = {}, {}, time.monotonic() + FILE_SECONDS, [0]
+
+    def full():
+        return len(tables) >= FILE_TABLES or cells[0] >= FILE_CELLS or time.monotonic() > deadline
+
+    def is_rows(v):
+        if not (isinstance(v, list) and v):
+            return False
+        s = v[:50]
+        return all(isinstance(r, dict) for r in s) or all(isinstance(r, list) for r in s)
+
+    def is_scalar(v):
+        return v is None or isinstance(v, (str, int, float, bool))
+
+    def header(holder, key, n):
+        """שמות עמודות מהקובץ: cols לפי שם הטבלה, או רשימה אחת כשבמילון יש רק טבלת מערכים אחת."""
+        if not isinstance(holder, dict):
+            return None
+        single = sum(1 for v in holder.values() if is_rows(v) and isinstance(v[0], list)) == 1
+        for hk in HEAD_KEYS:
+            h = holder.get(hk)
+            if isinstance(h, dict):
+                h = h.get(key)
+            elif not single:
+                h = None
+            if isinstance(h, list) and h and all(isinstance(x, str) for x in h) and len(h) >= n:
+                return h
+        return None
+
+    def to_rows(v, h):
+        out = []
+        for r in v:
+            if isinstance(r, dict):
+                out.append(r)
+            elif isinstance(r, list):
+                out.append(dict(zip(h or [f'c{i}' for i in range(len(r))], r)))
+        return out
+
+    def uniq(name):
+        name = re.sub(r'\W', '_', name)[:40].strip('_') or 'rows'
+        if name in RESERVED:
+            name += '_rows'
+        base, i = name, 2
+        while name in tables:
+            name, i = f'{base}_{i}', i + 1
+        return name
+
+    def add(name, rows, holder=None, kids=True):
+        if full():
+            notes[name or 'rows'] = f'{len(rows)} rows, not loaded (limit of {FILE_TABLES} tables per file reached)'
+            return None
+        nm, total = uniq(name), len(rows)
+        rows = [dict(r) for r in rows[:STASH_ROWS]]
+        cells[0] += sum(len(r) for r in rows)
+        tables[nm] = rows
+        notes[nm] = f'table, {total} rows' + (f' (first {STASH_ROWS} kept)' if total > STASH_ROWS else '')
+        if not kids or full():
+            return nm
+        # טבלה בתוך שורה (רשימת הרכבים של כל מפעיל): טבלה נפרדת, עם עד 3 שדות קצרים של השורה שמעליה
+        sample = rows[:50]
+        fields = [f for f in dict.fromkeys(k for r in sample for k in r) if any(is_rows(r.get(f)) for r in sample)][:5]
+        if not fields:
+            return nm
+        short = [k for k in dict.fromkeys(k for r in sample for k in r) if k not in fields
+                 and all(is_scalar(r.get(k)) and len(str(r.get(k))) <= 60 for r in sample)][:3]
+        bases = [{'parent_' + k: r.get(k) for k in short} for r in rows]
+        for f in fields:
+            n = max((len(x) for r in sample for x in (r.get(f) or [])[:1] if isinstance(x, list)), default=0)
+            h = header(holder, f, n)
+            child = []
+            for r, base in zip(rows, bases):
+                if is_rows(r.get(f)):
+                    child += [{**base, **c} for c in to_rows(r[f], h)]
+                if len(child) > STASH_ROWS:
+                    break
+            cn = add(nm + '_' + f, child, None, kids=False) if child else None
+            for r in rows:
+                if isinstance(r.get(f), list):
+                    r[f] = f'[{len(r[f])} rows in {cn}]' if cn else f'[{len(r[f])} rows, not loaded]'
+        return nm
+
+    def walk(o, name, holder, depth):
+        if full():
+            return
+        last = name.split('.')[-1]
+        if isinstance(o, list) and o:
+            if is_rows(o):
+                n = max(len(r) for r in o[:50]) if isinstance(o[0], list) else 0
+                add(name, to_rows(o, header(holder, last, n)), o if isinstance(o, dict) else holder)
+            elif len(o) >= 5 and all(is_scalar(x) for x in o[:200]):
+                add(name or 'values', [{'value': x} for x in o], kids=False)
+            else:
+                notes[name or 'list'] = f'list of {len(o)} values, e.g. ' + json.dumps(o[:5], ensure_ascii=False, default=str)[:200]
+            return
+        if isinstance(o, dict):
+            vals = list(o.values())[:200]
+            if len(o) >= 5 and all(isinstance(v, dict) for v in vals):
+                add(name or 'records', [{'key': k, **v} for k, v in o.items() if isinstance(v, dict)], holder)
+                return
+            if len(o) >= 5 and all(is_rows(v) or v == [] for v in vals) and any(vals):
+                n = max((len(r) for v in vals for r in v[:1] if isinstance(r, list)), default=0)
+                h = header(holder, last, n)
+                rows = []
+                for k, v in o.items():
+                    if is_rows(v):
+                        rows += [{'key': k, **r} for r in to_rows(v, h)]
+                    if len(rows) > STASH_ROWS:
+                        break
+                add(name or 'records', rows, holder)
+                return
+            if len(o) >= 5 and all(isinstance(v, list) and v and all(is_scalar(x) for x in v[:50]) for v in vals):
+                n = max(len(v) for v in vals)
+                h = header(holder, last, n) or [f'c{i}' for i in range(n)]
+                add(name or 'records', [{'key': k, **dict(zip(h, v))} for k, v in o.items() if isinstance(v, list)], kids=False)
+                return
+            if len(o) >= 5 and all(is_scalar(v) for v in vals):
+                add(name or 'values', [{'key': k, 'value': v} for k, v in o.items()], kids=False)
+                return
+            if depth >= 3:
+                notes[name] = f'object with {len(o)} keys'
+                return
+            for k, v in o.items():
+                key = (name + '.' if name else '') + str(k)
+                if k in HEAD_KEYS and isinstance(v, (list, dict)):
+                    notes[key] = 'column names: ' + json.dumps(v, ensure_ascii=False)[:300]
+                    continue
+                walk(v, key, o, depth + 1)
+            return
+        notes[name or 'value'] = json.dumps(o, ensure_ascii=False, default=str)[:300]
+    walk(obj, '', None, 0)
+    return tables, notes
+
+
+def site_file_ok(p):
+    """רק נתיב שמופיע ברשימת קובצי הנתונים של האתר (site_files): זה סוגר כל טריק בכתובת."""
+    if not p or any(s in ('', '.', '..') for s in p.split('/')) or not build_db.DATA_FILE.search(p) or p.split('/')[0] in build_db.SITE_SKIP:
+        return False
+    try:
+        db = sqlite3.connect(f'file:{DB}?mode=ro', uri=True, timeout=5)
+        try:
+            return db.execute('SELECT 1 FROM site_files WHERE path = ?', (p,)).fetchone() is not None
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return False
+
+
+def tool_read_site_file(path):
+    p = str(path or '').strip()
+    p = re.sub(r'^https?://(www\.)?kavbochan\.app/', '', p).split('#')[0].split('?')[0].lstrip('/')
+    if not site_file_ok(p):
+        return {'error': 'not a data file of the site: take the exact path from site_files'}
+    try:
+        req = urllib.request.Request(SITE + urllib.parse.quote(p), headers={'User-Agent': 'bochani/1.0'})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read(FILE_MAX + 1)
+    except urllib.error.HTTPError as e:
+        return {'error': f'HTTP {e.code}' + (': not on the site' if e.code == 404 else '')}
+    if len(raw) > FILE_MAX:
+        return {'error': 'file too big (over 40 MB)'}
+    if raw[:2] == b'\x1f\x8b':
+        d = zlib.decompressobj(31)
+        try:
+            raw = d.decompress(raw, 2 * FILE_MAX + 1)
+        except zlib.error:
+            return {'error': 'broken gzip file'}
+        if len(raw) > 2 * FILE_MAX or d.unconsumed_tail:
+            return {'error': 'file too big after unzipping'}
+    text = raw.decode('utf-8-sig', 'replace')
+    if re.search(r'\.(csv|tsv)$', p):
+        rows = list(csv.DictReader(io.StringIO(text), delimiter='\t' if p.endswith('.tsv') else ','))
+        tables, notes = {'rows': rows[:STASH_ROWS]}, {'rows': f'table, {len(rows)} rows'}
+    else:
+        tables, notes = file_tables(json.loads(text))
+    return {'file': p, 'size_kb': len(raw) // 1024, 'structure': dict(list(notes.items())[:40]), **tables}
 
 
 def tool_fare_estimate(from_stop, to_stop):
@@ -998,7 +1197,7 @@ def tool_vehicle_assignment(plate):
             'for the full list send the person to live-bus/ with the plate (the page checks the origin stops of the vehicle\'s lines)'}
 
 
-RUN = {'rides_on_day': tool_rides_on_day, 'lines_history': tool_lines_history, 'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
+RUN = {'read_site_file': tool_read_site_file, 'rides_on_day': tool_rides_on_day, 'lines_history': tool_lines_history, 'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
        'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment}
 
 

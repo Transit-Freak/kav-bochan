@@ -10,6 +10,7 @@ SCHEMA למטה הוא גם התיעוד שבוחני מקבל, ולכן כל ע
 import fcntl
 import datetime
 import gzip
+import fnmatch
 import json
 import os
 import re
@@ -266,6 +267,7 @@ CREATE TABLE feeder (day_kind TEXT, mode TEXT, station_code TEXT, station_name T
 -- 'terminal' = a line that starts or ends by the station; main = 1 for the line's main variant.
 -- Link: feeder/#st=<station_code>&dir=dk:<train_dir_code>&m=<mode>&day=<day_kind> (suggest_link builds it).
 
+CREATE TABLE site_files (path TEXT, dir TEXT, size_kb INTEGER);
 CREATE TABLE kavbug_issues (source TEXT, line TEXT, operator TEXT, rd TEXT, kind TEXT, from_stop TEXT, to_stop TEXT, city TEXT,
   lat REAL, lng REAL, excess_km REAL, trips_day REAL, waste_day_km REAL, ratio REAL, verdict TEXT, reason TEXT, since TEXT, share REAL, rides_checked INTEGER);
 -- קו באג (kavbug/) · places where a line's planned route (MOT shape) looks longer than it needs to be. source 'country' = the weekly national
@@ -316,6 +318,12 @@ CREATE TABLE stop_checks (stop_code TEXT, name TEXT, city TEXT, check_kind TEXT,
 _cache = {}
 
 
+# קובצי נתונים בלבד; תיקיות של כלים שלא עלו לאתר, קוד, בדיקות ומשחק לא נכללים
+DATA_FILE = re.compile(r'\.(json|json\.gz|csv|geojson|tsv)$')
+SITE_SKIP = {'gis', 'unreleased', 's', '.github', 'docs', 'account', 'game', 'april', 'dark', 'golden', 'magihim-2012', 'reports',
+             'sakachot-lab', 'tests', 'tools', 'wiki-check', 'node_modules'}
+
+
 def get(path):
     if path in _cache:
         return _cache[path]
@@ -347,7 +355,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
-          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues']}
+          'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues'], 'site_files': ['site_files']}
 
 
 def build(path):
@@ -907,6 +915,68 @@ def _build(path, tmp):
             _cache.pop(base + fn, None)
         db.executemany(f'INSERT INTO kavbug_issues VALUES ({",".join("?" * 19)})', rows)
 
+    def site_files():
+        # רשימת קובצי הנתונים באתר (JSON / CSV), בלי קוד ובלי תיקיות שלא עלו לאתר, כדי שבוחני ידע מה אפשר לקרוא
+        api = 'https://api.github.com/repos/Transit-Freak/kav-bochan/git/trees/'
+
+        def tree(sha, rec=True):
+            req = urllib.request.Request(api + sha + ('?recursive=1' if rec else ''), headers={'User-Agent': 'bochani-db/1.0', 'Accept': 'application/vnd.github+json'})
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return json.load(r)
+        rows = []
+
+        def walk(prefix, sha):
+            d = tree(sha)
+            if d.get('truncated'):   # תיקייה גדולה מדי לבקשה אחת: כל תת-תיקייה לבד
+                flat = tree(sha, False)
+                if flat.get('truncated'):
+                    raise RuntimeError('folder too big to list: ' + prefix)
+                for x in flat['tree']:
+                    if x['type'] == 'tree':
+                        walk(prefix + x['path'] + '/', x['sha'])
+                    elif DATA_FILE.search(x['path']):
+                        rows.append((prefix + x['path'], x.get('size') or 0))
+                return
+            for x in d['tree']:
+                if x['type'] == 'blob' and DATA_FILE.search(x['path']):
+                    rows.append((prefix + x['path'], x.get('size') or 0))
+        for x in tree('main', False)['tree']:
+            if x['path'].split('/')[0] in SITE_SKIP:
+                continue
+            if x['type'] == 'tree':
+                walk(x['path'] + '/', x['sha'])
+            elif DATA_FILE.search(x['path']):
+                rows.append((x['path'], x.get('size') or 0))
+        # רק מה שבאמת עולה לאתר: בלי מה שב-.pagesignore, ושתי התיקיות שהאתר שומר מכווצות (pages-deploy.yml)
+        req = urllib.request.Request('https://raw.githubusercontent.com/Transit-Freak/kav-bochan/main/.pagesignore', headers={'User-Agent': 'bochani-db/1.0'})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            rules = [ln.strip() for ln in r.read().decode('utf-8').splitlines() if ln.strip() and not ln.strip().startswith('#')]
+
+        def ignored(path):
+            for rule in rules:   # כמו rsync: הכלל הראשון שמתאים קובע
+                keep = rule.startswith('+ ')
+                pat = rule[2:].strip() if keep else rule
+                if pat.startswith('/'):
+                    pat = pat[1:]
+                    hit = path.startswith(pat) if pat.endswith('/') else fnmatch.fnmatchcase(path, pat)
+                else:
+                    hit = fnmatch.fnmatchcase(path.rsplit('/', 1)[-1], pat.rstrip('/'))
+                if hit:
+                    return not keep
+            return False
+        out = []
+        for p, n in rows:
+            if ignored(p):
+                continue
+            if p.endswith('.json') and re.fullmatch(r'(bus/data/days|line-history/data/changes)/[^/]+\.json', p):
+                p += '.gz'
+            out.append((p, n))
+        rows = out
+        if len(rows) < 1000:
+            raise RuntimeError(f'only {len(rows)} files listed')
+        db.executemany('INSERT INTO site_files VALUES (?,?,?)', [(p, p.rsplit('/', 1)[0] if '/' in p else '', (n + 1023) // 1024) for p, n in rows])
+        meta('site_files', 'קובצי הנתונים באתר', None, None, None, f'{len(rows)} files')
+
     def reception():
         d = get('rail/data/reception.json')
         cols, stn = d['cols'], d.get('stations') or {}
@@ -1002,7 +1072,7 @@ def _build(path, tmp):
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
-                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug)]:
+                     ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug), ('site_files', site_files)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
                 'CREATE INDEX i4 ON routes(line)', 'CREATE INDEX i8 ON line_fleet(operator, line)', 'CREATE INDEX i10 ON line_stops(stop_code)', 'CREATE INDEX i11 ON line_stops(makat)',
@@ -1012,7 +1082,7 @@ def _build(path, tmp):
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
                 'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)',
                 'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
-                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i38 ON route_daily(route_id)', 'CREATE INDEX i37 ON kavbug_issues(rd)']:
+                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i38 ON route_daily(route_id)', 'CREATE INDEX i37 ON kavbug_issues(rd)', 'CREATE INDEX i39 ON site_files(dir)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
