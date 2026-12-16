@@ -149,6 +149,7 @@ How to work:
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…; הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, schedule; רכבת (rail/) rail_*; איפה האוטובוס נתקע (bus-speed/) city_speed; הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
 · Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
+· Accessibility and vehicle type: line_history (and lines_history per line) gives wheelchair (accessible / not accessible / unknown, from the national feed, same for all trips of the line), wheelchair_changed (the date the feed changed it, when recorded), license_history (from date, line type and vehicle size in the MOT bus licensing) and line_type_history. For "when did the line stop being accessible": give wheelchair_changed if there is one; if not, say there is no recorded date, and look at license_history: a change of line type or vehicle size (for example urban to intercity, or bus to minibus) around that time is a likely cause, so give its date as a likely answer and say clearly it is an inference. For a city or area, use lines_history on its lines (up to 60 per call) and count by wheelchair.
 · Codes and patterns: a code's structure is a hint, never a source. A makat's first two digits are usually the cluster and the last three usually the line number; an rd adds direction and alternative (94001-2-# = makat 94001, direction 2, alternative #). Use that to explain codes and to find related rows, but take every fact (line number, city, operator, direction) from the data itself. When the data breaks a pattern you expected, believe the data, check a few more rows to see how common the exception is, and say so in the answer. The same goes for any rule of thumb in these instructions.
 · Stop changes: line_change_stops, stop_changes, lines_history and line_history give the exact stops added and removed in each change (name, code, position). Give them: in the answer for a few changes, and for a long list a file. For the file, first group line_changes per (date, rd), since one change can have two kinds (SELECT date, rd, line, cities, group_concat(change, ' + ') AS change FROM line_changes GROUP BY date, rd), then LEFT JOIN line_change_stops USING(date, rd): one row per stop. No rows for a change means no stop was added or removed (a new or removed line, a reorder, or a drawing fix); check meta for line_change_stops before relying on it, and use line_history for the full picture of one line.
 · Joining by makat: ridership, kavpach_lines and schedule are per makat, and one makat can hold many lines (e.g. dozens of internal lines of one city). Before attributing a makat's riders or trips to one line, count the lines that share it in routes / lines_catalog; if more than one, say the figure is for all of them, or do not use it for that line.
@@ -617,7 +618,11 @@ def tool_lines_history(rds, since=None):
             if 'error' in h:
                 lines.append({'rd': rd, 'error': h['error']})
                 continue
+            lic = h.get('license_history') or []
             lines.append({'rd': rd, 'line': h.get('line'), 'operator': h.get('operator'), 'endpoints': h.get('endpoints'),
+                          'wheelchair': h.get('wheelchair'), 'wheelchair_changed': h.get('wheelchair_changed'),
+                          'vehicle_size': h.get('vehicle_size'), 'line_type': h.get('line_type'),
+                          'license_changed': lic[-1]['from'] if len(lic) > 1 else None,
                           'stops_now': len(h.get('current_stops') or []), 'events_total': h.get('events_total')})
             for e in h.get('events') or []:
                 if (e.get('date') or '') < since:
@@ -631,7 +636,7 @@ def tool_lines_history(rds, since=None):
             'note': 'stops_diff lists at most 30 stops per change and side; a change with more is cut at 30.'}
 
 
-KIND = {'baseline': 'תיעוד ראשון', 'snapshot': 'תיעוד', 'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט',
+KIND = {'access': 'שינוי נגישות', 'baseline': 'תיעוד ראשון', 'snapshot': 'תיעוד', 'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט',
         'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו', 'shorten': 'קיצור קו', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו',
         'notrips': 'אין נסיעות בקובץ', 'stops': 'שינוי תחנות', 'operator': 'החלפת מפעיל', 'dest': 'שינוי יעד', 'renum': 'שינוי מספר',
         'renamed': 'שינוי שם תחנת קצה', 'mode': 'שינוי סוג הקו', 'access': 'שינוי נגישות', 'vehicle': 'שינוי סוג הרכב', 'ltype': 'שינוי סוג הקו',
@@ -673,7 +678,12 @@ def tool_line_history(rd, date=None):
         events.append({'date': v.get('d'), 'kind': KIND.get(v.get('k'), v.get('k')), 'note': (v.get('note') or '')[:200],
                        **({'stops_now': len(cur)} if changed else {}), **({'stops_diff': diff} if changed and diff and (diff['added'] or diff['removed']) else {})})
     out = {'source': 'הקו בזמן', 'rd': rd, 'line': d.get('line'), 'endpoints': d.get('dest'), 'operator': d.get('op'),
-           'line_type': d.get('ltc') or d.get('ty'), 'service': d.get('un'), 'vehicle_size': d.get('vsz'), 'cluster': d.get('clu'), 'events_total': len(events), 'events': ([e for e in events if 'stops_now' in e or e['kind'] not in ('תיעוד', 'תיעוד ראשון')] or events)[-80:],
+           'line_type': d.get('ltc') or d.get('ty'), 'service': d.get('un'), 'vehicle_size': d.get('vsz'), 'cluster': d.get('clu'),
+           'wheelchair': {'1': 'accessible', '2': 'not accessible'}.get(str(d.get('wa') or ''), 'unknown'),
+           'wheelchair_changed': next((v.get('d') for v in reversed(d.get('versions') or []) if v.get('k') == 'access' or 'הנגישות שוּנתה' in str(v.get('note') or '')), None),
+           'license_history': [{'from': x[0], 'line_type': x[1], 'vehicle_size': x[2]} for x in (d.get('veh') or []) if isinstance(x, list) and len(x) >= 3],
+           'line_type_history': [{'from': x[0], 'line_type': x[1], 'service': x[2] if len(x) > 2 else None, 'cluster': x[3] if len(x) > 3 else None} for x in (d.get('lt') or []) if isinstance(x, list) and x],
+           'events_total': len(events), 'events': ([e for e in events if 'stops_now' in e or e['kind'] not in ('תיעוד', 'תיעוד ראשון')] or events)[-80:],
            'first_recorded_stops': {'date': next((e['date'] for e in events if 'stops_now' in e), None), 'stops': first_stops},
            'current_stops': cur}
     if date:
