@@ -1181,7 +1181,12 @@ def refund(ip):
 
 
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
-exam_used = {'until': 0, 'n': 0}
+exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
+PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}   # דולר למיליון אסימונים
+
+
+def spent():
+    return sum(usage.get(k, 0) * PRICE[k] for k in PRICE) / 1e6
 
 
 def maintenance():
@@ -1283,7 +1288,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
                                         'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in TOKENS},
-                                        'maintenance': maintenance(), 'exam_used': exam_used['n']})
+                                        'maintenance': maintenance(), 'exam_used': exam_used['n'],
+                                        'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
         self.reply(404, {'error': 'not found'})
 
     def do_POST(self):
@@ -1314,9 +1320,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503, {'error': 'maintenance', 'answer': f'בוחני בבדיקה כדי להשתפר, ויחזור עד {back}. בינתיים אפשר לחפש ישירות בכלים.'})
             with lock:
                 if exam_used['until'] != m['until']:
-                    exam_used.update(until=m['until'], n=0)
-                if exam_used['n'] >= int(m.get('cap', 150)):
+                    exam_used.update(until=m['until'], n=0, start_cost=spent())
+                if exam_used['n'] >= int(m.get('cap', 200)):
                     return self.reply(429, {'error': 'limit', 'answer': 'נגמרו השאלות של הבדיקה.'})
+                if spent() - exam_used['start_cost'] >= float(m.get('budget_usd', 25)):   # תקרת כסף לבדיקה כולה
+                    return self.reply(429, {'error': 'budget', 'answer': 'נגמר התקציב של הבדיקה.'})
                 exam_used['n'] += 1
                 usage['total'] += 1   # נספר בשימוש של היום, בלי המגבלות לכתובת
             ok = True
