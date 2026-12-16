@@ -84,7 +84,7 @@ FAILURES = os.environ.get('BOCHANI_FAILURES', '/var/lib/kav-live/failures.jsonl'
 SQL_ROWS = 200
 SQL_SECONDS = 5
 RESULT_CHARS = 15000          # תוצאת כלי שחוזרת למודל
-ANSWER_SECONDS = 50           # זמן מקסימלי לשאלה (הצ'אט מחכה עד 90)
+ANSWER_SECONDS = 75           # זמן מקסימלי לשאלה (הצ'אט מחכה עד 90)
 FILE_BYTES = 1_000_000          # קובץ מצורף: עד 1MB
 FILE_ROWS = 5000                # ועד 5,000 שורות ו-50 עמודות
 FILE_COLS = 50
@@ -872,10 +872,11 @@ def auto_record(q, answer, trail, save, wrapped):
         pass
 
 
-def log_failure(reason, q, save, trail, secs, rescued=False):
+def log_failure(reason, q, save, trail, secs, rescued=False, said=''):
     """תשובה שנכשלה, או שניצלה רק בסיכום בסוף: הסיבה, הכלים שרצו והזמן. השאלה עצמה נשמרת רק כשמותר לשמור."""
     row = {'t': now_il(), 'reason': reason, 'rescued': rescued, 'secs': round(secs, 1),
-           'rounds': sum(1 for x in trail if x == '|'), 'tools': ' '.join(trail)[-400:], 'q': scrub(q)[:300] if save else None}
+           'rounds': sum(1 for x in trail if x == '|'), 'tools': ' '.join(trail)[-400:], 'q': scrub(q)[:300] if save else None,
+           'said': scrub(said)[:300] if save and said else None}   # מה בוחני כתב לפני שנעצר, כדי להבין למה
     try:
         append(FAILURES, row)
     except OSError:
@@ -1135,7 +1136,7 @@ def _ask(history, upload, note, save, holder):
             got = best(said if answer_like(said, he) else '')
             if not got and len(messages) > 1:
                 got = wrap_up([{'role': 'assistant', 'content': resp.content}, {'role': 'user', 'content': WRAP}])
-                log_failure('no_final_text', q0, save, trail, time.monotonic() - start, rescued=bool(got))
+                log_failure('no_final_text', q0, save, trail, time.monotonic() - start, rescued=bool(got), said=said)
             elif not got:
                 log_failure('no_answer', q0, save, trail, time.monotonic() - start)
             if sum(x.endswith('!') for x in trail) >= 3:
