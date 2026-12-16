@@ -193,6 +193,20 @@ jobs:
           python3 tools/build_data_dates.py . > _site/data-dates.json && cat _site/data-dates.json && echo || echo "::warning::data-dates.json לא נבנה"
           # "האוטובוס הבא" (live-bus/): האינדקס הקטן של הדף — צי הרכבים והקווים של כל החברות
           python3 tools/live_bus_index.py . > "$RUNNER_TEMP/live-bus-index.json" && mv "$RUNNER_TEMP/live-bus-index.json" _site/live-bus/index.json || echo "::warning::live-bus/index.json לא נבנה"
+          # קו באג (kavbug/): הקוד נמצא בריפו kav-bug ומועתק לכאן בכל פרסום, כדי שהכתובת תהיה kavbochan.app/kavbug/
+          # כמו בשאר הכלים (שלמה 16.12). רק הקוד; קובצי הנתונים הגדולים (סריקה שבועית) נטענים מהאתר של kav-bug
+          # (KAVBUG_DATA_BASE ב-index.html שם). אם ההורדה נכשלת נשאר דף ההפניה של המאגר.
+          kb="$RUNNER_TEMP/kav-bug"
+          if git clone -q --depth 1 https://github.com/Transit-Freak/kav-bug "$kb" && grep -q KAVBUG_DATA_BASE "$kb/index.html"; then
+            for f in index.html app.jsx components.jsx data.js styles.css redesign.css a11y.js accessibility.html \
+                     kavbug-icon.svg apple-touch-icon.png kavbug/gtfs-worker.js vendor/react.production.min.js vendor/react-dom.production.min.js; do
+              [ -f "$kb/$f" ] || { echo "::warning::קו באג: חסר $f"; continue; }
+              rm -f "_site/kavbug/$f"; mkdir -p "$(dirname "_site/kavbug/$f")"; cp "$kb/$f" "_site/kavbug/$f"
+            done
+            echo "קו באג הועתק מ-kav-bug $(git -C "$kb" rev-parse --short HEAD)"
+          else
+            echo "::warning::קו באג לא הועתק — נשאר דף ההפניה"
+          fi
           files=$(find _site -type f | wc -l); mb=$(du -sm --apparent-size _site | cut -f1)
           echo "באתר: $files קבצים · ${mb}MB (לפני כיווץ)"
           bad=""

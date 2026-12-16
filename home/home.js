@@ -528,7 +528,7 @@ const GROUPS = [
  {id:'g-lines',name:'קווים ותחנות',tools:[
   {k:'kavpach',n:'קו פח',d:'קווים ריקים ובזבזניים — מועמדים לביטול או צמצום',h:'#פח',pick:'kavpach',vk:'kavpach',a:'#64748b',wide:1},
   {k:'golden',n:'הקו המוזהב',d:'הקווים המצטיינים — הסטנדרט שאליו כדאי לשאוף',h:'#מוזהב',pick:'golden',vk:'kavpach',a:'#d97706',wide:1},
-  {k:'kavbug',n:'קו באג',d:'תקלות גאומטריות במסלולי הקווים — עיקופים ובליטות מיותרים',h:'https://transit-freak.github.io/kav-bug/',ext:1,vk:'kavbug',a:'#6366f1'},
+  {k:'kavbug',n:'קו באג',d:'תקלות גאומטריות במסלולי הקווים — עיקופים ובליטות מיותרים',h:'kavbug/',vk:'kavbug',a:'#6366f1'},
   {k:'next-station',n:'התחנה הבאה',d:'תחנות ששמן אינו תואם לרחוב שבכתובת',h:'next-station/',vk:'next-station',a:'#2563eb'},
   {k:'skip-stops',n:'הקו המדלג',d:'קווים שחולפים ליד תחנה פעילה — בלי לעצור בה',h:'skip-stops/',vk:'skip-stops',a:'#ea580c'},
   {k:'line-history',n:'הקו בזמן',d:'היסטוריית קווים מ-2003 ועד היום — מסלול, שרטוט, תחנות, שמות ולוחות זמנים',h:'line-history/',vk:'line-history',a:'#7c3aed'},
