@@ -248,7 +248,8 @@ jobs:
             curl -fsSL "https://raw.githubusercontent.com/Transit-Freak/kav-bug/main/$f" -o "/tmp/kbscan/$f"
           done
           npm install --prefix /tmp/kbscan fflate --no-save
-          node --max-old-space-size=6144 /tmp/kbscan/scan-country.js gtfs.zip kavbug-data/country-scan
+          # אישור ממצאים לפי ה-GPS של הלילות הקודמים (kavbug-data/gps-cache)
+          KAVBUG_GPS_CACHE=kavbug-data/gps-cache node --max-old-space-size=6144 /tmp/kbscan/scan-country.js gtfs.zip kavbug-data/country-scan
           node /tmp/kbscan/update-history.js kavbug-data/country-scan.json kavbug-data/history.json
 
       # קו באג — "לפי GPS בפועל": מקטעים מתוכננים שהאוטובוסים לא נוסעים בהם לפי

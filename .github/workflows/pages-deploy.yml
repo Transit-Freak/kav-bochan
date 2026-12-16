@@ -198,7 +198,7 @@ jobs:
           # (KAVBUG_DATA_BASE ב-index.html שם). אם ההורדה נכשלת נשאר דף ההפניה של המאגר.
           kb="$RUNNER_TEMP/kav-bug"
           if git clone -q --depth 1 https://github.com/Transit-Freak/kav-bug "$kb" && grep -q KAVBUG_DATA_BASE "$kb/index.html"; then
-            for f in index.html app.jsx components.jsx data.js styles.css redesign.css a11y.js accessibility.html rail.html \
+            for f in index.html app.jsx components.jsx data.js styles.css redesign.css a11y.js accessibility.html \
                      kavbug-icon.svg apple-touch-icon.png kavbug/gtfs-worker.js vendor/react.production.min.js vendor/react-dom.production.min.js; do
               [ -f "$kb/$f" ] || { echo "::warning::קו באג: חסר $f"; continue; }
               rm -f "_site/kavbug/$f"; mkdir -p "$(dirname "_site/kavbug/$f")"; cp "$kb/$f" "_site/kavbug/$f"
