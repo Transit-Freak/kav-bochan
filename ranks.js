@@ -242,7 +242,7 @@
     g.addEventListener('hashchange', visit);
     g.addEventListener('kb-theme', function (e) { if (e.detail && e.detail.dark && !S.cnt.dark) { S.cnt.dark = 1; save(); check(); } });
     document.addEventListener('click', function (e) {   // קו באג (אתר נפרד) — לחיצה על הקישור שלו
-      var a = e.target.closest && e.target.closest('a[href*="kav-bug"]'); if (a) { S.tools.bug = S.tools.bug || Date.now(); save(); }
+      var a = e.target.closest && e.target.closest('a[href*="kav-bug"], a[href*="kavbug/"]'); if (a) { S.tools.bug = S.tools.bug || Date.now(); save(); }
     }, true);
   }
 
