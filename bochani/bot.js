@@ -419,7 +419,7 @@
     const send = (vote, note) => {
       f.textContent = vote === 'up' ? 'תודה!' : 'תודה, העברתי ליוצר האתר.';
       fetch(AI_URL.replace(/\/?$/, '/feedback'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: a.q || '', a: a.text, note: note || '' }) }).catch(() => {});
+        body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: (a.q || '').slice(0, 2000), a: (a.text || '').slice(0, 4000), note: (note || '').slice(0, 1000) }) }).catch(() => {});
     };
     const up = document.createElement('button'); up.type = 'button'; up.textContent = '👍'; up.setAttribute('aria-label', 'התשובה עזרה');
     const dn = document.createElement('button'); dn.type = 'button'; dn.textContent = '👎'; dn.setAttribute('aria-label', 'התשובה לא טובה');
@@ -509,26 +509,45 @@
     if (!/^https?:$/.test(u.protocol)) return;
     if (u.origin !== location.origin) { window.open(u.href, '_blank', 'noopener'); return; }   // דף בדיקה מחוץ לאתר: הדף נפתח בלשונית חדשה והצ'אט נשאר
     const same = u.pathname === location.pathname && u.search === location.search;
-    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { location.href = u.href; location.reload(); return; } open(true); } else location.href = u.href; };
+    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { goTo(u); return; } open(true); } else location.href = u.href; };
     let link = null;
     try { link = [...document.querySelectorAll('a[href]')].find(a => { if (host.contains(a)) return false; const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
-    await reach(link, true);
+    if (busy) return; busy = true;
+    try { await reach(link, true); } finally { busy = false; }
     leave();
   }
   // נוסע אל אלמנט בדף, היד יוצאת מהחזית ומצביעה עליו (press — גם לוחצת), וחוזר לפינה
+  // סוף הנסיעה (גם אחרי תקלה באמצע): האוטובוס והיד יורדים מהמסך והכפתור חוזר
+  function done() { arm.remove(); arm.classList.remove('press'); car.remove(); fab.style.visibility = ''; tilt = 0; }
   async function reach(link, press) {
+    try { await reachGo(link, press); } catch (e) { } finally { done(); }
+  }
+  async function reachGo(link, press) {
     open(false);
     link.scrollIntoView({ block: 'center', behavior: 'instant' });
     const W = innerWidth, H = innerHeight, BH = 70, FX = BW * 158 / 170, FY = BH * 34 / 84, GAP = 56;
     const fr = fab.getBoundingClientRect(), road = H - BH - 12;
     const r = link.getBoundingClientRect(), ty = r.top + r.height * .5;
-    // חונה בצד שבו יש יותר מקום, החזית אל הקישור
-    const left = r.left > W - r.right ? r.left - GAP - FX > 8 : !(W - r.right - GAP - BW > 8);
+    // חונה ליד הקישור, בצד שבו יש מקום, החזית אליו. אלמנט רחב שאין לידו מקום (כרטיס, שורה בטבלה):
+    // חונה מתחתיו או מעליו, בקצה המסך, והיד יוצאת מהחזית קדימה אל תוך האלמנט — אף פעם לא מאחורי האוטובוס
+    const roomL = r.left - GAP - FX, roomR = W - r.right - GAP - FX;
+    let left, bx, by, px, py = ty;
+    if (roomL > 8 || roomR > 8) {
+      left = roomL >= roomR;
+      bx = left ? roomL : r.right + GAP - (BW - FX);
+      by = Math.max(10, Math.min(road, ty - FY));
+      px = left ? r.left + Math.min(26, r.width / 3) : r.right - Math.min(26, r.width / 3);
+    } else {
+      left = r.left + r.width / 2 >= W / 2;
+      bx = left ? 4 : W - BW - 4;
+      const fx = left ? bx + FX : bx + (BW - FX);
+      const below = r.bottom + 10 + BH <= road + BH;
+      by = below ? Math.min(road, r.bottom + 10) : Math.max(10, r.top - BH - 10);
+      px = Math.max(r.left + 6, Math.min(r.right - 6, fx + (left ? 1 : -1) * GAP));
+      py = Math.max(8, Math.min(H - 8, below ? r.bottom - Math.min(10, r.height / 3) : r.top + Math.min(10, r.height / 3)));
+    }
     const want = left ? 1 : -1;
-    const bx = left ? Math.max(4, r.left - GAP - FX) : Math.min(W - BW - 4, r.right + GAP - (BW - FX));
-    const by = Math.max(10, Math.min(road, ty - FY));
-    const px = left ? r.left + Math.min(26, r.width / 3) : r.right - Math.min(26, r.width / 3);
     host.append(car); fab.style.visibility = 'hidden'; lx = null;
     cur = [fr.left - (BW - 64) / 2, fr.top]; face = -1; pos(car, cur[0], cur[1], face);
     // 1. יורד לכביש בתחתית, נוסע עד מתחת לקישור, ועולה אליו
@@ -540,19 +559,25 @@
     // 2. היד יוצאת מהחזית ולוחצת
     const ax = want > 0 ? bx + FX : bx + (BW - FX), ay = by + FY;
     host.appendChild(arm);
-    await anim(340, p => armTo(ax, ay, px, ty, p));
+    if ((px - ax) * want < 14) px = ax + want * 14;     // היד תמיד קדימה, מהחזית
+    await anim(340, p => armTo(ax, ay, px, py, p));
     const st0 = [link.style.transition, link.style.transform];
-    if (press) { arm.classList.add('press'); ripple(px, ty); link.style.transition = 'transform .12s'; link.style.transform = 'scale(.94)'; }
+    if (press) { arm.classList.add('press'); ripple(px, py); link.style.transition = 'transform .12s'; link.style.transform = 'scale(.94)'; }
     await anim(press ? 200 : 650, () => {}); arm.classList.remove('press'); [link.style.transition, link.style.transform] = st0;
-    await anim(260, p => armTo(ax, ay, px, ty, 1 - p)); arm.remove();
+    await anim(260, p => armTo(ax, ay, px, py, 1 - p)); arm.remove();
     // 3. חוזר לכביש ולפינה
     const home = fr.left - (BW - 64) / 2;
     await drive(rampX(bx, by, road, home), road);
     await drive(home, road);
     await drive(fr.left - (BW - 64) / 2, fr.top, 220);
-    done();
   }
 
+  // מעבר לכתובת אחרת באותו דף. דפים שקוראים את הכתובת רק בטעינה צריכים טעינה מחדש — אבל רק כשההבדל הוא אחרי ה-#:
+  // הקו בזמן מוסיף "?" לכתובת, ואז location.href מתחיל ניווט, ו-reload מיד אחריו היה טוען שוב את הקו הקודם
+  function goTo(u) {
+    if (u.href.split('#')[0] === location.href.split('#')[0]) { location.hash = u.hash; location.reload(); }
+    else location.href = u.href;
+  }
   // ---------- להראות דברים בדף (ui מבוחני: {path, sel, action, label}) ----------
   const samePage = u => u.pathname === location.pathname && u.search === location.search;
   let busy = false;
@@ -563,7 +588,7 @@
     if (u.origin !== location.origin || !/^https?:$/.test(u.protocol)) return;   // רק דפים של האתר
     if (!samePage(u)) { handOff(t); tow(t.path, t.label); return; }   // דף אחר: עוברים אליו, והסימון קורה שם אחרי הטעינה
     // אותו דף עם כתובת אחרת (גם דף הבית, שהכתובת שלו בלי #): יש דפים שקוראים את הכתובת רק בטעינה — טוענים מחדש
-    if (u.hash !== location.hash && !(u.hash === '' && location.hash === '#')) { handOff(t); save(); location.href = u.href; location.reload(); return; }
+    if (u.hash !== location.hash && !(u.hash === '' && location.hash === '#')) { handOff(t); save(); goTo(u); return; }
     pointHere(t);
   }
   const shown = el => !!el && el.isConnected && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
@@ -594,9 +619,20 @@
       if (!RM()) await reach(el, click); else el.scrollIntoView({ block: 'center', behavior: 'instant' });
       const el2 = find(t.sel); if (el2 && el2 !== el && shown(el2)) el = el2;   // דף שמצייר מחדש (React): האלמנט העדכני
       if (!shown(el)) { open(true); msg('האלמנט "' + (t.label || '') + '" השתנה בדף בזמן שהגעתי אליו. נסו שוב.'); return; }
-      if (click) { try { if (el.tagName === 'DETAILS') el.open = true; else el.click(); } catch (e) {} }
+      let opened = true;
+      if (click) {
+        // לוחצים על החלק הלחיץ באמת (קישור, כפתור, לשונית) — גם כשהסימון הוא על העטיפה שלו
+        const CL = 'a[href],button,summary,[role=button],[role=tab],label,select,[onclick]';
+        const tgt = el.tagName === 'DETAILS' ? el : (el.matches && el.matches(CL)) ? el : (el.closest && el.closest(CL)) || (el.querySelector && el.querySelector(CL)) || el;
+        // שינוי של class על הכפתור עצמו או על מה שמעליו נחשב (כפתור הפעלה שנצבע), לא רק תוכן חדש
+        let changed = 0; const mo = new MutationObserver(ms => { for (const m of ms) if (!host.contains(m.target) && (m.type === 'childList' || /^(open|hidden|aria-expanded|aria-selected|aria-pressed|aria-hidden)$/.test(m.attributeName || '') || (m.attributeName === 'class' && m.target.contains && m.target.contains(tgt)))) changed++; }); const href0 = location.href;
+        try { mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); } catch (e) {}
+        try { if (tgt.tagName === 'DETAILS') tgt.open = true; else if (!(tgt.tagName === 'SUMMARY' && tgt.parentElement && tgt.parentElement.open)) tgt.click(); } catch (e) {}
+        await anim(1500, () => {}); mo.disconnect();
+        opened = changed > 0 || location.href !== href0;
+      }
       requestAnimationFrame(() => requestAnimationFrame(() => mark(el, t.label)));
-      const say = click ? 'לחצתי על "' + (t.label || '') + '".' : 'זה כאן: "' + (t.label || '') + '".';
+      const say = !click ? 'זה כאן: "' + (t.label || '') + '".' : opened ? 'לחצתי על "' + (t.label || '') + '".' : 'לחצתי על "' + (t.label || '') + '", אבל נראה שלא נפתח כלום. סימנתי לך איפה זה.';
       if (innerWidth >= 700) { open(true); msg(say); } else msg(say);   // בטלפון הצ'אט מסתיר את הדף: נשאר סגור
     } finally { busy = false; }
   }
