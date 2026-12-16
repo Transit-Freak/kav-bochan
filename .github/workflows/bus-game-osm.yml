@@ -6,7 +6,7 @@ name: bus-game-osm
 # unreleased/bus-game/world/osm_request.txt לענף: שורה אחת, מזהה העיר, ואחריו "build" אם רוצים גם לבנות (למשל: kiryat-gat build).
 on:
   push:
-    branches: [claude/bus-game, claude/bus-game-cities]
+    branches: [claude/bus-game, claude/bus-game-cities, claude/bus-game-06]
     paths: [unreleased/bus-game/world/osm_request.txt]
   workflow_dispatch:
     inputs:
