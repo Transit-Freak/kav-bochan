@@ -60,6 +60,9 @@ def parse(b):
     return out
 
 
+MIN_FILES = 1400   # מתחת לזה היום נחשב חלקי (fleet_scan מוריד את הסף ליום ישן שלא יתמלא)
+
+
 def day_rides(day, threads=THREADS):
     """[{operator_ref, line_ref, journey_ref, scheduled_start_time, vehicle_ref}] — נסיעות היום, כמו siri_rides.
     המפתח של נסיעה אצל דאטאבוס (נבדק מול ה-API, 30.10): מפעיל + קו + journey_ref ("{DataFrameRef}-{Dated
@@ -89,7 +92,7 @@ def day_rides(day, threads=THREADS):
             'scheduled_start_time': t.astimezone(UTC).isoformat(), 'vehicle_ref': veh}
            for (op, line, jr, veh), t in first.items() if a <= t < b]
     print(f'{day}: S3 — {files} קבצי דקה, {len(out)} נסיעות ({round(time.time() - st)} שנ\')', flush=True)
-    if files < 1400:
+    if files < MIN_FILES:
         # יום שחסרים בו קבצים רבים (תקלה אצל דאטאבוס) — לא נספר, כדי לא לרשום יום חלקי כמלא
         raise RuntimeError(f'רק {files} קבצי דקה ל-{day} ב-S3')
     return out

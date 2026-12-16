@@ -366,6 +366,23 @@ def main():
         try:
             scan_day(day.isoformat(), routes, state)
         except Exception as e:  # noqa: BLE001
+            # יום ישן שחסרים בו קבצים ב-S3 (תקלה אצל דאטאבוס) לא יתמלא לעולם: בלי זה הסריקה נתקעה עליו
+            # כל יום מחדש (18.11.2026, 1392 קבצים מתוך 1440, חודש שלם בלי עדכון). יום כזה, אחרי שבוע, נסרק
+            # עם מה שיש (סף נמוך יותר) ומסומן כסרוק, והסריקה ממשיכה לימים שאחריו
+            if not MONTHS_ONLY and (TODAY - day).days > 7 and 'קבצי דקה' in str(e):
+                print(f'::warning::{day}: {e} — יום ישן, נסרק עם הקבצים שיש', flush=True)
+                try:
+                    import siri_s3
+                    siri_s3.MIN_FILES = 1000
+                    scan_day(day.isoformat(), routes, state)
+                finally:
+                    siri_s3.MIN_FILES = 1400
+                scanned.append(day.isoformat())
+                mark_lm_day(root, day.isoformat())
+                root['scanned_to'] = max(root.get('scanned_to') or '', day.isoformat())
+                jdump(root, STATE)
+                day += datetime.timedelta(days=step)
+                continue
             # תקלה בשרת: עצירה נקייה ושמירת הימים שהושלמו. היום שנכשל לא מסומן כסרוק
             # ויסרק שוב בריצה הבאה; מה שנכתב ממנו (ראשון/אחרון, קווים, חודשים) לא משתנה
             # בסריקה חוזרת, וספירת הנסיעות נוספת רק בסוף יום שהושלם
