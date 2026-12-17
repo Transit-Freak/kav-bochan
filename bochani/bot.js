@@ -241,6 +241,11 @@
   @keyframes kbbMk{from{box-shadow:0 0 0 2px rgba(245,158,11,.2)}to{box-shadow:0 0 0 9px rgba(245,158,11,.35)}}
   @media (prefers-reduced-motion:reduce){.kbb-mark{animation:none}}
   .kbb-rip{position:fixed;z-index:2147483001;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid #f59e0b;pointer-events:none;animation:kbbRip .7s ease-out forwards}
+  .kbb-ew,.kbb-pu,.kbb-o,.kbb-sm{transform-box:fill-box;transform-origin:center;transition:transform .2s,opacity .2s}.kbb-o{opacity:0}
+  .kbb.kbb-think .kbb-pu{animation:kbbRoll 1.1s linear infinite}
+  @keyframes kbbRoll{0%,100%{transform:translate(2.3px,0)}25%{transform:translate(0,2px)}50%{transform:translate(-2.3px,0)}75%{transform:translate(0,-2px)}}
+  .kbb.kbb-wow .kbb-ew{transform:scale(1.16)}.kbb.kbb-wow .kbb-pu{transform:scale(.78)}.kbb.kbb-wow .kbb-sm{opacity:0}.kbb.kbb-wow .kbb-o{opacity:1}
+  @media (prefers-reduced-motion:reduce){.kbb.kbb-think .kbb-pu{animation:none}}
   @keyframes kbbRip{from{transform:scale(.2);opacity:1}to{transform:scale(1.6);opacity:0}}
   @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .kbb-panel{background:#0b1220;color:#e2e8f0}:root:not([data-theme=light]) .kbb-log{background:#0f172a}:root:not([data-theme=light]) .kbb-m.b,:root:not([data-theme=light]) .kbb-chip,:root:not([data-theme=light]) .kbb-f,:root:not([data-theme=light]) .kbb-f input{background:#111a2e;color:#e2e8f0;border-color:#24324d}}
   :root[data-theme=dark] .kbb-panel{background:#0b1220;color:#e2e8f0}:root[data-theme=dark] .kbb-log{background:#0f172a}:root[data-theme=dark] .kbb-m.b,:root[data-theme=dark] .kbb-chip,:root[data-theme=dark] .kbb-f,:root[data-theme=dark] .kbb-f input{background:#111a2e;color:#e2e8f0;border-color:#24324d}`;
@@ -265,8 +270,8 @@
   <rect x="30" y="22" width="60" height="11" rx="4" fill="#0f172a"/><text x="60" y="30.6" font-size="8.2" font-weight="800" fill="#fbbf24" text-anchor="middle" font-family="Assistant,Rubik,system-ui,sans-serif">בוחני</text>
   <rect x="26" y="36" width="68" height="23" rx="6" fill="url(#${id}g)"/>
   <path d="M31 59 L46 36 h8 L39 59z" fill="#fff" opacity=".12"/>
-  <circle cx="46" cy="47" r="8.5" fill="#fff"/><circle cx="74" cy="47" r="8.5" fill="#fff"/><circle cx="${47 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${75 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${47 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${75 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${48.6 + look}" cy="46.2" r="1.4" fill="#fff"/><circle cx="${76.6 + look}" cy="46.2" r="1.4" fill="#fff"/>
-  <path d="M51 66 q9 7 18 0" stroke="#0f172a" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <g class="kbb-ew"><circle cx="46" cy="47" r="8.5" fill="#fff"/></g><g class="kbb-ew"><circle cx="74" cy="47" r="8.5" fill="#fff"/></g><g class="kbb-pu"><circle cx="${47 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${47 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${48.6 + look}" cy="46.2" r="1.4" fill="#fff"/></g><g class="kbb-pu"><circle cx="${75 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${75 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${76.6 + look}" cy="46.2" r="1.4" fill="#fff"/></g>
+  <path class="kbb-sm" d="M51 66 q9 7 18 0" stroke="#0f172a" stroke-width="2.6" fill="none" stroke-linecap="round"/><ellipse class="kbb-o" cx="60" cy="67.5" rx="3.6" ry="4.6" fill="#0f172a"/>
   <rect x="21" y="73" width="78" height="5" fill="#ffc23d"/>
   <circle cx="31" cy="86" r="4.6" fill="#fef9c3" stroke="#e2e8f0"/><circle cx="89" cy="86" r="4.6" fill="#fef9c3" stroke="#e2e8f0"/>
   <rect x="47" y="82" width="26" height="8" rx="1.6" fill="#FACC15" stroke="#0b1220" stroke-width="1"/><rect x="47.5" y="82.5" width="4" height="7" rx="1" fill="#1d4ed8"/>
@@ -489,7 +494,10 @@
       if (a && a.text && !a.pointer) { wait.remove(); remember('user', q); remember('assistant', a.text); card(a); return; }
     }
     let note = '';
-    if (!aiOff) { const r = await askAI(q, s => { wait.textContent = s + '…'; }); if (r && r.skip) { wait.remove(); return; } if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
+    if (!aiOff) { host.classList.remove('kbb-wow'); host.classList.add('kbb-think');   // העיניים מתגלגלות בזמן החיפוש
+      const r = await askAI(q, s => { wait.textContent = s + '…'; }).finally(() => host.classList.remove('kbb-think'));
+      if (r && r.text) { host.classList.add('kbb-wow'); clearTimeout(ask.wow); ask.wow = setTimeout(() => host.classList.remove('kbb-wow'), 1800); }   // מצא: פרצוף מופתע
+      if (r && r.skip) { wait.remove(); return; } if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
     if (upFile) { wait.textContent = note || 'כרגע אני לא מחובר ל-AI, ולכן לא יכול לעבוד עם קבצים. אפשר לשאול אותי בלי קובץ.'; return; }
     let a = null;
     try { a = await answer(q); } catch (e) { wait.textContent = 'לא הצלחתי לטעון את הנתונים. נסו שוב בעוד רגע.'; return; }
