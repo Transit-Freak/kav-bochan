@@ -164,6 +164,19 @@ CREATE TABLE kavpach_lines (makat TEXT, line TEXT, direction TEXT, origin_city T
   category TEXT, operator_group TEXT, distance_km REAL, weekly_trips INTEGER, weekly_km REAL, bus_size TEXT);
 -- kavpach_lines: category = service kind (סדיר / תלמידים / מזינים / לילה ...), operator_group = the efficiency group the
 -- קו פח tool compares the line within (not an operator name). direction 3 exists (circular or extra variant).
+CREATE TABLE kavpach_scores (group_key TEXT, makat TEXT, line TEXT, category TEXT, origin_city TEXT, dest_city TEXT, district TEXT,
+  score INTEGER, raw_score INTEGER, flagged INTEGER, removed INTEGER, removed_date TEXT, uncounted INTEGER, avg_riders REAL, avg_peak REAL,
+  weekly_trips INTEGER, weekly_km INTEGER, low_km INTEGER, deadhead_hours REAL, avg_cost REAL, cost_benchmark REAL, cost_ratio REAL);
+-- kavpach_scores: the קו פח efficiency card of each line group, as the tool computes it with its default settings on the build day
+-- (data-lines.json). score 0-100 after protections; flagged = 1 when score >= 25, the tool's default threshold, i.e. the line is on
+-- the "קווים לא יעילים" list. removed = 1: the line no longer exists in the licensing (shown as "בוטל", left out of area and saving
+-- totals), removed_date = since when. uncounted = 1: riders are not counted (Eilat pre-booked lines), so riders and cost mean nothing.
+-- avg_riders = boardings per trip (weighted by trips); avg_peak = most on board at once; weekly_km = km per week;
+-- low_km = km per week of trips with fewer riders than the category threshold (not empty deadhead km; deadhead_hours = weekly
+-- hours of empty runs); avg_cost = operating cost per passenger in ₪ (plain average over the line's trips), cost_benchmark = the
+-- average of its category, cost_ratio = avg_cost / cost_benchmark.
+-- One row per makat, but a group can hold 2 makats with the group's totals on each row: count and sum per DISTINCT group_key.
+-- Line numbers here have no letter suffix (makat 49010 is "10" and also covers 10א): such a figure belongs to all lines of the makat.
 CREATE TABLE schedule (makat TEXT, direction TEXT, departure TEXT, days TEXT, avg_riders REAL, peak_load REAL, trips INTEGER);
 -- קו פח: planned departures of each line with MOT ridership per trip. days = digits 1-7 (1 = Sunday, 6 = Friday, 7 = Saturday),
 -- e.g. '12345' = Sun-Thu. Departures 00:00-03:59 are late-night trips at the end of the service day: the last trip of a
@@ -352,7 +365,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
-          'kavpach': ['kavpach_lines', 'schedule'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
+          'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
           'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues'], 'site_files': ['site_files']}
@@ -762,6 +775,19 @@ def _build(path, tmp):
             (r[0], r[1], r[2], ''.join(sorted(set(re.findall(r'[1-7]', str(r[4] or ''))))), r[5], r[6], r[7]) for r in T])
         meta('schedule', 'קו פח (לוח זמנים ונוסעים לנסיעה, משרד התחבורה)', None, None, None, None)
 
+    def kavpach_scores():
+        D = get('data-lines.json'); th = (D.get('psetDefaults') or {}).get('minScore', 25)
+        rows = []
+        for l in D['lines']:
+            sc = l.get('sc') or {}; lv = sc.get('live') or {}
+            for mk in (l.get('makats') or ([l['makat']] if l.get('makat') else [])):
+                rows.append((l.get('groupKey'), str(mk), l.get('lineNum'), l.get('category'), l.get('origin'), l.get('dest'), l.get('district'),
+                             sc.get('score'), sc.get('rawScore'), int((sc.get('score') or 0) >= th), int(bool(lv.get('rm'))), lv.get('rmd'),
+                             int(bool(sc.get('uncounted'))), l.get('avgRiders'), l.get('avgPeak'), l.get('totalTrips'), l.get('totalKm'), l.get('wastedKm'),
+                             sc.get('dhWeekly'), l.get('avgCost'), l.get('costBenchmark'), l.get('costRatio')))
+        db.executemany('INSERT INTO kavpach_scores VALUES (' + ','.join('?' * 22) + ')', rows)
+        meta('kavpach_scores', 'קו פח (ציון יעילות ועלות לנוסע)', None, None, D.get('updated'), None)
+
     def fares():
         html = urllib.request.urlopen(urllib.request.Request(SITE + 'fares/', headers={'User-Agent': 'bochani-db/1.0'}), timeout=60).read().decode()
         block = re.search(r'const ZONES=\[(.*?)\];', html, re.S).group(1)
@@ -1070,7 +1096,7 @@ def _build(path, tmp):
 
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
-                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
+                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
                      ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug), ('site_files', site_files)]:
         step(name, fn)
@@ -1082,7 +1108,7 @@ def _build(path, tmp):
                 'CREATE INDEX i21 ON stop_events(stop_code)', 'CREATE INDEX i22 ON upcoming_changes(line)', 'CREATE INDEX i23 ON line_departures(line, cities)',
                 'CREATE INDEX i24 ON alert_lines(makat)', 'CREATE INDEX i25 ON fleet_daily_city(city)', 'CREATE INDEX i26 ON fleet_daily_plates(plate)', 'CREATE INDEX i27 ON fleet_daily_plates(date)',
                 'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
-                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i38 ON route_daily(route_id)', 'CREATE INDEX i37 ON kavbug_issues(rd)', 'CREATE INDEX i39 ON site_files(dir)']:
+                'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i38 ON route_daily(route_id)', 'CREATE INDEX i37 ON kavbug_issues(rd)', 'CREATE INDEX i39 ON site_files(dir)', 'CREATE INDEX i40 ON kavpach_scores(makat)']:
         db.execute(sql)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
