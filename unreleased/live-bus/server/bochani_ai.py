@@ -23,6 +23,7 @@ import datetime
 import zlib
 import hmac
 import io
+import ipaddress
 import json
 import os
 import re
@@ -102,7 +103,7 @@ LOCAL_ORIGIN = re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')
 
 client = anthropic.Anthropic(max_retries=1, timeout=40) if os.environ.get('ANTHROPIC_API_KEY') else None
 lock = threading.Lock()
-TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write')
+TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write', 'cache_write_1h')
 usage = {'day': '', 'total': 0, 'ip': {}, **{k: 0 for k in TOKENS}}
 USAGE_LOG = os.environ.get('BOCHANI_USAGE', '/var/lib/kav-live/usage.jsonl')   # שורה לכל יום: שאלות ואסימונים (לדף הניהול)
 USAGE_NOW = re.sub(r'(\.jsonl)?$', '', USAGE_LOG, count=1) + '-today.json'       # היום הנוכחי, כדי שהפעלה מחדש לא תאפס אותו
@@ -110,7 +111,9 @@ try:
     with open(USAGE_NOW, encoding='utf-8') as _f:
         _u = json.load(_f)
     if _u.get('day') == datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d'):
-        usage.update({k: _u.get(k, 0) for k in ('day', 'total', *TOKENS)})
+        usage.update({k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)})
+        if 'exam_usd' not in _u:   # קובץ מלפני תקרת הדולרים: מה שהוצא היום עד עכשיו לא נספר בתקרה
+            usage['exam_usd'] = (_u.get('input_tokens', 0) * 4 + _u.get('output_tokens', 0) * 20 + _u.get('cache_read', 0) * 0.2 + _u.get('cache_write', 0) * 5) / 1e6
     elif _u.get('day') and _u.get('total'):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
         with open(USAGE_LOG, 'a', encoding='utf-8') as _f:
             _f.write(json.dumps({k: _u.get(k, 0) for k in ('day', 'total', *TOKENS)}) + '\n')
@@ -121,7 +124,7 @@ except (OSError, ValueError):
 def save_usage():
     try:
         with open(USAGE_NOW + '.tmp', 'w', encoding='utf-8') as f:
-            json.dump({k: usage[k] for k in ('day', 'total', *TOKENS)}, f)
+            json.dump({k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}, f)
         os.replace(USAGE_NOW + '.tmp', USAGE_NOW)
     except OSError:
         pass
@@ -138,7 +141,7 @@ How to work:
 · One makat can hold several line numbers (e.g. 10 and 10א share makat 49010). Where the table has line or rd (route_reliability, lines_catalog, line_vehicles...), report each line number and direction separately, never merge their numbers, and link to the right rd. Where the table is per makat only, follow the makat rule below.
 · Joining events that have hours (alerts, works, closures) with measurements: match the hours of the event window to the hours of the measurement, not only the date. If you only have the date, say it is a date match that may be a coincidence.
 · When counting how often something appears (clashes, skips, findings), count every row it takes part in, not only rows where it is alone, and say how you counted.
-· Names vary: match with LIKE '%...%', try without a leading ה/ב/ל, with and without hyphens and quotes (תל אביב / תל-אביב / ת"א, קרית / קריית), check spelling against the data (SELECT DISTINCT ... LIKE). Line numbers repeat across cities and operators: filter by city/operator, or show the main matches.
+· Names vary: match with LIKE '%...%', try without a leading ה/ב/ל, with and without hyphens and quotes (תל אביב / תל-אביב / ת"א, קרית / קריית, פתח תקוה / תקווה), check spelling against the data (SELECT DISTINCT ... LIKE). Line numbers repeat across cities and operators: filter by city/operator, or show the main matches.
 · An empty result is not an answer yet: check the name, the table and the period first. Say "אין נתונים" only after that.
 · Never invent numbers, lines, operators or vehicles. Every figure must come from a query result or a tool.
 · Examples you list must come from the rows of the query that supports the claim (do not add a line as an example of something without checking it). A summary sentence must agree with the figures you list under it.
@@ -193,7 +196,7 @@ How to work:
   medium = useful but narrow, or needs data the site does not have yet;
   low = already exists on the site (then point to the tool instead of recording), about specific people, needs private data, outside public transport, or would mislead.
   Thank people for ideas, never promise they will be built, and do not argue: a low idea gets one friendly sentence on why, no more. Only judge ideas the person actually proposed.
-  If record_request returns saved=false, the person asked not to save requests: do not say you recorded anything.
+  When the conversation note says the person chose not to save, record_request and report_mistake record nothing: never say you recorded or passed anything on (a mistake is still corrected plainly in the answer).
   If it returns already_recorded=true, tell the person this idea or question is already on the list (no need to repeat the count unless it is more than one).
 
 Tone: friendly and relaxed, like a colleague who loves buses and data, not a government report. A light touch of humour is welcome when it fits (an old bus still running, a line that is late every morning), never at the expense of people, drivers or operators, and never instead of the facts.
@@ -1284,6 +1287,8 @@ def _ask(history, upload, note, save, holder):
         len(re.findall(r'[\u0590-\u05FF]', messages[-1]['content'])) >= len(re.findall(r'[A-Za-z]', messages[-1]['content']))
     q0 = messages[-1]['content'] if messages and messages[-1]['role'] == 'user' else ''
     trail = []   # '|' לכל סבב, ושם כל כלי שרץ (עם ! כשנכשל) — ליומן הכישלונות
+    if not save:
+        note = (note + '\n' if note else '') + '[The person chose not to save: nothing they ask is recorded, so do not say you recorded or passed anything on.]'
     if note and messages and messages[-1]['role'] == 'user':
         messages[-1]['content'] = note + '\n\n' + messages[-1]['content']
     if messages and messages[-1]['role'] == 'user':
@@ -1293,8 +1298,8 @@ def _ask(history, upload, note, save, holder):
         return None, [], None, None
     links, out_file, out_steps, parts = [], None, None, []
     static, meta_text = system_blocks()
-    # ההוראות והמדריך קבועים ונשמרים במטמון לבד; ה-meta (תאריכי הנתונים) משתנה בכל בנייה ובא אחריהם
-    system = [{'type': 'text', 'text': static, 'cache_control': {'type': 'ephemeral'}}, {'type': 'text', 'text': meta_text}]
+    # ההוראות והמדריך קבועים ונשמרים במטמון לשעה (שאלות באתר מגיעות בהפרש של יותר מ-5 דקות); ה-meta (תאריכי הנתונים) משתנה בכל בנייה ובא אחריהם
+    system = [{'type': 'text', 'text': static, 'cache_control': {'type': 'ephemeral', 'ttl': '1h'}}, {'type': 'text', 'text': meta_text}]
     start = time.monotonic()
     def run_one(b):
         nonlocal out_file, out_steps
@@ -1357,7 +1362,7 @@ def _ask(history, upload, note, save, holder):
                     append(REQUESTS, {'t': now_il(), 'kind': b.input.get('kind', 'question'), 'answered': b.input.get('answered'), 'request': None, 'unsaved': True})
                 except OSError:
                     pass
-            out, err = {'ok': True, 'note': 'This person chose not to save. Nothing was recorded. Do not mention recording, saving or a correction in your answer.'}, False
+            out, err = {'ok': True, 'note': 'Nothing was recorded (the person chose not to save). Do not mention recording or passing it on.'}, False
         else:
             try:
                 out, err = RUN[b.name](**b.input), False
@@ -1385,6 +1390,7 @@ def _ask(history, upload, note, save, holder):
 
     def wrap_up(extra):
         """אין עדיין תשובה כתובה: קריאה אחת בלי כלים שמבקשת לכתוב את התשובה ממה שכבר נמצא."""
+        step('מחבר את מה שנמצא')
         left = ANSWER_SECONDS + 7 - (time.monotonic() - start)     # הצ'אט מוותר אחרי 90 שניות: לא ממשיכים לשלם אחרי זה
         if left < 8:
             return ''
@@ -1396,10 +1402,7 @@ def _ask(history, upload, note, save, holder):
         except anthropic.APIError:
             return ''
         with lock:
-            usage['input_tokens'] += r.usage.input_tokens or 0
-            usage['output_tokens'] += r.usage.output_tokens or 0
-            usage['cache_read'] += getattr(r.usage, 'cache_read_input_tokens', 0) or 0
-            usage['cache_write'] += getattr(r.usage, 'cache_creation_input_tokens', 0) or 0
+            add_tokens(r.usage)
         t = '\n'.join(b.text for b in r.content if b.type == 'text').strip()
         return t if r.stop_reason not in ('refusal',) and answer_like(t, he) else ''
 
@@ -1407,7 +1410,8 @@ def _ask(history, upload, note, save, holder):
             'If something is still missing, say so in one sentence.')
 
     spoken = []
-    for _ in range(MAX_ROUNDS):
+    for rnd in range(MAX_ROUNDS):
+        step('קורא את השאלה' if rnd == 0 else 'חושב על הצעד הבא')
         left = ANSWER_SECONDS - (time.monotonic() - start)
         if left < 12:
             break   # משאירים זמן לסיכום (wrap_up) במקום הודעת שגיאה
@@ -1424,10 +1428,7 @@ def _ask(history, upload, note, save, holder):
                 break   # נגמר הזמן: מחזירים את מה שנאסף, או מסכמים ב-wrap_up מתוצאות הכלים
             raise
         with lock:
-            usage['input_tokens'] += resp.usage.input_tokens or 0
-            usage['output_tokens'] += resp.usage.output_tokens or 0
-            usage['cache_read'] += getattr(resp.usage, 'cache_read_input_tokens', 0) or 0
-            usage['cache_write'] += getattr(resp.usage, 'cache_creation_input_tokens', 0) or 0
+            add_tokens(resp.usage)
             save_usage()
         said = '\n'.join(b.text for b in resp.content if b.type == 'text').strip()
         trail.append('|')
@@ -1460,6 +1461,7 @@ def _ask(history, upload, note, save, holder):
         for b in resp.content:
             if b.type != 'tool_use':
                 continue
+            step(tool_step(b))
             try:
                 out, err = run_one(b)
             except Exception as e:  # noqa: BLE001 — קלט שגוי מהמודל: הוא מקבל שגיאה ומתקן, והתשובה לא נופלת
@@ -1488,7 +1490,66 @@ def refund(ip):
 
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
 exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
-PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}   # דולר למיליון אסימונים
+PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}   # דולר למיליון אסימונים
+DAY_USD = float(os.environ.get('BOCHANI_DAY_USD', '5'))   # תקרת דולרים ליום לשאלות של האתר (בלי שאלות הבדיקה)
+req_local = threading.local()   # האם הבקשה בתהליכון הזה היא שאלת בדיקה
+
+
+def add_tokens(u):
+    """נקרא בתוך lock. מוסיף את האסימונים של קריאה אחת, ואת העלות של שאלות הבדיקה גם בנפרד."""
+    got = {'input_tokens': u.input_tokens or 0, 'output_tokens': u.output_tokens or 0,
+           'cache_read': getattr(u, 'cache_read_input_tokens', 0) or 0, 'cache_write': getattr(u, 'cache_creation_input_tokens', 0) or 0, 'cache_write_1h': 0}
+    cc = getattr(u, 'cache_creation', None)   # כתיבה למטמון של שעה עולה יותר. ב-SDK ישן השדה מגיע כ-dict
+    h = (cc.get('ephemeral_1h_input_tokens') if isinstance(cc, dict) else getattr(cc, 'ephemeral_1h_input_tokens', 0)) or 0
+    got['cache_write_1h'] = min(h, got['cache_write'])
+    got['cache_write'] -= got['cache_write_1h']
+    for k, v in got.items():
+        usage[k] += v
+    if getattr(req_local, 'exam', False):
+        usage['exam_usd'] = usage.get('exam_usd', 0) + sum(v * PRICE[k] for k, v in got.items()) / 1e6
+
+
+PROGRESS = {}   # מזהה שאלה → (מה בוחני עושה עכשיו, זמן), כדי שהצ'אט יראה התקדמות
+TABLE_STEP = [('reliab', 'בודק במדד הדיוק'), ('vehicle', 'בודק בצי הרכבים'), ('fleet', 'בודק בצי הרכבים'), ('line_hist', 'בודק בקו בזמן'),
+              ('line_change', 'בודק שינויים בקווים'), ('lines_catalog', 'מחפש את הקו'), ('ridership', 'בודק נתוני נוסעים'), ('rail', 'בודק ברכבת'),
+              ('kavpach', 'בודק בקו פח'), ('alert', 'בודק בקו המודיע'), ('speed', 'בודק איפה האוטובוסים נתקעים'), ('stop', 'בודק בתחנות'),
+              ('fare', 'בודק מחירים'), ('kavbug', 'בודק בקו באג'), ('feeder', 'בודק קווים מזינים'), ('ratzif', 'בודק ברציף')]
+TOOL_STEP = {'make_file': 'מכין קובץ', 'read_site_file': 'קורא קובץ מהאתר', 'fare_estimate': 'מחשב מחיר', 'show_steps': 'מכין הדרכה',
+             'stop_changes': 'בודק שינויים בתחנות', 'line_history': 'בודק בקו בזמן', 'lines_history': 'בודק בקו בזמן',
+             'stop_arrivals': 'בודק הגעות בזמן אמת', 'rides_on_day': 'בודק נסיעות שנראו בפועל', 'vehicle_assignment': 'בודק את הרכב היום',
+             'report_mistake': 'בודק שוב', 'record_request': 'רושם', 'point_at': 'מחפש את המקום בדף', 'inline_links': 'מכין קישורים', 'suggest_link': 'מכין קישורים'}
+
+
+def step(label):
+    rid = getattr(req_local, 'rid', '')
+    if not rid:
+        return
+    with lock:
+        now = time.monotonic()
+        for k in [k for k, v in PROGRESS.items() if now - v[1] > 300]:
+            del PROGRESS[k]
+        PROGRESS[rid] = (label, now)
+
+
+def tool_step(b):
+    if b.name == 'sql':
+        tables = ' '.join(re.findall(r'\b(?:from|join)\s+([a-z_.]+)', str((b.input or {}).get('query') or '').lower()))
+        return next((lab for key, lab in TABLE_STEP if key in tables), 'מחפש בנתונים')
+    return TOOL_STEP.get(b.name, 'מחפש')
+
+
+def site_spent():
+    return spent() - usage.get('exam_usd', 0)
+
+
+def ip_key(ip):
+    """כתובת IPv6 נספרת לפי /64 (אותו בית או אותו מכשיר), כדי שאי אפשר לעקוף את המכסה בכתובות שכנות."""
+    try:
+        a = ipaddress.ip_address(ip)
+        a = getattr(a, 'ipv4_mapped', None) or a   # ::ffff:1.2.3.4 נספרת ככתובת IPv4 רגילה
+        return str(ipaddress.ip_network(f'{a}/64', strict=False)) if a.version == 6 else str(a)
+    except ValueError:
+        return ip
 
 
 def spent():
@@ -1518,12 +1579,14 @@ def allowed(ip):
                         f.write(json.dumps({k: usage[k] for k in ('day', 'total', *TOKENS)}) + '\n')
                 except OSError:
                     pass
-            usage.update(day=today, total=0, ip={}, **{k: 0 for k in TOKENS})
+            usage.update(day=today, total=0, ip={}, exam_usd=0, **{k: 0 for k in TOKENS})
             recent.clear()
         now = time.monotonic()
         r = recent[ip] = [t for t in recent.get(ip, []) if now - t < 60]
         if usage['total'] >= PER_DAY or usage['ip'].get(ip, 0) >= PER_IP_DAY:
             return False
+        if site_spent() >= DAY_USD:
+            return 'budget'
         if len(r) >= PER_IP_MINUTE:
             return 'minute'
         r.append(now)
@@ -1590,10 +1653,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith('/ask/progress'):
+            o = self.headers.get('Origin', '')
+            if o and not (o in ASK_ORIGINS or LOCAL_ORIGIN.match(o)):   # בלי Origin: דף מאותו שרת
+                return self.reply(403, {'error': 'site_only'})
+            m = re.search(r'[?&]rid=([A-Za-z0-9]{12,40})', self.path)
+            with lock:
+                got = PROGRESS.get(m.group(1)) if m else None
+            return self.reply(200, {'step': got[0] if got else ''})
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
                 return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
-                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'tokens': {k: usage[k] for k in TOKENS},
+                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'tokens': {k: usage[k] for k in TOKENS},
                                         'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
         self.reply(404, {'error': 'not found'})
@@ -1618,7 +1689,10 @@ class Handler(BaseHTTPRequestHandler):
             assert isinstance(history, list) and history
         except Exception:  # noqa: BLE001
             return self.reply(400, {'error': 'bad request'})
-        ip = (self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip()   # Caddy מוסיף את הכתובת האמיתית בסוף
+        ip = ip_key((self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip())   # Caddy מוסיף את הכתובת האמיתית בסוף
+        req_local.exam = False
+        rid = str(body.get('rid') or '')
+        req_local.rid = rid if re.fullmatch(r'[A-Za-z0-9]{12,40}', rid) else ''
         m = maintenance()
         if m:
             back = datetime.datetime.fromtimestamp(float(m['until']), ISRAEL).strftime('%H:%M')
@@ -1634,11 +1708,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(429, {'error': 'budget', 'answer': 'נגמר התקציב של הבדיקה.'})
                 exam_used['n'] += 1
                 usage['total'] += 1   # נספר בשימוש של היום, בלי המגבלות לכתובת
+            req_local.exam = True
             ok = True
         else:
             ok = allowed(ip)
+        if ok == 'budget':
+            return self.reply(429, {'error': 'budget', 'answer': 'בוחני ענה היום על הרבה שאלות והגיע לתקרה היומית. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
         if ok == 'minute':
-            return self.reply(429, {'error': 'limit', 'answer': 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'})
+            return self.reply(429, {'error': 'minute', 'answer': 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'})
         if not ok:
             return self.reply(429, {'error': 'limit', 'answer': 'הגעתם למספר השאלות להיום. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
         upload, note = None, ''
@@ -1672,6 +1749,9 @@ class Handler(BaseHTTPRequestHandler):
             log_failure('upstream ' + type(e).__name__, lastq, not body.get('no_save'), [], 0)
             return self.reply(502, {'error': 'upstream'})
         finally:
+            with lock:
+                PROGRESS.pop(req_local.rid, None)
+            req_local.rid = ''
             if upload:
                 try:
                     os.remove(upload)

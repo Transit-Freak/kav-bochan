@@ -27,7 +27,7 @@ except Exception:  # noqa: BLE001
     IL = datetime.timezone(datetime.timedelta(hours=2))
 ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule', 'metro_week', 'rebuild', 'exam_on', 'exam_off'}
 # מחירי Claude Opus 5.5 לכל מיליון אסימונים (דולר): קלט, פלט, קריאה מהזיכרון השמור, כתיבה אליו
-PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}
+PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}
 
 
 def rows(name, limit=400):
