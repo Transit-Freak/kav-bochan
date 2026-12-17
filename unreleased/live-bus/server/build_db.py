@@ -261,6 +261,8 @@ CREATE TABLE platform_conflicts (station_code TEXT, station_name TEXT, city TEXT
 -- bus_count = buses leaving together that minute; lines = 'line → destination (count)' list. Departures at 00:00 are often not a real
 -- time (the tool has a filter that hides them): say so when they matter. A terminal (מסוף) has several stop codes, one per platform/area:
 -- never add up different station_code rows as if they were one stop. The tool's count per stop = COUNT(*) of its rows.
+-- Counting per line or operator: lines and operators list everyone in that clash. A line's (or operator's) clashes = every row whose lines
+-- (operators) contains it, whatever else is in the row; never group by the whole lines/operators string, which splits one line across groups.
 -- Link: ratzif/#st=<station_code>.
 
 CREATE TABLE feeder (day_kind TEXT, mode TEXT, station_code TEXT, station_name TEXT, train_dir_code TEXT, train_dir_name TEXT, toward_tlv INTEGER,
@@ -273,7 +275,7 @@ CREATE TABLE feeder (day_kind TEXT, mode TEXT, station_code TEXT, station_name T
 -- (mode 'from') 1 = trains arriving from Tel Aviv; 0 = the station is in TA.
 -- Counts are bus trips SUMMED over all the sampled days of the day kind (as the site shows them); divide by the number of days in meta
 -- for a per-day figure, and never compare wk with fri/sat totals directly. Categories: needs_update (דורש עדכון: wait too short/missed), borderline (גבולי), ok (תקין),
--- to_check (לבדיקה: wait too long), far (רחוק: no train within an hour, not a connection). Connections = needs_update+borderline+ok+to_check;
+-- to_check (לבדיקה: wait too long), far (רחוק מרכבת: the nearest train is 18+ minutes away including the walk, not counted as a connection; the site's bands are needs_update 0-4 min, borderline 5-7, ok 8-12, to_check 13-17, far 18+). Connections = needs_update+borderline+ok+to_check;
 -- the tool's "% דורש עדכון" = needs_update / connections. median_min = median wait in minutes; shift_min = the tool's recommendation to move
 -- the line's times (negative = earlier, positive = later; 0 = fine); median_min is NULL when there are no connections. The station page shows ONE train direction at a time: compare with
 -- the site per (station_code, train_dir_code), not summed over directions. line_role 'feeder' = a line MOT defines as a feeder line;
@@ -315,6 +317,8 @@ CREATE TABLE industrial_zones (zone_id TEXT, name TEXT, city TEXT, area_km2 REAL
 -- in the zone to the nearest stop, far_walk_min), peak frequency 20% (peak_departures = useful departures in the 7 peak hours toward/from the zone), near walk 10%
 -- (center_walk_min from the zone's center). lines_inside = lines stopping inside the zone, lines_near = stop within 5 min walk, lines_far = 5-14 min walk.
 -- mot_score = the Ministry of Transport service score when it exists. Link: parks/#<zone_id>.
+-- The lines that serve each zone are in the site file parks/data/<zone_id> (read_site_file): lines (stopping inside) and linesE (at the
+-- edge), each with num, mk (makat), rid (route_id, joins route_reliability), stop code and departure times. Use it to join zones to lines.
 CREATE TABLE stop_names (stop_code TEXT, name TEXT, city TEXT, street_by_map TEXT, category TEXT, category_he TEXT, suspect INTEGER);
 -- התחנה הבאה (next-station/) · stop names checked against the street they stand on (OpenStreetMap). The table holds ONLY the flagged stops;
 -- totals per category for all stops (exact, landmark, settlement, mapok, noaddr…) are in meta.note of stop_names, and there is no per-city

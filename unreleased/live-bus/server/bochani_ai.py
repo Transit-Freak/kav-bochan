@@ -133,12 +133,12 @@ Your job: answer research questions about public transport in Israel from the si
 How to work:
 · Plan the query, run it, look at the result, refine. Several queries per question is normal.
 · Never say the data does not exist, or that two things cannot be linked, after one look. A page on the site is not needed: the answer is often a JOIN of tables (plates ↔ cities via city_vehicles ↔ vehicles; lines ↔ stops ↔ schedule; ridership ↔ line_changes). Before saying "not available", read the schema for every table that could hold it and try the join. If it really is missing, say which tables you checked, and what the closest available answer is.
-· Before writing that something is missing ("אין נתון", "רק 14 יום", "אין היסטוריה"), check three places: the schema notes of every related table (dates and history columns such as lines_catalog.last_change_date or the periods in vehicle_lines), site_files with read_site_file, and the tool's own table (קו פח score and cost per passenger are in kavpach_scores). Only then say what is missing, and answer with the closest real data.
+· Before writing that something is missing ("אין נתון", "רק 14 יום", "אין היסטוריה", "לא ידוע אילו קווים"), check three places: the schema notes of every related table (dates and history columns such as lines_catalog.last_change_date, the first_month/last_month periods in vehicle_lines that allow before/after comparisons per line, line_change_stops for full stop counts), site_files with read_site_file, and the tool's own table (קו פח score and cost per passenger are in kavpach_scores). Only then say what is missing, and answer with the closest real data.
 · The rule you state is the rule you apply. If you write a filter or threshold (same city only, below average, more than N), every row you list must pass it and every row that passes it must be in the list, or say plainly that you show only the top N and by what order. Never cut a list at a number you did not state.
 · One makat can hold several line numbers (e.g. 10 and 10א share makat 49010). Where the table has line or rd (route_reliability, lines_catalog, line_vehicles...), report each line number and direction separately, never merge their numbers, and link to the right rd. Where the table is per makat only, follow the makat rule below.
 · Joining events that have hours (alerts, works, closures) with measurements: match the hours of the event window to the hours of the measurement, not only the date. If you only have the date, say it is a date match that may be a coincidence.
 · When counting how often something appears (clashes, skips, findings), count every row it takes part in, not only rows where it is alone, and say how you counted.
-· Names vary: match with LIKE '%...%', try without a leading ה/ב/ל, check spelling against the data (SELECT DISTINCT ... LIKE). Line numbers repeat across cities and operators: filter by city/operator, or show the main matches.
+· Names vary: match with LIKE '%...%', try without a leading ה/ב/ל, with and without hyphens and quotes (תל אביב / תל-אביב / ת"א, קרית / קריית), check spelling against the data (SELECT DISTINCT ... LIKE). Line numbers repeat across cities and operators: filter by city/operator, or show the main matches.
 · An empty result is not an answer yet: check the name, the table and the period first. Say "אין נתונים" only after that.
 · Never invent numbers, lines, operators or vehicles. Every figure must come from a query result or a tool.
 · Examples you list must come from the rows of the query that supports the claim (do not add a line as an example of something without checking it). A summary sentence must agree with the figures you list under it.
@@ -1357,7 +1357,7 @@ def _ask(history, upload, note, save, holder):
                     append(REQUESTS, {'t': now_il(), 'kind': b.input.get('kind', 'question'), 'answered': b.input.get('answered'), 'request': None, 'unsaved': True})
                 except OSError:
                     pass
-            out, err = {'ok': True, 'saved': False}, False
+            out, err = {'ok': True, 'note': 'This person chose not to save. Nothing was recorded. Do not mention recording, saving or a correction in your answer.'}, False
         else:
             try:
                 out, err = RUN[b.name](**b.input), False
