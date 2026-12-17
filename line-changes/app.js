@@ -1339,7 +1339,7 @@
     }).join('');
     scale();
     slides.forEach(function (s) { LCEdit.apply(frameOf(s.id), s.id, edits, blangOf()); fontsOn(frameOf(s.id)); drawImgs(s.id); });
-    if (editMode) $('deck').querySelectorAll('.bdt').forEach(function (el) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); });
+    if (editMode) $('deck').querySelectorAll('.bdt,.fnm').forEach(function (el) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); });
     // המפות שכבר על המסך (או קרוב אליו) — מיד, כמו קודם; השאר — כשמגיעים אליהן
     var vh = window.innerHeight || 800, now = [];
     slides.forEach(function (s) {
