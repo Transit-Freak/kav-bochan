@@ -1113,6 +1113,22 @@ NO_DATA = re.compile(r'אין לי (את ה)?(נתונ|מידע)|אין (באת�
                      r'לא מצאתי|אין לי דרך|לפי השם שלה|רק לפי השם|לא נכלל בנתונים|אין בידי|לא (יכול|אוכל) (לדעת|לענות|לבדוק)|I don.t have|no data', re.I)
 
 
+FACE_NO = re.compile(r'לא הצלחתי למצוא|לא זמין|אין לי גישה|couldn.t find|not available|can.t (find|tell)', re.I)   # רק לפרצוף
+GAVE_UP = ('לא מצאתי תשובה', 'השאלה דרשה יותר מדי', 'על זה אני לא יכול לעזור', 'התשובה יצאה ארוכה מדי')
+
+
+def found_kind(answer):
+    """לפרצוף של בוחני בצ'אט: 'yes' מצא, 'partly' ענה חלקית, 'no' לא מצא. אותו כלל כמו ב-auto_record, בלי קריאה ל-AI."""
+    a = answer or ''
+    if a.startswith(GAVE_UP):
+        return 'no'
+    m = NO_DATA.search(a) or FACE_NO.search(a)
+    if not m:
+        return 'yes'
+    # עצוב רק כשהתשובה כולה היא "אין לי": קצרה ופותחת בזה. "לא מצאתי שינויים" היא תשובה טובה. בספק: בלי פרצוף
+    return 'no' if m.start() < 5 and len(a) < 160 and not a.startswith('לא מצאתי') else 'partly'
+
+
 def auto_record(q, answer, trail, save, wrapped):
     """רשת ביטחון: תשובה שאומרת שחסר מידע (או שנכתבה רק בסיכום) בלי ש-record_request נקרא — נרשמת בכל זאת."""
     if any(x.startswith('record_request:question') for x in trail) or not q:   # רעיון שנרשם לא מכסה שאלה שלא נענתה
@@ -1462,8 +1478,8 @@ def _ask(history, upload, note, save, holder):
         for b in resp.content:
             if b.type != 'tool_use':
                 continue
-            step(tool_step(b))
             try:
+                step(tool_step(b))
                 out, err = run_one(b)
             except Exception as e:  # noqa: BLE001 — קלט שגוי מהמודל: הוא מקבל שגיאה ומתקן, והתשובה לא נופלת
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
@@ -1726,12 +1742,12 @@ class Handler(BaseHTTPRequestHandler):
                 name = re.sub(r'[^\w\u0590-\u05FF .()-]', '', str(fl.get('name') or ''))[:80] or 'קובץ'
                 if not uploads.acquire(blocking=False):
                     refund(ip)
-                    return self.reply(200, {'answer': 'כמה קבצים נקראים עכשיו. נסו שוב בעוד רגע.', 'links': []})
+                    return self.reply(200, {'answer': 'כמה קבצים נקראים עכשיו. נסו שוב בעוד רגע.', 'links': [], 'found': 'no'})
                 try:
                     cols, data = read_upload(name, fl['b64'])
                 except Exception as e:  # noqa: BLE001
                     msg = str(e) if isinstance(e, ValueError) else 'לא הצלחתי לקרוא את הקובץ'
-                    return self.reply(200, {'answer': msg + '. אפשר לצרף CSV או Excel עד 1MB ועד 5,000 שורות.', 'links': []})
+                    return self.reply(200, {'answer': msg + '. אפשר לצרף CSV או Excel עד 1MB ועד 5,000 שורות.', 'links': [], 'found': 'no'})
                 finally:
                     uploads.release()
                 upload = upload_db(cols, data)
@@ -1762,7 +1778,7 @@ class Handler(BaseHTTPRequestHandler):
         ui = [l for l in links if 'sel' in l][:2]
         links = [l for l in links if 'sel' not in l and 'ref' not in l]
         links += source_links(answer, links)[:max(0, 2 - len(links))]
-        self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui})
+        self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui, 'found': found_kind(answer)})
 
     def log_message(self, fmt, *args):
         pass
