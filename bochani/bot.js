@@ -186,7 +186,7 @@
     }
     // עוד אין תשובה כאן: מראים איפה היא נמצאת
     const it = intent(q);
-    if (it) return { text: 'על זה עוד לא יודע לענות כאן בצ׳אט. התשובה נמצאת בכלי: ' + it.name + '.', go: it.go, goLabel: 'לפתוח את ' + it.name };
+    if (it) return { pointer: it.name, text: 'על זה עוד לא יודע לענות כאן בצ׳אט. התשובה נמצאת בכלי: ' + it.name + '.', go: it.go, goLabel: 'לפתוח את ' + it.name };
     return null;
   }
 
@@ -442,7 +442,7 @@
       if (r.status === 503) {
         const j = await r.json().catch(() => ({}));
         hist.pop();
-        if (j.error === 'maintenance' && j.answer) { msg(j.answer); return null; }   // בוחני בבדיקה: מודיעים, ועונים מהתשובות הקבועות
+        if (j.error === 'maintenance' && j.answer) { maintNote = j.answer; return null; }   // בוחני בבדיקה: הודעה אחת יחד עם התשובה הקבועה
         aiOff = true; return null;
       }
       if (r.status === 429) { aiOff = true; hist.pop(); msg('הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null; }
@@ -454,6 +454,7 @@
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 
+  let maintNote = '';
   async function ask(q) {
     msg(q, 'u');
     const wait = msg('מחפש…');
@@ -462,6 +463,12 @@
     let a = null;
     try { a = await answer(q); } catch (e) { wait.textContent = 'לא הצלחתי לטעון את הנתונים. נסו שוב בעוד רגע.'; return; }
     wait.remove();
+    const note = maintNote; maintNote = '';
+    if (note) {
+      if (a && a.pointer) { a.text = note + ' בינתיים התשובה נמצאת בכלי: ' + a.pointer + '.'; card(a); return; }
+      msg(note);
+      if (!a) return;
+    }
     if (!a) { msg('לא הבנתי עד הסוף. נסו לכתוב אחרת, או בחרו:'); chips(START); return; }
     card(a);
   }
