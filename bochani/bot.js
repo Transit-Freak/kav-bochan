@@ -241,6 +241,15 @@
   @keyframes kbbMk{from{box-shadow:0 0 0 2px rgba(245,158,11,.2)}to{box-shadow:0 0 0 9px rgba(245,158,11,.35)}}
   @media (prefers-reduced-motion:reduce){.kbb-mark{animation:none}}
   .kbb-rip{position:fixed;z-index:2147483001;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid #f59e0b;pointer-events:none;animation:kbbRip .7s ease-out forwards}
+  .kbb-ew,.kbb-pu,.kbb-sm{transform-box:fill-box;transform-origin:center;transition:transform .5s cubic-bezier(.45,0,.25,1),opacity .4s ease}
+  .kbb.kbb-think .kbb-pu{animation:kbbRoll 1.1s linear infinite}
+  @keyframes kbbRoll{0%,100%{transform:translate(2.3px,0)}25%{transform:translate(0,2px)}50%{transform:translate(-2.3px,0)}75%{transform:translate(0,-2px)}}
+  .kbb.kbb-oops .kbb-pu{transform:translate(-1.2px,2.6px)}
+  .kbb-bulb{opacity:0;transition:opacity .2s}.kbb-os{opacity:0;transform-box:fill-box;transform-origin:50% 0;transform:scale(.8,.15);transition:opacity .2s ease,transform .5s cubic-bezier(.34,1.45,.5,1)}.kbb-bulb{transform-box:fill-box;transform-origin:50% 100%}
+  .kbb.kbb-yay .kbb-sm{opacity:0}
+  .kbb.kbb-yay .kbb-ew{transform:scale(1.08)}.kbb.kbb-yay .kbb-bulb{opacity:1;animation:kbbPop .45s cubic-bezier(.3,1.6,.5,1)}.kbb.kbb-yay .kbb-os{opacity:1;transform:none}
+  @keyframes kbbPop{from{transform:scale(0) rotate(-20deg)}to{transform:scale(1) rotate(0)}}
+  @media (prefers-reduced-motion:reduce){.kbb.kbb-think .kbb-pu{animation:none}.kbb-ew,.kbb-pu,.kbb-sm,.kbb-os,.kbb-bulb{transition:none!important;animation:none!important}}
   @keyframes kbbRip{from{transform:scale(.2);opacity:1}to{transform:scale(1.6);opacity:0}}
   @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .kbb-panel{background:#0b1220;color:#e2e8f0}:root:not([data-theme=light]) .kbb-log{background:#0f172a}:root:not([data-theme=light]) .kbb-m.b,:root:not([data-theme=light]) .kbb-chip,:root:not([data-theme=light]) .kbb-f,:root:not([data-theme=light]) .kbb-f input{background:#111a2e;color:#e2e8f0;border-color:#24324d}}
   :root[data-theme=dark] .kbb-panel{background:#0b1220;color:#e2e8f0}:root[data-theme=dark] .kbb-log{background:#0f172a}:root[data-theme=dark] .kbb-m.b,:root[data-theme=dark] .kbb-chip,:root[data-theme=dark] .kbb-f,:root[data-theme=dark] .kbb-f input{background:#111a2e;color:#e2e8f0;border-color:#24324d}`;
@@ -265,11 +274,11 @@
   <rect x="30" y="22" width="60" height="11" rx="4" fill="#0f172a"/><text x="60" y="30.6" font-size="8.2" font-weight="800" fill="#fbbf24" text-anchor="middle" font-family="Assistant,Rubik,system-ui,sans-serif">בוחני</text>
   <rect x="26" y="36" width="68" height="23" rx="6" fill="url(#${id}g)"/>
   <path d="M31 59 L46 36 h8 L39 59z" fill="#fff" opacity=".12"/>
-  <circle cx="46" cy="47" r="8.5" fill="#fff"/><circle cx="74" cy="47" r="8.5" fill="#fff"/><circle cx="${47 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${75 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${47 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${75 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${48.6 + look}" cy="46.2" r="1.4" fill="#fff"/><circle cx="${76.6 + look}" cy="46.2" r="1.4" fill="#fff"/>
-  <path d="M51 66 q9 7 18 0" stroke="#0f172a" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <g class="kbb-ew"><circle cx="46" cy="47" r="8.5" fill="#fff"/></g><g class="kbb-ew"><circle cx="74" cy="47" r="8.5" fill="#fff"/></g><g class="kbb-pu"><circle cx="${47 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${47 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${48.6 + look}" cy="46.2" r="1.4" fill="#fff"/></g><g class="kbb-pu"><circle cx="${75 + look}" cy="48" r="5.2" fill="#0ea5e9"/><circle cx="${75 + look}" cy="48" r="2.6" fill="#0f172a"/><circle cx="${76.6 + look}" cy="46.2" r="1.4" fill="#fff"/></g>
+  <path class="kbb-sm" d="M51 66 Q55.5 69.5 60 69.5 Q64.5 69.5 69 66" stroke="#0f172a" stroke-width="2.6" fill="none" stroke-linecap="round"><animate class="kbb-toSad" attributeName="d" begin="indefinite" dur=".55s" fill="freeze" to="M52 68.5 Q56 65.5 60 68.5 Q64 71.5 68 68.5" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .25 1"/><animate class="kbb-toSmile" attributeName="d" begin="indefinite" dur=".55s" fill="freeze" to="M51 66 Q55.5 69.5 60 69.5 Q64.5 69.5 69 66" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .25 1"/></path><g class="kbb-os"><path d="M48 64 q12 2 24 0 q-2 9.5 -12 9.5 q-10 0 -12 -9.5z" fill="#0f172a"/><path d="M54 70.5 q6 -3.2 12 0 q-6 3 -12 0z" fill="#f87171"/><path d="M49.5 64.4 q10.5 1.6 21 0 v1.6 q-10.5 1.6 -21 0z" fill="#fff"/></g>
   <rect x="21" y="73" width="78" height="5" fill="#ffc23d"/>
   <circle cx="31" cy="86" r="4.6" fill="#fef9c3" stroke="#e2e8f0"/><circle cx="89" cy="86" r="4.6" fill="#fef9c3" stroke="#e2e8f0"/>
-  <rect x="47" y="82" width="26" height="8" rx="1.6" fill="#FACC15" stroke="#0b1220" stroke-width="1"/><rect x="47.5" y="82.5" width="4" height="7" rx="1" fill="#1d4ed8"/>
+  <g class="kbb-bulb"><g transform="translate(96 22)"><circle r="12" fill="#fde047" opacity=".25"/><path d="M-6.5 3 a8 8 0 1 1 13 0 c-1.6 1.6 -2.4 3 -2.4 4.6 h-8.2 c0 -1.6 -.8 -3 -2.4 -4.6z" fill="#fde047" stroke="#ca8a04" stroke-width="1.3"/><rect x="-4" y="8.2" width="8" height="2.2" rx="1" fill="#94a3b8"/><rect x="-3.2" y="11" width="6.4" height="2" rx="1" fill="#64748b"/><path d="M-1.8 2 l1.8 -3 l1.8 3" stroke="#ca8a04" stroke-width="1" fill="none"/><path d="M0 -13 v-3.5 M9.5 -9.5 l2.5 -2.5 M-9.5 -9.5 l-2.5 -2.5 M13 -1 h3 M-13 -1 h-3" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/></g></g><rect x="47" y="82" width="26" height="8" rx="1.6" fill="#FACC15" stroke="#0b1220" stroke-width="1"/><rect x="47.5" y="82.5" width="4" height="7" rx="1" fill="#1d4ed8"/>
   </svg>`;
   }
   // בוחני מהצד, באותו סגנון; החזית מימין
@@ -475,10 +484,35 @@
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { q, text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
+      return { q, text: j.answer, found: j.found, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
     } catch (e) { hist.pop(); return null; } finally { polling = false; clearTimeout(t); }
   }
 
+  // מצא תשובה: נורה וחיוך
+  let thinking = 0;   // כמה שאלות מחכות לתשובה עכשיו
+  const morph = cls => host.querySelectorAll(cls).forEach(a => { if (RM()) a.parentNode.setAttribute('d', a.getAttribute('to')); else if (a.beginElement) a.beginElement(); });
+  function happyFace() {
+    clearTimeout(happyFace.t); unsad(); host.classList.add('kbb-yay');
+    happyFace.t = setTimeout(() => host.classList.remove('kbb-yay'), 2000);
+  }
+  // עוצרים את גלגול העיניים מהמקום שבו הן נמצאות, בלי קפיצה
+  function stopRoll() {
+    const pu = [...host.querySelectorAll('.kbb-pu')];
+    const at = pu.map(e => getComputedStyle(e).transform);
+    pu.forEach((e, i) => { e.style.transition = 'none'; e.style.transform = at[i] === 'none' ? '' : at[i]; });
+    host.classList.remove('kbb-think');
+    void host.offsetWidth;
+    requestAnimationFrame(() => pu.forEach(e => { e.style.transition = ''; e.style.transform = ''; }));
+  }
+  function sadFace() {   // לא מצא: מסתכל למטה, פה עקום קטן
+    clearTimeout(happyFace.t); host.classList.remove('kbb-yay'); host.classList.add('kbb-oops');
+    morph('.kbb-toSad'); sadFace.on = true;   // החיוך מתעקם לגל
+    happyFace.t = setTimeout(unsad, 2400);
+  }
+  function unsad() {
+    host.classList.remove('kbb-oops');
+    if (sadFace.on) { sadFace.on = false; morph('.kbb-toSmile'); }
+  }
   async function ask(q) {
     msg(q, 'u');
     const wait = msg('מחפש…');
@@ -489,7 +523,11 @@
       if (a && a.text && !a.pointer) { wait.remove(); remember('user', q); remember('assistant', a.text); card(a); return; }
     }
     let note = '';
-    if (!aiOff) { const r = await askAI(q, s => { wait.textContent = s + '…'; }); if (r && r.skip) { wait.remove(); return; } if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
+    if (!aiOff) {
+      try { clearTimeout(happyFace.t); unsad(); host.classList.remove('kbb-yay'); host.classList.add('kbb-think'); thinking++; } catch (e) {}   // העיניים מתגלגלות בזמן החיפוש
+      const r = await askAI(q, s => { wait.textContent = s + '…'; }).finally(() => { if (--thinking <= 0) { thinking = 0; try { stopRoll(); } catch (e) { host.classList.remove('kbb-think'); } } });
+      if (r && r.text && !thinking) setTimeout(() => { try { if (r.found === 'no') sadFace(); else if (r.found === 'yes') happyFace(); } catch (e) {} });   // אחרי שהתשובה מוצגת. חלקית: בלי פרצוף
+      if (r && r.skip) { wait.remove(); return; } if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
     if (upFile) { wait.textContent = note || 'כרגע אני לא מחובר ל-AI, ולכן לא יכול לעבוד עם קבצים. אפשר לשאול אותי בלי קובץ.'; return; }
     let a = null;
     try { a = await answer(q); } catch (e) { wait.textContent = 'לא הצלחתי לטעון את הנתונים. נסו שוב בעוד רגע.'; return; }
