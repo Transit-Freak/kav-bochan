@@ -215,6 +215,7 @@
   .kbb-go{align-self:flex-start;border:1px solid #0f172a;background:#fff;color:#0f172a;border-radius:999px;padding:5px 12px;font-size:13.5px;cursor:pointer}
   .kbb-go:hover{background:#0f172a;color:#fff}
   .kbb-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .kbb-ready-t{width:100%;font-size:13px;opacity:.75;margin-top:4px}.kbb-tpl{border-style:dashed!important}
   .kbb-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer;color:#0f172a}
   .kbb-f{display:flex;gap:6px;padding:10px;border-top:1px solid #e2e8f0;background:#fff}
   .kbb-f input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:9px 10px;font-size:16px;direction:rtl}
@@ -304,7 +305,7 @@
   function privacyNote(top) {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
-    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם תיאור קצר ליוצר האתר, בלי השיחה ובלי פרטים מזהים. כשמסמנים 👎 מתחת לתשובה, השאלה והתשובה נשלחות אליו. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
+    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם ליוצר האתר את השאלה בקצרה, בלי פרטים מזהים. כשמסמנים 👍 או 👎 מתחת לתשובה, השאלה והתשובה נשלחות אליו. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
     const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
     c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
     l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור את הבקשות, הרעיונות והתיקונים שלי'));
@@ -340,8 +341,20 @@
   }
 
   function msg(t, who = 'b') { const d = document.createElement('div'); d.className = 'kbb-m ' + who; d.textContent = t; log.appendChild(d); log.scrollTop = 1e9; return d; }
+  // שאלות מוכנות: לחיצה כותבת את השאלה בתיבה, והסמן עומד במקום שצריך להשלים
+  const READY = ['מה עושה רכב מספר …', 'באילו אוטובוסים נוסע קו …', 'האם קו … מגיע בזמן', 'כמה אוטובוסים יש ל…'];
+  function readyChips() {
+    const d = document.createElement('div'); d.className = 'kbb-chips';
+    const t = document.createElement('div'); t.className = 'kbb-ready-t'; t.textContent = 'שאלות מוכנות. לוחצים, משלימים ושולחים:'; d.appendChild(t);
+    for (const c of READY) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip kbb-tpl'; b.textContent = c;
+      b.onclick = () => { const at = c.indexOf('…'); inp.value = c.replace('…', c[at + 1] === ' ' || at === c.length - 1 ? '' : ' '); inp.focus(); inp.setSelectionRange(at, at); };
+      d.appendChild(b);
+    }
+    log.appendChild(d); log.scrollTop = 1e9;
+  }
   function chips(list) { const d = document.createElement('div'); d.className = 'kbb-chips'; for (const c of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip'; b.textContent = c; b.onclick = () => ask(c); d.appendChild(b); } log.appendChild(d); log.scrollTop = 1e9; }
-  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); chips(START); privacyNote(); } inp.focus(); } }
+  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); chips(START); readyChips(); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
   host.querySelector('.kbb-x').onclick = () => open(false);
   // שיחה חדשה: בוחני שוכח את מה שנשאל עד עכשיו, והחלון מתחיל מההתחלה
@@ -434,31 +447,51 @@
     f.append(up, dn); d.appendChild(f);
   }
 
-  async function askAI(q) {
+  async function askAI(q, onStep) {
     remember('user', q);
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 90000);
+    const rid = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, '0')).join('');
+    let polling = true;
+    (async () => {   // מה בוחני עושה עכשיו, כל שתי שניות
+      while (polling) {
+        await new Promise(res => setTimeout(res, 2000));
+        if (!polling) break;
+        try { const p = await (await fetch(AI_URL.replace(/\/?$/, '/progress') + '?rid=' + rid)).json(); if (polling && p.step && onStep) onStep(p.step); } catch (e) {}
+      }
+    })();
     try {
-      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ messages: hist }, upFile ? { file: upFile } : {}, noSave ? { no_save: true } : {})), signal: ctl.signal });
+      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ messages: hist, rid }, upFile ? { file: upFile } : {}, noSave ? { no_save: true } : {})), signal: ctl.signal });
       if (r.status === 503) {
         const j = await r.json().catch(() => ({}));
         hist.pop();
         if (j.error === 'maintenance' && j.answer) { return { maint: j.answer }; }   // בוחני בבדיקה: הודעה אחת יחד עם התשובה הקבועה
         aiOff = true; return null;
       }
-      if (r.status === 429) { aiOff = true; hist.pop(); msg('הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null; }
+      if (r.status === 429) {
+        const j = await r.json().catch(() => ({}));
+        hist.pop();
+        if (j.error === 'minute') { msg(j.answer || 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'); return { skip: true }; }   // רק לחכות דקה: לא מכבים את ה-AI
+        aiOff = true; msg(j.answer || 'הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null;
+      }
       const j = await r.json().catch(() => ({}));
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
       return { q, text: j.answer, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
-    } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
+    } catch (e) { hist.pop(); return null; } finally { polling = false; clearTimeout(t); }
   }
 
   async function ask(q) {
     msg(q, 'u');
     const wait = msg('מחפש…');
+    // מספר רכב: תשובה מיידית מצי הרכבים, בלי AI
+    if (/^(?:מה עושה |מה עם |מה )?(?:רכב|אוטובוס)\s*(?:מספר\s*)?\d[\d-]{5,10}\d\s*\??$/.test(q.trim())) {
+      let a = null;
+      try { a = await answer(q); } catch (e) { a = null; }
+      if (a && a.text && !a.pointer) { wait.remove(); remember('user', q); remember('assistant', a.text); card(a); return; }
+    }
     let note = '';
-    if (!aiOff) { const r = await askAI(q); if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
+    if (!aiOff) { const r = await askAI(q, s => { wait.textContent = s + '…'; }); if (r && r.skip) { wait.remove(); return; } if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
     if (upFile) { wait.textContent = note || 'כרגע אני לא מחובר ל-AI, ולכן לא יכול לעבוד עם קבצים. אפשר לשאול אותי בלי קובץ.'; return; }
     let a = null;
     try { a = await answer(q); } catch (e) { wait.textContent = 'לא הצלחתי לטעון את הנתונים. נסו שוב בעוד רגע.'; return; }
