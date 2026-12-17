@@ -101,6 +101,9 @@
       return { makat: a[0], line: a[1], op: OPS[a[2]], ag: OPIDS[a[2]] || '', from: a[3], to: a[4], cities: a[5].map(function (i) { return CITIES[i]; }),
         rds: a[6], ty: a[7], past: (a[8] || []).slice().reverse() };
     });
+    // לו״ז לחג שכבר נגמר (היום האחרון של החג עבר) — לא מוצע יותר
+    var today = LC.todayIso();
+    idx.changes = idx.changes.filter(function (c) { if (c.kind !== 'holiday') return true; return (c.hds || [c.eff]).slice().sort().pop() >= today; });
     idx.changes.forEach(function (c) { (upByMakat[c.makat] = upByMakat[c.makat] || []).push(c); });
     LINES.forEach(function (l) { l.n = LC.norm(l.line + ' ' + l.op + ' ' + l.from + ' ' + l.to + ' ' + l.cities.join(' ')); l.up = upByMakat[l.makat] || []; });
     if (idx.feed) $('feed').textContent = ' מ-' + LC.dmy(idx.feed);

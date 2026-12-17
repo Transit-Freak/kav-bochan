@@ -1158,3 +1158,11 @@ body.editing .s-bd .bdt.bdel:focus{position:static;width:auto;height:auto;min-wi
 .slide table.tt-gen.fare th.fcorner{background:var(--s-band);color:var(--s-band-fg);font-size:14px;text-align:center}
 .slide table.tt-gen.fare td{color:#1d2430;border-left:2px solid #fff}
 .slide table.tt-gen.fare td.fx{color:var(--s-sub);font-weight:400}
+/* מצב עריכה: שם הקבוצה ניתן לעריכה, ולידו מיזוג ופיצול. בהדפסה ובתמונות — לא מופיעים */
+.slide table.tt-gen.fare .fctl{display:none}
+/* הכפתורים צפים מתחת לכותרת (רק כשעומדים עליה), כדי לא לשנות את גודל הטבלה */
+.slide table.tt-gen.fare th{position:relative}
+body.editing .slide table.tt-gen.fare th:hover .fctl,body.editing .slide table.tt-gen.fare th:focus-within .fctl{display:flex;position:absolute;z-index:5;top:100%;inset-inline-start:0;flex-direction:column;gap:4px;padding:6px;background:#fff;border:1px solid #9aa3ad;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.18);white-space:nowrap}
+body.editing .slide table.tt-gen.fare .fnm{outline:1px dashed currentColor;outline-offset:2px;cursor:text}
+.slide table.tt-gen.fare .fctl button,.slide table.tt-gen.fare .fctl select{font:600 12px var(--f-body,inherit);padding:2px 6px;border-radius:6px;border:1px solid #9aa3ad;background:#fff;color:#1d2430;cursor:pointer;max-width:150px}
+@media print{.slide table.tt-gen.fare .fctl{display:none!important}}

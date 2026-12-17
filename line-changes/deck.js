@@ -1875,10 +1875,19 @@ var LCDeck = (function () {
   function fareNum(x) { return String(Math.round(x * 100) / 100); }
   function fareSlides(p, pre) {
     var F = D.ED.fare; if (!F || !F.on || D.ED.form && D.ED.form !== 'deck') return [];
-    var m = F.m || 'split', out = [], en = ENc(), RW = 12, CL = 8;
+    var m = F.m === 'city' ? 'city' : 'split', out = [], en = ENc(), RW = 12, CL = 8;
     (p.dirs || []).forEach(function (d, di) {
       if (!fareOk(d) || uniqDirs(p).indexOf(d) < 0) return;
-      var gs = fareGroups(d, fareKey(p, d, di), m);
+      var fk = fareKey(p, d, di), gs = fareGroups(d, fk, m);
+      gs.forEach(function (g, gi) { g.i = gi; });
+      // שם הקבוצה — אפשר לשנות במצב עריכה; ולידו (רק במצב עריכה, לא בהדפסה) מיזוג עם הקודמת ופיצול לפני תחנה
+      function cellHead(g) {
+        var ctl = (g.i ? '<button type="button" data-fjoin="' + g.ix[0] + '" data-fk="' + E(fk) + '">' + E(TX('מיזוג עם הקודמת')) + '</button>' : '') +
+          (g.ix.length > 1 ? '<select data-fcut data-fk="' + E(fk) + '" aria-label="' + E(TX('לפצל לפני תחנה')) + '"><option value="">' + E(TX('לפצל לפני…')) + '</option>' +
+            g.ix.slice(1).map(function (i) { return '<option value="' + i + '">' + E(NM(d.new.stops[i].name)) + '</option>'; }).join('') + '</select>' : '');
+        return '<span class="fnm" data-fk="' + E(fk) + '" data-fg="' + E(g.k) + '" data-fa="' + E(g.auto) + '">' + E(g.name) + '</span>' +
+          (g.sub ? '<small>' + E(g.sub) + '</small>' : '') + (ctl ? '<span class="fctl">' + ctl + '</span>' : '');
+      }
       var rows = gs.filter(function (g) { return g.up.length; }), cols = gs.filter(function (g) { return g.dn.length; });
       if (!rows.length || !cols.length) return;
       var used = [], mixed = false, pages = [];
@@ -1894,9 +1903,9 @@ var LCDeck = (function () {
       pages.forEach(function (pc) {
         var R = pc[0], C = pc[1];
         var h = '<table class="tt-gen fare"><thead><tr><th class="rl fcorner">' + E(TX('עולים ב ↓ · יורדים ב ←')) + '</th>' +
-          C.map(function (c) { return '<th>' + E(c.name) + (c.sub ? '<small>' + E(c.sub) + '</small>' : '') + '</th>'; }).join('') + '</tr></thead><tbody>';
+          C.map(function (c) { return '<th>' + cellHead(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
         R.forEach(function (r) {
-          h += '<tr><th class="rl">' + E(r.name) + (r.sub ? '<small>' + E(r.sub) + '</small>' : '') + '</th>';
+          h += '<tr><th class="rl">' + cellHead(r) + '</th>';
           C.forEach(function (c) {
             var v = fareCell(d, r, c);
             if (!v.length) { h += '<td class="fx">–</td>'; return; }
@@ -1927,7 +1936,7 @@ var LCDeck = (function () {
       (p.dirs || []).forEach(function (d, di) {
         if (!fareOk(d) || uniqDirs(p).indexOf(d) < 0) return;
         var key = fareKey(p, d, di);
-        out.push({ key: key, line: p.line, trip: trip(d), stops: d.new.stops, groups: fareGroups(d, key, (D.ED.fare && D.ED.fare.m) || 'split') });
+        out.push({ key: key });
       });
     });
     return out;

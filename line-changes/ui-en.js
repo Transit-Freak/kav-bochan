@@ -11,11 +11,11 @@
     'מצגת לשינוי בקו · הקו הבוחן': 'Line change slides · HaKav HaBochen',
     // טבלת מחירים (שלב 3)
     'טבלת מחירים': 'Fare table', 'בלי טבלה': 'No table', 'בלי שקף מחירים': 'No fare slide', 'לפי עיר': 'By city', 'שורה לכל עיר': 'A row for each city', 'עיר ומחיר': 'City and fare',
-    'עיר עם כמה מחירים מתחלקת': 'A city with several fares is split', 'לפי תחנה': 'By stop', 'כל תחנה בנפרד': 'Each stop separately',
-    'בשורות — רק תחנות שאפשר לעלות בהן, ובעמודות — רק תחנות שאפשר לרדת בהן.': 'Rows show only stops where you can board, and columns only stops where you can get off.',
-    'כל תחנה בשורה ובעמודה משלה. בקו ארוך זה הרבה שקפים.': 'Each stop has its own row and column. A long line makes many slides.',
-    'לשנות שמות, למזג או לפצל': 'Rename, merge or split', 'מיזוג עם הקודמת': 'Merge with the previous one',
-    'לפצל לפני…': 'Split before…', 'לפצל לפני תחנה': 'Split before a stop', 'שם הקבוצה': 'Group name', 'לבטל את השינויים בכיוון הזה': 'Undo the changes in this direction',
+    'עיר עם כמה מחירים מתחלקת': 'A city with several fares is split', 
+    
+    
+     
+    
     'שלבים': 'Steps', 'א׳': 'Sun', 'ב׳': 'Mon', 'ג׳': 'Tue', 'ד׳': 'Wed', 'ה׳': 'Thu', 'ו׳': 'Fri', 'ש׳': 'Sat',
     'שער': 'Cover', 'סיום: לפני הנסיעה בדקו': 'Closing: check before you travel', 'לוח זמנים': 'Timetable', 'חזרה לשלב הקודם': 'Back to the previous step', 'חזרה': 'Back', 'איזה קו?': 'Which line?', 'איזה קווים?': 'Which lines?', 'איזה שינוי?': 'Which change?', 'המצגת': 'The slides',
     'איפוס': 'Reset', 'שפת הממשק': 'Interface language', 'להתחיל מחדש? כל הקווים והבחירות יימחקו': 'Start over? All lines and choices will be cleared', 'כן, לאפס': 'Yes, reset', 'ביטול': 'Cancel',

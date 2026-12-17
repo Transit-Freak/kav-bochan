@@ -417,6 +417,29 @@
     } else if (v === null || (k === 'credit' && !v.trim())) delete t[k]; else t[k] = v.replace(/\s+$/, '');
     A.saveEdits();
   }
+  /* טבלת מחירים (fareSlides ב-deck.js): במצב עריכה — שם לקבוצה (.fnm), מיזוג עם הקודמת, פיצול לפני תחנה. נשמר ב-edits.fare:
+     nm — שמות לפי הכיוון והתחנה הראשונה בקבוצה; cut / join — המקומות ברצף שבהם מפצלים או ממזגים */
+  function fareSet(fn) { var F = A.edits.fare = A.edits.fare || {}; fn(F); A.saveEdits(); A.keepScroll(function () { A.render(A.curPages); }); }
+  function fareList(F, k, key) { F[k] = F[k] || {}; return (F[k][key] = F[k][key] || []); }
+  A.$('deck').addEventListener('focusout', function (ev) {
+    var el = ev.target;
+    if (!el.classList || !el.classList.contains('fnm') || !A.editMode) return;
+    var key = el.getAttribute('data-fk'), g = el.getAttribute('data-fg'), v = el.innerText.replace(/\s+/g, ' ').trim(), auto = el.getAttribute('data-fa');
+    var F = A.edits.fare || {}, had = F.nm && F.nm[key] && F.nm[key][g];
+    if (v === (had || auto)) return;
+    fareSet(function (F) { F.nm = F.nm || {}; var o = F.nm[key] = F.nm[key] || {}; if (v && v !== auto) o[g] = v; else delete o[g]; });
+  });
+  A.$('deck').addEventListener('click', function (ev) {
+    var b = ev.target.closest('.s-fare [data-fjoin]'); if (!b || !A.editMode) return;
+    ev.preventDefault();
+    var key = b.getAttribute('data-fk'), i = +b.getAttribute('data-fjoin');
+    fareSet(function (F) { var c = fareList(F, 'cut', key), j = fareList(F, 'join', key); if (c.indexOf(i) >= 0) c.splice(c.indexOf(i), 1); else if (j.indexOf(i) < 0) j.push(i); });
+  });
+  A.$('deck').addEventListener('change', function (ev) {
+    var t = ev.target; if (!t.matches || !t.matches('.s-fare select[data-fcut]') || t.value === '' || !A.editMode) return;
+    var key = t.getAttribute('data-fk'), i = +t.value;
+    fareSet(function (F) { var c = fareList(F, 'cut', key), j = fareList(F, 'join', key); if (j.indexOf(i) >= 0) j.splice(j.indexOf(i), 1); else if (c.indexOf(i) < 0) c.push(i); });
+  });
   A.$('deck').addEventListener('focusout', function (ev) {
     var el = ev.target;
     if (!el.classList || !el.classList.contains('bdt') || !A.editMode) return;

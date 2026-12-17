@@ -77,61 +77,20 @@
     var v = A.edits.rc === 'all' ? 'all' : 'chg';
     A.$('rcgrp').querySelectorAll('[data-rc]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-rc') === v ? 'true' : 'false'); });
   }
-  /* טבלת מחירים: מופיעה כשלפחות לכיוון אחד יש מחירים מהבונה. בחלוקה לפי עיר או עיר ומחיר — אפשר לשנות שם לקבוצה,
-     למזג אותה עם הקודמת או לפצל אותה לפני תחנה */
+  /* טבלת מחירים: מופיעה כשלפחות לכיוון אחד יש מחירים מהבונה. בלי טבלה / לפי עיר / עיר ומחיר.
+     שינוי השמות, המיזוג והפיצול — בשקף עצמו, במצב עריכה (app-edit.js) */
   function fareUi(pages) {
     var info = LCDeck.fareInfo ? LCDeck.fareInfo(pages) : [], F = A.edits.fare || {};
     A.$('faregrp').hidden = !info.length;
     if (!info.length) return;
-    A.$('farew').hidden = !F.on;
-    var m = F.m || 'split', cur = F.on ? m : 'off';
+    var cur = F.on ? (F.m === 'city' ? 'city' : 'split') : 'off';
     A.$('fareseg').querySelectorAll('[data-fm]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-fm') === cur ? 'true' : 'false'); });
-    if (!F.on) { A.$('fared').innerHTML = ''; return; }
-    if (m === 'stop') { A.$('fared').innerHTML = '<p class="hint">כל תחנה בשורה ובעמודה משלה. בקו ארוך זה הרבה שקפים.</p>'; return; }
-    var ae = document.activeElement, keep = ae && ae.getAttribute && ae.getAttribute('data-fnm');
-    var open = {}; A.$('fared').querySelectorAll('details[open][data-fk]').forEach(function (x) { open[x.getAttribute('data-fk')] = 1; });
-    A.$('fared').innerHTML = info.map(function (x) {
-      var ed = (F.nm && F.nm[x.key]) || (F.cut && F.cut[x.key] && F.cut[x.key].length) || (F.join && F.join[x.key] && F.join[x.key].length);
-      return '<details class="fared" data-fk="' + A.E(x.key) + '"' + (open[x.key] || ed ? ' open' : '') + '><summary><span class="flabel sm fsum">' + 'לשנות שמות, למזג או לפצל' + ' · ' + A.E('קו ' + x.line + ' · ' + x.trip) + '</span></summary>' +
-        x.groups.map(function (g, gi) {
-          var opts = g.ix.slice(1).map(function (i) { return '<option value="' + i + '">' + A.E(x.stops[i].name) + '</option>'; }).join('');
-          return '<div class="farer"><input type="text" maxlength="60" data-fnm="' + A.E(g.k) + '" value="' + A.E(g.name) + '" placeholder="' + A.E(g.auto) + '" aria-label="' + 'שם הקבוצה' + '">' +
-            (gi ? '<button type="button" class="lnk" data-fjoin="' + g.ix[0] + '">' + 'מיזוג עם הקודמת' + '</button>' : '') +
-            (opts ? '<select data-fcut aria-label="לפצל לפני תחנה"><option value="">לפצל לפני…</option>' + opts + '</select>' : '') + '</div>';
-        }).join('') + (ed ? '<button type="button" class="lnk" data-freset>לבטל את השינויים בכיוון הזה</button>' : '') + '</details>';
-    }).join('');
-    if (keep) { var el = A.$('fared').querySelector('[data-fnm="' + keep + '"]'); if (el) el.focus(); }
   }
-  function fareSet(fn) {
-    var F = A.edits.fare = A.edits.fare || {};
-    fn(F); saveEdits(); A.keepScroll(function () { A.render(A.curPages); });
-  }
-  function fareList(F, k, key) { F[k] = F[k] || {}; return (F[k][key] = F[k][key] || []); }
   A.$('fareseg').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-fm]'); if (!b) return;
-    var v = b.getAttribute('data-fm');
-    fareSet(function (F) { if (v === 'off') F.on = undefined; else { F.on = true; F.m = v; } });
-  });
-  A.$('fared').addEventListener('change', function (ev) {
-    var box = ev.target.closest('[data-fk]'); if (!box) return;
-    var key = box.getAttribute('data-fk'), t = ev.target;
-    if (t.hasAttribute('data-fnm')) fareSet(function (F) {
-      F.nm = F.nm || {}; var o = F.nm[key] = F.nm[key] || {}, v = t.value.trim();
-      if (v && v !== t.placeholder) o[t.getAttribute('data-fnm')] = v; else delete o[t.getAttribute('data-fnm')];
-    });
-    else if (t.hasAttribute('data-fcut') && t.value !== '') fareSet(function (F) {
-      var i = +t.value, c = fareList(F, 'cut', key), j = fareList(F, 'join', key);
-      if (j.indexOf(i) >= 0) j.splice(j.indexOf(i), 1); else if (c.indexOf(i) < 0) c.push(i);
-    });
-  });
-  A.$('fared').addEventListener('click', function (ev) {
-    var box = ev.target.closest('[data-fk]'); if (!box) return;
-    var key = box.getAttribute('data-fk'), b = ev.target.closest('[data-fjoin],[data-freset]'); if (!b) return;
-    fareSet(function (F) {
-      if (b.hasAttribute('data-freset')) { ['nm', 'cut', 'join'].forEach(function (k) { if (F[k]) delete F[k][key]; }); return; }
-      var i = +b.getAttribute('data-fjoin'), c = fareList(F, 'cut', key), j = fareList(F, 'join', key);
-      if (c.indexOf(i) >= 0) c.splice(c.indexOf(i), 1); else if (j.indexOf(i) < 0) j.push(i);
-    });
+    var v = b.getAttribute('data-fm'), F = A.edits.fare = A.edits.fare || {};
+    if (v === 'off') F.on = undefined; else { F.on = true; F.m = v; }
+    saveEdits(); A.keepScroll(function () { A.render(A.curPages); });
   });
   A.$('rcgrp').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-rc]'); if (!b) return;
@@ -607,7 +566,7 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.querySelector('span').textContent = on ? 'סיום העריכה' : 'עריכת הטקסט';
     });
-    A.$('deck').querySelectorAll('.edt,.tbox-t,.bdt').forEach(function (el) {
+    A.$('deck').querySelectorAll('.edt,.tbox-t,.bdt,.fnm').forEach(function (el) {
       if (on) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); } else el.removeAttribute('contenteditable');
     });
     A.$('deck').querySelectorAll('.ibox').forEach(function (el) { if (on) el.setAttribute('tabindex', '0'); else el.removeAttribute('tabindex'); });
