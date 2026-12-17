@@ -1619,7 +1619,7 @@ class Handler(BaseHTTPRequestHandler):
             back = datetime.datetime.fromtimestamp(float(m['until']), ISRAEL).strftime('%H:%M')
             tok = str(m.get('token') or '')
             if not tok or not hmac.compare_digest(self.headers.get('X-Bochani-Exam', ''), tok):
-                return self.reply(503, {'error': 'maintenance', 'answer': f'בוחני בבדיקה כדי להשתפר, ויחזור עד {back}. בינתיים אפשר לחפש ישירות בכלים.'})
+                return self.reply(503, {'error': 'maintenance', 'answer': f'בוחני בבדיקה כדי להשתפר, ויחזור בערך ב-{back}. בינתיים אפשר לחפש ישירות בכלים.'})
             with lock:
                 if exam_used['until'] != m['until']:
                     exam_used.update(until=m['until'], n=0, start_cost=spent())
