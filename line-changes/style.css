@@ -677,3 +677,11 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .etb .dmenu button[hidden]{display:none}
 /* בטלפון: הסרגל נשבר לשורות (לא יוצא מהמסך), והתפריט נפתח מתחת לכפתור */
 @media (max-width:700px){.etb{overflow:visible;max-width:100%}.etb .eg{padding:0 2px}.etb .bclrb select{max-width:96px}}
+
+/* טבלת מחירים — עריכת הקבוצות */
+.fared{margin-top:10px}
+.fared[open]{display:grid;gap:6px}
+.fared summary{cursor:pointer}
+.farer{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.farer input{flex:1 1 180px;min-width:0;font:inherit;padding:6px 8px;border:1.5px solid var(--line);border-radius:var(--r2);background:var(--card);color:var(--fg)}
+.farer select{font:inherit;font-size:13px;max-width:100%;padding:4px;border:1.5px solid var(--line);border-radius:var(--r2);background:var(--card);color:var(--fg)}

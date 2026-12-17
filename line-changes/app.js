@@ -1243,7 +1243,7 @@
   function tordOf() { return edits.tord === 'ltr' || edits.tord === 'rtl' ? edits.tord : edits.ttc === 'board' || (edits.tt && edits.tt.v === 'board') ? 'ltr' : 'rtl'; }
   function edOpts(form) {
     var tv = syncTv(curPages || []);
-    return { look: edits.look, modes: edits.modes, credit: creditOn(), form: form, tt: ttOpts(), tv: tv, ttc: edits.ttc, ttper: edits.ttper, zm: edits.zm, rc: edits.rc, a4full: edits.a4full, hol: idx.hol || [],
+    return { look: edits.look, modes: edits.modes, credit: creditOn(), form: form, tt: ttOpts(), tv: tv, ttc: edits.ttc, ttper: edits.ttper, zm: edits.zm, rc: edits.rc, fare: edits.fare, a4full: edits.a4full, hol: idx.hol || [],
       btitle: edits.btitle, bnote: edits.bnote, bplace: edits.bplace, bpl: edits.bpl, bd: edits.bd, editing: editMode, tord: tordOf(),
       bsplit: edits.bsplit, bdense: edits.bdense, bpages: edits.bpages, bbrk: edits.bbrk, bord: edits.bord, bman: edits.bman, btypes: edits.btypes, bthide: edits.bthide, bsub: edits.bsub,
       bk: edits.bk, bops: edits.bops, bflat: edits.bflat, bmb: edits.bmb, bcw: edits.bcw, bstop: edits.bstop, btal: edits.btal, bt1: edits.bt1, bclr: edits.bclr,
@@ -1293,7 +1293,7 @@
     var base = LCDeck.build(nfPages(pages), deckCity(pages), edOpts(form));
     pastTense(base, pages);
     drawKinds(pages);
-    ttUi(pages); zmUi(pages); rcUi(pages); a4Ui(form); fnUi();
+    ttUi(pages); zmUi(pages); fareUi(pages); rcUi(pages); a4Ui(form); fnUi();
     if (A.enRefresh) A.enRefresh();   // שפת המצגת והשמות בלי תרגום — בכל התצוגות
     slides = [];
     base.forEach(function (s) {
@@ -1399,6 +1399,7 @@
   function isCu() { return P_settings.isCu.apply(this, arguments); }
   function syncTv() { return P_settings.syncTv.apply(this, arguments); }
   function zmUi() { return P_settings.zmUi.apply(this, arguments); }
+  function fareUi() { return P_settings.fareUi.apply(this, arguments); }
   function a4Ui() { return P_settings.a4Ui.apply(this, arguments); }
   function rcUi() { return P_settings.rcUi.apply(this, arguments); }
   function fnUi() { return P_settings.fnUi.apply(this, arguments); }
