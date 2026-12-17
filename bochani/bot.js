@@ -442,7 +442,7 @@
       if (r.status === 503) {
         const j = await r.json().catch(() => ({}));
         hist.pop();
-        if (j.error === 'maintenance' && j.answer) { maintNote = j.answer; return null; }   // בוחני בבדיקה: הודעה אחת יחד עם התשובה הקבועה
+        if (j.error === 'maintenance' && j.answer) { return { maint: j.answer }; }   // בוחני בבדיקה: הודעה אחת יחד עם התשובה הקבועה
         aiOff = true; return null;
       }
       if (r.status === 429) { aiOff = true; hist.pop(); msg('הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null; }
@@ -454,16 +454,15 @@
     } catch (e) { hist.pop(); return null; } finally { clearTimeout(t); }
   }
 
-  let maintNote = '';
   async function ask(q) {
     msg(q, 'u');
     const wait = msg('מחפש…');
-    if (!aiOff) { const a = await askAI(q); if (a) { wait.remove(); card(a); return; } }
-    if (upFile) { wait.textContent = 'כרגע אני לא מחובר ל-AI, ולכן לא יכול לעבוד עם קבצים. אפשר לשאול אותי בלי קובץ.'; return; }
+    let note = '';
+    if (!aiOff) { const r = await askAI(q); if (r && r.maint) note = r.maint; else if (r) { wait.remove(); card(r); return; } }
+    if (upFile) { wait.textContent = note || 'כרגע אני לא מחובר ל-AI, ולכן לא יכול לעבוד עם קבצים. אפשר לשאול אותי בלי קובץ.'; return; }
     let a = null;
     try { a = await answer(q); } catch (e) { wait.textContent = 'לא הצלחתי לטעון את הנתונים. נסו שוב בעוד רגע.'; return; }
     wait.remove();
-    const note = maintNote; maintNote = '';
     if (note) {
       if (a && a.pointer) { a.text = note + ' בינתיים התשובה נמצאת בכלי: ' + a.pointer + '.'; card(a); return; }
       msg(note);
