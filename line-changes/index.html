@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script src="ui-en.js?v=25"></script>
+<script src="ui-en.js?v=26"></script>
 <script src="../theme-boot.js?v=20261120c" data-inline="off"></script>
 <link rel="stylesheet" href="../dark/line-changes.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -83,7 +83,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Heebo:wght@400;700;800;900&family=Rubik:wght@400;700&family=Secular+One&family=Varela+Round&family=Frank+Ruhl+Libre:wght@400;700&family=David+Libre:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" id="leafcss" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=49">
+<link rel="stylesheet" href="style.css?v=50">
 <link rel="stylesheet" id="slidecss" href="slides.css?v=42" media="print" onload="this.media='all'">
 </head>
 <body data-step="1">
@@ -367,14 +367,16 @@
       </div>
       <!-- טבלת מחירים (ED.fare): המחיר הרשמי בין התחנות, לפי משרד התחבורה — שקף לכל כיוון, אחרי שקפי הקו -->
       <div class="group" id="faregrp" hidden>
-        <span class="flabel">טבלת מחירים</span>
-        <label class="credit-opt"><input type="checkbox" id="fareon"> <span>להוסיף שקף עם מחירי הנסיעה בין התחנות</span></label>
-        <div id="farew" hidden>
-          <div class="seg2" id="fareseg" role="radiogroup" aria-label="איך לחלק את התחנות">
+        <span class="flabel" id="farelbl">טבלת מחירים</span>
+        <div class="segs2">
+          <div class="seg2" id="fareseg" role="radiogroup" aria-labelledby="farelbl">
+            <button type="button" role="radio" data-fm="off"><b>בלי טבלה</b><small>בלי שקף מחירים</small></button>
             <button type="button" role="radio" data-fm="city"><b>לפי עיר</b><small>שורה לכל עיר</small></button>
-            <button type="button" role="radio" data-fm="split"><b>עיר ומחיר</b><small>עיר שיש בה כמה מחירים — מתחלקת</small></button>
+            <button type="button" role="radio" data-fm="split"><b>עיר ומחיר</b><small>עיר עם כמה מחירים מתחלקת</small></button>
             <button type="button" role="radio" data-fm="stop"><b>לפי תחנה</b><small>כל תחנה בנפרד</small></button>
           </div>
+        </div>
+        <div id="farew" hidden>
           <p class="hint">בשורות — רק תחנות שאפשר לעלות בהן, ובעמודות — רק תחנות שאפשר לרדת בהן.</p>
           <div id="fared"></div>
         </div>
@@ -473,7 +475,7 @@
 </footer>
 
 <script src="common.js?v=9"></script>
-<script src="app-settings.js?v=15"></script>
+<script src="app-settings.js?v=16"></script>
 <script src="app-edit.js?v=12"></script>
 <script src="app-images.js?v=3"></script>
 <script src="../account.js?v=7"></script>

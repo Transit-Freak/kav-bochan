@@ -83,17 +83,16 @@
     var info = LCDeck.fareInfo ? LCDeck.fareInfo(pages) : [], F = A.edits.fare || {};
     A.$('faregrp').hidden = !info.length;
     if (!info.length) return;
-    A.$('fareon').checked = !!F.on;
     A.$('farew').hidden = !F.on;
-    var m = F.m || 'split';
-    A.$('fareseg').querySelectorAll('[data-fm]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-fm') === m ? 'true' : 'false'); });
+    var m = F.m || 'split', cur = F.on ? m : 'off';
+    A.$('fareseg').querySelectorAll('[data-fm]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-fm') === cur ? 'true' : 'false'); });
     if (!F.on) { A.$('fared').innerHTML = ''; return; }
     if (m === 'stop') { A.$('fared').innerHTML = '<p class="hint">כל תחנה בשורה ובעמודה משלה. בקו ארוך זה הרבה שקפים.</p>'; return; }
     var ae = document.activeElement, keep = ae && ae.getAttribute && ae.getAttribute('data-fnm');
     var open = {}; A.$('fared').querySelectorAll('details[open][data-fk]').forEach(function (x) { open[x.getAttribute('data-fk')] = 1; });
     A.$('fared').innerHTML = info.map(function (x) {
       var ed = (F.nm && F.nm[x.key]) || (F.cut && F.cut[x.key] && F.cut[x.key].length) || (F.join && F.join[x.key] && F.join[x.key].length);
-      return '<details class="fared" data-fk="' + A.E(x.key) + '"' + (open[x.key] || ed ? ' open' : '') + '><summary><span class="flabel sm">' + 'לשנות שמות, למזג או לפצל' + ' · ' + A.E('קו ' + x.line + ' · ' + x.trip) + '</span></summary>' +
+      return '<details class="fared" data-fk="' + A.E(x.key) + '"' + (open[x.key] || ed ? ' open' : '') + '><summary><span class="flabel sm fsum">' + 'לשנות שמות, למזג או לפצל' + ' · ' + A.E('קו ' + x.line + ' · ' + x.trip) + '</span></summary>' +
         x.groups.map(function (g, gi) {
           var opts = g.ix.slice(1).map(function (i) { return '<option value="' + i + '">' + A.E(x.stops[i].name) + '</option>'; }).join('');
           return '<div class="farer"><input type="text" maxlength="60" data-fnm="' + A.E(g.k) + '" value="' + A.E(g.name) + '" placeholder="' + A.E(g.auto) + '" aria-label="' + 'שם הקבוצה' + '">' +
@@ -108,10 +107,10 @@
     fn(F); saveEdits(); A.keepScroll(function () { A.render(A.curPages); });
   }
   function fareList(F, k, key) { F[k] = F[k] || {}; return (F[k][key] = F[k][key] || []); }
-  A.$('fareon').addEventListener('change', function () { var on = this.checked; fareSet(function (F) { F.on = on || undefined; }); });
   A.$('fareseg').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-fm]'); if (!b) return;
-    fareSet(function (F) { F.m = b.getAttribute('data-fm'); });
+    var v = b.getAttribute('data-fm');
+    fareSet(function (F) { if (v === 'off') F.on = undefined; else { F.on = true; F.m = v; } });
   });
   A.$('fared').addEventListener('change', function (ev) {
     var box = ev.target.closest('[data-fk]'); if (!box) return;

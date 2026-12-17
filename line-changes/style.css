@@ -682,6 +682,8 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .fared{margin-top:10px}
 .fared[open]{display:grid;gap:6px}
 .fared summary{cursor:pointer}
+.fared summary .fsum{display:inline}
+#fareseg{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
 .farer{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .farer input{flex:1 1 180px;min-width:0;font:inherit;padding:6px 8px;border:1.5px solid var(--line);border-radius:var(--r2);background:var(--card);color:var(--fg)}
 .farer select{font:inherit;font-size:13px;max-width:100%;padding:4px;border:1.5px solid var(--line);border-radius:var(--r2);background:var(--card);color:var(--fg)}

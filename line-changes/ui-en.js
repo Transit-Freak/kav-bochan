@@ -10,9 +10,8 @@
     'בוחרים קו ושינוי, מתקנים את הטקסט אם צריך, ומורידים מצגת PDF שמסבירה לנוסעים מה משתנה: במילים, במפה וברשימת התחנות.': 'Pick a line and a change, fix the text if needed, and download a PDF that explains to passengers what changes: in words, on a map and in the list of stops.',
     'מצגת לשינוי בקו · הקו הבוחן': 'Line change slides · HaKav HaBochen',
     // טבלת מחירים (שלב 3)
-    'טבלת מחירים': 'Fare table', 'להוסיף שקף עם מחירי הנסיעה בין התחנות': 'Add a slide with the fares between stops',
-    'איך לחלק את התחנות': 'How to group the stops', 'לפי עיר': 'By city', 'שורה לכל עיר': 'A row for each city', 'עיר ומחיר': 'City and fare',
-    'עיר שיש בה כמה מחירים — מתחלקת': 'A city with several fares is split', 'לפי תחנה': 'By stop', 'כל תחנה בנפרד': 'Each stop separately',
+    'טבלת מחירים': 'Fare table', 'בלי טבלה': 'No table', 'בלי שקף מחירים': 'No fare slide', 'לפי עיר': 'By city', 'שורה לכל עיר': 'A row for each city', 'עיר ומחיר': 'City and fare',
+    'עיר עם כמה מחירים מתחלקת': 'A city with several fares is split', 'לפי תחנה': 'By stop', 'כל תחנה בנפרד': 'Each stop separately',
     'בשורות — רק תחנות שאפשר לעלות בהן, ובעמודות — רק תחנות שאפשר לרדת בהן.': 'Rows show only stops where you can board, and columns only stops where you can get off.',
     'כל תחנה בשורה ובעמודה משלה. בקו ארוך זה הרבה שקפים.': 'Each stop has its own row and column. A long line makes many slides.',
     'לשנות שמות, למזג או לפצל': 'Rename, merge or split', 'מיזוג עם הקודמת': 'Merge with the previous one',
