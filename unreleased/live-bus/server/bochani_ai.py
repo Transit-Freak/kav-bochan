@@ -1411,7 +1411,8 @@ def _ask(history, upload, note, save, holder):
 
     spoken = []
     for rnd in range(MAX_ROUNDS):
-        step('קורא את השאלה' if rnd == 0 else 'חושב על הצעד הבא')
+        if rnd == 0:
+            step('קורא את השאלה')   # בסבבים הבאים נשאר שם מה שנבדק אחרון, למשל "בודק בצי הרכבים"
         left = ANSWER_SECONDS - (time.monotonic() - start)
         if left < 12:
             break   # משאירים זמן לסיכום (wrap_up) במקום הודעת שגיאה
