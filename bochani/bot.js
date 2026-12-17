@@ -26,7 +26,6 @@
     ['feeder/', 'הקו המזין', ['מזין']],
     ['#פח', 'קו פח', ['קו פח', 'פח', 'ריקים']],
   ];
-  const START = ['באילו אוטובוסים נוסע קו 794 ברכסים', 'האם קו 1 בנתיבות מגיע בזמן', 'אילו קווים השתנו בשבועיים האחרונים', 'כמה אוטובוסים יש לאפיקים', 'רכב 23307902', 'כל הכלים'];
 
   // ---------- הבנת הבקשה (בלי AI) ----------
   function intent(q) {
@@ -345,7 +344,7 @@
   const READY = ['מה עושה רכב מספר …', 'באילו אוטובוסים נוסע קו …', 'האם קו … מגיע בזמן', 'כמה אוטובוסים יש ל…'];
   function readyChips() {
     const d = document.createElement('div'); d.className = 'kbb-chips';
-    const t = document.createElement('div'); t.className = 'kbb-ready-t'; t.textContent = 'שאלות מוכנות. לוחצים, משלימים ושולחים:'; d.appendChild(t);
+    const t = document.createElement('div'); t.className = 'kbb-ready-t'; t.textContent = 'לוחצים על שאלה, משלימים ושולחים:'; d.appendChild(t);
     for (const c of READY) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip kbb-tpl'; b.textContent = c;
       b.onclick = () => { const at = c.indexOf('…'); inp.value = c.replace('…', c[at + 1] === ' ' || at === c.length - 1 ? '' : ' '); inp.focus(); inp.setSelectionRange(at, at); };
@@ -353,8 +352,7 @@
     }
     log.appendChild(d); log.scrollTop = 1e9;
   }
-  function chips(list) { const d = document.createElement('div'); d.className = 'kbb-chips'; for (const c of list) { const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip'; b.textContent = c; b.onclick = () => ask(c); d.appendChild(b); } log.appendChild(d); log.scrollTop = 1e9; }
-  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); chips(START); readyChips(); privacyNote(); } inp.focus(); } }
+  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); readyChips(); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
   host.querySelector('.kbb-x').onclick = () => open(false);
   // שיחה חדשה: בוחני שוכח את מה שנשאל עד עכשיו, והחלון מתחיל מההתחלה
@@ -501,7 +499,7 @@
       msg(note);
       if (!a) return;
     }
-    if (!a) { msg('לא הבנתי עד הסוף. נסו לכתוב אחרת, או בחרו:'); chips(START); return; }
+    if (!a) { msg('לא הבנתי עד הסוף. נסו לכתוב אחרת, או בחרו:'); readyChips(); return; }
     card(a);
   }
 
