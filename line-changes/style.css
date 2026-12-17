@@ -677,3 +677,6 @@ html[data-kb-lang="en"] [dir="rtl"]:not(.sframe *):not(.sframe){direction:ltr}
 .etb .dmenu button[hidden]{display:none}
 /* בטלפון: הסרגל נשבר לשורות (לא יוצא מהמסך), והתפריט נפתח מתחת לכפתור */
 @media (max-width:700px){.etb{overflow:visible;max-width:100%}.etb .eg{padding:0 2px}.etb .bclrb select{max-width:96px}}
+
+/* טבלת מחירים: בחירה בשתי שורות */
+#fareseg{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr))}

@@ -171,6 +171,15 @@
     bar.querySelector('[data-t="mgv"]').hidden = !(mc && mc.v);
     bar.querySelector('[data-t="mgx"]').hidden = !(mc && (A.edits.bd.mg || {})[bdSel.cell[0]]);
     bar.querySelectorAll('.bal').forEach(function (b) { b.hidden = !cc; b.setAttribute('aria-pressed', alNow && b.getAttribute('data-t') === 'al-' + alNow ? 'true' : 'false'); });
+    if (el.classList.contains('fnm')) {   // טבלת מחירים: מיזוג עם השורה או העמודה הבאה, ביטול המיזוג, שחזור השם
+      var fr = el.getAttribute('data-fd') === 'r', fn = el.hasAttribute('data-fn');
+      bar.querySelector('[data-t="mgv"]').hidden = !(fr && fn);
+      bar.querySelector('[data-t="mgh"]').hidden = !(!fr && fn);
+      bar.querySelector('[data-t="mgx"]').hidden = el.getAttribute('data-fix').indexOf(',') < 0;
+      bar.querySelector('[data-t="del"]').hidden = true;
+      bar.querySelector('[data-t="add"]').hidden = true;
+      bar.querySelector('[data-t="reset"]').hidden = !fareNamed(el);
+    }
     bar.hidden = false;
     barFix(false);
   }
@@ -386,11 +395,11 @@
     ev.preventDefault(); bdDelSel(bdSel.line);
   });
   A.$('deck').addEventListener('focusin', function (ev) {
-    var el = ev.target.closest('.edt,.tbox-t,.bdt');
+    var el = ev.target.closest('.edt,.tbox-t,.bdt,.fnm');
     if (el && A.editMode) { if (el.classList.contains('bdt') && !el.hasAttribute('data-o')) el.setAttribute('data-o', el.innerText); showBar(el); }
   });
   document.addEventListener('mousedown', function (ev) {
-    if (!bar.hidden && !ev.target.closest('#etb') && !ev.target.closest('.edt,.tbox-t,.bdt,.s-bd tr.br,.s-bd tr.bband')) hideBar();
+    if (!bar.hidden && !ev.target.closest('#etb') && !ev.target.closest('.edt,.tbox-t,.bdt,.fnm,.s-bd tr.br,.s-bd tr.bband')) hideBar();
   });
   window.addEventListener('scroll', function () { if (curEl && !bar.hidden) showBar(curEl); }, { passive: true });
   function sidOf(el) { return el.closest('.sframe').getAttribute('data-id'); }
@@ -417,6 +426,33 @@
     } else if (v === null || (k === 'credit' && !v.trim())) delete t[k]; else t[k] = v.replace(/\s+$/, '');
     A.saveEdits();
   }
+  /* טבלת מחירים (fareSlides ב-deck.js): שם הקבוצה (.fnm) — עורכים כמו כל טקסט; ומסרגל העריכה: מיזוג לגובה (שורה עם הבאה),
+     מיזוג לרוחב (עמודה עם הבאה), ביטול המיזוג, שחזור השם. נשמר ב-edits.fare: nm — שמות; cut / join — המקומות ברצף שבהם מפצלים או ממזגים */
+  function fareSet(fn) { var F = A.edits.fare = A.edits.fare || {}; fn(F); A.saveEdits(); A.keepScroll(function () { A.render(A.curPages); }); }
+  function fareList(F, k, key) { F[k] = F[k] || {}; return (F[k][key] = F[k][key] || []); }
+  function fareNamed(el) { var F = A.edits.fare || {}, k = el.getAttribute('data-fk'); return !!(F.nm && F.nm[k] && F.nm[k][el.getAttribute('data-fg')]); }
+  function fareAct(el, t) {
+    var key = el.getAttribute('data-fk'), ix = el.getAttribute('data-fix').split(',').map(Number), nx = el.getAttribute('data-fn');
+    fareSet(function (F) {
+      var c = fareList(F, 'cut', key), j = fareList(F, 'join', key);
+      if (t === 'reset') { if (F.nm && F.nm[key]) delete F.nm[key][el.getAttribute('data-fg')]; return; }
+      if (t === 'mgx') {   // ביטול המיזוג: מה שמוזג ביד נפתח; קבוצה שלא מוזגה ביד — כל תחנה בנפרד
+        var inner = ix.slice(1), had = inner.filter(function (i) { return j.indexOf(i) >= 0; });
+        if (had.length) had.forEach(function (i) { j.splice(j.indexOf(i), 1); });
+        else inner.forEach(function (i) { if (c.indexOf(i) < 0) c.push(i); });
+        return;
+      }
+      var i = +nx; if (c.indexOf(i) >= 0) c.splice(c.indexOf(i), 1); else if (j.indexOf(i) < 0) j.push(i);
+    });
+  }
+  A.$('deck').addEventListener('focusout', function (ev) {
+    var el = ev.target;
+    if (!el.classList || !el.classList.contains('fnm') || !A.editMode) return;
+    var key = el.getAttribute('data-fk'), g = el.getAttribute('data-fg'), v = el.innerText.replace(/\s+/g, ' ').trim(), auto = el.getAttribute('data-fa');
+    var F = A.edits.fare || {}, had = F.nm && F.nm[key] && F.nm[key][g];
+    if (v === (had || auto)) return;
+    fareSet(function (F) { F.nm = F.nm || {}; var o = F.nm[key] = F.nm[key] || {}; if (v && v !== auto) o[g] = v; else delete o[g]; });
+  });
   A.$('deck').addEventListener('focusout', function (ev) {
     var el = ev.target;
     if (!el.classList || !el.classList.contains('bdt') || !A.editMode) return;
@@ -478,6 +514,7 @@
     var b = ev.target.closest('button'); if (!b || !curEl) return;
     var t = b.getAttribute('data-t'), el = curEl, sid = sidOf(el);
     if (!t) return;   // כפתור בלי פעולה (למשל פתיחת תפריט המחיקה) — לא נוגעים בטקסט
+    if (el.classList.contains('fnm')) { if (/^(mgh|mgv|mgx|reset)$/.test(t)) { el.blur(); hideBar(); fareAct(el, t); } return; }
     if (t === 'rowdel' || t === 'linedel') { if (el.classList.contains('bdt')) el.removeAttribute('data-o'); bdDelSel(t === 'linedel'); return; }
     if (t === 'rowadd') { if (el.classList.contains('bdt')) el.removeAttribute('data-o'); bdAddRow(); return; }
     if (/^al-[rcl]$/.test(t)) {   // יישור התא: לחיצה על היישור שכבר נבחר — חזרה לברירת המחדל

@@ -101,6 +101,9 @@
       return { makat: a[0], line: a[1], op: OPS[a[2]], ag: OPIDS[a[2]] || '', from: a[3], to: a[4], cities: a[5].map(function (i) { return CITIES[i]; }),
         rds: a[6], ty: a[7], past: (a[8] || []).slice().reverse() };
     });
+    // לו״ז לחג שכבר נגמר (היום האחרון של החג עבר) — לא מוצע יותר
+    var today = LC.todayIso();
+    idx.changes = idx.changes.filter(function (c) { if (c.kind !== 'holiday') return true; return (c.hds || [c.eff]).slice().sort().pop() >= today; });
     idx.changes.forEach(function (c) { (upByMakat[c.makat] = upByMakat[c.makat] || []).push(c); });
     LINES.forEach(function (l) { l.n = LC.norm(l.line + ' ' + l.op + ' ' + l.from + ' ' + l.to + ' ' + l.cities.join(' ')); l.up = upByMakat[l.makat] || []; });
     if (idx.feed) $('feed').textContent = ' מ-' + LC.dmy(idx.feed);
@@ -1243,7 +1246,7 @@
   function tordOf() { return edits.tord === 'ltr' || edits.tord === 'rtl' ? edits.tord : edits.ttc === 'board' || (edits.tt && edits.tt.v === 'board') ? 'ltr' : 'rtl'; }
   function edOpts(form) {
     var tv = syncTv(curPages || []);
-    return { look: edits.look, modes: edits.modes, credit: creditOn(), form: form, tt: ttOpts(), tv: tv, ttc: edits.ttc, ttper: edits.ttper, zm: edits.zm, rc: edits.rc, a4full: edits.a4full, hol: idx.hol || [],
+    return { look: edits.look, modes: edits.modes, credit: creditOn(), form: form, tt: ttOpts(), tv: tv, ttc: edits.ttc, ttper: edits.ttper, zm: edits.zm, rc: edits.rc, fare: edits.fare, a4full: edits.a4full, hol: idx.hol || [],
       btitle: edits.btitle, bnote: edits.bnote, bplace: edits.bplace, bpl: edits.bpl, bd: edits.bd, editing: editMode, tord: tordOf(),
       bsplit: edits.bsplit, bdense: edits.bdense, bpages: edits.bpages, bbrk: edits.bbrk, bord: edits.bord, bman: edits.bman, btypes: edits.btypes, bthide: edits.bthide, bsub: edits.bsub,
       bk: edits.bk, bops: edits.bops, bflat: edits.bflat, bmb: edits.bmb, bcw: edits.bcw, bstop: edits.bstop, btal: edits.btal, bt1: edits.bt1, bclr: edits.bclr,
@@ -1293,7 +1296,7 @@
     var base = LCDeck.build(nfPages(pages), deckCity(pages), edOpts(form));
     pastTense(base, pages);
     drawKinds(pages);
-    ttUi(pages); zmUi(pages); rcUi(pages); a4Ui(form); fnUi();
+    ttUi(pages); zmUi(pages); fareUi(pages); rcUi(pages); a4Ui(form); fnUi();
     if (A.enRefresh) A.enRefresh();   // שפת המצגת והשמות בלי תרגום — בכל התצוגות
     slides = [];
     base.forEach(function (s) {
@@ -1336,7 +1339,7 @@
     }).join('');
     scale();
     slides.forEach(function (s) { LCEdit.apply(frameOf(s.id), s.id, edits, blangOf()); fontsOn(frameOf(s.id)); drawImgs(s.id); });
-    if (editMode) $('deck').querySelectorAll('.bdt').forEach(function (el) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); });
+    if (editMode) $('deck').querySelectorAll('.bdt,.fnm').forEach(function (el) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); });
     // המפות שכבר על המסך (או קרוב אליו) — מיד, כמו קודם; השאר — כשמגיעים אליהן
     var vh = window.innerHeight || 800, now = [];
     slides.forEach(function (s) {
@@ -1399,6 +1402,7 @@
   function isCu() { return P_settings.isCu.apply(this, arguments); }
   function syncTv() { return P_settings.syncTv.apply(this, arguments); }
   function zmUi() { return P_settings.zmUi.apply(this, arguments); }
+  function fareUi() { return P_settings.fareUi.apply(this, arguments); }
   function a4Ui() { return P_settings.a4Ui.apply(this, arguments); }
   function rcUi() { return P_settings.rcUi.apply(this, arguments); }
   function fnUi() { return P_settings.fnUi.apply(this, arguments); }

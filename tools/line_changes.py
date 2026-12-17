@@ -225,6 +225,33 @@ class Feed:
     def rows(self, name):
         return gtfs_zip.member_rows(self.url, self.members, name)
 
+    def fare_rules(self):
+        """המחיר הרשמי בין אזורי תעריף: (מוצא, יעד) → מחיר, ו-(route_id, מוצא, יעד) לכללים של קו מסוים"""
+        if getattr(self, '_fares', None) is None:
+            self._fares = ({}, {})
+            if 'fare_rules.txt' in self.members and 'fare_attributes.txt' in self.members:
+                h, rd = self.rows('fare_attributes.txt')
+                price = {}
+                for r in rd:
+                    if r:
+                        try:
+                            price[r[h['fare_id']]] = float(r[h['price']])
+                        except ValueError:
+                            pass
+                h, rd = self.rows('fare_rules.txt')
+                gen, by_route = self._fares
+                ri = h.get('route_id')
+                for r in rd:
+                    if not r or r[h['fare_id']] not in price:
+                        continue
+                    pr = price[r[h['fare_id']]]
+                    o, d = r[h['origin_id']], r[h['destination_id']]
+                    if ri is not None and r[ri]:
+                        by_route[(r[ri], o, d)] = pr
+                    else:
+                        gen[(o, d)] = pr
+        return self._fares
+
     def _read_small(self):
         h, rd = self.rows('agency.txt')
         rd = [r for r in rd if r]
@@ -250,7 +277,7 @@ class Feed:
                 continue
             self.stops[r[h['stop_id']]] = dict(
                 code=r[h['stop_code']], name=r[h['stop_name']], ll=ll, city=city_of(r[h['stop_desc']]),
-                street=street_of(r[h['stop_desc']]))
+                street=street_of(r[h['stop_desc']]), zone=r[h['zone_id']].strip() if 'zone_id' in h else '')
         # תאריכי פעילות לכל שירות בתוך החלון
         h, rd = self.rows('calendar.txt')
         wd = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
@@ -306,11 +333,14 @@ class Feed:
         self.trip_end = {}   # נסיעה → השעה בתחנה האחרונה (למשך הנסיעה בלו"ז העדכני)
         # רצף → התחנות שבהן אין העלאת נוסעים (pickup_type=1) בכל הנסיעות שלו — לא מוצעות כתחנה חלופית
         self.pat_np = {}
+        self.pat_nd = {}     # ובאותו אופן: התחנות בלי הורדת נוסעים (drop_off_type=1) — לטבלת המחירים
         partial = defaultdict(list)
 
         def note_np(pid, buf):
             np = frozenset(x[1] for x in buf if x[3] == b'1')
             self.pat_np[pid] = np if pid not in self.pat_np else self.pat_np[pid] & np
+            nd = frozenset(x[1] for x in buf if x[4] == b'1')
+            self.pat_nd[pid] = nd if pid not in self.pat_nd else self.pat_nd[pid] & nd
         st = {'rest': b'', 'hdr': None, 'cur': None, 'buf': []}
 
         def close():
@@ -344,7 +374,8 @@ class Feed:
                 if hdr is None:
                     cols = ln.decode('utf-8-sig').strip().split(',')
                     hdr = st['hdr'] = (cols.index('trip_id'), cols.index('stop_id'), cols.index('stop_sequence'), cols.index('departure_time'),
-                                       cols.index('pickup_type') if 'pickup_type' in cols else -1)
+                                       cols.index('pickup_type') if 'pickup_type' in cols else -1,
+                                       cols.index('drop_off_type') if 'drop_off_type' in cols else -1)
                     continue
                 f = ln.rstrip(b'\r').split(b',')
                 t = f[hdr[0]]
@@ -356,7 +387,8 @@ class Feed:
                     st['cur'] = t
                 elif st['cur'] is None:
                     continue
-                st['buf'].append((int(f[hdr[2]]), f[hdr[1]].decode(), f[hdr[3]], f[hdr[4]].strip() if 0 <= hdr[4] < len(f) else b''))
+                st['buf'].append((int(f[hdr[2]]), f[hdr[1]].decode(), f[hdr[3]], f[hdr[4]].strip() if 0 <= hdr[4] < len(f) else b'',
+                                  f[hdr[5]].strip() if 0 <= hdr[5] < len(f) else b''))
 
         gtfs_zip.stream_member(self.url, self.members, 'stop_times.txt', cb)
         if st['rest'].strip():
@@ -1018,10 +1050,43 @@ def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
     return (eff, groups, changed), ''
 
 
-def np_kw(feed, pid):
-    """np: התחנות ברצף שאין בהן העלאת נוסעים (pickup_type=1) — לשדה new של כיוון. בלי כאלה — בלי השדה"""
+def np_kw(feed, pid, rid=None):
+    """np: התחנות ברצף שאין בהן העלאת נוסעים (pickup_type=1) — לשדה new של כיוון. בלי כאלה — בלי השדה.
+    nd: התחנות בלי הורדת נוסעים. fp/fm: המחיר הרשמי בין כל שתי תחנות (fare_kw)"""
+    out = {}
     np = sorted({feed.stops[s]['code'] for s in getattr(feed, 'pat_np', {}).get(pid, ()) if s in feed.stops})
-    return {'np': np} if np else {}
+    if np:
+        out['np'] = np
+    nd = sorted({feed.stops[s]['code'] for s in getattr(feed, 'pat_nd', {}).get(pid, ()) if s in feed.stops})
+    if nd:
+        out['nd'] = nd
+    try:
+        out.update(fare_kw(feed, pid, rid))
+    except Exception as e:   # המחירים הם תוספת — תקלה בהם לא עוצרת את הבנייה
+        print(f'מחירים: {e}', flush=True)
+    return out
+
+
+def fare_kw(feed, pid, rid):
+    """fp: המחירים השונים בכיוון. fm: לכל זוג תחנות i<j ברצף (שורה אחרי שורה) — אות אחת:
+    '0'..'9','a'.. = מספר המחיר ב-fp, '.' = אין מחיר רשמי. ב-GTFS לכל תחנה אזור משלה, אז זה לפי תחנה"""
+    zs = [feed.stops[s].get('zone', '') for s in feed.pat_list[pid] if s in feed.stops]
+    if not any(zs):
+        return {}
+    gen, by_route = feed.fare_rules()
+    fp, cells = [], []
+    for i, a in enumerate(zs):
+        for b in zs[i + 1:]:
+            pr = (by_route.get((rid, a, b)) or gen.get((a, b))) if a and b else None
+            if pr is None:
+                cells.append('.')
+                continue
+            if pr not in fp:
+                fp.append(pr)
+            cells.append('0123456789abcdefghijklmnopqrstuvwxyz'[fp.index(pr)])
+    if not fp or len(fp) > 36:
+        return {}
+    return {'fp': fp, 'fm': ''.join(cells)}
 
 
 def stops_of(feed, pid):
@@ -1042,12 +1107,13 @@ def kind_rec(k, kind, r, op, eff, t0, old=None, new=None, **kw):
                 added=[], removed=[], moved=[], geo=False, dev=0, swaps=[], ext='', **kw)
 
 
-def side_of(feed, pid, shapes, shp_id, full=True):
+def side_of(feed, pid, shapes, shp_id, full=True, rid=None):
     st = stops_of(feed, pid)
     if not full:   # לוח זמנים: רק התחנה הראשונה והאחרונה (לשם הנסיעה)
         st = st[:1] + st[-1:] if len(st) > 1 else st
         return dict(stops=[stop_arr(s) for s in st], shp='', n=len(stops_of(feed, pid)))
-    return dict(stops=[stop_arr(s) for s in st], shp=encode_shape(simplify(shapes.get(shp_id, []))))
+    kw = np_kw(feed, pid, rid) if rid else {}
+    return dict(stops=[stop_arr(s) for s in st], shp=encode_shape(simplify(shapes.get(shp_id, []))), **kw)
 
 
 def find_alts(ended_codes, cand_index, exclude, max_n=ALT_MAX):
@@ -1151,7 +1217,7 @@ def rename_records(renamed, old_v, new_v, old, new, shp_old, shp_new, t0, stats)
             basis=f'ההשוואה היא בין חלופה {ltr(ko)} (עד {fmt_d(max(d for x in ov.values() for d in x["dates"]).isoformat())}) '
                   f'לחלופה {ltr(k)} (מ-{fmt_d(F.isoformat())}) של אותו קו ובאותו כיוון, שהחליפה אותה.',
             old=dict(stops=[stop_arr(s) for s in o_codes], shp=encode_shape(simplify(shp_old.get(om[1], [])))),
-            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], []))), **np_kw(new, nm[0])),
+            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], []))), **np_kw(new, nm[0], new_v[k][nm]['rid'])),
             added=[s['code'] for s in res['added']], removed=[s['code'] for s in res['removed']],
             moved=res['moved'], geo=res['geo'], dev=res['dev'], swaps=res['swaps'], ext=res['ext'],
         ))
@@ -1264,7 +1330,7 @@ def variant_records(varis, old, new, shp_old, shp_new, t0, stats):
             line=r['line'], op=(old if v['var'] == 'end' else new).agency.get(r['ag'], ''), ag=r['ag'], ty=r['ty'],
             long=r['long'], od=od_by_stops(r['long'], o_codes if v['var'] == 'end' else n_codes), eff=v['eff'].isoformat(), formal=None, found=t0.isoformat(), var=v['var'],
             old=dict(stops=[stop_arr(s) for s in o_codes], shp=encode_shape(simplify(shp_old.get(om[1], [])))),
-            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], []))), **np_kw(new, nm[0])),
+            new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(shp_new.get(nm[1], []))), **np_kw(new, nm[0], v['nvs'][nm]['rid'])),
             added=added, removed=removed, moved=[], geo=res['geo'], dev=res['dev'], swaps=[], ext='')
         if v.get('split_of'):
             rec['split_of'] = v['split_of']
@@ -1479,7 +1545,7 @@ def run():
                 eff=eff.isoformat(), formal=formal.isoformat() if formal else None,
                 found=t0.isoformat(),
                 old=dict(stops=[stop_arr(s) for s in p_codes], shp=encode_shape(simplify(p_shape))),
-                new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(n_shape)), **np_kw(new, nm[0])),
+                new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(n_shape)), **np_kw(new, nm[0], new_v[k][nm]['rid'])),
                 added=[s['code'] for s in res['added']], removed=[s['code'] for s in res['removed']],
                 moved=res['moved'], geo=res['geo'], dev=res['dev'], swaps=res['swaps'], ext=res['ext'],
             ))
@@ -1513,7 +1579,7 @@ def run():
             wg = week_tt(new_deps.get(dk, {}), max(S_d, t0))
             hx = hol_lists(new, new_deps.get(dk, {}), t0, max(S_d, t0), {w: n for ws, _o, n in wg for w in ws})
             found.append(kind_rec(dk, 'new', r, new.agency.get(r['ag'], ''), S_d, t0,
-                                  new=side_of(new, nm[0], shp_new, nm[1]), tt=tt_entries(wg), **({'hx': hx} if hx else {})))
+                                  new=side_of(new, nm[0], shp_new, nm[1], rid=x['rid']), tt=tt_entries(wg), **({'hx': hx} if hx else {})))
     # קו מבוטל: קווים אחרים שעוצרים באותן תחנות (בשבוע השני — אחרי שהקו כבר לא נוסע)
     cand_index, mk_route = defaultdict(set), {}
     for k, vs in new_v.items():

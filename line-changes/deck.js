@@ -1801,6 +1801,144 @@ var LCDeck = (function () {
         altList(p, 5, 'big') +
         '<div class="sfoot"><span>' + TX('לפי התחנות שבהן הקווים עוצרים בנתוני משרד התחבורה · הוכן על ידי אדם פרטי, לא פרסום רשמי') + '</span><span class="pg num"></span></div></div>' };
   }
+  /* ---------- טבלת מחירים (ED.fare: {on, m: 'city'|'split'|'stop', nm: {כיוון: {מק"ט תחנה ראשונה: שם}}, cut/join: {כיוון: [מקום ברצף]}})
+     המחיר הרשמי בין כל שתי תחנות — fp/fm מהבונה (fare_rules ב-GTFS). שורות: איפה עולים (בלי תחנות שאין בהן העלאה),
+     עמודות: איפה יורדים (בלי תחנות שאין בהן הורדה). 'city' — קבוצה לכל עיר ברצף; 'split' — עיר, ובתוכה קבוצה חדשה
+     כשהמחיר משתנה; 'stop' — כל תחנה בנפרד, בלי מיזוג ---- */
+  var FARE_BG = { 8: '#fff6c4', 14.5: '#dcf2e1', 19: '#d8eefb', 30.5: '#ebe2f8' };
+  var FARE_DIG = '0123456789abcdefghijklmnopqrstuvwxyz';
+  function fareOk(d) { return !!(d && d.new && d.new.fm && d.new.fp && d.new.stops && d.new.fm.length === d.new.stops.length * (d.new.stops.length - 1) / 2); }
+  function fareKey(p, d, di) { return d.rd || (p.id + '-' + di); }
+  function farePrice(d, i, j) {
+    var n = d.new.stops.length, k = i * n - i * (i + 1) / 2 + (j - i - 1), c = d.new.fm.charAt(k);
+    return c === '.' || !c ? null : d.new.fp[FARE_DIG.indexOf(c)];
+  }
+  function fareGroups(d, key, m) {
+    var S = d.new.stops, n = S.length, F = D.ED.fare || {}, np = {}, nd = {};
+    (d.new.np || []).forEach(function (c) { np[c] = 1; });
+    (d.new.nd || []).forEach(function (c) { nd[c] = 1; });
+    var up = S.map(function (s, i) { return i < n - 1 && !np[s.code]; }), dn = S.map(function (s, i) { return i > 0 && !nd[s.code]; });
+    var cut = (F.cut && F.cut[key]) || [], join = (F.join && F.join[key]) || [];
+    // 'split': בתוך עיר — קבוצה חדשה כשהמחירים מהתחנה (או אליה) לערים האחרות בקו משתנים. החתימה של תחנה: לכל עיר אחרת ברצף —
+    // המחירים מהתחנה אל התחנות שם (כשעולים בה) והמחירים משם אליה (כשיורדים בה)
+    var run = [], r = -1;
+    S.forEach(function (s, i) { if (!i || (s.city || '') !== (S[i - 1].city || '')) r++; run.push(r); });
+    function sig(a) {
+      var o = {};
+      for (var x = 0; x < n; x++) {
+        if (run[x] === run[a]) continue;
+        var pr = x > a ? (up[a] && dn[x] ? farePrice(d, a, x) : null) : (up[x] && dn[a] ? farePrice(d, x, a) : null);
+        if (pr == null) continue;
+        var k = (x > a ? '>' : '<') + run[x];
+        if ((o[k] = o[k] || []).indexOf(pr) < 0) o[k].push(pr);
+      }
+      return Object.keys(o).sort().map(function (k) { return k + ':' + o[k].sort().join('/'); }).join(' ');
+    }
+    var gs = [], g = null, gsig = '';
+    S.forEach(function (s, i) {
+      var brk = !g, sg = m === 'split' ? sig(i) : '';
+      if (g) {
+        if (m === 'stop') brk = true;
+        else {
+          brk = run[i] !== run[i - 1];
+          if (!brk && m === 'split') brk = sg !== gsig;
+          if (cut.indexOf(i) >= 0) brk = true;
+          if (join.indexOf(i) >= 0) brk = false;
+        }
+      }
+      if (brk) { g = { ix: [] }; gs.push(g); gsig = sg; }
+      g.ix.push(i);
+    });
+    var nm = (F.nm && F.nm[key]) || {}, byCity = {};
+    gs.forEach(function (g) { var c = S[g.ix[0]].city || ''; byCity[c] = (byCity[c] || 0) + 1; });
+    gs.forEach(function (g) {
+      var a = S[g.ix[0]];
+      g.k = a.code;
+      g.up = g.ix.filter(function (i) { return up[i]; });
+      g.dn = g.ix.filter(function (i) { return dn[i]; });
+      var auto;
+      if (m === 'stop' || !a.city) auto = NM(a.name);
+      else if (byCity[a.city] < 2) auto = NM(a.city);
+      else auto = NM(a.city) + ' · ' + NM(a.name);
+      g.auto = auto;
+      g.name = nm[g.k] != null && nm[g.k] !== '' ? nm[g.k] : auto;
+      g.sub = m === 'stop' && a.city ? NM(a.city) : '';
+    });
+    return gs;
+  }
+  function fareCell(d, R, C) {
+    var v = [];
+    R.up.forEach(function (i) { C.dn.forEach(function (j) { if (i < j) { var pr = farePrice(d, i, j); if (pr != null && v.indexOf(pr) < 0) v.push(pr); } }); });
+    v.sort(function (a, b) { return a - b; });
+    return v;
+  }
+  function fareNum(x) { return String(Math.round(x * 100) / 100); }
+  function fareSlides(p, pre) {
+    var F = D.ED.fare; if (!F || !F.on || D.ED.form && D.ED.form !== 'deck') return [];
+    var m = F.m === 'city' ? 'city' : 'split', out = [], en = ENc(), RW = 12, CL = 8;
+    (p.dirs || []).forEach(function (d, di) {
+      if (!fareOk(d) || uniqDirs(p).indexOf(d) < 0) return;
+      var fk = fareKey(p, d, di), gs = fareGroups(d, fk, m);
+      gs.forEach(function (g, gi) { g.i = gi; });
+      // שם הקבוצה — טקסט רגיל במצב עריכה; המיזוג והפיצול — מסרגל העריכה (app-edit.js), לפי data-fix (המקומות ברצף) ו-data-fn (הקבוצה הבאה)
+      function cellHead(g, dir) {
+        var nx = gs[g.i + 1];
+        return '<span class="fnm" data-fk="' + E(fk) + '" data-fg="' + E(g.k) + '" data-fa="' + E(g.auto) + '" data-fd="' + dir + '" data-fix="' + g.ix.join(',') + '"' +
+          (nx ? ' data-fn="' + nx.ix[0] + '"' : '') + '>' + E(g.name) + '</span>' + (g.sub ? '<small>' + E(g.sub) + '</small>' : '');
+      }
+      var rows = gs.filter(function (g) { return g.up.length; }), cols = gs.filter(function (g) { return g.dn.length; });
+      if (!rows.length || !cols.length) return;
+      var used = [], mixed = false, pages = [];
+      // דף לכל קבוצת שורות, ובו רק העמודות שיש בהן מחיר לשורות האלה (בלי חלקים ריקים של הטבלה)
+      for (var ri = 0; ri < rows.length; ri += RW) {
+        var R0 = rows.slice(ri, ri + RW), Cv = cols.filter(function (c) { return R0.some(function (r) { return fareCell(d, r, c).length; }); });
+        for (var ci = 0; ci < Cv.length; ci += CL) {
+          var C0 = Cv.slice(ci, ci + CL);
+          pages.push([R0.filter(function (r) { return C0.some(function (c) { return fareCell(d, r, c).length; }); }), C0]);
+        }
+      }
+      var tot = pages.length, pg = 0;
+      pages.forEach(function (pc) {
+        var R = pc[0], C = pc[1];
+        var h = '<table class="tt-gen fare"><thead><tr><th class="rl fcorner">' + E(TX('עולים ב ↓ · יורדים ב ←')) + '</th>' +
+          C.map(function (c) { return '<th>' + cellHead(c, 'c') + '</th>'; }).join('') + '</tr></thead><tbody>';
+        R.forEach(function (r) {
+          h += '<tr><th class="rl">' + cellHead(r, 'r') + '</th>';
+          C.forEach(function (c) {
+            var v = fareCell(d, r, c);
+            if (!v.length) { h += '<td class="fx">–</td>'; return; }
+            v.forEach(function (x) { if (used.indexOf(x) < 0) used.push(x); });
+            if (v.length > 1) mixed = true;
+            var bg = v.length === 1 ? (FARE_BG[v[0]] || '#eceff3') : '#f3f4f6';
+            h += '<td class="num" style="background:' + bg + '">' + (v.length > 1 ? fareNum(v[0]) + '–' + fareNum(v[v.length - 1]) : fareNum(v[0])) + ' ₪</td>';
+          });
+          h += '</tr>';
+        });
+        h += '</tbody></table>';
+        pg++;
+        var ttl = TX('מחירי הנסיעה'), sub = trip(d) + (tot > 1 ? ' · ' + pg + '/' + tot : '');
+        out.push({ id: p.id + '-fare' + di + '-' + pg, label: pre + 'מחירים' + (p.dirs.length > 1 ? ' · ' + trip(d) : '') + (tot > 1 ? ' (' + pg + '/' + tot + ')' : ''), fare: 1,
+          html: '<div class="s-tt s-fare"' + LDIR() + '><div class="head"><span class="badge sm num">' + E(p.line) + '</span><div class="t"><h2 class="hd">' + E(ttl) + '</h2>' +
+            '<p class="sub">' + E(sub) + '</p></div></div>' +
+            '<div class="tt-body f-table v-gen">' + h + '</div>' +
+            '<div class="sfoot"><span>' + TX('המחיר הרשמי לנסיעה אחת בכרטיס רב-קו, לפי נתוני משרד התחבורה · בלי הנחות · הוכן על ידי אדם פרטי, לא פרסום רשמי') +
+            (mixed ? ' · ' + TX('שני מחירים — תלוי באיזו תחנה עולים ויורדים') : '') + '</span><span class="pg num"></span></div></div>' });
+      });
+    });
+    return out;
+  }
+  /* לחלון ההגדרות: הקבוצות של כל כיוון, לעריכת שם / מיזוג / פיצול */
+  function fareInfo(pages) {
+    var out = [];
+    pages.forEach(function (p) {
+      (p.dirs || []).forEach(function (d, di) {
+        if (!fareOk(d) || uniqDirs(p).indexOf(d) < 0) return;
+        var key = fareKey(p, d, di);
+        out.push({ key: key });
+      });
+    });
+    return out;
+  }
   /* שקפי לוח הזמנים (מצגת) */
   function ttSlides(p, pre) {
     var o = ttOpt(), pages = ttPagesHtml(p, 'deck');
@@ -2623,7 +2761,7 @@ var LCDeck = (function () {
     if (D.ED.form === 'sign') return D.signLimit(pages, mt ? mtSlides(pages.filter(ttCapB), 'sign').concat(rest.length ? D.signPages(rest, feed) : []) : D.signPages(pages, feed), feed);
     if (D.ED.form === 'status') return mt ? sumSlides(pages, 'status').concat(rest.length ? D.statusPages(rest) : []) : D.statusPages(pages);
     // קו אחד עם שינוי קטן — עמוד אחד (או שניים), בלי שער ובלי שקף סיום
-    if (pages.length === 1 && isOne(pages[0])) return onePages(pages[0], feed, '');
+    if (pages.length === 1 && isOne(pages[0])) return onePages(pages[0], feed, '').concat(fareSlides(pages[0], ''));
     if (pages.length === 1 && ttOne(pages[0])) return [{ id: pages[0].id + '-one', label: 'עמוד אחד', html: cover(pages, city, { feed: feed }) }];
     var slides = [{ id: 'cover', label: 'שער', html: cover(pages, city) }];
     if (mt) sumSlides(pages, 'deck').concat(mtSlides(pages.filter(ttCapB), 'deck')).forEach(function (x) { slides.push(x); });
@@ -2640,6 +2778,7 @@ var LCDeck = (function () {
       others.forEach(function (o) { merged[o.id] = 1; });
       var pre = pages.length > 1 ? [p].concat(others).map(function (x) { return x.line; }).join(', ') + ' · ' : '';
       (isKind(p) ? kindSlides(p, pre) : isOne(p) ? onePages(p, feed, pre, others) : fullSlides(p, pre, others)).forEach(function (s) { slides.push(s); });
+      fareSlides(p, pre).forEach(function (s) { slides.push(s); });
     });
     slides.push({ id: 'close', label: 'סיום: לפני הנסיעה בדקו', html: closing(pages, feed) });
     return slides;
@@ -2761,6 +2900,7 @@ var LCDeck = (function () {
   function hasOld(pages) { return pages.some(function (p) { return p.kind === 'timetable' && ttCap(p); }); }
 
   // לקבצים האחרים של המצגת (deck-sign.js, deck-board.js, deck-maps.js)
+  D.fareInfo = fareInfo; D.fareOk = fareOk;
   D.E = E; D.phoneOf = phoneOf; D.siteOf = siteOf; D.MOT = MOT; D.MOTW = MOTW; D.hebDate = hebDate; D.start = start; D.dist = dist; D.trip = trip; D.endName = endName;
       D.tripOf = tripOf; D.noNear = noNear; D.walkTxt = walkTxt; D.cover = cover; D.rerouted = rerouted; D.extOf = extOf; D.divergeAt = divergeAt;
       D.realRuns = realRuns; D.chgPts = chgPts; D.small = small; D.allGreen = allGreen; D.legendHtml = legendHtml; D.segNum = segNum;
@@ -2777,5 +2917,5 @@ var LCDeck = (function () {
       D.agOf = agOf; D.lookVars = lookVars; D.ENd = ENd; D.ENb = ENb; D.sN = sN; D.Eb = Eb; D.enOp = enOp; D.enOd = enOd; D.enN = enN; D.enWd = enWd; D.ENc = ENc; D.TX = TX; D.NM = NM; D.OPN = OPN; D.LDIR = LDIR; D.WDM = WDM;
   // לבדיקות (tests/line-changes-units.test.mjs): פונקציות פנימיות — לא בשימוש בדף
   var _test = { realRuns: realRuns, offRuns: offRuns, cuMerge: cuMerge, dShort: dShort, hm2: hm2, noNear: noNear, nearest: nearest, remCols: remCols, altSym: altSym };
-  return { curPre: curPre, wkSel: wkSel, combOk: combOk, _test: _test, setPhones: setPhones, fmtPhone: fmtPhone, hasOld: hasOld, ttCap: ttCap, signInfo: function () { return D.SIGN_INFO; }, ttCount: ttCount, ttOne: ttOne, ttSmall: ttSmall, deckTitle: deckTitle, FORMS: FORMS, geoChanged: geoChanged, smallInfo: smallOf, lookVars: lookVars, drafts: drafts, build: build, autoIntro: autoIntro, autoTitle: autoTitle, deviating: deviating, _in: D };
+  return { fareInfo: fareInfo, curPre: curPre, wkSel: wkSel, combOk: combOk, _test: _test, setPhones: setPhones, fmtPhone: fmtPhone, hasOld: hasOld, ttCap: ttCap, signInfo: function () { return D.SIGN_INFO; }, ttCount: ttCount, ttOne: ttOne, ttSmall: ttSmall, deckTitle: deckTitle, FORMS: FORMS, geoChanged: geoChanged, smallInfo: smallOf, lookVars: lookVars, drafts: drafts, build: build, autoIntro: autoIntro, autoTitle: autoTitle, deviating: deviating, _in: D };
 })();

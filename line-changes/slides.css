@@ -1150,3 +1150,11 @@ body.editing .s-bd .bdt.bdel:focus{position:static;width:auto;height:auto;min-wi
 
 /* שם החג מתחת לשם העמודה בלוח (שלמה 28.11) */
 .s-bd .bd-t th .bd-hl{display:block;font-size:.78em;font-weight:600;opacity:.85;margin-top:1px}
+
+/* טבלת מחירים (fareSlides ב-deck.js): צבע הרקע לפי המחיר (כמו האזורים של משרד התחבורה) */
+.slide table.tt-gen.fare th small{display:block;font-size:.72em;font-weight:600;opacity:.8}
+.slide table.tt-gen.fare thead th{white-space:normal;max-width:160px;line-height:1.15}
+.slide table.tt-gen.fare th.rl{white-space:normal;min-width:180px;max-width:300px;line-height:1.2}
+.slide table.tt-gen.fare th.fcorner{background:var(--s-band);color:var(--s-band-fg);font-size:14px;text-align:center}
+.slide table.tt-gen.fare td{color:#1d2430;border-left:2px solid #fff}
+.slide table.tt-gen.fare td.fx{color:var(--s-sub);font-weight:400}

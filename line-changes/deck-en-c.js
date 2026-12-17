@@ -8,6 +8,10 @@
   function BE() { return g.LCBoardEN; }
   /* טקסט קבוע: הנוסח העברי בקוד → אנגלית */
   var T = {
+    // טבלת מחירים
+    'מחירי הנסיעה': 'Fares', 'עולים ב ↓ · יורדים ב ←': 'Board at ↓ · Get off at →',
+    'המחיר הרשמי לנסיעה אחת בכרטיס רב-קו, לפי נתוני משרד התחבורה · בלי הנחות · הוכן על ידי אדם פרטי, לא פרסום רשמי': 'Official single-trip fare with a Rav-Kav card, based on Ministry of Transport data · Without discounts · Prepared by a private individual, not an official publication',
+    'שני מחירים — תלוי באיזו תחנה עולים ויורדים': 'Two fares — depends on the stops where you board and get off',
     // לוח זמנים של קו (שקפים, שלט, סטטוס)
     'בשני הכיוונים': 'In both directions', 'ימים': 'Days', 'עד היום': 'Until now', 'ללא שינוי': 'No change', 'הקו לא נוסע': 'The line does not run',
     'נסיעות ביום': 'Trips a day', 'הנסיעה הראשונה': 'First trip', 'הנסיעה האחרונה': 'Last trip', 'כל כמה דקות בשעות השיא': 'Every … min at peak times',

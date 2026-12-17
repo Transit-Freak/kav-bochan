@@ -77,6 +77,21 @@
     var v = A.edits.rc === 'all' ? 'all' : 'chg';
     A.$('rcgrp').querySelectorAll('[data-rc]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-rc') === v ? 'true' : 'false'); });
   }
+  /* טבלת מחירים: מופיעה כשלפחות לכיוון אחד יש מחירים מהבונה. בלי טבלה / לפי עיר / עיר ומחיר.
+     שינוי השמות, המיזוג והפיצול — בשקף עצמו, במצב עריכה (app-edit.js) */
+  function fareUi(pages) {
+    var info = LCDeck.fareInfo ? LCDeck.fareInfo(pages) : [], F = A.edits.fare || {};
+    A.$('faregrp').hidden = !info.length;
+    if (!info.length) return;
+    var cur = F.on ? (F.m === 'city' ? 'city' : 'split') : 'off';
+    A.$('fareseg').querySelectorAll('[data-fm]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-fm') === cur ? 'true' : 'false'); });
+  }
+  A.$('fareseg').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-fm]'); if (!b) return;
+    var v = b.getAttribute('data-fm'), F = A.edits.fare = A.edits.fare || {};
+    if (v === 'off') F.on = undefined; else { F.on = true; F.m = v; }
+    saveEdits(); A.keepScroll(function () { A.render(A.curPages); });
+  });
   A.$('rcgrp').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-rc]'); if (!b) return;
     A.edits.rc = b.getAttribute('data-rc'); saveEdits(); A.keepScroll(function () { A.render(A.curPages); });
@@ -551,7 +566,7 @@
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.querySelector('span').textContent = on ? 'סיום העריכה' : 'עריכת הטקסט';
     });
-    A.$('deck').querySelectorAll('.edt,.tbox-t,.bdt').forEach(function (el) {
+    A.$('deck').querySelectorAll('.edt,.tbox-t,.bdt,.fnm').forEach(function (el) {
       if (on) { el.setAttribute('contenteditable', 'true'); el.setAttribute('spellcheck', 'false'); } else el.removeAttribute('contenteditable');
     });
     A.$('deck').querySelectorAll('.ibox').forEach(function (el) { if (on) el.setAttribute('tabindex', '0'); else el.removeAttribute('tabindex'); });
@@ -568,5 +583,5 @@
       if (A.editMode && id === 'editbtn2') { var f = A.$('deck'); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     });
   });
-  return { drawKinds: drawKinds, frameOf: frameOf, ttOpts: ttOpts, isCu: isCu, syncTv: syncTv, zmUi: zmUi, a4Ui: a4Ui, rcUi: rcUi, fnUi: fnUi, ttUi: ttUi, formOf: formOf, dims: dims, dlText: dlText, formUi: formUi, deckCity: deckCity, number: number, loadEdits: loadEdits, saveEdits: saveEdits, setEdit: setEdit };
+  return { drawKinds: drawKinds, frameOf: frameOf, ttOpts: ttOpts, isCu: isCu, syncTv: syncTv, zmUi: zmUi, fareUi: fareUi, a4Ui: a4Ui, rcUi: rcUi, fnUi: fnUi, ttUi: ttUi, formOf: formOf, dims: dims, dlText: dlText, formUi: formUi, deckCity: deckCity, number: number, loadEdits: loadEdits, saveEdits: saveEdits, setEdit: setEdit };
 };
