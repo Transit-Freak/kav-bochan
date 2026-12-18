@@ -11,7 +11,7 @@ name: live-bus-gtfs
 # - pages-deploy.yml מוריד אותו בכל פרסום ל-live-bus/gtfs/ באתר, ומוחק משם כל יום שכבר עבר.
 
 on:
-  # אחרי ש"הקו בזמן" הוריד GTFS חדש של משרד התחבורה
+  # אחרי ש"הקו בזמן" זיהה GTFS חדש במשרד התחבורה (הקובץ עצמו יורד כאן שוב, ישר מהמשרד)
   workflow_run:
     workflows: [line-history]
     types: [completed]
@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: write   # השחרור
-  actions: read     # ה-artifact של line-history
 
 concurrency:
   group: live-bus-gtfs
@@ -42,20 +41,15 @@ jobs:
           sparse-checkout: |
             /tools/live_bus_gtfs.py
 
-      - name: ה-GTFS של היום
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+      - name: ה-GTFS של היום — ישר ממשרד התחבורה
+        # תמיד מהמשרד עצמו (שלמה 18.12), לא מה-artifact של line-history ולא מהארכיון של דאטאבוס.
+        # אם המשרד לא עונה — הריצה נכשלת, והקובץ הקודם נשאר בשחרור
         run: |
           mkdir -p /tmp/g
-          if [ -n "$RUN_ID" ] && gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name gtfs-daily --dir /tmp/g; then
-            echo "מ-line-history ($RUN_ID)"
-          else
-            curl -fSLR --connect-timeout 20 --max-time 900 --retry 3 --retry-all-errors --retry-delay 30 \
-              -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o /tmp/g/gtfs.zip \
-              "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
-            echo "ממשרד התחבורה"
-          fi
+          curl -fSLR --connect-timeout 20 --max-time 900 --retry 5 --retry-all-errors --retry-delay 60 \
+            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o /tmp/g/gtfs.zip \
+            "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
+          echo "הקובץ עודכן במשרד ב-$(TZ=Asia/Jerusalem date -r /tmp/g/gtfs.zip '+%F %H:%M')"
           ls -la /tmp/g
 
       - name: הקבצים להיום ולמחר
