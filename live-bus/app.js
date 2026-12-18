@@ -53,7 +53,14 @@ async function api(path, params, timeout = 35000) {
       const r = await fetch(b.url + path + '?' + qs, { signal: ctl.signal });
       clearTimeout(tm);
       if (DEBUG) console.warn('api', path, Math.round(performance.now() - t0) + 'ms', qs.toString().slice(0, 160));
-      if (r.ok) return await r.json();
+      if (r.ok) {
+        const j = await r.json();
+        // השרת המהיר הוא עותק שלפעמים עוד לא קיבל את הלוח של היום — תשובה ריקה של GTFS נבדקת שוב בשרת הראשי
+        if (bi === 0 && Array.isArray(j) && !j.length && path.startsWith('/gtfs_')) {
+          try { const r2 = await fetch(BASES[1].url + path + '?' + qs); if (r2.ok) return await r2.json(); } catch (e2) { /* נשארים עם הריקה */ }
+        }
+        return j;
+      }
       if (r.status >= 400 && r.status < 500) {
         const j = await r.json().catch(() => null);
         throw new ApiErr((j && j.detail && (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail))) || 'HTTP ' + r.status);
