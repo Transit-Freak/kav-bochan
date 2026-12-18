@@ -33,6 +33,7 @@ on:
       - fleet-registry
       - update-weekly
       - alerts   # הקו המודיע — שתי משיכות ביום (שלמה 18.10)
+      - live-bus-gtfs   # האוטובוס הבא — לוח הזמנים של היום ומחר (18.12)
     types: [completed]
     branches: [main]
   schedule:
@@ -73,6 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
+          WF: ${{ github.event.workflow_run.name }}
         run: |
           # מקור הפרסום בהגדרות חייב להיות GitHub Actions. שלמה 05.10 (לא ליד המחשב): "שה-GitHub
           # ידע לבד" — מנסים להחליף אותו מכאן. אם אין הרשאה, מדלגים בלי להיכשל, והפרסום הישן
@@ -93,7 +95,8 @@ jobs:
             if [ "$state" = "success" ]; then last=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha); break; fi
           done
           echo "main: $head · פורסם לאחרונה: ${last:-אין}"
-          if [ "$EVENT" != "workflow_dispatch" ] && [ "$head" = "$last" ]; then
+          # live-bus-gtfs לא משנה את main (הקבצים בשחרור) — מפרסמים גם כש-main לא השתנה
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$WF" != "live-bus-gtfs" ] && [ "$head" = "$last" ]; then
             echo "אין שינוי מאז הפרסום האחרון"; echo "go=no" >> "$GITHUB_OUTPUT"
           else
             echo "go=yes" >> "$GITHUB_OUTPUT"
@@ -182,6 +185,8 @@ jobs:
       # הצינורות, קובצי ביניים ומצב). העתקה בקישורים קשיחים (link-dest), בלי מקום נוסף בדיסק.
       # במאגר עצמו לא נמחק כלום.
       - name: רק קבצי האתר — _site
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # המחיקה שברקע (מקום בדיסק) — מחכים שתסתיים לפני ההעתקה והאריזה
           pid=$(cat "$RUNNER_TEMP/rm.pid" 2>/dev/null || true)
@@ -193,6 +198,16 @@ jobs:
           python3 tools/build_data_dates.py . > _site/data-dates.json && cat _site/data-dates.json && echo || echo "::warning::data-dates.json לא נבנה"
           # "האוטובוס הבא" (live-bus/): האינדקס הקטן של הדף — צי הרכבים והקווים של כל החברות
           python3 tools/live_bus_index.py . > "$RUNNER_TEMP/live-bus-index.json" && mv "$RUNNER_TEMP/live-bus-index.json" _site/live-bus/index.json || echo "::warning::live-bus/index.json לא נבנה"
+          # "האוטובוס הבא": לוח הזמנים של היום ומחר (live-bus-gtfs.yml) — מהשחרור, לא מהמאגר. יום שעבר נמחק כאן
+          mkdir -p _site/live-bus/gtfs
+          if gh release download live-bus-gtfs --repo "$GITHUB_REPOSITORY" --pattern live-bus-gtfs.tar --dir "$RUNNER_TEMP" --clobber; then
+            tar xf "$RUNNER_TEMP/live-bus-gtfs.tar" -C _site/live-bus/gtfs
+            T=$(TZ=Asia/Jerusalem date +%F)
+            for d in _site/live-bus/gtfs/*/; do b=$(basename "$d"); [[ "$b" < "$T" ]] && rm -rf "$d"; done
+            echo "האוטובוס הבא — ימים באתר: $(ls _site/live-bus/gtfs | tr '\n' ' ')"
+          else
+            echo "::warning::live-bus-gtfs לא הורד — הדף ישאל את Open Bus"
+          fi
           # קו באג (kavbug/): הקוד נמצא בריפו kav-bug ומועתק לכאן בכל פרסום, כדי שהכתובת תהיה kavbochan.app/kavbug/
           # כמו בשאר הכלים (שלמה 16.12). רק הקוד; קובצי הנתונים הגדולים (סריקה שבועית) נטענים מהאתר של kav-bug
           # (KAVBUG_DATA_BASE ב-index.html שם). אם ההורדה נכשלת נשאר דף ההפניה של המאגר.
