@@ -5,3 +5,6 @@ package-lock.json
 __pycache__/
 tenders/qa.json
 .osm-cache/
+
+# האוטובוס הבא — לוח הזמנים היומי נבנה ב-live-bus-gtfs.yml ולא נשמר במאגר
+live-bus/gtfs/

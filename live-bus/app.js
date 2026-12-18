@@ -38,7 +38,128 @@ class ApiErr extends Error {}
 const ours = () => true;
 const ONLY = '';
 
+/* ---------- לוח הזמנים מהעותק היומי שלנו (gtfs/<יום>/) ----------
+   כל שאלה על GTFS (קווים, נסיעות, תחנות) נענית קודם מהקבצים שנבנים כל ערב מה-GTFS של משרד התחבורה
+   (tools/live_bus_gtfs.py), להיום ולמחר. השרת של Open Bus מקבל את הלוח של היום רק אחרי כמה שעות (18.12:
+   "לפי קו או תחנה הפסיק לעבוד"). כשקובץ חסר, או ששואלים על משהו שאין בו — null, והשאלה עוברת ל-Open Bus כמו קודם. */
+const LG = { day: {}, l: {}, s: {} };
+async function gzGet(u) {
+  const r = await fetch(u, { cache: 'no-cache' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const b = new Uint8Array(await r.arrayBuffer());
+  if (b[0] === 0x1f && b[1] === 0x8b && window.DecompressionStream) return await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+  return JSON.parse(new TextDecoder().decode(b));
+}
+const lgBase = () => 'gtfs/';
+function lgDay(d) {
+  if (!(d in LG.day)) LG.day[d] = gzGet(`${lgBase()}${d}/routes.json.gz`).then(j => {
+    if (!j || j.d !== d) return null;
+    const by = {}, sh = {};
+    for (const R of j.r) { by[R[0]] = R; (sh[R[2]] = sh[R[2]] || []).push(R); }
+    return { d, t0: j.t0, ag: j.ag, by, sh };
+  }).catch(() => null);
+  return LG.day[d];
+}
+const lgPart = (kind, d, i) => { const k = d + '/' + i; if (!(k in LG[kind])) LG[kind][k] = gzGet(`${lgBase()}${d}/${kind}/${i}.json.gz`); return LG[kind][k]; };
+const dayAdd = (d, n) => ilDay(Date.parse(d + 'T12:00:00Z') + n * 864e5);
+// הימים בטווח שיש להם קובץ. נסיעות של אתמול שנמשכות אחרי חצות שמורות בקובץ של היום, לכן "אתמול" נענה מהיום
+async function lgDays(from, to) {
+  const out = [];
+  for (let d = dayAdd(from, -0), n = 0; d <= to && n < 4; d = dayAdd(d, 1), n++) {
+    const D = (await lgDay(d)) || (d < ilDate(0) ? await lgDay(dayAdd(d, 1)) : null);
+    if (D && !out.includes(D)) out.push(D);
+  }
+  return out;
+}
+const lgRoute = (R, D, date) => ({ id: R[0], date: date || D.d, line_ref: R[0], operator_ref: R[1], route_short_name: R[2], route_long_name: R[3], route_mkt: R[4], route_direction: R[5], route_alternative: R[6], agency_name: D.ag[String(R[1])] || '', route_type: R[7] });
+const lgPre = (o, pre) => { const x = {}; for (const [k, v] of Object.entries(o)) x[pre + k] = v; return x; };
+const svcDate = (D, dep) => dep < 0 ? dayAdd(D.d, -1) : D.d;
+const rideId = (D, ref, tid, dep) => `L|${D.d}|${ref}|${tid}|${dep}`;
+function lgRide(D, R, L, t) {
+  const dep = D.t0 + t[1] * 1000, off = L.o[t[3]];
+  return Object.assign({ id: rideId(D, R[0], t[0], t[1]), gtfs_route_id: R[0], journey_ref: String(t[0]), start_time: iso(dep), end_time: iso(dep + off[off.length - 1] * 1000) },
+    lgPre(lgRoute(R, D, svcDate(D, t[1])), 'gtfs_route__'));
+}
+async function localGtfs(path, q) {
+  const inR = (t, a, b) => (!a || t >= T(a)) && (!b || t <= T(b));
+  if (path === '/gtfs_routes/list') {
+    const days = await lgDays(q.date_from, q.date_to);
+    if (!days.length) return null;
+    const out = [];
+    for (const D of days) {
+      const list = q.route_short_name != null ? (D.sh[q.route_short_name] || []) : String(q.line_refs || '').split(',').map(r => D.by[r]).filter(Boolean);
+      for (const R of list) out.push(lgRoute(R, D));
+    }
+    return out;
+  }
+  if (path === '/gtfs_rides/list') {
+    const days = await lgDays(q.gtfs_route__date_from, q.gtfs_route__date_to);
+    if (!days.length) return null;
+    const refs = String(q.gtfs_route__line_refs || '').split(',').filter(Boolean), out = [], seen = new Set();
+    for (const D of days) for (const ref of refs) {
+      const R = D.by[ref]; if (!R) continue;
+      const L = (await lgPart('l', D.d, +ref % 64))[ref]; if (!L) continue;
+      for (const t of L.t) {
+        const sd = svcDate(D, t[1]), dep = D.t0 + t[1] * 1000, k = ref + '|' + t[0] + '|' + dep;
+        if (sd < q.gtfs_route__date_from || sd > q.gtfs_route__date_to || !inR(dep, q.start_time_from, q.start_time_to) || seen.has(k)) continue;
+        seen.add(k); out.push(lgRide(D, R, L, t));
+      }
+    }
+    return out;
+  }
+  if (path === '/gtfs_stops/list') {
+    const D = await lgDay(q.date_from || ilDate(0)), code = String(q.code || '');
+    if (!D || !/^\d+$/.test(code)) return null;
+    const S = (await lgPart('s', D.d, +code % 256))[code];
+    return S ? [{ id: 'S' + code, date: D.d, code: +code, lat: S.la, lon: S.lo, name: S.n, city: S.c }] : null;
+  }
+  if (path === '/gtfs_ride_stops/list' && q.gtfs_ride_ids) {
+    const ids = String(q.gtfs_ride_ids).split(',');
+    if (!ids.every(x => x.startsWith('L|'))) return null;
+    const out = [];
+    for (const id of ids) {
+      const [, d, ref, tid, dep] = id.split('|'), D = await lgDay(d), R = D && D.by[ref];
+      if (!R) return null;
+      const L = (await lgPart('l', d, +ref % 64))[ref], t = L && L.t.find(x => String(x[0]) === tid && String(x[1]) === dep);
+      if (!t) return null;
+      const ride = lgRide(D, R, L, t), codes = L.p[t[2]], dist = L.d[t[2]], off = L.o[t[3]];
+      codes.forEach((c, i) => {
+        const at = D.t0 + (t[1] + off[i]) * 1000;
+        if (!inR(at, q.arrival_time_from, q.arrival_time_to)) return;
+        out.push(Object.assign({ gtfs_stop_id: 'S' + c, gtfs_ride_id: id, arrival_time: iso(at), departure_time: iso(at), stop_sequence: i + 1, shape_dist_traveled: dist[i],
+          gtfs_stop__code: c, gtfs_ride__journey_ref: ride.journey_ref, gtfs_ride__start_time: ride.start_time, gtfs_ride__end_time: ride.end_time }, lgPre(lgRoute(R, D, ride.gtfs_route__date), 'gtfs_route__')));
+      });
+    }
+    return out;
+  }
+  if (path === '/gtfs_ride_stops/list' && q.gtfs_stop_ids) {
+    const ids = String(q.gtfs_stop_ids).split(',');
+    if (!ids.every(x => /^S\d+$/.test(x))) return null;
+    const a = T(q.arrival_time_from), b = T(q.arrival_time_to);
+    const days = await lgDays(ilDay(a), ilDay(b));
+    if (!days.length) return null;
+    const out = [], seen = new Set();
+    for (const D of days) for (const sid of ids) {
+      const code = sid.slice(1), S = (await lgPart('s', D.d, +code % 256))[code];
+      if (!S) continue;
+      for (const [ref, tid, dep, arr, sdist] of S.x) {
+        const at = D.t0 + arr * 1000, R = D.by[ref], k = ref + '|' + tid + '|' + dep + '|' + sid;
+        if (!R || at < a || at > b || seen.has(k)) continue;
+        seen.add(k);
+        const st = D.t0 + dep * 1000;
+        out.push(Object.assign({ gtfs_stop_id: sid, gtfs_ride_id: rideId(D, ref, tid, dep), arrival_time: iso(at), departure_time: iso(at), shape_dist_traveled: sdist,
+          gtfs_stop__code: +code, gtfs_stop__name: S.n, gtfs_stop__city: S.c, gtfs_ride__journey_ref: String(tid), gtfs_ride__start_time: iso(st) }, lgPre(lgRoute(R, D, svcDate(D, dep)), 'gtfs_route__')));
+      }
+    }
+    return out;
+  }
+  return null;
+}
+
 async function api(path, params, timeout = 35000) {
+  if (path.startsWith('/gtfs_')) {
+    try { const j = await localGtfs(path, params || {}); if (j) { if (DEBUG) console.warn('local', path, j.length); return j; } } catch (e) { /* Open Bus */ }
+  }
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params || {})) if (v != null && v !== '') qs.set(k, v);
   qs.set('_', Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
