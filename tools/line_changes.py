@@ -176,6 +176,7 @@ def add_en(found, *feeds):
         en.update(getattr(fd, 'en', None) or {})
     for f in found:
         tr = {n: t for n in sorted(rec_names(f)) for t in [en_of(en, n)] if t}
+        tr.update({n: ALT_EN[n] for n in f.get('v') or [] if ALT_EN.get(n)})   # תיאורי החלופות (tt_alt_marks)
         if tr:
             f['en'] = tr
         else:
@@ -435,6 +436,19 @@ class Feed:
         for k, v in pts.items():
             v.sort()
             out[k] = [(la, lo) for _, la, lo in v]
+        return out
+
+    def alts_by(self, key_of):
+        """מפתח (מק"ט-כיוון) → {'pw': {(רצף, route_id): נסיעות×ימים}, 'svc': {service_id: [(יציאה, חלופה)]}} — לסימון חלופות בלו"ז"""
+        out = defaultdict(lambda: {'pw': defaultdict(int), 'svc': defaultdict(list)})
+        for tid, (rid, sv, _s) in self.trips.items():
+            dep = self.trip_dep.get(tid)
+            if dep is None:
+                continue
+            rd = self.routes[rid]['rd'] or rid
+            o = out[key_of(rd)]
+            o['pw'][(self.trip_pat.get(tid), rid)] += len(self.svc_dates.get(sv, ()))
+            o['svc'][sv].append((dep, (rd.split('-') + ['', '', ''])[2]))
         return out
 
     def deps_by(self, key_of):
@@ -984,6 +998,82 @@ def tt_entries(groups):
     return out
 
 
+NEW_FEED = None   # ה-GTFS של היום (run) — להשלמת המחירים ברשומות מהריצות הקודמות (fare_fill)
+
+
+def fare_fill(found):
+    """רשומות של קו חדש ושל שינוי בלו"ז מהריצות הקודמות, מלפני שהיו מחירים בבונה (שלמה 19.12 — קו 548): המחירים
+    מה-GTFS של היום, לפי אותו רצף תחנות (קו חדש) או הרצף הראשי של הכיוון (לו"ז)"""
+    f = NEW_FEED
+    if f is None:
+        return
+    need = [x for x in found if x.get('kind') in ('new', 'timetable') and x.get('new') and x['new'].get('stops')
+            and not (x['new'].get('fp') if x['kind'] == 'new' else x['new'].get('fare'))]
+    if not need:
+        return
+    want = {x['rd'] for x in need}
+    by = defaultdict(lambda: defaultdict(int))
+    for tid, (rid, sv, _s) in f.trips.items():
+        rd = f.routes[rid]['rd'] or rid
+        if rd in want and tid in f.trip_pat:
+            by[rd][(f.trip_pat[tid], rid)] += len(f.svc_dates.get(sv, ()))
+    n = 0
+    for x in need:
+        cands = by.get(x['rd'])
+        if not cands:
+            continue
+        side = x['new']
+        if x['kind'] == 'new':
+            codes = [str(s0[0]) for s0 in side['stops']]
+            hit = [k for k in cands if [st['code'] for st in stops_of(f, k[0])] == codes]
+            if not hit:
+                continue
+            pid, rid = max(hit, key=lambda k: cands[k])
+            kw = np_kw(f, pid, rid)
+            if kw.get('fp'):
+                side.update(kw)
+                n += 1
+        else:
+            pid, rid = max(cands, key=lambda k: cands[k])
+            kw = np_kw(f, pid, rid)
+            if kw.get('fp'):
+                side['fare'] = dict(stops=[stop_arr(s0) for s0 in stops_of(f, pid)], **kw)
+                n += 1
+    print(f'מחירים לרשומות קודמות: {n} מתוך {len(need)}', flush=True)
+
+
+ALT_EN = {}   # תיאור חלופה בעברית → באנגלית (ללוח באנגלית של שינוי בלו"ז)
+
+
+def tt_alt_marks(feed, dk, ax, ents, eff, last_day):
+    """סימון חלופות ברשומות הלו"ז של שינוי (ents — tt ו-keep): לכל רשומה a — ספרה לכל יציאה ב-n (0 = החלופה הראשית),
+    לפי התאריך הראשון מ-eff (או e של הרשומה) שבו היציאות של אותם ימים הן בדיוק n. מחזיר את התיאורים (v), או [] בלי חלופות"""
+    if not ax or not ax.get('pw'):
+        return []
+    V, ai = alt_labels(feed, ax['pw'], None, ALT_EN)
+    if not ai:
+        return []
+    nxt = datetime.timedelta(days=1)
+    for e in ents:
+        d = datetime.date.fromisoformat(e['e']) if e.get('e') else eff
+        while d <= last_day:
+            if dow(d) in e['t']:
+                lst = []
+                for sv, deps in ax['svc'].items():
+                    ss = feed.svc_set.get(sv, ())
+                    if d in ss:
+                        lst += [(m, ai.get(a, 0)) for m, a in deps if m >= NIGHT]
+                    if d + nxt in ss:
+                        lst += [(m + 1440, ai.get(a, 0)) for m, a in deps if m < NIGHT]
+                lst.sort()
+                if [m for m, _a in lst] == list(e['n']):
+                    if any(a for _m, a in lst):
+                        e['a'] = ''.join(str(a) for _m, a in lst)
+                    break
+            d += nxt
+    return V if any(e.get('a') for e in ents) else []
+
+
 def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
     """שינוי בלוח הזמנים של כיוון אחד (אותו מסלול). לכל יום בשבוע: מה היה בשבוע שעבר מול הלוח הנפוץ
     בשלושת השבועות הבאים; ימים עם אותו לוח (ישן וחדש) מתקבצים, והסף נבדק לכל קבוצה.
@@ -1047,7 +1137,12 @@ def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
                 and not tt_sig(tt_sum(new.day_deps(n_svcs, x)), tt_sum(nw[dow(x)]))), None)
     if eff is None or eff > t0 + datetime.timedelta(days=HORIZON):
         return None, 'later'
-    return (eff, groups, changed), ''
+    # התאריך של כל קבוצת ימים לחוד (שלמה 19.12): התגבור במוצ"ש מ-19.12 והשינוי בימי חול מ-27.12 — לא הכל מהתאריך הראשון
+    effs = {}
+    for g in changed:
+        effs[tuple(g[0])] = next((x for x in win if dow(x) in g[0] and tt_sig(tt_sum(ref[dow(x)]), tt_sum(new.day_deps(n_svcs, x)))
+                                  and not tt_sig(tt_sum(new.day_deps(n_svcs, x)), tt_sum(nw[dow(x)]))), eff)
+    return (eff, groups, changed, effs), ''
 
 
 def np_kw(feed, pid, rid=None):
@@ -1110,8 +1205,11 @@ def kind_rec(k, kind, r, op, eff, t0, old=None, new=None, **kw):
 def side_of(feed, pid, shapes, shp_id, full=True, rid=None):
     st = stops_of(feed, pid)
     if not full:   # לוח זמנים: רק התחנה הראשונה והאחרונה (לשם הנסיעה)
-        st = st[:1] + st[-1:] if len(st) > 1 else st
-        return dict(stops=[stop_arr(s) for s in st], shp='', n=len(stops_of(feed, pid)))
+        out = dict(stops=[stop_arr(s) for s in (st[:1] + st[-1:] if len(st) > 1 else st)], shp='', n=len(st))
+        kw = np_kw(feed, pid, rid) if rid else {}
+        if kw.get('fp'):   # טבלת המחירים (שלמה 19.12): כל התחנות, רק בשבילה
+            out['fare'] = dict(stops=[stop_arr(s) for s in st], **kw)
+        return out
     kw = np_kw(feed, pid, rid) if rid else {}
     return dict(stops=[stop_arr(s) for s in st], shp=encode_shape(simplify(shapes.get(shp_id, []))), **kw)
 
@@ -1408,6 +1506,8 @@ def run():
     # נשאר בחלון של HORIZON + 7 ימים (det_end), כמו קודם
     det_end = t0 + datetime.timedelta(days=HORIZON + 7)
     new = open_new_feed(t0, t0 + datetime.timedelta(days=TT_FAR_DAYS))
+    global NEW_FEED
+    NEW_FEED = new
     old = open_baseline(t0, ref_day)
     t0 = new.day if new.day < t0 else t0
     old_v = old.variants(old.d0, old.d1)
@@ -1556,6 +1656,7 @@ def run():
 
     # ---- לוחות זמנים: יציאות מהתחנה הראשונה, לכל מק"ט-כיוון (כל החלופות יחד)
     old_deps, new_deps = old.deps_by(dir_key), new.deps_by(dir_key)
+    new_alt = new.alts_by(dir_key)
     ref_days = []
     d = old.d0
     while d <= old.d1:
@@ -1658,7 +1759,7 @@ def run():
             if why != 'same':
                 filtered['tt_' + why] += 1
             continue
-        eff, groups, changed = res
+        eff, groups, changed, effs = res
         om = dir_main(old_v, [k for k in ks if k in old_v])
         nm = dir_main(new_v, ks, eff, eff + 7 * DAY)
         if dk not in nm:
@@ -1667,6 +1768,10 @@ def run():
         r = new.routes[nvs[nmv]['rid']]
         # קבוצות הימים שיש בהן שינוי משמעותי; "same" — ימים שהקו נוסע בהם בלי שינוי
         ent = tt_entries(changed)
+        for e in ent:
+            ge = effs.get(tuple(e['t']))
+            if ge and ge > eff:
+                e['e'] = ge.isoformat()
         chw = {w for g in changed for w in g[0]}
         same = [w for g in groups if g not in changed and (g[1] or g[2]) for w in g[0] if w not in chw]
         if len(changed) > 1 or any(len(g[0]) not in (1, 5) or (len(g[0]) == 1 and g[0][0] not in ('d5', 'd6')) for g in changed):
@@ -1675,9 +1780,12 @@ def run():
         # לטבלת הלו"ז של כמה קווים: גם השעות בימים שלא משתנים (keep), ותאריכי חג בשבוע הקרוב עם שעות אחרות (hx)
         keep = [dict(t=g[0], n=g[2]) for g in groups if g not in changed and g[2]]
         hx = hol_lists(new, new_deps[dk], t0, eff, {w: g[2] for g in groups for w in g[0]})
+        # חלופות (שלמה 19.12 — 10 ו-10א): לכל יציאה באיזו חלופה (a — ספרה לכל יציאה, 0 = ראשית; v — התיאורים)
+        av = tt_alt_marks(new, dk, new_alt.get(dk, {}), ent + keep, eff, det_end)
         found.append(kind_rec(dk, 'timetable', r, new.agency.get(r['ag'], ''), eff, t0,
                               old=side_of(old, omv[0][0], {}, '', full=False) if omv else None,
-                              new=side_of(new, nmv[0], {}, '', full=False), tt=ent, same=same, keep=keep, **({'hx': hx} if hx else {}),
+                              new=side_of(new, nmv[0], {}, '', full=False, rid=nvs[nmv]['rid']), tt=ent, same=same, keep=keep,
+                              **({'hx': hx} if hx else {}), **({'v': av} if av else {}),
                               cities=sorted({st['city'] for st in stops_of(new, nmv[0]) if st['city']})))
         tt_n += 1
     stats['timetable'] = tt_n
@@ -1934,22 +2042,40 @@ def alt_labels(feed, pw, stops=None, ven=None):
     pw = {(רצף, route_id): נסיעות×ימים}. stops (רשימה) — מתמלאת לכל תיאור בתחנות של כל החלופות שקיבלו אותו
     (כדי שבלוח של מקום אפשר יהיה להשאיר רק נסיעות של חלופות שעוצרות בו)"""
     by = defaultdict(lambda: defaultdict(int))
+    sn = defaultdict(lambda: defaultdict(int))   # מספר הקו של כל חלופה (10 / 10א באותו מק"ט וכיוון)
     for (pid, rid), n in pw.items():
         if pid is not None:
             rp = (feed.routes[rid]['rd'] or rid).split('-')
-            by[rp[2] if len(rp) > 2 else ''][pid] += n
+            a = rp[2] if len(rp) > 2 else ''
+            by[a][pid] += n
+            sn[a][feed.routes[rid]['line']] += n
     if len(by) < 2:
         return [], {}
     tot = {a: sum(v.values()) for a, v in by.items()}
+    lno = {a: max(v.items(), key=lambda kv: kv[1])[0] for a, v in sn.items()}
     order = sorted(by, key=lambda a: -tot[a])
+    # חלופה עם מספר קו אחר (10א, שלמה 19.12): הראשית היא החלופה הראשית של המק"ט (#), גם כשבחלופה האחרת יותר נסיעות,
+    # והחלופה האחרת מסומנת במספר שלה — "קו 10א (דרך ינון)"
+    if '#' in by and len(set(lno.values())) > 1:
+        order = ['#'] + [a for a in order if a != '#']
     main = stops_of(feed, max(by[order[0]].items(), key=lambda kv: kv[1])[0])
     V, ai = [], {}
     for a in order[1:]:
         ast = stops_of(feed, max(by[a].items(), key=lambda kv: kv[1])[0])
         lbl = alt_via(main, ast)
-        if not lbl:
+        other = lno[a] != lno[order[0]]
+        if not lbl and not other:
             continue
-        if ven is not None and getattr(feed, 'en', None) and lbl not in ven:   # התיאור באנגלית (לוח באנגלית)
+        if other:
+            lbl0 = lbl
+            lbl = f'קו {lno[a]}' + (f' ({lbl0})' if lbl0 else '')
+            if ven is not None and lbl not in ven:
+                try:
+                    v_en = alt_via(main, ast, feed.en) if lbl0 and getattr(feed, 'en', None) else ''
+                    ven[lbl] = f'Line {lno[a]}' + (f' ({v_en})' if v_en else '')
+                except NoEn:
+                    pass
+        elif ven is not None and getattr(feed, 'en', None) and lbl not in ven:   # התיאור באנגלית (לוח באנגלית)
             try:
                 ven[lbl] = alt_via(main, ast, feed.en)
             except NoEn:
@@ -2308,7 +2434,9 @@ def current_tts(feed, t0):
                 want = idx(raw_of.get(d, lst))
                 if want != RAWM.get(u, u):
                     RAWD[d.isoformat()] = want
-        (pid, rid), _n = max(pats[key].items(), key=lambda kv: kv[1])
+        alt_of = lambda kv: ((feed.routes[kv[0][1]]['rd'] or '').split('-') + ['', '', ''])[2]   # noqa: E731
+        mains = [kv for kv in pats[key].items() if alt_of(kv) not in ai] if ai else []
+        (pid, rid), _n = max(mains or pats[key].items(), key=lambda kv: kv[1])
         r = feed.routes[rid]
         st = stops_of(feed, pid) if pid is not None else []
         cs = stop_cities(st)
@@ -2880,6 +3008,7 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
     t0 = TODAY.isoformat()
     keep_from = (TODAY - datetime.timedelta(days=KEEP_DAYS)).isoformat()
     found = keep_prev(found, prev, t0, keep_from, keep_all)
+    fare_fill(found)
     # ההצגה "בנפרד" של זוג חלופות (split_of) — לא דף משלה, אלא חלק מהדף של הזוג (שדה split)
     splits = [f for f in found if f.get('split_of')]
     found = [f for f in found if not f.get('split_of')]

@@ -84,6 +84,7 @@
     return and(runs.map(function (r) { return r.length === 1 ? DOW[r[0]] : DOW[r[0]] + '–' + DOW[r[r.length - 1]]; }), 9);
   }
   function daysShort(ts) { var ix = dix(ts); return ix.join() === '5' ? 'Friday' : ix.join() === '6' ? 'Saturday' : ds(ix); }
+  function dtE(e) { return dtIn(e.t) + (e.e ? ' from ' + g.LC.dm(e.e) : ''); }
   function dtIn(ts) {   // "on weekdays" · "on Thursday" · "on Friday" · "on Saturday and Saturday night" · "on Sun–Wed"
     var ix = dix(ts);
     if (ix.join() === '0,1,2,3,4') return 'on weekdays';
@@ -101,7 +102,7 @@
   function B(w) { return '<b>' + D().E(cap(w)) + ':</b> '; }
   /* ---- משפטים על לוח הזמנים (כמו newTtLine / ttLine / smallLine ב-deck.js) ---- */
   function newTtLine(e) {
-    var s = e.sn, t = B(dtIn(e.t));
+    var s = e.sn, t = B(dtE(e));
     if (s.n === 1) return t + '1 trip, at ' + hm(s.f) + '.';
     t += trips(s.n) + ', from ' + hm(s.f) + ' to ' + hm(s.l) + '.';
     var h = [];
@@ -110,7 +111,7 @@
     return t + (h.length ? ' ' + cap(h.join(', ')) + '.' : '');
   }
   function ttLine(e) {
-    var a = e.so, b = e.sn, w = dtIn(e.t), parts = [];
+    var a = e.so, b = e.sn, w = dtE(e), parts = [];
     if (!a.n) return B(w) + 'The line will start running: ' + trips(b.n) + (b.n > 1 ? ', from ' + hm(b.f) + ' to ' + hm(b.l) : ', at ' + hm(b.f)) + '.';
     if (!b.n) return B(w) + 'The line will no longer run (until now: ' + trips(a.n) + ').';
     if (a.pk && b.pk && Math.abs(a.pk - b.pk) >= 3) parts.push(every(b.pk) + ' at peak times instead of ' + every(a.pk));
@@ -125,7 +126,7 @@
   function shWord(sh) { return sh.every(function (z) { return Math.abs(z[1] - z[0]) <= 2; }) ? 'by a minute or two' : 'by a few minutes'; }
   /* x — ttDiff(e): {ad, rm, sh} */
   function smallLine(e, x) {
-    var w = dtIn(e.t), parts = [];
+    var w = dtE(e), parts = [];
     if (!x.sh.length && x.ad.length === 1 && x.rm.length === 1 && Math.abs(x.ad[0] - x.rm[0]) <= 30) return B(w) + 'the ' + hm(x.rm[0]) + ' trip will leave at ' + hm(x.ad[0]) + '.';
     if (x.sh.length && x.sh.length <= 3) x.sh.forEach(function (z) { parts.push('the ' + hm(z[0]) + ' trip will leave at ' + hm(z[1])); });
     else if (x.sh.length) parts.push(x.sh.length + ' trips are retimed ' + shWord(x.sh));
@@ -138,18 +139,18 @@
   function diffSummary(e, x) {
     var t = [];
     if (!x.ad.length && !x.rm.length && !x.sh.length) return '';
-    if (!x.ad.length && !x.rm.length && x.sh.length === 1) return B(dtIn(e.t)) + '1 trip retimed (' + hm(x.sh[0][0]) + ' → ' + hm(x.sh[0][1]) + ')' + (e.n.length > 1 ? '. The other trips are unchanged.' : '.');
+    if (!x.ad.length && !x.rm.length && x.sh.length === 1) return B(dtE(e)) + '1 trip retimed (' + hm(x.sh[0][0]) + ' → ' + hm(x.sh[0][1]) + ')' + (e.n.length > 1 ? '. The other trips are unchanged.' : '.');
     if (x.ad.length) t.push(x.ad.length === 1 ? '1 new trip' : x.ad.length + ' new trips');
     if (x.rm.length) t.push(x.rm.length + (t.length ? ' cancelled' : x.rm.length === 1 ? ' trip cancelled' : ' trips cancelled'));
     if (x.sh.length) t.push(x.sh.length + (t.length ? ' retimed ' : x.sh.length === 1 ? ' trip retimed ' : ' trips retimed ') + shWord(x.sh));
     var all = x.ad.concat(x.rm).concat(x.sh.map(function (z) { return z[1]; })).sort(function (a, b) { return a - b; });
     var rng = all.length === 1 ? 'at ' + hm(all[0]) : 'between ' + hm(all[0]) + ' and ' + hm(all[all.length - 1]);
     var keep = e.n.length - x.ad.length - x.sh.length;
-    return B(dtIn(e.t)) + t.join(', ') + ', ' + rng + (keep > 0 ? '. The other trips are unchanged.' : '.');
+    return B(dtE(e)) + t.join(', ') + ', ' + rng + (keep > 0 ? '. The other trips are unchanged.' : '.');
   }
   /* "רק מה שהשתנה" — שורה אחת לשינוי בלו"ז (כמו ttPlain); x — ttDiff, small — smallLine(e) כבר באנגלית */
   function plainPart(e, x, small) {
-    var n = x.ad.length + x.rm.length + x.sh.length, w = dtIn(e.t), late = function (m) { return m >= 1380; };
+    var n = x.ad.length + x.rm.length + x.sh.length, w = dtE(e), late = function (m) { return m >= 1380; };
     if (n <= 3) return small.replace(/<\/?b>/g, '').replace(/\.$/, '');
     if (x.ad.length && !x.rm.length && !x.sh.length && x.ad.every(late)) return cap(w) + ': night trips added until ' + hm(Math.max.apply(null, x.ad));
     if (x.rm.length && !x.ad.length && !x.sh.length && x.rm.every(late)) return cap(w) + ': night trips after ' + hm(Math.min.apply(null, x.rm) - 1) + ' cancelled';

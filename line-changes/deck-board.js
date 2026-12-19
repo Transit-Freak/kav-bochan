@@ -66,10 +66,22 @@
   function bdEndOn() { return D.ED.bend !== false; }
   function bdX2On() { return D.ED.bx2 !== false; }
   function bdLk(p) { return p._lk || p.makat; }   // המפתח של טקסטים של הקו (מספר, מפעיל, "עד") — לקו שפוצל לפי אות: מק"ט/מספר
+  /* קו מעגלי (שלמה 19.12 — 1 ו-1א בשלומי): לכל כיוון מספר אחר, ושני הכיוונים יוצאים מאותה תחנה ומסתיימים באותה תחנה —
+     בשורות נפרדות גם בלי לבחור "בנפרד". ED.bltr: true — תמיד בנפרד; false — תמיד בשורה אחת; בלי — לפי זה */
+  function bdCirc(p) {
+    var ls = {}, n = 0, f = null, l = null, ok = true;
+    (p.dirs || []).forEach(function (d) {
+      var k = d.l || p.line, fc = String(d.fc || ''), lc = String(d.lc || (d.sc && d.sc[d.sc.length - 1]) || '');
+      if (!ls[k]) { ls[k] = 1; n++; }
+      if (f === null) { f = fc; l = lc; } else if (fc !== f || lc !== l) ok = false;
+    });
+    return n > 1 && ok && !!f && !!l;
+  }
+  function bdLtrOn(p) { return D.ED.bltr === true || (D.ED.bltr !== false && bdCirc(p)); }
   function bdLtrSplit(pages) {
-    if (!D.ED.bltr) return pages;
     var out = [];
     pages.forEach(function (p) {
+      if (!bdLtrOn(p)) { out.push(p); return; }
       var by = {}, ns = [];
       p.dirs.forEach(function (d) { var n = d.l || p.line; if (!by[n]) { by[n] = []; ns.push(n); } by[n].push(d); });
       if (ns.length < 2) { out.push(p); return; }
@@ -363,7 +375,7 @@
   /* מה שרואים ביום w בשורה (לפיצול ימי חול): היציאות, החלופות, התגבורים, וסימוני השינוי */
   function bdDaySig(d, w) {
     if (d.same && d.same[w]) return 's';
-    return (d.parts && d.parts[w] ? JSON.stringify(d.parts[w]) : '') + (d.days[w] || []).join(',') + '/' + (d.da ? d.da[w] || '' : '') + '/' + (d.dn && bdX2On() ? JSON.stringify(d.dn[w] || '') : '') + '/' + (d.mk ? JSON.stringify(d.mk[w] || '') : '');
+    return (d.parts && d.parts[w] ? JSON.stringify(d.parts[w]) : '') + (d.days[w] || []).join(',') + '/' + (d.da ? d.da[w] || '' : '') + '/' + (d.dn && bdX2On() ? JSON.stringify(d.dn[w] || '') : '') + '/' + (d.mk ? JSON.stringify(d.mk[w] || '') : '') + (d.ef ? '/' + (d.ef[w] || '') : '');
   }
   /* הכיוונים שמוצגים בלוח לקו: יש בהם נסיעות, ובלוח של מקום — החלופה הראשית שלהם עוצרת במקום */
   /* כיוון עם נסיעות: ביום בשבוע, או בתאריך בעמודה נפרדת (בחירת תאריכים) — בלוח "עד 4.12" שבו כל שאר הימים הוצאו, יום שישי 4.12
@@ -840,9 +852,12 @@
       act.forEach(function (w) { (r.d.mk[w] || []).forEach(function (x) { if (x[1] === 'rm') (rmBy[x[0]] = rmBy[x[0]] || []).push(w); }); });
       rm = Object.keys(rmBy).map(Number).sort(function (a, b) { return a - b; }).map(function (m) { return { m: m, t: hm2(m), rm: true, part: partOf(rmBy[m], act) }; });
       if (sameD.length) notes.push({ plain: bdDs(sameD) + bdX('noChange', ' — ללא שינוי') });
+      // השינוי בימים האלה מתחיל מאוחר יותר משאר הקו — התאריך בראש התא ("מ-27.12")
+      var efs = act.map(function (w) { return (r.d.ef || [])[w] || ''; }), ef = efs[0] && efs.every(function (x) { return x === efs[0]; }) ? efs[0] : '';
     }
     // טקסט שהמשתמש כתב במקום השעות (txt) או במקום ההערה (ntxt); "" — התא / ההערה נמחקו
-    return { ents: ents, notes: notes, rm: rm, key: key, nkey: r.key + '|n' + i, txt: bdT(key, null), ntxt: bdT(r.key + '|n' + i, null) };
+    return { ents: ents, notes: notes, rm: rm, key: key, nkey: r.key + '|n' + i, txt: bdT(key, null), ntxt: bdT(r.key + '|n' + i, null),
+      ef: ef ? bdT(r.key + '|e' + i, bdX('fromD', 'מ-') + LC.dm(ef)) : '', ekey: r.key + '|e' + i };
   }
   function BD_SAME() { return BD_M ? BD_M.lbl.same : bdX('same', 'ללא שינוי'); }
   /* ההערה מתחת לתא: "* 08:00 — מארבע עונות" (בצפוף — רק "* — מארבע עונות": השעות כבר מסומנות בסימן בתא) */
@@ -882,7 +897,8 @@
         return (si && dn ? '<br>' : '') + '<b class="t dlb' + (dn ? '' : ' dlbl') + '" dir="' + (bdEn() ? 'ltr' : 'rtl') + '">' + E(s.lbl) + (dn ? ':' : '') + '</b> ' + s.ents.map(bdTokHtml).join(' ');
       }).join(' ') + '</span>' + nh + '</td>';
     }
-    return '<td class="bt"><span' + bdK(x.key, 'tl') + '>' + toks.map(bdTokHtml).join(' ') + '</span>' + rmLine + nh + '</td>';
+    var efH = x.ef ? '<b' + bdK(x.ekey, 't dlb dlbl') + ' dir="' + (bdEn() ? 'ltr' : 'rtl') + '">' + E(x.ef) + '</b> ' : '';
+    return '<td class="bt">' + efH + '<span' + bdK(x.key, 'tl') + '>' + toks.map(bdTokHtml).join(' ') + '</span>' + rmLine + nh + '</td>';
   }
   function bdTokHtml(e) {
     return (function (e) {
@@ -893,8 +909,10 @@
         e.nwp ? '<small class="was" dir="' + wd + '">' + (e.was != null ? e.nwp + ': ' + ea() + hm2(e.was) : bdX('newOn', 'חדש ב-') + e.nwp) + '</small>' : '';
       // חלופה: השעה בצבע של החלופה, והסימן שלה (# ^ $…) לפניה — "#07:00", הסימן משמאל לשעה (שלמה 23.11), בתוך אותה יחידה
       // היחידה בכיוון של סדר השעות: הסימן והשעה (תמיד משמאל לימין), ואחריהם (בכיוון הקריאה) ×N והימים — משמאל לימין מימין לשעה, מימין לשמאל משמאל לה
-      var tm = e.al ? '<bdi dir="ltr" class="tu"><bdi dir="ltr" class="al">' + e.al + '</bdi>' + e.t + '</bdi>' : e.t;
-      return '<span class="t num' + (e.a ? ' alt' : '') + k + '" dir="' + (D.ED.tord === 'rtl' ? 'rtl' : 'ltr') + '"' + (e.ac && !e.rm ? ' style="color:' + e.ac + '"' : '') + '>' + tm +
+      // שעה חדשה של חלופה (הודעה על שינוי): השעה בירוק, והסימן בצבע של החלופה
+      var acT = e.ac && !e.rm && !k, acL = e.ac && !e.rm && k ? ' style="color:' + e.ac + '"' : '';
+      var tm = e.al ? '<bdi dir="ltr" class="tu"><bdi dir="ltr" class="al"' + acL + '>' + e.al + '</bdi>' + e.t + '</bdi>' : e.t;
+      return '<span class="t num' + (e.a ? ' alt' : '') + k + '" dir="' + (D.ED.tord === 'rtl' ? 'rtl' : 'ltr') + '"' + (acT ? ' style="color:' + e.ac + '"' : '') + '>' + tm +
         (sr ? '<span class="vh"> (' + sr + ')</span>' : '') + (e.n > 1 ? '<bdi dir="ltr" class="xn">×' + e.n + '</bdi>' : '') +
         (e.part ? '<sup dir="rtl">' + E(e.part) + '</sup>' : '') + was + '</span>';
     })(e);
@@ -1411,10 +1429,15 @@
       q.dirs = mtDirs(p).map(function (d) {
         var S = (d.new && d.new.stops.length ? d.new : d.old).stops, s0 = S[0] || {}, cs = [];
         S.forEach(function (x) { if (x.city && cs.indexOf(x.city) < 0) cs.push(x.city); });
-        var x = { dir: String(d.dir || d.rd || ''), od: d.od || p.od, f: s0.name || '', fc: s0.code || '', cs: cs, t: streetOf(lastStop(d)), ag: d.ag, days: [], mk: [], same: [], hx: d.hx || null };
+        var x = { dir: String(d.dir || d.rd || ''), od: d.od || p.od, f: s0.name || '', fc: s0.code || '', cs: cs, t: streetOf(lastStop(d)), ag: d.ag, days: [], mk: [], same: [], hx: d.hx || null,
+          // חלופות (v / da — כמו בלו"ז העדכני; 10 ו-10א, שלמה 19.12), מספר הקו בכיוון (l) ותחנת הסיום (lc — לזיהוי קו מעגלי),
+          // ef — לכל יום בשבוע: התאריך שבו השינוי בו מתחיל, כשהוא מאוחר מתחילת השינוי בקו (התגבור במוצ"ש מ-19.12, ימי חול מ-27.12)
+          v: d.v || [], da: [], l: d.line || '', lc: (S[S.length - 1] || {}).code || '', ef: [] };
         for (var w = 0; w < 7; w++) {
           var m = mtDay({ p: p, d: d }, w);
           x.days[w] = m.k === 'c' || m.k === 'n' || m.k === 'k' ? (m.e.n || []).slice() : [];
+          x.da[w] = m.e && m.e.a || 0;
+          x.ef[w] = m.k === 'c' && m.e.e || '';
           x.mk[w] = m.k === 'c' && p.kind !== 'new' ? mergeSh(m.e.o || [], m.e.n || []) : [];
           x.same[w] = m.k === 's' ? 1 : 0;
         }
@@ -1432,12 +1455,17 @@
     if (form === 'status') return bs.concat(rest.length ? statusPages(rest) : []);
     var slides = [{ id: 'cover', label: 'שער', html: cover(pages, city) }].concat(bs);
     // קו חדש: המפה, המפות הקרובות והתחנות נשארים במצגת — השעות שלו בלוח
+    var fare = function (p, pre) { D.fareSlides(p, pre).forEach(function (x) { slides.push(x); }); };
+    // שינוי בלו"ז: השעות בלוח, וטבלת המחירים אחריו (שלמה 19.12)
+    pages.filter(function (p) { return p.kind !== 'new' && ttCap(p); }).forEach(function (p) { fare(p, pages.length > 1 ? p.line + ' · ' : ''); });
     pages.filter(function (p) { return p.kind === 'new' && ttCap(p); }).forEach(function (p) {
       kindSlides(p, pages.length > 1 ? p.line + ' · ' : '', true).forEach(function (x) { slides.push(x); });
+      fare(p, pages.length > 1 ? p.line + ' · ' : '');
     });
     rest.forEach(function (p) {
       var pre = pages.length > 1 ? p.line + ' · ' : '';
       (isKind(p) ? kindSlides(p, pre) : isOne(p) ? onePages(p, feed, pre) : fullSlides(p, pre)).forEach(function (x) { slides.push(x); });
+      fare(p, pre);
     });
     slides.push({ id: 'close', label: 'סיום: לפני הנסיעה בדקו', html: closing(pages, feed) });
     return slides;
@@ -1601,7 +1629,7 @@
 
   // לקבצים האחרים של המצגת, ולדף (LCDeck)
   D.bdSlides = bdSlides; D.chgBoardBuild = chgBoardBuild;
-  LCDeck.boardFit = function () { return BOARD_FIT; }; LCDeck.boardInk = bdInk; LCDeck.chgBoardModel = chgBoardModel; LCDeck.boardModel = boardModel; LCDeck.chgModel = chgModel;
+  LCDeck.boardFit = function () { return BOARD_FIT; }; LCDeck.ltrCirc = function (p) { var q = p.dirs && p.dirs[0] && p.dirs[0].new ? chgBdPages([p])[0] : p; return !!q && bdCirc(q); }; LCDeck.boardInk = bdInk; LCDeck.chgBoardModel = chgBoardModel; LCDeck.boardModel = boardModel; LCDeck.chgModel = chgModel;
   LCDeck.boardMove = bdMovePlan; LCDeck.boardVSpans = bdVSpans; LCDeck.boardWhere = bdWhereSel; LCDeck.boardDates = bdDates; LCDeck.boardSuggest = bdSuggest;
   LCDeck._test.bdDatePage = bdDatePage; LCDeck._test.bdOnDate = bdOnDate; LCDeck._test.bdLtrSplit = function (ps, ed) { var keep = D.ED; D.ED = ed || {}; try { return bdLtrSplit(ps); } finally { D.ED = keep; } };
   LCDeck._test.bdColOrder = bdColOrder; LCDeck._test.bdTable = bdTable; LCDeck.boardColId = bdColId; LCDeck._test.bdWkSplit = bdWkSplit; LCDeck._test.bdAutoW = bdAutoW; LCDeck._test.bdCost = bdCost; LCDeck._test.bdFracs = bdFracs;

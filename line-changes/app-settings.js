@@ -151,11 +151,11 @@
       A.$('bdnseg').querySelectorAll('[data-bdn]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-bdn') === (A.edits.bdense ? '1' : '0') ? 'true' : 'false'); });
       A.$('bspseg').querySelectorAll('[data-bsp]').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute('data-bsp') === (A.edits.bsplit === false ? 'no' : 'auto') ? 'true' : 'false'); });
       // שם המפעיל, תאריך סיום, ×2, קווים עם אות (רק כשיש בלוח מק"ט עם מספר אחר לכל כיוון), ובחירת תאריכים
-      [['bopseg', 'data-bopn', A.edits.bop === false ? '0' : '1'], ['bendseg', 'data-bend', A.edits.bend === false ? '0' : '1'], ['bx2seg', 'data-bx2', A.edits.bx2 === false ? '0' : '1'], ['bltrseg', 'data-bltr', A.edits.bltr ? '1' : '0']].forEach(function (x) {
+      [['bopseg', 'data-bopn', A.edits.bop === false ? '0' : '1'], ['bendseg', 'data-bend', A.edits.bend === false ? '0' : '1'], ['bx2seg', 'data-bx2', A.edits.bx2 === false ? '0' : '1'], ['bltrseg', 'data-bltr', A.edits.bltr === true || (A.edits.bltr !== false && LCDeck.ltrCirc && pages.some(LCDeck.ltrCirc)) ? '1' : '0']].forEach(function (x) {
         A.$(x[0]).querySelectorAll('[' + x[1] + ']').forEach(function (b) { b.setAttribute('aria-checked', b.getAttribute(x[1]) === x[2] ? 'true' : 'false'); });
       });
       enM = M;
-      A.$('bltrw').hidden = !(A.edits.bltr || pages.some(function (p) { return (p.dirs || []).some(function (d) { return d.l && d.l !== p.line; }); }));
+      A.$('bltrw').hidden = !(A.edits.bltr || pages.some(function (p) { return (p.dirs || []).some(function (d) { var l = d.l || d.line; return l && l !== p.line; }); }));
       daysUi(pages);
       colsUi(M);
       var bst = A.edits.bstop === 'dir' || A.edits.bstop === 'none' ? A.edits.bstop : 'all';
@@ -472,7 +472,7 @@
       else if (bo.hasAttribute('data-bwk')) { var wv = bo.getAttribute('data-bwk'); A.edits.bwk = wv === 'new' || wv === 'both' ? wv : undefined; }
       else if (bo.hasAttribute('data-bsame')) A.edits.bsame = bo.getAttribute('data-bsame') === 'cell' ? 'cell' : undefined;
       else if (bo.hasAttribute('data-nfs')) A.edits.nfsrc = bo.getAttribute('data-nfs') === 'gtfs' ? 'gtfs' : undefined;
-      else if (bo.hasAttribute('data-bltr')) A.edits.bltr = bo.getAttribute('data-bltr') === '1' || undefined;
+      else if (bo.hasAttribute('data-bltr')) A.edits.bltr = bo.getAttribute('data-bltr') === '1';
       else A.edits.bsplit = bo.getAttribute('data-bsp') === 'no' ? false : undefined;
       saveEdits(); A.keepScroll(function () { A.render(A.curPages); }); return;
     }

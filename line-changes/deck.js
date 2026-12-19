@@ -1359,6 +1359,8 @@ var LCDeck = (function () {
     var parts = runs.map(function (r) { return r.length === 1 ? DOW_LET[r[0]] : DOW_LET[r[0]] + '–' + DOW_LET[r[r.length - 1]]; });
     return parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ' ו-' + parts[parts.length - 1];
   }
+  /* סוג הימים, ועם התאריך כשהימים האלה משתנים מאוחר יותר מהשאר (e.e מהבונה, שלמה 19.12): "בימי חול מ-27.12" */
+  function dtE(e) { return dtIn(e.t) + (e.e ? (ENc() ? ' from ' : ' מ-') + LC.dm(e.e) : ''); }
   function dtIn(ts) {   // "בימי חול" · "ביום חמישי" · "בשישי" · "בשבת ובמוצאי שבת" · "בימים א׳–ד׳"
     if (ENc()) return ENc().c_dtIn(ts);
     var ix = dix(ts);
@@ -1395,7 +1397,7 @@ var LCDeck = (function () {
   /* קו חדש: "בימי חול: 34 נסיעות, מ-5:30 עד 23:00. בשעות השיא כל 15 דק׳, בשאר היום כל 30 דק׳." */
   function newTtLine(e) {
     if (ENc()) return ENc().c_newTtLine(e);
-    var s = e.sn, t = '<b>' + E(cap(dtIn(e.t))) + ':</b> ';
+    var s = e.sn, t = '<b>' + E(cap(dtE(e))) + ':</b> ';
     if (s.n === 1) return t + 'נסיעה אחת, ב-' + hm(s.f) + '.';
     t += trips(s.n) + ', מ-' + hm(s.f) + ' עד ' + hm(s.l) + '.';
     var h = [];
@@ -1407,7 +1409,7 @@ var LCDeck = (function () {
   /* שינוי: רק מה שהשתנה — "בימי חול: כל 15 דק׳ בשעות השיא במקום 20; הנסיעה האחרונה ב-23:30 במקום 22:00" */
   function ttLine(e) {
     if (ENc()) return ENc().c_ttLine(e);
-    var a = e.so, b = e.sn, w = dtIn(e.t), parts = [];
+    var a = e.so, b = e.sn, w = dtE(e), parts = [];
     if (!a.n) return '<b>' + E(w) + '</b> הקו יתחיל לנסוע: ' + trips(b.n) + (b.n > 1 ? ', מ-' + hm(b.f) + ' עד ' + hm(b.l) : ', ב-' + hm(b.f)) + '.';
     if (!b.n) return '<b>' + E(w) + '</b> הקו כבר לא ייסע (עד היום: ' + trips(a.n) + ').';
     if (a.pk && b.pk && Math.abs(a.pk - b.pk) >= 3) parts.push(every(b.pk) + ' בשעות השיא במקום ' + every(a.pk).replace(/^כל /, ''));
@@ -1483,7 +1485,7 @@ var LCDeck = (function () {
   }
   function hmList(a) { return andList(a.map(hm), 12); }
   function smallLine(e) {
-    var x = ttDiff(e), w = dtIn(e.t), parts = [];
+    var x = ttDiff(e), w = dtE(e), parts = [];
     if (ENc()) return ENc().c_smallLine(e, x);
     if (!x.sh.length && x.ad.length === 1 && x.rm.length === 1 && Math.abs(x.ad[0] - x.rm[0]) <= 30) return '<b>' + E(w) + '</b> הנסיעה של ' + hm(x.rm[0]) + ' תצא ב-' + hm(x.ad[0]) + '.';
     if (x.sh.length && x.sh.length <= 3) x.sh.forEach(function (z) { parts.push('הנסיעה של ' + hm(z[0]) + ' תצא ב-' + hm(z[1])); });
@@ -1626,14 +1628,14 @@ var LCDeck = (function () {
     if (ENc()) return ENc().c_diffSummary(e, x);
     if (!x.ad.length && !x.rm.length && !x.sh.length) return '';
     // רק נסיעה אחת שזזה: "הנסיעה של 7:35 נדחתה ל-7:45"
-    if (!x.ad.length && !x.rm.length && x.sh.length === 1) return '<b>' + E(dtIn(e.t)) + ':</b> הנסיעה של ' + hm(x.sh[0][0]) + (x.sh[0][1] < x.sh[0][0] ? ' הוקדמה ל-' : ' נדחתה ל-') + hm(x.sh[0][1]) + (e.n.length > 1 ? '. השאר ללא שינוי.' : '.');
+    if (!x.ad.length && !x.rm.length && x.sh.length === 1) return '<b>' + E(dtE(e)) + ':</b> הנסיעה של ' + hm(x.sh[0][0]) + (x.sh[0][1] < x.sh[0][0] ? ' הוקדמה ל-' : ' נדחתה ל-') + hm(x.sh[0][1]) + (e.n.length > 1 ? '. השאר ללא שינוי.' : '.');
     if (x.ad.length) t.push(x.ad.length === 1 ? 'נסיעה חדשה אחת' : x.ad.length + ' נסיעות חדשות');
     if (x.rm.length) t.push(x.rm.length === 1 ? (t.length ? 'אחת בוטלה' : 'נסיעה אחת בוטלה') : x.rm.length + (t.length ? ' בוטלו' : ' נסיעות בוטלו'));
     if (x.sh.length) t.push((x.sh.length === 1 ? (t.length ? 'אחת הוזזה ' : 'נסיעה אחת הוזזה ') : x.sh.length + (t.length ? ' הוזזו ' : ' נסיעות הוזזו ')) + shWord(x.sh));
     var all = x.ad.concat(x.rm).concat(x.sh.map(function (z) { return z[1]; })).sort(function (a, b) { return a - b; });
     var rng = all.length === 1 ? 'ב-' + hm(all[0]) : 'בין ' + hm(all[0]) + ' ל-' + hm(all[all.length - 1]);
     var keep = e.n.length - x.ad.length - x.sh.length;
-    return '<b>' + E(dtIn(e.t)) + ':</b> ' + t.join(', ') + ', ' + rng + (keep > 0 ? '. השאר ללא שינוי.' : '.');
+    return '<b>' + E(dtE(e)) + ':</b> ' + t.join(', ') + ', ' + rng + (keep > 0 ? '. השאר ללא שינוי.' : '.');
   }
   function detTable(p, e, title, M) {
     var isNew = p.kind === 'new', items = isNew ? e.n.map(function (m) { return [m, '']; }) : mergeSh(e.o, e.n);
@@ -1807,16 +1809,18 @@ var LCDeck = (function () {
      כשהמחיר משתנה; 'stop' — כל תחנה בנפרד, בלי מיזוג ---- */
   var FARE_BG = { 8: '#fff6c4', 14.5: '#dcf2e1', 19: '#d8eefb', 30.5: '#ebe2f8' };
   var FARE_DIG = '0123456789abcdefghijklmnopqrstuvwxyz';
-  function fareOk(d) { return !!(d && d.new && d.new.fm && d.new.fp && d.new.stops && d.new.fm.length === d.new.stops.length * (d.new.stops.length - 1) / 2); }
+  /* הנתונים של הטבלה: בשינוי מסלול ובקו חדש — new עצמו; בשינוי בלו"ז — new.fare (כל התחנות, רק בשביל הטבלה) */
+  function FS(d) { return d && d.new ? d.new.fare || d.new : null; }
+  function fareOk(d) { var f = FS(d); return !!(f && f.fm && f.fp && f.stops && f.fm.length === f.stops.length * (f.stops.length - 1) / 2); }
   function fareKey(p, d, di) { return d.rd || (p.id + '-' + di); }
   function farePrice(d, i, j) {
-    var n = d.new.stops.length, k = i * n - i * (i + 1) / 2 + (j - i - 1), c = d.new.fm.charAt(k);
-    return c === '.' || !c ? null : d.new.fp[FARE_DIG.indexOf(c)];
+    var f = FS(d), n = f.stops.length, k = i * n - i * (i + 1) / 2 + (j - i - 1), c = f.fm.charAt(k);
+    return c === '.' || !c ? null : f.fp[FARE_DIG.indexOf(c)];
   }
   function fareGroups(d, key, m) {
-    var S = d.new.stops, n = S.length, F = D.ED.fare || {}, np = {}, nd = {};
-    (d.new.np || []).forEach(function (c) { np[c] = 1; });
-    (d.new.nd || []).forEach(function (c) { nd[c] = 1; });
+    var S = FS(d).stops, n = S.length, F = D.ED.fare || {}, np = {}, nd = {};
+    (FS(d).np || []).forEach(function (c) { np[c] = 1; });
+    (FS(d).nd || []).forEach(function (c) { nd[c] = 1; });
     var up = S.map(function (s, i) { return i < n - 1 && !np[s.code]; }), dn = S.map(function (s, i) { return i > 0 && !nd[s.code]; });
     var cut = (F.cut && F.cut[key]) || [], join = (F.join && F.join[key]) || [];
     // 'split': בתוך עיר — קבוצה חדשה כשהמחירים מהתחנה (או אליה) לערים האחרות בקו משתנים. החתימה של תחנה: לכל עיר אחרת ברצף —
@@ -2681,7 +2685,7 @@ var LCDeck = (function () {
     var out = [];
     ttDirs(p).forEach(function (d) {
       d.tt.forEach(function (e) {
-        var x = ttDiff(e), n = x.ad.length + x.rm.length + x.sh.length, w = dtIn(e.t), t;
+        var x = ttDiff(e), n = x.ad.length + x.rm.length + x.sh.length, w = dtE(e), t;
         if (!n) return;
         if (ENc()) { t = ENc().c_plainPart(e, x, smallLine(e)); if (out.indexOf(t) < 0) out.push(t); return; }
         var late = function (m) { return m >= 1380; };
@@ -2762,7 +2766,7 @@ var LCDeck = (function () {
     if (D.ED.form === 'status') return mt ? sumSlides(pages, 'status').concat(rest.length ? D.statusPages(rest) : []) : D.statusPages(pages);
     // קו אחד עם שינוי קטן — עמוד אחד (או שניים), בלי שער ובלי שקף סיום
     if (pages.length === 1 && isOne(pages[0])) return onePages(pages[0], feed, '').concat(fareSlides(pages[0], ''));
-    if (pages.length === 1 && ttOne(pages[0])) return [{ id: pages[0].id + '-one', label: 'עמוד אחד', html: cover(pages, city, { feed: feed }) }];
+    if (pages.length === 1 && ttOne(pages[0])) return [{ id: pages[0].id + '-one', label: 'עמוד אחד', html: cover(pages, city, { feed: feed }) }].concat(fareSlides(pages[0], ''));
     var slides = [{ id: 'cover', label: 'שער', html: cover(pages, city) }];
     if (mt) sumSlides(pages, 'deck').concat(mtSlides(pages.filter(ttCapB), 'deck')).forEach(function (x) { slides.push(x); });
     else if (pages.length > 1) {
@@ -2771,9 +2775,12 @@ var LCDeck = (function () {
     }
     var merged = {};
     pages.forEach(function (p, i) {
-      if (merged[p.id] || (mt && D.ED.ttper === false && ttCap(p))) return;
-      // שינוי קטן מאוד בלו"ז במצגת של כמה קווים — רק שורה בסיכום, בלי שקפים משלו (אלא אם ביקשו "גם שקף נפרד לכל קו")
-      if (ttOne(p) && D.ED.ttper !== true) return;
+      if (merged[p.id]) return;
+      // בלי שקפים משלו (הלו"ז בטבלה המשותפת, או שינוי קטן מאוד — רק שורה בסיכום) — טבלת המחירים בכל זאת נשארת
+      if ((mt && D.ED.ttper === false && ttCap(p)) || (ttOne(p) && D.ED.ttper !== true)) {
+        fareSlides(p, pages.length > 1 ? p.line + ' · ' : '').forEach(function (s) { slides.push(s); });
+        return;
+      }
       var sig = sameSig(p), others = sig ? pages.slice(i + 1).filter(function (o) { return !merged[o.id] && sameSig(o) === sig; }) : [];
       others.forEach(function (o) { merged[o.id] = 1; });
       var pre = pages.length > 1 ? [p].concat(others).map(function (x) { return x.line; }).join(', ') + ' · ' : '';
@@ -2900,7 +2907,7 @@ var LCDeck = (function () {
   function hasOld(pages) { return pages.some(function (p) { return p.kind === 'timetable' && ttCap(p); }); }
 
   // לקבצים האחרים של המצגת (deck-sign.js, deck-board.js, deck-maps.js)
-  D.fareInfo = fareInfo; D.fareOk = fareOk;
+  D.fareInfo = fareInfo; D.fareOk = fareOk; D.fareSlides = fareSlides;
   D.E = E; D.phoneOf = phoneOf; D.siteOf = siteOf; D.MOT = MOT; D.MOTW = MOTW; D.hebDate = hebDate; D.start = start; D.dist = dist; D.trip = trip; D.endName = endName;
       D.tripOf = tripOf; D.noNear = noNear; D.walkTxt = walkTxt; D.cover = cover; D.rerouted = rerouted; D.extOf = extOf; D.divergeAt = divergeAt;
       D.realRuns = realRuns; D.chgPts = chgPts; D.small = small; D.allGreen = allGreen; D.legendHtml = legendHtml; D.segNum = segNum;

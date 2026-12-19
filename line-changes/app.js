@@ -945,7 +945,9 @@
     Object.keys(en).forEach(function (k) { EN_NAMES[k] = en[k]; });
     p.dirs.concat(p.split || []).forEach(function (d) {
       ['old', 'new'].forEach(function (k) {
-        d[k].stops = d[k].stops.map(function (s) { var raw = Array.isArray(s) ? s[1] : null, o = stopObj(s); if (!o.en && raw && en[raw]) o.en = en[raw]; return o; });
+        var nS = function (s) { var raw = Array.isArray(s) ? s[1] : null, o = stopObj(s); if (!o.en && raw && en[raw]) o.en = en[raw]; return o; };
+        d[k].stops = d[k].stops.map(nS);
+        if (d[k].fare) d[k].fare.stops = d[k].fare.stops.map(nS);   // שינוי בלו"ז: כל התחנות לטבלת המחירים
         if (!d[k].shape) d[k].shape = LC.decodePoly(d[k].shp);
         // בלי שרטוט ב-GTFS (נסיעות בלי shape_id) — קו ישר בין התחנות, כדי שהמסלול לא ייעלם מהמפה
         if (d[k].shape.length < 2 && d[k].stops.length > 1) { d[k].shape = d[k].stops.map(function (s) { return s.ll; }); d[k].noShp = 1; }
