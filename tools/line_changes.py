@@ -3091,6 +3091,9 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
             del rec['dev']
         if kd == 'ended':
             rec['last'] = max(f['last'] for f in dirs)
+        late = sorted({e['e'] for f in dirs for e in f.get('tt') or [] if e.get('e')})
+        if late:
+            rec['late'] = late[-1]   # חלק מהשינוי נכנס מאוחר יותר (למשל ימי חול) — "ייכנסו בקרוב" עד אז
         if kd == 'holiday':
             # לו"ז מיוחד לחג: שם החג והתאריכים המיוחדים (של כל הכיוונים)
             rec['hol'] = f0['hol']
