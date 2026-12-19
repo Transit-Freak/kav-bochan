@@ -157,7 +157,7 @@ var LCXlsx = (function () {
               var al = e.al && !e.rm ? e.al : '';
               var t = M.tord === 'ltr' ? LRM + al + e.t + (e.n > 1 ? '×' + e.n : '') + (e.part ? LRM + '(' + e.part + ')' : '') + LRM
                 : (al || e.n > 1 ? '\u202a' + al + e.t + (e.n > 1 ? '×' + e.n : '') + '\u202c' : e.t) + (e.part ? '(' + e.part + ')' : '');
-              return { t: t, red: !!e.rm, strike: !!e.rm, b: !!al, color: e.k ? '1F9152' : al && e.ac ? hexOf(e.ac) : e.c || '' };
+              return { t: t, red: !!e.rm, strike: !!e.rm, b: !!al, color: e.k ? '1F9152' : al && e.ac && !e.acS ? hexOf(e.ac) : e.c || '' };
             });
             if (x.rm && x.rm.length > 6) notes.push(pre + T('בוטלו: ', 'cancelled') + x.rm.map(function (e) { return e.t + (e.part ? ' (' + e.part + ')' : ''); }).join(', '));
             x.ents.forEach(function (e) {
