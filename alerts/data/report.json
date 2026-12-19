@@ -7,9 +7,9 @@
   "stuck": 1
  },
  "route": {
+  "no-text": 46,
   "ok": 110,
-  "no-match": 16,
-  "no-text": 46
+  "no-match": 16
  },
  "kinds": {
   "route": 161,
@@ -18,28 +18,28 @@
  },
  "merged": 11,
  "groups": 34,
- "gen": "2026-12-18T16:47+00:00",
+ "gen": "2026-12-19T00:17+00:00",
  "n": 177,
  "tpl": {
-  "junction": {
-   "ok": 91,
-   "no-match": 4
+  "stops": {
+   "no-text": 37
   },
   "turns": {
    "ok": 19,
    "no-match": 12
   },
-  "stops": {
-   "no-text": 37
+  "junction": {
+   "ok": 91,
+   "no-match": 4
   },
-  "skip": {
-   "no-text": 2
+  "short": {
+   "no-text": 1
   },
   "general": {
    "no-text": 6
   },
-  "short": {
-   "no-text": 1
+  "skip": {
+   "no-text": 2
   }
  },
  "fail": {}
