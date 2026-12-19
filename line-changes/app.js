@@ -249,7 +249,7 @@
     return w === 'soon' || w === 'in' ? w : 'all';
   })();
   function kindOf(c) { return c.kind || (c.var === 'new' ? 'varnew' : 'route'); }
-  function whenOk(c) { return whenF === 'all' || (whenF === 'in') === begun(c); }
+  function whenOk(c) { return whenF === 'all' || (whenF === 'in' ? begun(c) : !begun(c) || (!!c.late && c.late > idx.gen)); }
   /* השינויים מהשבועיים האחרונים שזוהו רק בארכיון ("הקו בזמן") — כבר נכנסו */
   function pastOk(l) { return whenF !== 'soon' && recentPast(l).length > 0; }
   function kindsOf(l) {
