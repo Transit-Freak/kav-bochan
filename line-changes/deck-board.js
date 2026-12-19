@@ -781,12 +781,14 @@
   function bdAltMarks(r) {
     var used = {};
     (r.cells || []).forEach(function (x) { x.ents.forEach(function (e) { if (e.a) used[e.a] = 1; }); });
+    // בהודעה על שינוי אדום הוא נסיעה שבוטלה (שלמה 19.12): בלי אדום, ורק הסימן צבוע — השעה עצמה בצבע הרגיל (או בירוק כשהיא חדשה)
+    var chg = !!(r.p && r.p.chg), cols = chg ? BD_ALT_COL.slice(1) : BD_ALT_COL;
     var as = Object.keys(used).map(Number).sort(function (a, b) { return a - b; }), mk = {};
     r.alts = as.map(function (a, i) {
-      return (mk[a] = { a: a, L: altSym(i), c: BD_ALT_COL[i % BD_ALT_COL.length], txt: bdAltTxt((r.d && r.d.v || [])[a - 1]) });
+      return (mk[a] = { a: a, L: altSym(i), c: cols[i % cols.length], txt: bdAltTxt((r.d && r.d.v || [])[a - 1]) });
     });
     (r.cells || []).forEach(function (x) {
-      x.ents.forEach(function (e) { if (e.a) { e.al = mk[e.a].L; e.ac = mk[e.a].c; } });
+      x.ents.forEach(function (e) { if (e.a) { e.al = mk[e.a].L; e.ac = mk[e.a].c; e.acS = chg; } });
       x.notes.forEach(function (nt) { if (nt.a) { nt.L = mk[nt.a].L; nt.c = mk[nt.a].c; } });
     });
   }
@@ -910,9 +912,9 @@
       // חלופה: השעה בצבע של החלופה, והסימן שלה (# ^ $…) לפניה — "#07:00", הסימן משמאל לשעה (שלמה 23.11), בתוך אותה יחידה
       // היחידה בכיוון של סדר השעות: הסימן והשעה (תמיד משמאל לימין), ואחריהם (בכיוון הקריאה) ×N והימים — משמאל לימין מימין לשעה, מימין לשמאל משמאל לה
       // שעה חדשה של חלופה (הודעה על שינוי): השעה בירוק, והסימן בצבע של החלופה
-      var acT = e.ac && !e.rm && !k, acL = e.ac && !e.rm && k ? ' style="color:' + e.ac + '"' : '';
+      var acT = e.ac && !e.rm && !k && !e.acS, acL = e.ac && !e.rm && (k || e.acS) ? ' style="color:' + e.ac + '"' : '';
       var tm = e.al ? '<bdi dir="ltr" class="tu"><bdi dir="ltr" class="al"' + acL + '>' + e.al + '</bdi>' + e.t + '</bdi>' : e.t;
-      return '<span class="t num' + (e.a ? ' alt' : '') + k + '" dir="' + (D.ED.tord === 'rtl' ? 'rtl' : 'ltr') + '"' + (acT ? ' style="color:' + e.ac + '"' : '') + '>' + tm +
+      return '<span class="t num' + (e.a && !e.acS ? ' alt' : '') + k + '" dir="' + (D.ED.tord === 'rtl' ? 'rtl' : 'ltr') + '"' + (acT ? ' style="color:' + e.ac + '"' : '') + '>' + tm +
         (sr ? '<span class="vh"> (' + sr + ')</span>' : '') + (e.n > 1 ? '<bdi dir="ltr" class="xn">×' + e.n + '</bdi>' : '') +
         (e.part ? '<sup dir="rtl">' + E(e.part) + '</sup>' : '') + was + '</span>';
     })(e);
