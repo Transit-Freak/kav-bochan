@@ -1011,15 +1011,16 @@ def fare_fill(found):
             and not (x['new'].get('fp') if x['kind'] == 'new' else x['new'].get('fare'))]
     if not need:
         return
-    want = {x['rd'] for x in need}
+    # לפי מק"ט-כיוון: ברשומות של קו חדש ושל לו"ז ה-rd הוא תמיד "<מק"ט>-<כיוון>-#" (kind_rec), גם כשהחלופה ב-GTFS אחרת (548: 0)
+    want = {dir_key(x['rd']) for x in need}
     by = defaultdict(lambda: defaultdict(int))
     for tid, (rid, sv, _s) in f.trips.items():
-        rd = f.routes[rid]['rd'] or rid
-        if rd in want and tid in f.trip_pat:
-            by[rd][(f.trip_pat[tid], rid)] += len(f.svc_dates.get(sv, ()))
+        dk = dir_key(f.routes[rid]['rd'] or rid)
+        if dk in want and tid in f.trip_pat:
+            by[dk][(f.trip_pat[tid], rid)] += len(f.svc_dates.get(sv, ()))
     n = 0
     for x in need:
-        cands = by.get(x['rd'])
+        cands = by.get(dir_key(x['rd']))
         if not cands:
             continue
         side = x['new']
