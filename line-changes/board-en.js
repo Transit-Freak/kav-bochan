@@ -10,7 +10,7 @@
     validFrom: 'Valid from ', until: ' until ', fromD: 'From ', untilD: 'Until ', fromEach: 'Valid from the date next to each line',
     newTt: 'new timetable', newLine: 'New line', toward: 'To ', from: 'From ', stop: 'Stop ', cityLines: 'City lines · ', cityLine: 'City line · ', via: 'via ',
     secU: 'City lines', secI: 'Intercity lines', secR: 'Regional lines',
-    altNote: 'Trips marked with a symbol and colour (# ^ $…) take a different route', otherRoute: 'by another route', allTrips: ' all trips',
+    altNote: 'Trips marked with a symbol and colour (# ^ $…) take a different route', altNoteC: 'Trips marked with a symbol (# ^ $…) take a different route', otherRoute: 'by another route', allTrips: ' all trips',
     legendDep: 'Departure times from the first stop', legendAlt: 'symbol and colour (# ^ $…) — a different route', legendX2: '×2 — two buses',
     legendMot: 'Based on Ministry of Transport data', legendNew: 'green — new trip or new time', legendRm: 'struck out in red — cancelled trip',
     legendNoOff: 'Not an official publication', priv: 'Prepared by a private individual · Not an official publication · Check with the operator before travelling',

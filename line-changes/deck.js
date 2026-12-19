@@ -267,6 +267,11 @@ var LCDeck = (function () {
       : (pages.length > 5 ? X.a_T.lines + ' ' + pages.map(function (x) { return X.a_ln(x.line); }).join(', ') + ' · ' : '') + (multiDate ? X.a_T.from : X.a_T.starting) + X.a_dy(s0))
       : endK ? (LC.od(p.od) || p.od[0]) + ' · הנסיעה האחרונה ' + LC.dmy(lastOf(p)) : single ? (LC.od(p.od) || p.od[0]) + ' · החל מ-' + LC.dmy(s0)
       : (pages.length > 5 ? 'קווים ' + pages.map(function (x) { return x.line; }).join(', ') + ' · ' : '') + (multiDate ? 'מ-' + LC.dmy(s0) : 'החל מ-' + LC.dmy(s0));
+    // חלק מהשינוי מתחיל מאוחר יותר (e מהבונה, שלמה 19.12): "· בימי חול מ-27.12" בכותרת
+    if (single && !endK && !hk) {
+      var lat = {}; (p.dirs || []).forEach(function (d) { (d.tt || []).forEach(function (e) { if (e.e) lat[dtE(e)] = 1; }); });
+      Object.keys(lat).forEach(function (t) { sub += ' · ' + t; });
+    }
     var opPhone = ops.length === 1 && phoneOf(ops[0]);
     var hd = function (iso) { return en ? X.a_heb(iso) : hebDate(iso); };
     var ttN = one ? ttCount(pages[0]) : 0;
@@ -1821,7 +1826,10 @@ var LCDeck = (function () {
     var S = FS(d).stops, n = S.length, F = D.ED.fare || {}, np = {}, nd = {};
     (FS(d).np || []).forEach(function (c) { np[c] = 1; });
     (FS(d).nd || []).forEach(function (c) { nd[c] = 1; });
-    var up = S.map(function (s, i) { return i < n - 1 && !np[s.code]; }), dn = S.map(function (s, i) { return i > 0 && !nd[s.code]; });
+    var up0 = S.map(function (s, i) { return i < n - 1 && !np[s.code]; }), dn0 = S.map(function (s, i) { return i > 0 && !nd[s.code]; });
+    // תחנה בלי אף מחיר רשמי (בקובץ של משרד התחבורה חסרים מחירים לחלק מהתחנות) — לא בטבלה (שלמה 19.12)
+    var hasP = function (i, out) { for (var x = 0; x < n; x++) { if (out ? x > i && dn0[x] && farePrice(d, i, x) != null : x < i && up0[x] && farePrice(d, x, i) != null) return true; } return false; };
+    var up = up0.map(function (v, i) { return v && hasP(i, true); }), dn = dn0.map(function (v, i) { return v && hasP(i, false); });
     var cut = (F.cut && F.cut[key]) || [], join = (F.join && F.join[key]) || [];
     // 'split': בתוך עיר — קבוצה חדשה כשהמחירים מהתחנה (או אליה) לערים האחרות בקו משתנים. החתימה של תחנה: לכל עיר אחרת ברצף —
     // המחירים מהתחנה אל התחנות שם (כשעולים בה) והמחירים משם אליה (כשיורדים בה)
@@ -1838,20 +1846,21 @@ var LCDeck = (function () {
       }
       return Object.keys(o).sort().map(function (k) { return k + ':' + o[k].sort().join('/'); }).join(' ');
     }
-    var gs = [], g = null, gsig = '';
+    var gs = [], g = null, gsig = '', prev = -1;
     S.forEach(function (s, i) {
+      if (!up[i] && !dn[i]) return;
       var brk = !g, sg = m === 'split' ? sig(i) : '';
       if (g) {
         if (m === 'stop') brk = true;
         else {
-          brk = run[i] !== run[i - 1];
+          brk = run[i] !== run[prev];
           if (!brk && m === 'split') brk = sg !== gsig;
           if (cut.indexOf(i) >= 0) brk = true;
           if (join.indexOf(i) >= 0) brk = false;
         }
       }
       if (brk) { g = { ix: [] }; gs.push(g); gsig = sg; }
-      g.ix.push(i);
+      g.ix.push(i); prev = i;
     });
     var nm = (F.nm && F.nm[key]) || {}, byCity = {};
     gs.forEach(function (g) { var c = S[g.ix[0]].city || ''; byCity[c] = (byCity[c] || 0) + 1; });
