@@ -245,9 +245,10 @@ def test_timetable_change_found():
     """אותו מסלול, נסיעה נוספת בכל יום — שינוי בלוח הזמנים מהיום, כל ימי השבוע בקבוצה אחת"""
     res, why = tt_feeds([420, 480, 540], [420, 480, 540, 600])
     assert why == ''
-    eff, groups, changed = res
+    eff, groups, changed, effs = res
     assert eff == T0
     assert len(groups) == 1 and changed == groups
+    assert list(effs.values()) == [T0]   # התאריך של כל קבוצת ימים — כאן כולם מהיום
     assert changed[0][1] == [420, 480, 540] and changed[0][2] == [420, 480, 540, 600]
 
 
@@ -1033,7 +1034,7 @@ def test_after_hanukkah_real_change_is_reported(tmp_path):
     """אחרי חנוכה לו"ז חדש באמת (שונה מהרגיל של לפני החג) — שינוי, והלו"ז הישן בו הוא הרגיל ולא של החג"""
     (res, why), _ = after_hol(tmp_path, [420, 480, 540, 600])
     assert why == '' and res is not None
-    eff, groups, changed = res
+    eff, groups, changed, _effs = res
     assert eff == A_T0 and changed[0][1] == USUAL and changed[0][2] == [420, 480, 540, 600]
 
 
