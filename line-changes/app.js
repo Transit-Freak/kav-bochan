@@ -1186,7 +1186,9 @@
   /* שינוי שכבר התחיל: הטקסטים במצגת בהווה או בעבר ("הקו כבר לא עוצר", "מה השתנה?", "מאז 17.11").
      רק בשקפים של קו שהשינוי שלו כבר התחיל; שער, סיכום וסיום — כשכל השינויים במצגת כבר התחילו.
      רק בטקסט שהמצגת יצרה — עריכות של המשתמש מוחלות אחר כך, ולא משתנות */
-  function pageBegun(p) { return p.kind !== 'current' && (p.past || begun(p)); }
+  // בזמן עבר רק מהיום שאחרי תחילת השינוי, וכשאין בו חלק שעוד לא התחיל (ימי חול מ-27.12 — e מהבונה; שלמה 19.12)
+  function laterPart(p) { return (p.dirs || []).some(function (d) { return (d.tt || []).some(function (e) { return e.e && e.e >= idx.gen; }); }); }
+  function pageBegun(p) { return p.kind !== 'current' && (p.past || (begun(p) && (p.formal || p.eff) < idx.gen && !laterPart(p))); }
   function pastTense(slides, pages) {
     var was = pages.filter(pageBegun);
     if (!was.length) return;
@@ -1216,7 +1218,7 @@
       .replace(/עד היום/g, 'לפני השינוי').replace(/מעכשיו/g, 'אחרי השינוי')
       .replace(/החל מ-?((?:יום \S+ )?)(\d{1,2})\.(\d{1,2})(\.\d{4})?/g, function (m, w, d, mo, y) {   // רק תאריך שכבר עבר
         var iso = (y ? y.slice(1) : idx.gen.slice(0, 4)) + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
-        return iso <= idx.gen ? 'מאז ' + w + d + '.' + mo + (y || '') : m;
+        return iso < idx.gen ? 'מאז ' + w + d + '.' + mo + (y || '') : m;
       });
   }
   /* באנגלית (מצגת באנגלית): "will no longer stop" → "no longer stops" (LCDeckEN.b_past), "What changes?" → "What changed?",
@@ -1226,13 +1228,13 @@
     return t.replace(/\bWhat changes\b/g, 'What changed').replace(/\b(lines|stops) that change\b/g, '$1 that changed').replace(/\bUntil now\b/g, 'Before the change').replace(/\bFrom now on\b/g, 'After the change')
       .replace(/\b(?:Starting|Starting from) ((?:[A-Z][a-z]+,? )?)(\d{1,2})\.(\d{1,2})(\.\d{4})?/g, function (m, w, d, mo, y) {
         var iso = (y ? y.slice(1) : idx.gen.slice(0, 4)) + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2);
-        return iso <= idx.gen ? 'Since ' + w + d + '.' + mo + (y || '') : m;
+        return iso < idx.gen ? 'Since ' + w + d + '.' + mo + (y || '') : m;
       })
       // "Effective Monday, 16 November 2026" → "Since Monday, 16 November 2026" (רק תאריך שכבר עבר)
       .replace(/\bEffective ((?:[A-Z][a-z]+, )?)(\d{1,2}) ([A-Z][a-z]+) (\d{4})/g, function (m, w, d, mon, y) {
         var mi = (window.LCDeckEN && LCDeckEN.a_MON || []).indexOf(mon); if (mi < 0) return m;
         var iso = y + '-' + ('0' + (mi + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
-        return iso <= idx.gen ? 'Since ' + w + d + ' ' + mon + ' ' + y : m;
+        return iso < idx.gen ? 'Since ' + w + d + ' ' + mon + ' ' + y : m;
       });
   }
   /* רק הטקסט שבין התגיות */

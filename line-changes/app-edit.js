@@ -133,7 +133,8 @@
     var mv = bdSel ? bdCanMove(bdSel) : null;
     bar.querySelector('[data-t="mvup"]').hidden = !mv; bar.querySelector('[data-t="mvdn"]').hidden = !mv;
     if (mv) { bar.querySelector('[data-t="mvup"]').disabled = !mv.up; bar.querySelector('[data-t="mvdn"]').disabled = !mv.dn; }
-    bar.querySelector('[data-t="reset"]').hidden = isRow || isBox || !(isBd ? bdEdited(el.getAttribute('data-bk')) : el.classList.contains('edited'));
+    var cellEd = !!(bdSel && bdSel.cell && bdSel.cell.some(bdEdited));   // תא שנבחר: שחזור גם להערה שמתחת לשעות
+    bar.querySelector('[data-t="reset"]').hidden = isBox || !(cellEd || (!isRow && (isBd ? bdEdited(el.getAttribute('data-bk')) : el.classList.contains('edited'))));
     bar.querySelector('[data-t="del"]').textContent = isBox ? 'מחיקת התיבה' : 'מחיקה';
     // שורה שנבחרה בלוח: "מחיקת השורה" / "מחיקת הקו", והסרגל מעל השורה או מתחתיה — לא עליה
     bar.querySelector('[data-t="rowdel"]').hidden = !bdSel || bdSel.line || !!bdSel.band;
@@ -532,6 +533,12 @@
     if (t === 'mgh' || t === 'mgv' || t === 'mgx') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdMerge(t); return; }
     if (t === 'cellclr') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdCellClear(); return; }
     if (t === 'mvup' || t === 'mvdn') { if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); } bdMove(t === 'mvup' ? -1 : 1); return; }
+    if (t === 'reset' && bdSel && bdSel.cell && bdSel.cell.some(bdEdited) && (el.tagName === 'TR' || (el.classList.contains('bdt') && bdSel.cell.indexOf(el.getAttribute('data-bk')) >= 0))) {
+      if (el.classList.contains('bdt')) { el.removeAttribute('data-o'); el.blur(); }
+      bdSel.cell.forEach(function (k) { bdSet(k, null); });
+      hideBar(); keepScroll(function () { A.render(A.curPages); });
+      return;
+    }
     if (el.classList.contains('bdt')) {   // טקסט בלוח: מחיקה — ריק, שחזור — הטקסט מהנתונים
       el.removeAttribute('data-o');
       bdSet(el.getAttribute('data-bk'), t === 'reset' ? null : '');
