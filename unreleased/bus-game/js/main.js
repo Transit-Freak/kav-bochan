@@ -47,6 +47,7 @@ function splitDemand(dj, stops, newIds) {
     for (const [k, w] of moved) {
       const [nid, oid] = k.split('|'); if (nid !== n.id || !dj.stops[oid] || !tot.get(oid)) continue;
       const f = w / tot.get(oid), r = dj.stops[oid];
+      (dj.base || (dj.base = {}))[oid] ??= r.slice();      // השורה המקורית — התושבים נבנים ממנה (residents.js)
       if (r[1] * f > 0) (n.popFrom || (n.popFrom = [])).push([oid, r[1] * f]);      // התושבים שעברו לתחנה החדשה (residents.js)
       for (let i = 1; i <= 4; i++) { const v = r[i] * f; r[i] -= v; row[i] += v; }
     }

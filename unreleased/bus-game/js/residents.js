@@ -7,7 +7,7 @@
 // ומבקרים ליום אחד (קניות, משפחה, השוק) — חדשים כל יום. יחד כ-12% מהנסיעות, נוספות על נסיעות התושבים.
 // לפעמים (0.2% ליום) תושב עובר דירה או עבודה — ביומן "מה חדש בעיר".
 // הכל דטרמיניסטי מתוך seed שנשמר בשמירה: אחרי טעינה מקבלים בדיוק אותם תושבים ואותם מעברים.
-import { PROFILES, WALK } from './demand.js';
+import { PROFILES, WALK, dailyTrips } from './demand.js';
 import { cityInfo } from './cityconf.js';
 
 // נקודות הכניסה לעיר וערי המגורים של מי שבא מבחוץ — לכל עיר ב-world/cities.json (entries, towns); כאן ברירת המחדל, של קריית מלאכי
@@ -29,24 +29,35 @@ export class Residents {
   constructor(D, stops, seed) {
     this.D = D; this.stops = stops; this.seed = seed >>> 0;
     const N = D.N, r = rng(this.seed), pop = D.pop;
-    // תחנה שהשחקן הקים (main.js, splitDemand) לוקחת חלק מהתושבים של התחנות הקרובות (popFrom). כדי שכל תושב יישאר
-    // אותו אדם (השמירה מצביעה על תושבים לפי המספר שלהם — אזהרות, "מה חדש בעיר"), התושבים נבנים לפי התחנות כמו שהיו
-    // לפני ההקמה, ורק בסוף מי שגר הכי קרוב לתחנה החדשה עובר אליה (עם מספר אקראי נפרד, בלי לשנות את האחרים)
-    const base = Float64Array.from(pop), give = [];
-    stops.forEach((s, n) => { for (const [oid, v] of s.popFrom || []) { const o = D.idx.get(oid); if (o == null || !(v > 0)) continue; base[o] += v; base[n] -= v; give.push([o, n, v]); } });
-    for (let o = 0; o < N; o++) if (base[o] < 0) base[o] = 0;
-    // כמה תושבים בכל תחנה (מעוגל), ושורות היעד לכל מטרה (לפי demand.js)
-    const homes = [], first = new Int32Array(N); for (let o = 0; o < N; o++) { first[o] = homes.length; const n = Math.round(base[o]); for (let i = 0; i < n; i++) homes.push(o); }
+    // תחנות שהשחקן הקים (main.js, splitDemand) לוקחות חלק מהתושבים והיעדים של התחנות הקרובות. כדי שכל תושב יישאר אותו
+    // אדם (השמירה מצביעה על תושבים לפי המספר שלהם — אזהרות, "מה חדש בעיר"), התושבים והעובדים מבחוץ נבנים מהטבלאות של
+    // העיר כמו שהייתה בלי התחנות החדשות (D.base — השורות המקוריות) — בדיוק כמו בעיר בלי תחנות שהוקמו. אחר כך מי שגר
+    // הכי קרוב לתחנה חדשה עובר אליה, כל אחד עם מספר אקראי משלו (בלי לשנות את האחרים)
+    const ci = stops.findIndex(s => s.custom), N0 = D.base && ci >= 0 ? ci : N;      // התחנות החדשות — בסוף הרשימה
+    let pop0 = pop, A0 = D.attr, daily0 = D.daily;
+    if (N0 < N) {
+      pop0 = pop.slice(0, N0); A0 = { work: D.attr.work.slice(0, N0), school: D.attr.school.slice(0, N0), other: D.attr.other.slice(0, N0) };
+      for (let o = 0; o < N0; o++) { const b = D.base[stops[o].id]; if (b) { pop0[o] = b[1]; A0.work[o] = b[2]; A0.school[o] = b[3]; A0.other[o] = b[4]; } }
+      const dist0 = new Float32Array(N0 * N0); for (let o = 0; o < N0; o++) dist0.set(D.dist.subarray(o * N, o * N + N0), o * N0);
+      daily0 = dailyTrips(N0, pop0, A0, dist0, ['work', 'school']);
+    }
+    // שורות היעד לכל מטרה (לפי demand.js): n תחנות, התושבים והטבלאות
+    const rowsOf = (n, P, daily) => { const out = {};
+      for (const p of ['work', 'school']) {
+        const T = daily[p], rows = new Array(n), share = new Float64Array(n);
+        for (let o = 0; o < n; o++) { if (!P[o]) continue; const row = T.subarray(o * n, o * n + n), C = cum(row); rows[o] = C; share[o] = C[n - 1] / P[o]; }
+        out[p] = { rows, share };
+      }
+      return out; };
+    // כמה תושבים בכל תחנה (מעוגל)
+    const homes = [], first = new Int32Array(N); for (let o = 0; o < N0; o++) { first[o] = homes.length; const n = Math.round(pop0[o]); for (let i = 0; i < n; i++) homes.push(o); }
     const R = this.R = homes.length;
     this.home = new Int16Array(R); this.kind = new Uint8Array(R); this.dest = new Int16Array(R).fill(-1);
     this.out = new Int16Array(R); this.back = new Int16Array(R); this.bld = new Int32Array(R).fill(-1);
-    this.rows = {};
-    for (const p of ['work', 'school']) {
-      const T = D.daily[p], rows = new Array(N), share = new Float64Array(N);
-      for (let o = 0; o < N; o++) { if (!pop[o]) continue; const row = T.subarray(o * N, o * N + N), C = cum(row); rows[o] = C; share[o] = C[N - 1] / pop[o]; }
-      this.rows[p] = { rows, share };
-    }
+    this.rows = rowsOf(N0, pop0, daily0);
     for (let i = 0; i < R; i++) { this.home[i] = homes[i]; this.assign(i, r, true); }
+    // מכאן (מעברי דירה ועבודה, ומי שעובר לתחנה חדשה) — לפי העיר עם התחנות החדשות
+    if (N0 < N) this.rows = rowsOf(N, pop, D.daily);
     // עובדים מבחוץ: קבועים — נקודת כניסה, עבודה בעיר (לפי מקומות העבודה), עיר מגורים
     const daily = D.dayTot || 1;
     const nOut = Math.round(daily * OUT_SHARE / 2);
@@ -57,7 +68,7 @@ export class Residents {
       const far = stops.map((s, k) => [D.idx.get(s.id) ?? k, s]).sort((a, b) => Math.hypot(b[1].x, b[1].y) - Math.hypot(a[1].x, a[1].y)), got = [];
       for (const [i, s] of far) { if (got.every(g => Math.hypot(g.x - s.x, g.y - s.y) > 800)) { got.push(s); this.ent.push([i, 1]); } if (got.length === 3) break; }
     }
-    const entC = cum(this.ent.map(e => e[1])), workC = cum(D.attr.work);
+    const entC = cum(this.ent.map(e => e[1])), workC = cum(A0.work);
     this.oEntry = new Int16Array(nOut); this.oDest = new Int16Array(nOut); this.oOut = new Int16Array(nOut); this.oBack = new Int16Array(nOut); this.oTown = new Uint8Array(nOut);
     for (let i = 0; i < nOut; i++) {
       this.oEntry[i] = this.ent[pickCdf(entC, r())][0];
@@ -68,15 +79,15 @@ export class Residents {
     this.nVis = Math.round(daily * VIS_SHARE / 2);
     this.otherC = cum(D.attr.other);
     this.applied = 0;
-    // המעבר לתחנות החדשות: מכל תחנה ישנה — התושבים האחרונים שלה, כמה שעברו (לפי החלק של כל תחנה חדשה)
-    if (give.length) {
-      const r2 = rng(this.seed ^ 0x5bd1e995), byOld = new Map();
-      for (const g of give) (byOld.get(g[0]) || byOld.set(g[0], []).get(g[0])).push(g);
-      for (const [o, gs] of byOld) {
-        const k = Math.max(0, Math.round(base[o]) - Math.round(pop[o])), sum = gs.reduce((a, g) => a + g[2], 0) || 1;
-        let i = first[o] + Math.round(base[o]) - 1, left = k;
-        gs.forEach((g, j) => { let c = j === gs.length - 1 ? left : Math.min(left, Math.round(k * g[2] / sum)); left -= c;
-          for (; c > 0 && i >= first[o]; c--, i--) { this.home[i] = g[1]; this.assign(i, r2, false, true); } });
+    // המעבר לתחנות החדשות: מכל תחנה ישנה — התושבים האחרונים שלה, כמה שעברו (לפי החלק של כל תחנה חדשה, popFrom)
+    if (N0 < N) {
+      const byOld = new Map();
+      for (let n = N0; n < N; n++) for (const [oid, v] of stops[n].popFrom || []) { const o = D.idx.get(oid); if (o == null || o >= N0 || !(v > 0)) continue; (byOld.get(o) || byOld.set(o, []).get(o)).push([n, v]); }
+      for (const [o, gs] of [...byOld].sort((a, b) => a[0] - b[0])) {
+        const k = Math.max(0, Math.round(pop0[o]) - Math.round(pop[o])), sum = gs.reduce((a, g) => a + g[1], 0) || 1;
+        let i = first[o] + Math.round(pop0[o]) - 1, left = k;
+        gs.forEach(([n, v], j) => { let c = j === gs.length - 1 ? left : Math.min(left, Math.round(k * v / sum)); left -= c;
+          for (; c > 0 && i >= first[o]; c--, i--) { this.home[i] = n; this.assign(i, rng(this.seed ^ Math.imul(i + 1, 0x9E3779B1)), false, true); } });
       }
     }
   }
@@ -100,7 +111,7 @@ export class Residents {
       if (r() < 0.5) {    // דירה: תחנה אחרת לפי התושבים
         const C = this.popC || (this.popC = cum(this.D.pop)); this.home[i] = pickCdf(C, r()); this.assign(i, r, false, false);
         out.push(`נוסע עבר לגור ${inZone(Z[zo[this.home[i]]])}`);
-      } else if (this.kind[i]) {
+      } else if (this.kind[i] && this.rows[this.kind[i] === 1 ? 'work' : 'school'].rows[this.home[i]]) {
         const P = this.rows[this.kind[i] === 1 ? 'work' : 'school']; this.dest[i] = pickCdf(P.rows[this.home[i]], r());
         out.push(this.kind[i] === 1 ? `נוסע עבר לעבוד ${inZone(Z[zo[this.dest[i]]])}` : `תלמיד עבר ללמוד ${inZone(Z[zo[this.dest[i]]])}`);
       }

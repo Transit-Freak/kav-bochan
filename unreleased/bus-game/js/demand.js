@@ -35,6 +35,26 @@ export const PROFILES = {
   other: { out: profile([[9.8, 1.6, 0.6], [16.5, 2, 0.4]]), back: profile([[12.5, 2, 0.5], [19.5, 1.6, 0.5]]) },
 };
 
+// נסיעות ביום לכל מטרה (מהבית ליעד), לכל זוג תחנות: N תחנות, התושבים, משקלי היעדים לכל מטרה, ומרחקים (N×N)
+export function dailyTrips(N, pop, A, dist, purposes = Object.keys(RATES)) {
+  const daily = {};
+  for (const p of purposes) {
+    const T = daily[p] = new Float64Array(N * N);
+    for (let o = 0; o < N; o++) {
+      if (!pop[o]) continue;
+      let sum = 0;
+      for (let d = 0; d < N; d++) sum += A[p][d] * Math.exp(-dist[o * N + d] / DECAY[p]);
+      if (!sum) continue;
+      const prod = pop[o] * RATES[p] / sum;
+      for (let d = 0; d < N; d++) {
+        const m = dist[o * N + d];
+        if (m <= WALK) continue;            // עד 400 מ' — הולכים ברגל
+        T[o * N + d] = prod * A[p][d] * Math.exp(-m / DECAY[p]) * (1 - Math.exp(-m / 700));
+      }
+    }
+  }
+  return daily;
+}
 export class Demand {
   constructor(data, stops) {
     const N = this.N = stops.length;
@@ -74,22 +94,9 @@ export class Demand {
       this.walkNb.push(nb);       // [תחנה, דקות הליכה, ...] כולל התחנה עצמה (0 דק')
     }
     // נסיעות ביום לכל מטרה (מהבית ליעד)
-    const daily = {};
-    for (const p of Object.keys(RATES)) {
-      const T = daily[p] = new Float64Array(N * N);
-      for (let o = 0; o < N; o++) {
-        if (!pop[o]) continue;
-        let sum = 0;
-        for (let d = 0; d < N; d++) sum += A[p][d] * Math.exp(-dist[o * N + d] / DECAY[p]);
-        if (!sum) continue;
-        const prod = pop[o] * RATES[p] / sum;
-        for (let d = 0; d < N; d++) {
-          const m = dist[o * N + d];
-          if (m <= WALK) continue;            // עד 400 מ' — הולכים ברגל
-          T[o * N + d] = prod * A[p][d] * Math.exp(-m / DECAY[p]) * (1 - Math.exp(-m / 700));
-        }
-      }
-    }
+    const daily = dailyTrips(N, pop, A, dist);
+    // התחנות כמו שהיו לפני שהשחקן הקים תחנות (main.js, splitDemand): מזהה ← השורה המקורית — לתושבים הקבועים (residents.js)
+    this.base = data.base || null;
     // לכל שעה: נסיעות לשעה מכל תחנה לכל תחנה (הלוך + חזור), סכום, והתפלגות מצטברת להגרלה
     // zonePurp[h]: נסיעות לשעה בין אזורים לפי סוג היעד — [(מוצא*Z+יעד)*4 + סוג], סוג: 0 הביתה, 1 עבודה, 2 לימודים, 3 קניות
     this.daily = daily;                   // לתושבים הקבועים (residents.js)
