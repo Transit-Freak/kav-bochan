@@ -150,7 +150,7 @@ function* groundLayers(src, { base = false, lite = false } = {}) {
     const L = layer(AREA_STYLE[k][0]);
     for (const a of src.areas) {
       if (a.kind !== k || a.pts.length < 3) continue;
-      if (++n % 40 === 0) yield;
+      if (++n % 20 === 0) yield 'areas';
       let tris; try { tris = THREE.ShapeUtils.triangulateShape(a.pts.map(([x, y]) => new THREE.Vector2(x, y)), []); } catch { continue; }
       for (const t of tris) {
         const [p, q, r] = t.map(i => a.pts[i]);
@@ -159,7 +159,7 @@ function* groundLayers(src, { base = false, lite = false } = {}) {
       }
     }
   }
-  yield;
+  yield 'areas-end';
   // מסילת הרכבת: מצע חצץ כהה ושתי מסילות אפורות (רוחב 1.435 מ'), מתחת לשבילים ולרחובות
   if (src.rail.length) {
     const bed = layer(RAIL_BED), steel = layer(RAIL_STEEL);
@@ -170,17 +170,17 @@ function* groundLayers(src, { base = false, lite = false } = {}) {
   const asph = ASPH.map(c => layer(c)), mark = lite ? null : layer(MARK);
   const drive = src.roads.filter(r => r.cls !== 'f');
   n = 0;
-  for (const r of src.roads) if (r.cls === 'f') { ribbon((r.kind === 5 ? track : foot).pos, r.pts, r.w, 0, dn); if (++n % 150 === 0) yield; }
+  for (const r of src.roads) if (r.cls === 'f') { ribbon((r.kind === 5 ? track : foot).pos, r.pts, r.w, 0, dn); if (++n % 60 === 0) yield 'foot'; }
   for (const r of drive) {
     const major = r.kind === 3;
     ribbon((major ? casM : cas).pos, r.pts, r.w + (major ? 4.4 : r.kind === 0 && r.w < 6 ? 1.6 : 3.6), 0, dn);
     if (kerb) ribbon(kerb.pos, r.pts, r.w + 0.7, 0, dn);
-    if (++n % 150 === 0) yield;
+    if (++n % 60 === 0) yield 'casing';
   }
   // האספלט הנוסף בפניות — בגוון של רחוב מקומי, לפני שאר האספלט (כך שהראשיים מעליו)
-  for (const p of src.patches) polyTris(asph[1].pos, p);
-  yield;
-  for (const r of drive) { ribbon(asph[Math.min(3, r.kind)].pos, r.pts, r.w, 0, dn); if (++n % 150 === 0) yield; }
+  for (const p of src.patches) { polyTris(asph[1].pos, p); if (++n % 120 === 0) yield 'patches'; }
+  yield 'patches';
+  for (const r of drive) { ribbon(asph[Math.min(3, r.kind)].pos, r.pts, r.w, 0, dn); if (++n % 60 === 0) yield 'asphalt'; }
   if (mark) for (const r of drive) if (r.kind === 3 || r.w >= 9) dashes(mark.pos, r.pts, 0.15, r.dash || 0);
   return layers;
 }
@@ -189,7 +189,8 @@ function run(gen) { for (;;) { const r = gen.next(); if (r.done) return r.value;
 // שכבות שטוחות ← רשת אחת (צבע לכל קודקוד), בחומר המשותף של הקרקע
 let groundMat = null;
 // compact (משבצות): צבע ב-8 ביט והנורמל (תמיד למעלה) ב-8 ביט — 26 בתים לקודקוד במקום 44
-function flatMesh(layers, compact = false) {
+function flatMesh(layers, compact = false) { return run(flatMeshGen(layers, compact)); }
+function* flatMeshGen(layers, compact) {
   let n = 0; for (const L of layers) n += L.pos.length;
   const pos = new Float32Array(n), col = compact ? new Uint8Array(n) : new Float32Array(n), uv = new Float32Array(n / 3 * 2), K = compact ? 255 : 1;
   let o = 0;
@@ -198,6 +199,7 @@ function flatMesh(layers, compact = false) {
     const r = compact ? Math.round(L.col.r * K) : L.col.r, gg = compact ? Math.round(L.col.g * K) : L.col.g, b = compact ? Math.round(L.col.b * K) : L.col.b;
     for (let i = 0; i < L.pos.length; i += 3) { col[o + i] = r; col[o + i + 1] = gg; col[o + i + 2] = b; }
     o += L.pos.length;
+    if (compact) yield 'mesh';
   }
   for (let i = 0, j = 0; i < n; i += 3, j += 2) { uv[j] = pos[i] / 14; uv[j + 1] = pos[i + 2] / 14; }
   const g = new THREE.BufferGeometry();
@@ -342,7 +344,7 @@ function* buildingParts(list, edges) {
   const pos = [], uv = [], col = [], lines = [], c = new THREE.Color(), cb = new THREE.Color(), rc = new THREE.Color();
   let nb = 0;
   for (const b of list) {
-    if (++nb % 150 === 0) yield;
+    if (++nb % 60 === 0) yield 'bld';
     let area2 = 0;
     for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) area2 += b.pts[j][0] * b.pts[i][1] - b.pts[i][0] * b.pts[j][1];
     const pts = area2 < 0 ? b.pts.slice().reverse() : b.pts, n = pts.length, h = b.h;
@@ -512,11 +514,12 @@ function baseGround(city) {
 }
 // משולשים שטוחים (x,h,z) ← רק מה שבתוך המלבן [X0,X1]×[Z0,Z1]. נקודת חיתוך מחושבת תמיד מהקצה ה"קטן" של הצלע,
 // כך ששתי משבצות שכנות מקבלות בדיוק אותה נקודה על הגבול
-function clipTris(src, X0, X1, Z0, Z1) {
+function* clipTris(src, X0, X1, Z0, Z1) {
   const out = [];
   const cut = (p, q, ax, c) => { const [a, b] = p[ax] < q[ax] || (p[ax] === q[ax] && p[1 - ax] < q[1 - ax]) ? [p, q] : [q, p], t = (c - a[ax]) / (b[ax] - a[ax]), o = [0, 0]; o[ax] = c; o[1 - ax] = a[1 - ax] + (b[1 - ax] - a[1 - ax]) * t; return o; };
   const side = (P, ax, c, sg) => { const o = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], ip = sg * (p[ax] - c) >= 0, iq = sg * (q[ax] - c) >= 0; if (ip) o.push(p); if (ip !== iq) o.push(cut(p, q, ax, c)); } return o; };
   for (let i = 0; i + 8 < src.length; i += 9) {
+    if (i % 36000 === 35991) yield 'clip';
     const ax = src[i], az = src[i + 2], bx = src[i + 3], bz = src[i + 5], cx = src[i + 6], cz = src[i + 8], h = src[i + 1];
     const x0 = Math.min(ax, bx, cx), x1 = Math.max(ax, bx, cx), z0 = Math.min(az, bz, cz), z1 = Math.max(az, bz, cz);
     if (x1 <= X0 || x0 >= X1 || z1 <= Z0 || z0 >= Z1) continue;
@@ -534,17 +537,20 @@ function* buildTile(T, level, hidden) {
   g.name = 'tile ' + T.x + '_' + T.y;
   // קרקע
   const layers = yield* groundLayers(D, { lite });
-  for (const L of layers) { L.pos = clipTris(L.pos, X0, X1, Z0, Z1); yield; }
+  for (const L of layers) L.pos = yield* clipTris(L.pos, X0, X1, Z0, Z1);
   if (layers.some(L => L.pos.length)) {
-    const m = flatMesh(layers.filter(L => L.pos.length), true); m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; own.push(m.geometry); g.add(m);
+    const m = yield* flatMeshGen(layers.filter(L => L.pos.length), true); m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; own.push(m.geometry); g.add(m);
+    yield 'ground-mesh';
   }
   // בניינים (ברמה 1: בלי חלונות, קווי גג וצל)
   if (D.buildings.length) {
     const { pos, uv, col, lines } = yield* buildingParts(D.buildings, !lite);
+    yield 'bld-parts';
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     if (!lite) bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     bg.computeVertexNormals();
+    yield 'normals';
     // צבע ונורמל ב-8 ביט (כמו בקרקע של המשבצת)
     const nf = bg.attributes.normal.array, ni = new Int8Array(nf.length), ci = new Uint8Array(col.length);
     for (let i = 0; i < nf.length; i++) ni[i] = Math.round(nf[i] * 127);
@@ -555,7 +561,7 @@ function* buildTile(T, level, hidden) {
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
       const ln = new THREE.LineSegments(lg, S.lineMat); ln.name = 'roof-edges'; own.push(lg); g.add(ln);
     }
-    yield;
+    yield 'bld-mesh';
   }
   // עצים: גודל, סיבוב וגוון — לפי המקום של העץ. עץ שהוסתר (מפרץ חניה) — מטריצה אפס
   const Tr = D.trees, ids = D.treeIds || [], at = new Map();
@@ -575,7 +581,7 @@ function* buildTile(T, level, hidden) {
     crown.computeBoundingSphere(); crown.castShadow = !lite; crown.receiveShadow = true; crown.name = 'tree-crowns'; g.add(crown);
     if (trunk) { trunk.computeBoundingSphere(); trunk.receiveShadow = true; trunk.name = 'tree-trunks'; g.add(trunk); }
     g.userData.trees = { at, crown, trunk };
-    yield;
+    yield 'trees';
   }
   // דודי שמש — רק ברמה 0
   const So = D.solar, ns = So.length / 4;
