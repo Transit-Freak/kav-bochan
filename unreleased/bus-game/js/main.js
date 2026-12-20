@@ -637,13 +637,17 @@ function segLen(a, b) {
   if (r) { len = 0; for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); }
   if (keep) M.set(key, len); return len;
 }
-// המקומות שכדאי לבדוק להוספת תחנה לקו: בקו קצר — כולם; בקו ארוך — ליד 6 התחנות הקרובות אליה (בקו אווירי), וההתחלה
-// והסוף. כל בדיקה היא חישוב מסלול (בעיר גדולה כמה מילישניות), אז בקו של 30 תחנות זה חוסך מאות מילישניות בהקשה
+// המקומות שכדאי לבדוק להוספת תחנה לקו: בקו קצר — כולם; בקו ארוך — 8 הפערים שבהם העיקוף (בקו אווירי) הכי קטן,
+// הפערים ליד שתי התחנות הקרובות, וההתחלה והסוף. כל בדיקה היא חישוב מסלול (בעיר גדולה כמה מילישניות), אז בקו של 30 תחנות זה חוסך מאות מילישניות בהקשה
 function insertSpots(P, s) {
   const n = P.length, all = Array.from({ length: n + 1 }, (_, i) => i);
-  if (n <= 8) return all;
-  const near = P.map((p, k) => [Math.hypot(p.x - s.x, p.y - s.y), k]).sort((a, b) => a[0] - b[0]).slice(0, 6), set = new Set([0, n]);
-  for (const [, k] of near) { set.add(k); set.add(k + 1); }
+  if (n <= 10) return all;
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), gaps = [];
+  for (let i = 1; i < n; i++) gaps.push([d(P[i - 1], s) + d(s, P[i]) - d(P[i - 1], P[i]), i]);
+  gaps.sort((a, b) => a[0] - b[0]);
+  const set = new Set([0, n, ...gaps.slice(0, 8).map(g => g[1])]);
+  // ועוד הפערים משני הצדדים של שתי התחנות הקרובות (כשהקו מתפתל, העיקוף בקו אווירי מטעה)
+  for (const [, i] of P.map((p, i) => [d(p, s), i]).sort((a, b) => a[0] - b[0]).slice(0, 2)) { set.add(i); set.add(i + 1); }
   return [...set].sort((a, b) => a - b);
 }
 function tryStops(next) {
