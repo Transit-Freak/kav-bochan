@@ -698,3 +698,24 @@ body:has(#dutyAsk:not([hidden])) #panel{visibility:hidden}
 #planBuild.on{background:var(--accent,#0ea5e9);color:#fff;border-color:transparent}
 #stopAsk .row{display:flex;gap:10px;margin-top:14px}
 #stopAsk p{line-height:1.5}
+/* מסך בינוני (טאבלט, מחשב קטן) וטלפון לרוחב: הסרגל בשתי שורות — השעון והקופה למעלה, כפתורי המצלמה בשורה אחת מתחת
+   (גלילה לצד כשאין מקום). הלוח, התכנון ומקרא הביקוש מתחילים מתחת לסרגל (‎--bar-b — התחתית שלו, מ-main.js) */
+@media (min-width:821px) and (max-width:1500px), (min-width:821px) and (max-height:520px){
+  .bar{flex-wrap:wrap;gap:6px 10px;padding:6px 10px}
+  .brand .dot,.brand small{display:none}
+  .clock{margin-inline:0;margin-inline-start:auto}
+  .cams{width:100%;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0}
+  .cams::-webkit-scrollbar{display:none}
+  .cams button{padding:4px 10px;font-size:12.5px;white-space:nowrap;flex:none}
+  .panel,.plan,.dlegend{top:calc(var(--bar-b,100px) + 8px)}
+}
+@media (min-width:821px) and (max-height:520px){
+  .bar{top:max(4px,env(safe-area-inset-top));inset-inline:max(6px,env(safe-area-inset-left));gap:4px 8px;padding:4px 8px}
+  .brand{display:none}
+  .clock .icon{width:32px;height:32px}
+  .time{font-size:18px;min-width:50px}
+  .speeds button{padding:3px 7px;font-size:12.5px}
+  .money{font-size:14px;padding:6px 9px}
+  .panel{bottom:max(6px,env(safe-area-inset-bottom));width:330px}
+  .panel,.plan,.dlegend{top:calc(var(--bar-b,80px) + 6px)}
+}

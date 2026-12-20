@@ -1692,6 +1692,9 @@ function inspCheck() {
 }
 function placeInspHud() { const r = document.querySelector('.bar')?.getBoundingClientRect(); $('#inspHud').style.top = `${Math.round((r?.bottom || 60) + 8)}px`; }
 addEventListener('resize', () => { if (!$('#inspHud').hidden) placeInspHud(); });
+// התחתית של הסרגל העליון (‎--bar-b ב-game.css): במסך בינוני הסרגל בשתי שורות, והלוח מתחיל מתחתיו
+{ const bar = document.querySelector('.bar'), setB = () => { const r = bar.getBoundingClientRect(); if (r.height) document.documentElement.style.setProperty('--bar-b', `${Math.round(r.bottom)}px`); };
+  if (bar) { setB(); if (window.ResizeObserver) new ResizeObserver(setB).observe(bar); addEventListener('resize', setB); } }
 // עלייה לאוטובוס במבט פקח (js/inspfp.js) — כשהאוטובוס עומד בתחנה
 // הכפתור "פקח" בכל תפקיד: עולים כפקח לאוטובוס ברשת הנוכחית — בלי להחליף תפקיד ובלי לאבד את המשחק.
 // אוטובוס שעומד בתחנה — עולים מיד; אחרת מחכים לו בתחנה הבאה שלו (startWait)
