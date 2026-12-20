@@ -154,7 +154,7 @@ const lineGroups = new Map();
 const FAR_LABELS = 1500;   // מרחק מצלמה שמעליו מסתירים את מספרי התחנות של הקווים
 let labelsFar = false;
 let planning = null, selectedStop = null, selectedLine = null;
-let world = null;
+let world = null, cityMaxDist = 2600;      // המרחק הכי גדול של המצלמה בעיר הזו (init)
 
 async function init() {
   const msg = $('#loadMsg');
@@ -168,7 +168,7 @@ async function init() {
     tiled ? fetch(ci.dir + 't/index.json').then(r => r.ok ? r.json() : null).catch(() => null) : null]); }
   catch (e) { if (CITY_ID !== DEFAULT_CITY) { msg.textContent = `${ci.name} עוד לא מוכנה. חוזרים ל${cityInfo.all[DEFAULT_CITY]?.name || 'עיר הראשונה'}…`; await new Promise(r => setTimeout(r, 1800)); if (backToDefault()) return new Promise(() => { }); } throw e; }
   city = c;
-  controls.maxDistance = 2600 * Math.max(1, Math.max(...city.meta.half) / 2300);   // עיר גדולה יותר: אפשר להתרחק עד שרואים את כולה
+  controls.maxDistance = cityMaxDist = 2600 * Math.max(1, Math.max(...city.meta.half) / 2300);   // עיר גדולה יותר: אפשר להתרחק עד שרואים את כולה
   msg.textContent = 'בונה רחובות ובניינים…';
   await new Promise(r => setTimeout(r, 20));
   if (tix) { city.tileIndex = tix; city.tileDir = ci.dir; }
@@ -1780,7 +1780,7 @@ function clearRouteHi() {
   for (const [c, vis, op] of routeHi.fade) { c.visible = vis; c.material.opacity = op; }
   if (routeHi.own) routeHi.own[0].visible = routeHi.own[1];
   buses.hideLabels = routeHi.labels; routeHi = null;
-  controls.maxDistance = 2600; look.fogMin.near = 0; look.fogMin.far = 0;
+  controls.maxDistance = cityMaxDist; look.fogMin.near = 0; look.fogMin.far = 0;
 }
 function startShift(L) {
   shift.plan(L);
@@ -2428,7 +2428,7 @@ function setDemandView(on, hour, fit) {
   // מספרי התחנות ותוויות האוטובוסים מסתירים את קווי הביקוש — מסתירים אותם בזמן הזה
   for (const g of lineGroups.values()) g.children.forEach(c => { if (c.isSprite) c.visible = !on && !labelsFar; });
   buses.hideLabels = on;
-  if (!on) { controls.maxDistance = 2600; look.fogMin.near = 0; look.fogMin.far = 0; }
+  if (!on) { controls.maxDistance = cityMaxDist; look.fogMin.near = 0; look.fogMin.far = 0; }
   if ($('[data-pane="demand"]').classList.contains('on')) renderDemand();
 }
 // מבט מלמעלה על נקודות רחוקות (גם מעל הגובה הרגיל), והערפל והמצלמה בהתאם
@@ -2436,7 +2436,7 @@ function fitWide(pts, pad, below) {
   controls.maxDistance = 10000;
   fitPoints(pts, pad, below);
   const h = camera.position.y;
-  controls.maxDistance = Math.max(2600, h * 1.2);
+  controls.maxDistance = Math.max(cityMaxDist, h * 1.2);
   look.fogMin.near = Math.max(1400, h * 0.9); look.fogMin.far = Math.max(4200, h * 2.2);
   camera.far = Math.max(9000, h * 3); camera.updateProjectionMatrix();
 }
