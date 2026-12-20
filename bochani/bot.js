@@ -213,7 +213,7 @@
   .kbb-fb{display:flex;gap:6px;align-items:center;font-size:13px;color:#475569}.kbb-fb button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 10px;font-size:14px;cursor:pointer;color:#0f172a}.kbb-fb input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font:inherit;font-size:13.5px}
   .kbb-go{align-self:flex-start;border:1px solid #0f172a;background:#fff;color:#0f172a;border-radius:999px;padding:5px 12px;font-size:13.5px;cursor:pointer}
   .kbb-go:hover{background:#0f172a;color:#fff}
-  .kbb-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .kbb-chips{display:flex;flex-wrap:wrap;gap:6px}.kbb-follow{margin-top:8px}
   .kbb-ready-t{width:100%;font-size:13px;opacity:.75;margin-top:4px}.kbb-tpl{border-style:dashed!important}
   .kbb-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font-size:13px;cursor:pointer;color:#0f172a}
   .kbb-f{display:flex;gap:6px;padding:10px;border-top:1px solid #e2e8f0;background:#fff}
@@ -434,6 +434,16 @@
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'kbb-go'; btn.textContent = label + ' ←';
       btn.onclick = () => tow(go, label); d.appendChild(btn);
     }
+    if (a.follow && a.follow.length && !a.followUsed) {
+      // שאלות המשך שבוחני מציע: לחיצה שולחת אותן כשאלה חדשה
+      const c = document.createElement('div'); c.className = 'kbb-chips kbb-follow';
+      for (const q of a.follow) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip'; b.textContent = q;
+        b.onclick = () => ask(q);
+        c.appendChild(b);
+      }
+      d.appendChild(c);
+    }
     if (a.ai && a.text && !restoring) feedback(d, a);
     log.appendChild(d); log.scrollTop = 1e9; if (!restoring) save();
   }
@@ -489,7 +499,7 @@
       if (!r.ok && !j.answer) { hist.pop(); return null; }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
-      return { q, text: j.answer, found: j.found, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null };
+      return { q, text: j.answer, found: j.found, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null, follow: Array.isArray(j.follow) ? j.follow.filter(x => typeof x === 'string').slice(0, 3) : null };
     } catch (e) { hist.pop(); return null; } finally { polling = false; clearTimeout(t); }
   }
 
@@ -519,6 +529,8 @@
     if (sadFace.on) { sadFace.on = false; morph('.kbb-toSmile'); }
   }
   async function ask(q) {
+    // שאלה חדשה: כפתורי ההמשך של התשובות הקודמות כבר לא שייכים לשיחה
+    log.querySelectorAll('.kbb-follow').forEach(c => { const d = c.closest('.kbb-card'); if (d && d._card) d._card.followUsed = true; c.remove(); });
     msg(q, 'u');
     const wait = msg('מחפש…');
     // מספר רכב: תשובה מיידית מצי הרכבים, בלי AI
