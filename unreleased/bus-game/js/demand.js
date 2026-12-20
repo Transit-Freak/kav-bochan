@@ -312,17 +312,22 @@ export class Network {
     const lineWant = {};
     for (const L of all.lines) lineWant[L.id] = new Float64Array(24);
     const noConn = new Float64Array(Z * Z), dayZ = new Float64Array(Z * Z);
-    for (let h = 0; h < 24; h++) {
-      const R = D.rates(h);
-      for (let k = 0; k < N * N; k++) {
-        const r = R[k]; if (!r) continue;
-        const zk = D.zoneOf[(k / N) | 0] * Z + D.zoneOf[k % N];
-        dayZ[zk] += r;
-        const legs = all.legs[k];
-        if (!legs) { noConn[zk] += r; continue; }
-        const v = r * all.p[k];
-        for (const g of legs) lineWant[g.L.id][h] += v;
-      }
+    // בלי 24 הטבלאות של השעות: הנסיעות לשעה בזוג — צירוף של 6 מספרים (הלוך וחזור לכל מטרה) במשקלי השעה (PROFILES)
+    const P = Object.keys(RATES), T = P.map(p => D.daily[p]), W = new Float64Array(24 * 6), v = new Float64Array(24);
+    for (let h = 0; h < 24; h++) P.forEach((p, i) => { W[h * 6 + i * 2] = PROFILES[p].out[h]; W[h * 6 + i * 2 + 1] = PROFILES[p].back[h]; });
+    const x = new Float64Array(6);
+    for (let k = 0; k < N * N; k++) {
+      const o = (k / N) | 0, d = k % N, kT = d * N + o;
+      let any = false; for (let i = 0; i < 3; i++) { x[i * 2] = T[i][k]; x[i * 2 + 1] = T[i][kT]; if (x[i * 2] || x[i * 2 + 1]) any = true; }
+      if (!any) continue;
+      const day = x[0] + x[1] + x[2] + x[3] + x[4] + x[5];         // כל פרופיל — סכום 1 ליממה
+      const zk = D.zoneOf[o] * Z + D.zoneOf[d];
+      dayZ[zk] += day;
+      const legs = all.legs[k];
+      if (!legs) { noConn[zk] += day; continue; }
+      const pk = all.p[k]; if (!pk) continue;
+      for (let h = 0; h < 24; h++) { let r = 0; for (let i = 0; i < 6; i++) r += x[i] * W[h * 6 + i]; v[h] = r * pk; }
+      for (const g of legs) { const A = lineWant[g.L.id]; for (let h = 0; h < 24; h++) A[h] += v[h]; }
     }
     const pairs = [];
     for (let i = 0; i < Z; i++) for (let j = i + 1; j < Z; j++) {
