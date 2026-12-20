@@ -199,7 +199,12 @@ async function init() {
   fp = new InspectorFP({ camera, controls, scene, canvas, people, sim, bank, info: who => residents?.info(who), busObject: b => buses.objectOf(b), busDoorActs: b => buses.map.get(b.id)?.action || null, useStd: (b, on) => { buses.useStd(b, on); if (!buses.objectOf(b)) buses.update(sim.lines, 0, 0); }, toast, setSpeed, speed: () => sim.speed || G.lastSpeed || 1,
     ui: { root: $('#ifp'), top: $('#ifpTop'), num: $('#ifpNum'), next: $('#ifpNext'), stat: $('#ifpStat'), up: $('#ifpUp'), down: $('#ifpDown'), exit: $('#ifpExit'),
       decide: $('#ifpDecide'), hist: $('#ifpHist'), sum: $('#ifpSum'), sumBody: $('#ifpSumBody'), sumStay: $('#ifpStay'), sumLeave: $('#ifpLeave') },
-    onExit: pose => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector'; cams.set('follow'); if (bank.role !== 'inspector') plannerLayers(cams.current !== 'driver');
+    onExit: pose => { document.body.classList.remove('fpview'); $('#inspHud').hidden = bank.role !== 'inspector';
+      // פקח מתפקיד אחר (הכפתור "פקח"): חוזרים למבט שהיה לפני (למשל מבט חופשי של המתכנן); בתפקיד הפקח — מעקב אחרי האוטובוס
+      const P = inspPrev; inspPrev = null;
+      if (P && bank.role !== 'inspector') { if (P.mode !== 'free' && cams.modes[P.mode]) cams.set(P.mode); else { cams.set('free'); camAnim = null; camera.position.copy(P.p); controls.target.copy(P.t); camera.fov = P.fov; camera.updateProjectionMatrix(); controls.update(); } }
+      else cams.set('follow');
+      if (bank.role !== 'inspector') plannerLayers(cams.current !== 'driver');
       // מהמבט האחרון של הפקח (אחרי הירידה) אל המבט הרגיל — בתנועה רכה, לא בקפיצה
       // המצלמה עולה מאחורי הפקח ומעליו (קשת), והמבט עובר בהדרגה מהנקודה שלפניו אל האוטובוס — בלי סיבוב חד. היעד זז עם האוטובוס
       if (pose && cams.current === 'follow') { const o = buses.objectOf(cams.modes.follow.bus), f1 = camera.fov;
@@ -1756,10 +1761,14 @@ addEventListener('resize', () => { if (!$('#inspHud').hidden) placeInspHud(); })
 // עלייה לאוטובוס במבט פקח (js/inspfp.js) — כשהאוטובוס עומד בתחנה
 // הכפתור "פקח" בכל תפקיד: עולים כפקח לאוטובוס ברשת הנוכחית — בלי להחליף תפקיד ובלי לאבד את המשחק.
 // אוטובוס שעומד בתחנה — עולים מיד; אחרת מחכים לו בתחנה הבאה שלו (startWait)
+// inspPrev: המבט שהיה לפני שעלו כפקח מתפקיד אחר — חוזרים אליו ביציאה (onExit)
+let inspPrev = null;
 function quickInspect() {
   if (fp?.bus || sw) return;                     // כבר באוטובוס או מחכים בתחנה
-  const all = lines.flatMap(L => L.buses.filter(b => (b.state === 'drive' || b.state === 'dwell') && b.next < L.stops.length - 1));
+  // רק אוטובוס שאפשר לעלות אליו: עומד בתחנה, או שיש לו עוד תחנה לחכות לו בה (לא בדרך לתחנה האחרונה — startWait)
+  const all = lines.flatMap(L => L.buses.filter(b => b.state === 'dwell' ? b.next < L.stops.length - 1 : b.state === 'drive' && waitAt(b) >= 0));
   if (!all.length) { toast('אין אוטובוסים בדרך. צריך קו פעיל כדי לעלות כפקח'); return; }
+  if (bank.role !== 'inspector') inspPrev = { mode: cams.current, p: camera.position.clone(), t: controls.target.clone(), fov: camera.fov };
   const pref = selectedLine ? all.filter(b => b.line === selectedLine) : [];
   const list = pref.length ? pref : all, f = cams.modes.follow.bus;
   const b = list.find(b => b.state === 'dwell') || (list.includes(f) ? f : list[Math.floor(Math.random() * list.length)]);
@@ -1780,10 +1789,15 @@ function boardFP() {
 // וכשהוא עומד — עולים אליו (boardFP). "מהר" — הזמן עובר פי 10 עד שהוא מגיע
 let sw = null;
 const swEta = (b, k) => b.state === 'dwell' && b.next === k ? 0 : Math.max(0, b.line.stopS[k] - b.s) / 7 + (b.state === 'dwell' ? 15 : 0);
-function startWait(b) {
+// התחנה שבה מחכים לאוטובוס: הבאה שלו, ואם הוא כבר כמעט בה — שאחריה. ‎-1: רק התחנה האחרונה נשארה
+function waitAt(b) {
   const L = b.line; let k = b.next;
   if (k < L.stops.length - 1 && swEta(b, k) < 12) k++;          // כבר כמעט בתחנה — מחכים בתחנה שאחריה
-  if (k >= L.stops.length - 1) { toast('האוטובוס בדרך לתחנה האחרונה. בחרו אוטובוס אחר'); return; }
+  return k < L.stops.length - 1 ? k : -1;
+}
+function startWait(b) {
+  const L = b.line, k = waitAt(b);
+  if (k < 0) { toast('האוטובוס בדרך לתחנה האחרונה. בחרו אוטובוס אחר'); if (!fp?.bus) inspPrev = null; return; }
   const S = L.stops[k], f = people.stopFrame(S); if (!f) { toast('לא מצאתי את התחנה'); return; }
   const eye = frameV(f, 1.0, 1.3, 0.12 + 1.57), look = frameV(f, -30, -1.5, 1.4).sub(eye);
   b.inspStop = k;
