@@ -298,6 +298,8 @@ async function init() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && !wiping) bank.save(sim.time); else refreshGraphics('visible'); });
   Object.assign(G, { world, city, graph, sim, bank, people, buses, residents: () => residents, paxCardAt: (x, y) => paxCardAt(x, y), fp: () => fp, boardFP: () => boardFP(), shift: () => shift, drive: () => drive, lines: () => lines, stopsById, cams, planTap: id => tapStop(stopsById.get(id)), removeLine, startReverse, cloud: () => cloud, pushAuto, cloudStart, renderDispatch, renderOps, career: () => career, coverage: () => coverage, renderMissions, setCoverView, askMode, saveSlot, loadSlot, readSlots, resetGame, reverseStops, stopScreen, busScreen, startPlanning, finishPlanning, saveForm: saveLineFromForm, editLine: openEdit, TYPES, sched: () => sim.roster, hireDrivers, setDispView: v => { dispView = v; renderDispatch(true); },
     night, demand, dlayer, net: sim.net, editRoute, routeAction, saveRoute: () => finishPlanning(), cancelPlanning, setDemandView, renderDemand, showTab, planning: () => planning });
+  // המצלמה אולי זזה מאז (applyRoleUI, המשך תכנון) — בונים את מה שחסר למבט שבו המסך ייפתח
+  if (world.userData.tiles) await world.userData.tiles.prime(camera);
   msg.textContent = 'מכין את הגרפיקה…'; await warmShaders();
   renderer.render(scene, camera);      // מאחורי מסך הטעינה לא מציירים (הוא אטום) — כאן הציור הראשון, כדי שהרשתות יעלו לכרטיס לפני שהמסך נפתח
   $('#loading').classList.add('gone');
