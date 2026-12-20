@@ -18,7 +18,10 @@ const NEXT_ROLE = 'busgame.nextRole';     // מתכנן שבחר עיר אחרת
 // ---------- תחנות שהשחקן הקים (שלמה 16.12): נשמרות לכל עיר, ונכנסות לרשימת התחנות של העיר בטעינה — לפני הביקוש, התושבים
 // והסיכות, כך שהן תחנות רגילות לכל דבר. אחרי ההקמה המשחק נשמר ונטען מחדש, והתכנון של הקו ממשיך מאותו מקום (RESUME_PLAN)
 const RESUME_PLAN = 'busgame.resumePlan';
-const STOP_PRICE = { pole: 15000, shelter: 40000 };      // עמוד בלבד (מדרכה צרה) / סככה — לפי רוחב המדרכה, כמו בתחנות האמיתיות
+// עמוד בלבד (מדרכה צרה) / סככה — לפי רוחב המדרכה, כמו בתחנות האמיתיות. במחירים של המשחק (אוטובוס ₪6,000, תחנה בקו ₪500);
+// ברמה שאין בה דמי תחנה (קל) ובמצב יצירתי — חינם
+const STOP_PRICE = { pole: 500, shelter: 1200 };
+const stopPrice = kind => career.creative || !modeOf(bank).stopFee ? 0 : STOP_PRICE[kind];
 const customKey = () => cityKey('customStops');
 function loadCustomStops() { try { const a = JSON.parse(localStorage.getItem(customKey()) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
 function saveCustomStops(a) { try { localStorage.setItem(customKey(), JSON.stringify(a)); } catch { } }
@@ -396,8 +399,11 @@ function streetName(x, y) {
   let nm;
   if (first) { const second = near[0][0] < 80 ? near.find(n => n[1] !== first && n[0] < 70)?.[1] : null; nm = second ? `${first}/${second}` : first; }
   else { let bs = null, bd = Infinity; for (const s of city.stops) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; bs = s; } } nm = bs ? `ליד ${bs.name}` : 'תחנה חדשה'; }
-  if (city.stops.some(s => s.name === nm)) nm += " ב'";
-  return nm.slice(0, 40);
+  // שם תפוס — ב', ג', ד'… עד שם פנוי (תחנות באותו שם נחשבות לאותו מקום, similarLine)
+  const taken = n => city.stops.some(s => s.name === n);
+  nm = nm.slice(0, 40);
+  if (taken(nm)) { const b = nm.slice(0, 36); for (const c of 'בגדהוזחטיכלמנסעפצקרשת') { nm = `${b} ${c}'`; if (!taken(nm)) break; } }
+  return nm;
 }
 function buildStopAt(cx, cy) {
   const r = canvas.getBoundingClientRect(), ray = new THREE.Raycaster(), hit = new THREE.Vector3();
@@ -407,9 +413,14 @@ function buildStopAt(cx, cy) {
   if (!ne) { planError('הקישו על רחוב שאוטובוס יכול לנסוע בו.'); return; }
   const [px, py] = graph.stopPointXY(ne);
   if (Math.hypot(px - x, py - y) > 20) { planError('הקישו על הכביש עצמו, במקום שבו תעמוד התחנה.'); return; }
+  // לא בתוך צומת או כיכר: לפחות 12 מ' מכל צומת (3 רחובות ומעלה), ולא על הטבעת של כיכר או לידה
+  { const [a, b] = graph.edge(ne.e), RN = graph.ringNode, nb = graph.walkNet().nb;
+    let inJ = (RN[a] && RN[a] === RN[b]) || graph.inRing(px, py, 10);
+    for (let i = 0; i < graph.N && !inJ; i++) if (nb[i].length >= 3 && Math.abs(graph.nodes[2 * i] - px) < 12 && Math.hypot(graph.nodes[2 * i] - px, graph.nodes[2 * i + 1] - py) < 12) inJ = true;
+    if (inJ) { planError('אי אפשר להקים תחנה בתוך צומת או כיכר. הקישו על הרחוב קצת יותר רחוק ממנה.'); return; } }
   const rev = revEdgeOf(ne.e);
   const cands = [{ e: ne.e, t: ne.t }]; if (rev != null) cands.push({ e: rev, t: 1 - ne.t });
-  cands.forEach((c, i) => { c.id = 'tmp' + c.e + '_' + i; [c.x, c.y] = graph.stopPointXY(c); });
+  cands.forEach((c, i) => { c.id = 'tmp' + c.e + '_' + c.t.toFixed(4) + '_' + i; c.tmp = true; [c.x, c.y] = graph.stopPointXY(c); });
   // הכיוון: בקו שכבר יש בו תחנות — מה שמוסיף הכי מעט אורך; בקו ריק — הצד שבו הקישו (תחנה עומדת מימין לכיוון הנסיעה)
   const P = planning.stops; let pick = null, at = P.length;
   if (P.length) {
@@ -422,7 +433,7 @@ function buildStopAt(cx, cy) {
   } else pick = ne.s === 1 || rev == null ? cands[0] : cands[1];
   const close = city.stops.find(s => Math.hypot(s.x - pick.x, s.y - pick.y) < 50 && people.stopFrame(s).tx * people.stopFrame(pick).tx + people.stopFrame(s).ty * people.stopFrame(pick).ty > 0.5);
   if (close) { planError(`יש כבר תחנה קרובה מאוד באותו כיוון: ${close.name}. אפשר להוסיף אותה לקו.`); return; }
-  const f = people.stopFrame(pick), kind = f.shelter ? 'shelter' : 'pole', price = career.creative ? 0 : STOP_PRICE[kind];
+  const f = people.stopFrame(pick), kind = f.shelter ? 'shelter' : 'pole', price = stopPrice(kind);
   pendingStop = { ...pick, name: streetName(pick.x, pick.y), kind, price, at };
   $('#planErr').hidden = true;
   $('#stopAskTxt').textContent = `${pendingStop.name} · ${kind === 'shelter' ? 'סככה עם ספסל' : 'עמוד בלבד (המדרכה צרה)'} · ${price ? money(price) : 'חינם'}. אחרי ההקמה המשחק נשמר ונטען מחדש עם התחנה, והתכנון ממשיך.`;
@@ -439,17 +450,37 @@ function confirmBuildStop() {
   if (p.price) bank.spend('buy', p.price);
   career.payStops([id]);
   const ids = planning.stops.map(s => s.id); ids.splice(p.at, 0, id);
-  try { sessionStorage.setItem(RESUME_PLAN, JSON.stringify({ edit: planning.edit?.id ?? null, stops: ids, color: planning.color, name: p.name })); } catch { }
+  const cam = { p: camera.position.toArray(), t: controls.target.toArray(), mode: cams.current };
+  try { sessionStorage.setItem(RESUME_PLAN, JSON.stringify({ edit: planning.edit?.id ?? null, rev: planning.rev?.id ?? null, stops: ids, id, color: planning.color, name: p.name, cam })); } catch { }
   bank.save(sim.time); location.reload();
 }
 function resumePlan(R) {
+  // המצלמה — כמו שהייתה לפני הטעינה מחדש
+  const C = R.cam; if (C && Array.isArray(C.p) && Array.isArray(C.t)) { if (cams.current !== 'free') cams.set('free'); camera.position.fromArray(C.p); controls.target.fromArray(C.t); controls.update(); }
   const L = R.edit != null ? lines.find(l => l.id === R.edit) : null;
   if (L) editRoute(L); else startPlanning();
   if (!planning) return;
   if (R.color) planning.color = R.color;
-  const st = (R.stops || []).map(id => stopsById.get(id)).filter(Boolean);
-  if (st.length > 1) { if (!tryStops(st)) { planning.stops = st; updatePlan(); } } else { planning.stops = st; updatePlan(); }
-  toast(`התחנה "${R.name || ''}" הוקמה ונוספה למסלול`);
+  // הכיוון ההפוך של קו: אותו מספר, השם ההפוך והשעות של הקו המקורי (finishPlanning)
+  const rev = R.rev != null ? lines.find(l => l.id === R.rev) : null;
+  if (rev && !L) { planning.rev = rev; $('#planTxt').innerHTML = `<b>קו ${esc(rev.def.number)} — הכיוון ההפוך</b>. אפשר להוסיף תחנות או לבטל את האחרונה <span id="planCount" class="pill"></span>`; }
+  const st = (R.stops || []).map(id => stopsById.get(id)).filter(Boolean), nw = stopsById.get(R.id);
+  let added = true;
+  if (st.length > 1 && !tryStops(st)) {
+    // אין מסלול עם התחנה במקום שחושב — המסלול בלעדיה, והתחנה במקום הכי קצר שיש אליו דרך
+    const base = st.filter(s => s !== nw);
+    planning.stops = base.length < 2 || computeRoute(graph, base).error === undefined ? base : [];
+    added = false;
+    if (nw) {
+      const P = planning.stops; let best = null, bl = Infinity;
+      for (let i = 0; i <= P.length; i++) { const next = [...P.slice(0, i), nw, ...P.slice(i)]; if (next.length < 2) { best = next; break; }
+        const r = computeRoute(graph, next); if (r.error === undefined && r.poly.length < bl) { bl = r.poly.length; best = next; } }
+      if (best) added = best.length < 2 ? (planning.stops = best, true) : tryStops(best);
+    }
+    if (!added) { $('#planErr').hidden = true; drawPlan(planning.stops.length > 1 ? computeRoute(graph, planning.stops) : null); }
+  } else if (st.length <= 1) planning.stops = st;
+  updatePlan();
+  toast(added ? `התחנה "${R.name || ''}" הוקמה ונוספה למסלול` : `התחנה "${R.name || ''}" הוקמה, אבל אין דרך להוסיף אותה למסלול הזה. אפשר להוסיף אותה לקו אחר`);
 }
 function pickZone(cx, cy) { return dlayer.pick(cx, cy, camera, canvas.getBoundingClientRect(), isTouch ? 30 : 22); }
 function tapStop(s) {
@@ -461,6 +492,7 @@ function tapStop(s) {
 // ---------- תכנון קו
 function startPlanning() {
   if (planning) return;
+  setBuildMode(false);
   planning = { stops: [], color: COLORS[lineDefs.length % COLORS.length], group: null };
   selectedStop = null;
   $('#planTxt').innerHTML = 'הקישו על תחנות לפי הסדר <span id="planCount" class="pill">0 תחנות</span>';
@@ -553,6 +585,7 @@ function cancelPlanning() {
 // ---------- עריכת מסלול של קו קיים: הסרה, הוספה (במקום הכי קצר) והזזה של תחנות; שמירה בונה את הקו מחדש באותו מקום
 function editRoute(L) {
   if (planning || !L) return;
+  setBuildMode(false);
   planning = { stops: [...L.stops], color: L.color, group: null, edit: L, selStop: null, segs: new Map() };
   selectedStop = null;
   const g = lineGroups.get(L.id); if (g) g.visible = false;
@@ -563,13 +596,22 @@ function editRoute(L) {
   if (innerWidth <= 820) $('#panel').classList.add('min');
   drawPlan(computeRoute(graph, planning.stops)); updatePlan();
 }
-// אורך מסלול בין שתי תחנות (במטמון — ההוספה בודקת כל מקום אפשרי)
+// אורך מסלול בין שתי תחנות (במטמון — ההוספה בודקת כל מקום אפשרי). מקום זמני של תחנה שעוד לא הוקמה (tmp) — בלי מטמון
 function segLen(a, b) {
-  const key = a.id + '>' + b.id, M = planning.segs || (planning.segs = new Map());
-  if (M.has(key)) return M.get(key);
+  const key = a.id + '>' + b.id, M = planning.segs || (planning.segs = new Map()), keep = !a.tmp && !b.tmp;
+  if (keep && M.has(key)) return M.get(key);
   const r = graph.route(a, b); let len = Infinity;
   if (r) { len = 0; for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); }
-  M.set(key, len); return len;
+  if (keep) M.set(key, len); return len;
+}
+// המקומות שכדאי לבדוק להוספת תחנה לקו: בקו קצר — כולם; בקו ארוך — ליד 6 התחנות הקרובות אליה (בקו אווירי), וההתחלה
+// והסוף. כל בדיקה היא חישוב מסלול (בעיר גדולה כמה מילישניות), אז בקו של 30 תחנות זה חוסך מאות מילישניות בהקשה
+function insertSpots(P, s) {
+  const n = P.length, all = Array.from({ length: n + 1 }, (_, i) => i);
+  if (n <= 8) return all;
+  const near = P.map((p, k) => [Math.hypot(p.x - s.x, p.y - s.y), k]).sort((a, b) => a[0] - b[0]).slice(0, 6), set = new Set([0, n]);
+  for (const [, k] of near) { set.add(k); set.add(k + 1); }
+  return [...set].sort((a, b) => a - b);
 }
 function tryStops(next) {
   const r = computeRoute(graph, next);
@@ -608,7 +650,8 @@ function routeAction(a, sid) {
   }
 }
 function updateRouteEdit() {
-  const L = planning.edit, P = planning.stops, r = computeRoute(graph, P);
+  const L = planning.edit, P = planning.stops, r = P.length >= 2 ? computeRoute(graph, P) : { error: 0 };
+  if (r.error !== undefined) { $('#planInfo').textContent = `${P.length} תחנות · אין מסלול`; $('#planSel').hidden = true; $('#planDone').disabled = true; return; }
   const tmp = { poly: r.poly, stops: P, profile: speedProfile(r.poly, r.stopS), def: { headway: L.def.headway } };
   const need = vehiclesNeeded(tmp), have = L.def.fleet || 0, cyc = Math.round(lineCycle(tmp).total / 60);
   const km = (r.poly.length / 1000).toFixed(1), was = (L.poly.length / 1000).toFixed(1);
