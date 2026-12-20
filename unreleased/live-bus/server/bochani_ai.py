@@ -1129,6 +1129,14 @@ def found_kind(answer):
     return 'no' if m.start() < 5 and len(a) < 160 and not a.startswith('לא מצאתי') else 'partly'
 
 
+def missing_bit(answer):
+    """המשפט בתשובה שאומר מה חסר (אין נתון על..., לא מצאתי...) — כדי שבדף הניהול יהיה כתוב מה בוחני לא הצליח"""
+    for sent in re.split(r'(?<=[.!?])\s+|\n+', answer or ''):
+        if NO_DATA.search(sent):
+            return re.sub(r'^[\s\-|•·>#]+', '', re.sub(r'[*`]', '', sent)).strip()[:175]   # tool_record_request חותך ב-200
+    return ''
+
+
 def auto_record(q, answer, trail, save, wrapped):
     """רשת ביטחון: תשובה שאומרת שחסר מידע (או שנכתבה רק בסיכום) בלי ש-record_request נקרא — נרשמת בכל זאת."""
     if any(x.startswith('record_request:question') for x in trail) or not q:   # רעיון שנרשם לא מכסה שאלה שלא נענתה
@@ -1139,7 +1147,9 @@ def auto_record(q, answer, trail, save, wrapped):
     answered = 'partly' if (wrapped and not NO_DATA.search(answer or '')) or len(answer or '') > 300 else 'not_possible'
     try:
         if save:
-            tool_record_request(q, answered, 'question', 'medium', 'נרשם אוטומטית: התשובה אמרה שחסר מידע' if not wrapped else 'נרשם אוטומטית: התשובה נכתבה רק בסיכום', ' '.join(trail)[-200:], auto=True)
+            bit = missing_bit(answer)
+            why = ('נרשם אוטומטית. מה חסר: ' + bit) if bit else ('נרשם אוטומטית: התשובה אמרה שחסר מידע' if not wrapped else 'נרשם אוטומטית: התשובה נכתבה רק בסיכום')
+            tool_record_request(q, answered, 'question', 'medium', why, ' '.join(trail)[-200:], auto=True)
         else:
             append(REQUESTS, {'t': now_il(), 'kind': 'question', 'answered': answered, 'request': None, 'unsaved': True, 'auto': True})
     except OSError:
