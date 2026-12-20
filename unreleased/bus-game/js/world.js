@@ -651,17 +651,19 @@ export class TileWorld {
   fetchTile(t) {
     t.loading = true; this.inflight++;
     fetch(this.dir + 't/' + t.key + '.json').then(r => { if (!r.ok) throw new Error('tile ' + t.key + ' ' + r.status); return r.json(); })
-      .then(j => { t.data = parseCity(j); this.stats.fetched++; }).catch(e => { console.warn(e); t.failed = true; })
+      .then(j => { t.data = parseCity(j); t.fails = 0; this.stats.fetched++; })
+      // תקלה ברשת: מנסים שוב אחרי 2, 4, 8… שניות (עד דקה)
+      .catch(e => { console.warn(e); t.fails = (t.fails || 0) + 1; t.retryAt = performance.now() + Math.min(60000, 1000 * 2 ** t.fails); })
       .finally(() => { t.loading = false; this.inflight--; });
   }
   // מה שעוד צריך לעשות (לטעינה: האם הכול מוכן)
-  pending() { return this.tiles.some(t => t.want !== t.level && !t.failed) || !!this.job; }
+  pending() { return this.tiles.some(t => t.want !== t.level && !t.fails) || !!this.job; }
   update(cam, budget = this.budget) {
     this.levels(cam);
     const t0 = performance.now();
     for (const t of this.tiles) if (t.want === 2) { if (t.level !== 2) this.drop(t); if (!t.loading) t.data = null; if (this.job?.t === t) this.job = null; }
     // הורדה: הקרובות קודם, ומה שבמסך לפני מה שמאחור
-    const need = this.tiles.filter(t => t.want < 2 && t.want !== t.level && !t.failed).sort((a, b) => (a.d * (a.vis ? 1 : 3) + a.want * 1e5) - (b.d * (b.vis ? 1 : 3) + b.want * 1e5));
+    const now = performance.now(), need = this.tiles.filter(t => t.want < 2 && t.want !== t.level && !(t.fails && now < t.retryAt)).sort((a, b) => (a.d * (a.vis ? 1 : 3) + a.want * 1e5) - (b.d * (b.vis ? 1 : 3) + b.want * 1e5));
     for (const t of need) { if (this.inflight >= 6) break; if (!t.data && !t.loading) this.fetchTile(t); }
     while (performance.now() - t0 < budget) {
       if (!this.job) {
