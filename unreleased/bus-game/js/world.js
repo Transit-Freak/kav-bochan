@@ -622,15 +622,23 @@ export class TileWorld {
     for (const M of [tr.crown, tr.trunk]) if (M) { M.setMatrixAt(n, Z); M.instanceMatrix.needsUpdate = true; }
   }
   // הרמה הרצויה לכל משבצת, לפי המרחק מהמצלמה (עם השהיה בירידת רמה)
-  levels(cam) {
-    const cx = cam.position.x, h = Math.max(0, cam.position.y), cy = -cam.position.z, far = Math.max(LOD2, 2.2 * h);
+  // target: נקודת המבט (controls.target). המרחק של משבצת — הקטן מבין המרחק מהמצלמה והמרחק (על הקרקע) מנקודת המבט,
+  // כך שבמבט רחוק ומוטה מה שסביב נקודת המבט נבנה, וגרירה של המפה מרחוק טוענת את מה שנכנס.
+  // רמה 0: עד 800 מ' מהמצלמה, וגם — כשהמצלמה קרובה (עד 1,500 מ' מנקודת המבט) — עד 0.8 מהמרחק הזה מנקודת המבט.
+  // רמה 1: עד max(3 ק"מ, פי 2.2 מהגובה, פי 1.5 מהמרחק לנקודת המבט). ירידת רמה — רק משבצת אחת אחרי הגבול
+  levels(cam, target = this.target) {
+    const cx = cam.position.x, h = Math.max(0, cam.position.y), cy = -cam.position.z;
+    const tx = target ? target.x : cx, ty = target ? -target.z : cy, D = target ? cam.position.distanceTo(target) : h;
+    const far = Math.max(LOD2, 2.2 * h, 1.5 * D), near0 = D < 1500 ? 0.8 * D : 0;
     cam.updateMatrixWorld(); this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv);
     for (const t of this.tiles) {
-      const x0 = t.x * TILE, y0 = t.y * TILE, dx = Math.max(x0 - cx, 0, cx - x0 - TILE), dy = Math.max(y0 - cy, 0, cy - y0 - TILE);
-      const d = t.d = Math.hypot(dx, dy, h);
-      let w = d < LOD0 ? 0 : d < far ? 1 : 2;
+      const x0 = t.x * TILE, y0 = t.y * TILE, rect = (px, py) => Math.hypot(Math.max(x0 - px, 0, px - x0 - TILE), Math.max(y0 - py, 0, py - y0 - TILE));
+      const dc = Math.hypot(rect(cx, cy), h), dt = rect(tx, ty);
+      const in0 = m => dc < LOD0 + m || dt < near0 + (near0 ? m : 0), in1 = m => dc < far + m || dt < far + m;
+      t.d = Math.min(dc, dt);
+      let w = in0(0) ? 0 : in1(0) ? 1 : 2;
       const cur = this.job?.t === t ? this.job.level : t.level;
-      if (w > cur && d < (cur === 0 ? LOD0 : far) + TILE) w = cur;
+      if (w > cur) w = cur === 0 && in0(TILE) ? 0 : in1(TILE) ? 1 : 2;
       t.want = w;
       this.box.min.set(x0, -5, -(y0 + TILE)); this.box.max.set(x0 + TILE, 60, -y0);
       t.vis = this.frustum.intersectsBox(this.box);

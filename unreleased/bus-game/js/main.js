@@ -173,7 +173,7 @@ async function init() {
   await new Promise(r => setTimeout(r, 20));
   if (tix) { city.tileIndex = tix; city.tileDir = ci.dir; }
   world = buildWorld(scene, city);
-  if (world.userData.tiles) await world.userData.tiles.prime(camera);
+  if (world.userData.tiles) { world.userData.tiles.target = controls.target; await world.userData.tiles.prime(camera); }
   graph = new RoadGraph(city);
   // התחנות שהשחקן הקים — לפני assignRoadWidths (רוחב הרחוב: סככה או עמוד, מפרץ, כיסוי). המקום לפי x,y שנשמרו:
   // אחרי בנייה מחדש של קבצי העולם מספרי הקשתות משתנים, אז תחנה שהקשת שלה כבר לא שם — נצמדת לקשת הקרובה באותו כיוון
