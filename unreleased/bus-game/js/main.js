@@ -252,8 +252,8 @@ async function init() {
   // המפרצים והחניונים ידועים רק מהקווים (sim.js, layPath): מחשבים לכל הקווים עכשיו, וקו חדש — כשהוא נוסף
   for (const L of sim.lines) sim.layPath(L);
   drawBays(); sim.onBay = drawBays;
-  // רשת המדרכות של הולכי הרגל (graph.js, sideNet: שנייה ויותר בעיר גדולה, וכ-20MB) — רק כשיש קווים (הולכים מהתחנות ואליהן).
-  // משחק שמור עם קווים — כאן, במסך הטעינה; משחק בלי קווים — כשהקו הראשון נוסף (sideNetSoon), ולא בהליכה הראשונה
+  // רשת המדרכות של הולכי הרגל (graph.js, sideNet: שנייה ויותר בעיר גדולה). משחק שמור עם קווים — כאן, במסך הטעינה;
+  // משחק בלי קווים — אחרי מסך הטעינה, בחלקים קטנים בכל פריים (tick, sideNetStep), ולא בהליכה הראשונה
   if (sim.lines.length) { msg.textContent = 'מסמן מדרכות ומעברי חצייה…'; await new Promise(r => setTimeout(r, 20)); sideNetSoon(); }
   // שמירה מלפני המאגר המשותף והנהגים: הרכבים של כל קו נכנסים למאגר (הם כבר נספרים לפי סוג), והנהגים שהקווים צריכים נרשמים
   sim.roster.ensure();
@@ -305,12 +305,7 @@ async function init() {
   $('#loading').classList.add('gone');
   G.ready = true;
 }
-let sideNetAsked = false;
-function sideNetSoon(now = true) {
-  if (sideNetAsked || graph.sn) return; sideNetAsked = true;
-  const go = () => { try { graph.sideNet(); } catch (e) { console.warn('sideNet', e); } };
-  if (now) go(); else setTimeout(go, 200);
-}
+function sideNetSoon() { try { graph.sideNet(); } catch (e) { console.warn('sideNet', e); } }
 // השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
 // בלי מיפוי טונים — שיידר אחר). בלי זה הם נבנו ברגע המעבר למבט נהג או פקח, והמסך נתקע עד חצי דקה בטלפון
 async function warmShaders() {
@@ -2655,7 +2650,7 @@ G.advance = dt => tick(dt);
 function tick(dt) {
   if (G.ready) {
     night.update();
-    if (sim.lines.length && !sideNetAsked) sideNetSoon(false);
+    if (!graph.sn && !G.snFail) try { graph.sideNetStep(Math.max(4, Math.min(30, dt * 80))); } catch (e) { G.snFail = true; graph.snGen = null; console.warn('sideNet', e); }      // רשת המדרכות — בחלקים קטנים בכל פריים (עד 8% מהפריים), עד שמוכנה (הולך שצריך אותה קודם — משלים אותה מיד)
     const simDt = sim.step(dt);
     buses.update(sim.lines, simDt, dt);
     // הולכים מהבית לתחנה ומהתחנה ליעד (commute.js) — לפני people.update, כי הוא קורא את אירועי הירידה של הפריים
