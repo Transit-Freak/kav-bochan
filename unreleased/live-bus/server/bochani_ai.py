@@ -429,7 +429,7 @@ PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/',
          'ratzif/', 'feeder/', 'skip-stops/', 'rail/reception/', 'next-station/', 'line-changes/', 'parks/', 'kavbug/']
 
 TOOLS = [
-    {'name': 'sql', 'description': f'Run one read-only SQLite SELECT (or WITH ... SELECT) on the site database (plus the x.* tables saved from earlier tool results in this question). Returns columns and up to {SQL_ROWS} rows; use GROUP BY / LIMIT to keep results small. Times out after {SQL_SECONDS}s.',
+    {'name': 'sql', 'description': f'Run one read-only SQLite SELECT (or WITH ... SELECT) on the site database (plus the x.* tables saved from earlier tool results in this question). Returns columns and up to {SQL_ROWS} rows; use GROUP BY / LIMIT to keep results small. Times out after {SQL_SECONDS}s. vehicles has a row per plate per operator: a total number of buses is COUNT(DISTINCT plate) in its own query, never the sum of per-operator counts.',
      'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string'}}, 'required': ['query'], 'additionalProperties': False}},
     {'name': 'make_file', 'description': f'Create a CSV file for the person to download from one read-only SELECT (may use f.upload and the x.* tables of this question). Up to {FILE_ROWS} rows. Use Hebrew column names with AS.',
      'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string'}, 'filename': {'type': 'string', 'description': 'File name without extension, e.g. "רכבים-מתוקן"'}},
