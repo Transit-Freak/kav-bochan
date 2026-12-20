@@ -430,6 +430,12 @@ body.driving .brand,body.driving .cams{display:none}
 .citychoose button{min-height:44px}
 .citypick button.on{background:var(--accent,#0ea5e9);color:#fff;border-color:transparent}
 .rolepick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.citycards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.citycards button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:16px 8px;border-radius:16px;min-height:96px;text-align:center}
+.citycards b{font-size:19px}
+.citycards span{font-size:13px;color:var(--muted)}
+.citycards button.on{border-color:var(--accent,#0ea5e9);box-shadow:0 0 0 2px var(--accent,#0ea5e9) inset}
+.link-back{margin-top:12px;background:none;border:0;color:var(--muted);font-size:14px;text-decoration:underline;cursor:pointer;min-height:36px}
 .rolepick button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px;border-radius:16px;text-align:center;min-height:132px}
 .rolepick i{font-style:normal;font-size:34px;line-height:1}
 .rolepick b{font-size:18px}
@@ -688,3 +694,7 @@ body:has(#dutyAsk:not([hidden])) #panel{visibility:hidden}
 .drvctl .dc-x.wait{background:rgba(146,64,14,.9)}
 .drvctl .dc-x.done{background:rgba(21,128,61,.92)}
 @media (orientation:landscape) and (max-height:520px){.drvctl .dc-x{top:auto;bottom:calc(10px + env(safe-area-inset-bottom))}}
+
+#planBuild.on{background:var(--accent,#0ea5e9);color:#fff;border-color:transparent}
+#stopAsk .row{display:flex;gap:10px;margin-top:14px}
+#stopAsk p{line-height:1.5}

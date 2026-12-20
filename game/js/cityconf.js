@@ -17,6 +17,8 @@ export const legacyKey = name => CITY_ID === DEFAULT_CITY ? `busgame.${name}` : 
 // אדם אישר רק את החניון הזה (ליד מרכז ביג קסטינה, כ-15,500 מ"ר). לא להוסיף חניונים אחרים בלי אישור
 const BUS_LOTS = {
   'kiryat-malachi': [{ osm: 84013230, name: 'חניון מרכז ביג קסטינה', lat: 31.72800, lon: 34.75507 }],
+  // נוף הגליל: החניון היחיד שמסומן באוטובוסים ב-OSM (bus=designated, כ-5,100 מ"ר, בצד של נצרת). שלמה אישר 16.12
+  'nof-hagalil': [{ osm: 930413113, name: 'חניון האוטובוסים', lat: 32.69931, lon: 35.29689 }],
 };
 export const busLots = () => BUS_LOTS[CITY_ID] || [];
 

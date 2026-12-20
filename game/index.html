@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.7), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
+<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.8), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
      הקבצים כאן לא משתנים — הפיתוח ממשיך בנפרד, והעותק הזה מתעדכן רק כששלמה מבקש. -->
 <title>משחק הקווים · גרסת בטא</title>
-<meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בקריית מלאכי בתלת־ממד. גרסת בטא לבודקים, בכניסה עם החשבון של האתר.">
+<meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בתלת־ממד, בקריית מלאכי, בקריית גת ובנוף הגליל. גרסת בטא לבודקים, בכניסה עם החשבון של האתר.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="הקו הבוחן">
 <meta property="og:title" content="משחק הקווים · גרסת בטא — הקו הבוחן">
@@ -141,6 +141,7 @@
   <div id="planInfo" class="plan-info" hidden></div>
   <div id="planSel" class="plan-sel" hidden></div>
   <div class="plan-btns">
+    <button id="planBuild" type="button" aria-pressed="false">＋ הקמת תחנה</button>
     <button id="planUndo">בטל אחרונה</button>
     <button id="planCancel">ביטול</button>
     <button id="planDone" class="primary" disabled>המשך</button>
@@ -194,8 +195,16 @@
     <div class="col-btns"><button type="button" id="resetSave" class="primary">שמור והתחל מחדש</button><button type="button" id="resetNoSave" class="del">התחל בלי לשמור</button><button type="button" id="resetCancel">ביטול</button></div>
   </div>
 </div>
+<div class="modal" id="stopAsk" hidden>
+  <div class="card">
+    <h2>תחנה חדשה</h2>
+    <p id="stopAskTxt"></p>
+    <div class="row"><button type="button" id="stopAskOk" class="primary">להקים</button><button type="button" id="stopAskNo">ביטול</button></div>
+  </div>
+</div>
 <div class="modal" id="roleAsk" hidden>
   <div class="card">
+    <div id="roleStep">
     <div class="citypick" id="cityPick" role="group" aria-label="עיר" hidden></div>
     <h2>מי אתה רוצה להיות?</h2>
     <div class="rolepick" role="group" aria-label="תפקיד">
@@ -205,6 +214,12 @@
       <button type="button" data-role="inspector"><i>🎫</i><b>פקח</b><span>עולים לאוטובוסים ובודקים כרטיסים</span></button>
     </div>
     <button type="button" class="link-del" id="roleStartOver">התחל מחדש — למחוק את כל ההתקדמות</button>
+    </div>
+    <div id="cityStep" hidden>
+      <h2>באיזו עיר מתכננים?</h2>
+      <div class="citycards" id="cityCards" role="group" aria-label="בחירת עיר"></div>
+      <button type="button" class="link-back" id="cityBack">→ חזרה לתפקידים</button>
+    </div>
   </div>
 </div>
 <div class="modal" id="wipeAsk" hidden>
@@ -374,7 +389,7 @@
 <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gTitle">
   <div class="g-card">
     <h1 id="gTitle">משחק הקווים · גרסת בטא 🔒</h1>
-    <p class="g-sub">מתכננים קווי אוטובוס בקריית מלאכי. בכל שבוע נפתחים 2 מקומות לבודקים.</p>
+    <p class="g-sub">מתכננים קווי אוטובוס בקריית מלאכי, בקריית גת ובנוף הגליל. בכל שבוע נפתחים 2 מקומות לבודקים.</p>
     <div class="g-wait" id="gWait"><div class="spin"></div><span>בודק כניסה…</span></div>
     <div id="gForms" hidden>
       <div class="g-full" id="gFull" hidden><b>המקומות לבודקים השבוע מלאים.</b><br>בכל שבוע נפתחים 2 מקומות חדשים, ביום ראשון. בודקים שכבר נרשמו נכנסים כרגיל.</div>
@@ -415,6 +430,5 @@
 <script src="../account.js?v=7"></script>
 <script src="gate.js?v=3"></script>
 <script src="../version.js" data-tool="game" defer></script>
-
 </body>
 </html>
