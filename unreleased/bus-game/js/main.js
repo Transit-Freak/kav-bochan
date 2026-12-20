@@ -1633,8 +1633,13 @@ async function chooseRole(role, cityChosen = false) {
     bank.role = 'planner'; applyRoleUI(false); askMode(true, real); return;
   }
   // נהג, סדרן ופקח עובדים על הרשת האמיתית, שמחליפה את המשחק. קווים שהשחקן בנה — נשמרים קודם כמשחק שמור
+  const KEEP = 'לפני החלפת תפקיד';
   let kept = null;
-  if (!real && lineDefs.length) kept = saveSlot('לפני החלפת תפקיד');
+  if (!real && lineDefs.length) {
+    kept = saveSlot(KEEP);
+    if (!kept) { toast('לא הצלחתי לשמור את הקווים שלכם, אז התפקיד לא הוחלף. פנו מקום בדפדפן (מחיקת משחקים שמורים) ונסו שוב'); return; }
+    for (const x of readSlots()) if (x.name === KEEP && x.id !== kept.id) deleteSlot(x.id);       // רק השמירה האחרונה מהסוג הזה
+  }
   if (!real) await presetNetwork();
   bank.role = role; bank.save(sim.time); applyRoleUI(true);
   if (kept) setTimeout(() => toast('הקווים שבניתם נשמרו: "לפני החלפת תפקיד" (לשונית "קופה", משחקים שמורים)'), 300);
