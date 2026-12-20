@@ -29,8 +29,14 @@ export class Residents {
   constructor(D, stops, seed) {
     this.D = D; this.stops = stops; this.seed = seed >>> 0;
     const N = D.N, r = rng(this.seed), pop = D.pop;
+    // תחנה שהשחקן הקים (main.js, splitDemand) לוקחת חלק מהתושבים של התחנות הקרובות (popFrom). כדי שכל תושב יישאר
+    // אותו אדם (השמירה מצביעה על תושבים לפי המספר שלהם — אזהרות, "מה חדש בעיר"), התושבים נבנים לפי התחנות כמו שהיו
+    // לפני ההקמה, ורק בסוף מי שגר הכי קרוב לתחנה החדשה עובר אליה (עם מספר אקראי נפרד, בלי לשנות את האחרים)
+    const base = Float64Array.from(pop), give = [];
+    stops.forEach((s, n) => { for (const [oid, v] of s.popFrom || []) { const o = D.idx.get(oid); if (o == null || !(v > 0)) continue; base[o] += v; base[n] -= v; give.push([o, n, v]); } });
+    for (let o = 0; o < N; o++) if (base[o] < 0) base[o] = 0;
     // כמה תושבים בכל תחנה (מעוגל), ושורות היעד לכל מטרה (לפי demand.js)
-    const homes = []; for (let o = 0; o < N; o++) { const n = Math.round(pop[o]); for (let i = 0; i < n; i++) homes.push(o); }
+    const homes = [], first = new Int32Array(N); for (let o = 0; o < N; o++) { first[o] = homes.length; const n = Math.round(base[o]); for (let i = 0; i < n; i++) homes.push(o); }
     const R = this.R = homes.length;
     this.home = new Int16Array(R); this.kind = new Uint8Array(R); this.dest = new Int16Array(R).fill(-1);
     this.out = new Int16Array(R); this.back = new Int16Array(R); this.bld = new Int32Array(R).fill(-1);
@@ -62,6 +68,17 @@ export class Residents {
     this.nVis = Math.round(daily * VIS_SHARE / 2);
     this.otherC = cum(D.attr.other);
     this.applied = 0;
+    // המעבר לתחנות החדשות: מכל תחנה ישנה — התושבים האחרונים שלה, כמה שעברו (לפי החלק של כל תחנה חדשה)
+    if (give.length) {
+      const r2 = rng(this.seed ^ 0x5bd1e995), byOld = new Map();
+      for (const g of give) (byOld.get(g[0]) || byOld.set(g[0], []).get(g[0])).push(g);
+      for (const [o, gs] of byOld) {
+        const k = Math.max(0, Math.round(base[o]) - Math.round(pop[o])), sum = gs.reduce((a, g) => a + g[2], 0) || 1;
+        let i = first[o] + Math.round(base[o]) - 1, left = k;
+        gs.forEach((g, j) => { let c = j === gs.length - 1 ? left : Math.min(left, Math.round(k * g[2] / sum)); left -= c;
+          for (; c > 0 && i >= first[o]; c--, i--) { this.home[i] = g[1]; this.assign(i, r2, false, true); } });
+      }
+    }
   }
   // בית, סוג ויעד לתושב i (גם כשהוא עובר דירה או עבודה)
   assign(i, r, fresh, keepHome = true) {
