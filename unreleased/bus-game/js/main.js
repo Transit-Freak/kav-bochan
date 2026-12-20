@@ -520,12 +520,19 @@ function planAdd(s) {
   drawPlan(r); updatePlan();
 }
 function drawPlan(r) {
-  if (planning.group) scene.remove(planning.group);
+  dropGroup(planning.group);
   planning.group = null;
   if (r && planning.stops.length) {
     planning.group = routeMesh(r.poly, planning.color, planning.stops.map(s => [s.world.x, -s.world.z]), planning.stops.indexOf(planning.selStop));
     scene.add(planning.group);
   }
+}
+// מוריד קבוצה של ציור קו (routeMesh) מהסצנה ומשחרר את הזיכרון שלה. הטקסטורות של המספרים משותפות (labelSprite) — נשארות,
+// וגם הגאומטריה של ה-Sprite (משותפת לכל ה-Sprites ב-three)
+function dropGroup(g) {
+  if (!g) return;
+  scene.remove(g);
+  g.traverse(o => { if (!o.isSprite) o.geometry?.dispose(); if (o.material) for (const m of [].concat(o.material)) m.dispose(); });
 }
 function planError(t) { const e = $('#planErr'); e.hidden = false; e.textContent = t; }
 function updatePlan() {
@@ -537,7 +544,7 @@ function updatePlan() {
 function cancelPlanning() {
   if (!planning) return;
   setBuildMode(false);
-  if (planning.group) scene.remove(planning.group);
+  dropGroup(planning.group);
   if (planning.edit) { const g = lineGroups.get(planning.edit.id); if (g) g.visible = planning.edit.visible; }
   planning = null; form = null; $('#plan').hidden = true; $('#lineForm').hidden = true;
   document.body.classList.remove('planning');
@@ -621,14 +628,14 @@ function saveRouteEdit() {
   const sf = career.stopFee(P.map(s => s.id));
   if (sf.fee && bank.money < sf.fee) { planError(`אין מספיק כסף ל-${sf.n} התחנות החדשות (${money(sf.fee)}).`); return; }
   if (sf.fee) { bank.spend('buy', sf.fee); career.payStops(sf.ids); toast(`${sf.n} תחנות חדשות: ${money(sf.fee)}`); }
-  if (planning.group) scene.remove(planning.group);
-  planning = null; $('#plan').hidden = true; document.body.classList.remove('planning');
+  dropGroup(planning.group);
+  setBuildMode(false); planning = null; $('#plan').hidden = true; document.body.classList.remove('planning');
   const d = old.def; d.stopIds = P.map(s => s.id);
   const neo = new Line(d, graph, stopsById);
   if (neo.error !== undefined) { d.stopIds = old.stops.map(s => s.id); return; }
   sim.retire(old, neo);
   lines[lines.indexOf(old)] = neo;
-  scene.remove(lineGroups.get(d.id));
+  dropGroup(lineGroups.get(d.id));
   const g = routeMesh(neo.poly, d.color, neo.stops.map(s => [s.world.x, -s.world.z])); g.visible = neo.visible;
   lineGroups.set(d.id, g); scene.add(g);
   if (selectedLine === old) selectedLine = neo;
@@ -1660,7 +1667,7 @@ function highlightRoute(L, below = 0) {
 }
 function clearRouteHi() {
   if (!routeHi) return;
-  scene.remove(routeHi.g); routeHi.g.traverse(o => { o.geometry?.dispose(); if (o.isMesh) o.material.dispose(); else if (o.isSprite) o.material.dispose(); });
+  dropGroup(routeHi.g);
   for (const [c, vis, op] of routeHi.fade) { c.visible = vis; c.material.opacity = op; }
   if (routeHi.own) routeHi.own[0].visible = routeHi.own[1];
   buses.hideLabels = routeHi.labels; routeHi = null;
