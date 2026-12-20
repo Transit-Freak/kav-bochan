@@ -171,20 +171,25 @@ export class RoadGraph {
   route(sA, sB) {
     const pA = this.stopPoint(sA), pB = this.stopPoint(sB);
     if (sA.e === sB.e && sB.t >= sA.t) return Object.assign([pA, pB], { edges: [sA.e] });
-    const E = this.E, dist = new Float64Array(E).fill(Infinity), prev = new Int32Array(E).fill(-1);
+    // המערכים נשמרים בין קריאות (בעיר גדולה — עשרות אלפי קשתות; עמוד של קו מחשב עשרות מסלולים בהקשה אחת).
+    // gen: קשת שלא סומנה בסבב הזה — עוד לא הגענו אליה (מרחק אינסופי), בלי למלא את כל המערך מחדש
+    const E = this.E;
+    if (!this._rd || this._rd.length !== E) { this._rd = new Float64Array(E); this._rp = new Int32Array(E); this._rg = new Uint32Array(E); this._g = 0; }
+    if (++this._g >= 0xffffffff) { this._rg.fill(0); this._g = 1; }
+    const g = this._g, rd = this._rd, prev = this._rp, rg = this._rg;
     const heap = new MinHeap(), [a1, b1] = this.edge(sA.e);
     const L1 = this.len(a1, b1) * (1 - sA.t);
     const relax = (from, u, v, d) => {
       for (const [w, l, e] of this.out[v]) {
         if (w === u && !this.uturnAt[v] && !(this.stub[v] && (e === sB.e || from === -1))) continue;
-        if (d + l < dist[e]) { dist[e] = d + l; prev[e] = from; heap.push(d + l, e); }
+        if (rg[e] !== g || d + l < rd[e]) { rd[e] = d + l; rg[e] = g; prev[e] = from; heap.push(d + l, e); }
       }
     };
     relax(-1, a1, b1, L1);
     let found = false;
     while (heap.size) {
       const [d, e] = heap.pop();
-      if (d > dist[e] + 1e-9) continue;
+      if (d > rd[e] + 1e-9) continue;
       if (e === sB.e) { found = true; break; }
       const [u, v] = this.edge(e);
       relax(e, u, v, d);

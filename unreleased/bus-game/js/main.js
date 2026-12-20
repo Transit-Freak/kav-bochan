@@ -179,6 +179,9 @@ async function init() {
   if (moved) saveCustomStops(stored);
   assignRoadWidths(city, graph);
   try { scene.add(zebraMesh(graph.crossings())); } catch (e) { console.warn('crossings', e); }
+  // רשת המדרכות של הולכי הרגל (graph.js) — עכשיו, במסך הטעינה, ולא בהליכה הראשונה באמצע המשחק (בעיר גדולה — שנייה ויותר)
+  msg.textContent = 'מסמן מדרכות ומעברי חצייה…'; await new Promise(r => setTimeout(r, 20));
+  try { graph.sideNet(); } catch (e) { console.warn('sideNet', e); }
   if (custom.length) splitDemand(dj, city.stops, custom.map(s => s.id));
   stopsById = new Map(city.stops.map(s => [s.id, s]));
   msg.textContent = 'טוען את האוטובוס והנוסעים…';
@@ -453,7 +456,7 @@ function buildStopAt(cx, cy) {
   const P = planning.stops; let pick = null, at = P.length;
   if (P.length) {
     let bd = Infinity;
-    for (const c of cands) for (let i = 0; i <= P.length; i++) {
+    for (const c of cands) for (const i of insertSpots(P, c)) {
       const a = P[i - 1], b = P[i], add = (a ? segLen(a, c) : 0) + (b ? segLen(c, b) : 0) - (a && b ? segLen(a, b) : 0);
       if (add < bd) { bd = add; pick = c; at = i; }
     }
@@ -653,7 +656,7 @@ function routeTap(s) {
   if (P.includes(s)) { planning.selStop = planning.selStop === s ? null : s; $('#planErr').hidden = true; drawPlan(computeRoute(graph, P)); updatePlan(); return; }
   // תחנה חדשה: המקום שמוסיף הכי מעט אורך (גם לפני הראשונה או אחרי האחרונה)
   let best = -1, bd = Infinity;
-  for (let i = 0; i <= P.length; i++) {
+  for (const i of insertSpots(P, s)) {
     const a = P[i - 1], b = P[i];
     const add = (a ? segLen(a, s) : 0) + (b ? segLen(s, b) : 0) - (a && b ? segLen(a, b) : 0);
     if (add < bd) { bd = add; best = i; }
