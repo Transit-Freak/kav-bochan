@@ -45,9 +45,21 @@ runs:
         mkdir -p "$(dirname "$OUT")"
         TODAY=$(TZ=Asia/Jerusalem date +%F)
         why=""
-        if gh release download gtfs-shared --repo "$REPO" --pattern info.json --dir "$T" >/dev/null 2>&1; then
-          # zip sha first_date clusters, או סיבה לא להשתמש
-          read -r ok ZIPN SHA FIRST CLN < <(python3 -I - "$T/info.json" "$TODAY" "$NEED_TODAY" "$MAX_AGE" <<'PY'
+        # info.json = הקובץ החדש ביותר. אם הוא מתחיל מחר (עלה בערב) וצריך את היום — הקבצים של התאריכים הקודמים
+        # (info-<תאריך>.json, נשמרים 3 ימים) עוד בשחרור
+        CANDS="info.json"
+        if [ "$NEED_TODAY" = true ]; then
+          for k in 0 1 2; do CANDS="$CANDS info-$(TZ=Asia/Jerusalem date -d "-$k day" +%F).json"; done
+        fi
+        for INFO in $CANDS; do
+          rm -f "$T/$INFO"
+          if ! gh release download gtfs-shared --repo "$REPO" --pattern "$INFO" --dir "$T" >/dev/null 2>&1; then
+            [ "$INFO" = info.json ] && why="אין info.json בשחרור gtfs-shared"
+            continue
+          fi
+          # תקין? + zip sha first_date clusters
+          ok=error
+          read -r ok ZIPN SHA FIRST CLN < <(python3 -I - "$T/$INFO" "$TODAY" "$NEED_TODAY" "$MAX_AGE" <<'PY'
         import datetime, json, sys
         i = json.load(open(sys.argv[1])); today, need, max_age = sys.argv[2], sys.argv[3] == 'true', float(sys.argv[4])
         t = i.get('mot_last_modified') or i.get('archive_last_modified') or i.get('uploaded_at')
@@ -56,29 +68,29 @@ runs:
                else 'ended' if i['last_date'] < today else 'ok')
         print(bad, i['zip'], i['sha256'], i['first_date'], i.get('clusters') or '-')
         PY
-          ) || ok=error
+          ) || true
           case "$ok" in
             ok)
-              if gh release download gtfs-shared --repo "$REPO" --pattern "$ZIPN" --dir "$T" >/dev/null 2>&1 \
+              if gh release download gtfs-shared --repo "$REPO" --pattern "$ZIPN" --dir "$T" --clobber >/dev/null 2>&1 \
                  && [ "$(sha256sum "$T/$ZIPN" | cut -d' ' -f1)" = "$SHA" ]; then
                 mv -f "$T/$ZIPN" "$OUT"
                 echo "source=shared" >> "$GITHUB_OUTPUT"; echo "first_date=$FIRST" >> "$GITHUB_OUTPUT"
-                echo "ה-GTFS מהעותק המשותף: $ZIPN"
+                echo "ה-GTFS מהעותק המשותף: $ZIPN ($INFO)"
                 if [ -n "$CLUSTERS" ] && [ "$CLN" != - ]; then
-                  gh release download gtfs-shared --repo "$REPO" --pattern "$CLN" --dir "$T" >/dev/null 2>&1 \
-                    && mv -f "$T/$CLN" "$CLUSTERS" || echo "אין רשימת אשכולות"
+                  { gh release download gtfs-shared --repo "$REPO" --pattern "$CLN" --dir "$T" >/dev/null 2>&1 \
+                    && mv -f "$T/$CLN" "$CLUSTERS"; } || echo "אין רשימת אשכולות"
                 fi
                 rm -rf "$T"; exit 0
               fi
-              why="ההורדה מהשחרור נכשלה או שה-sha256 לא תואם";;
-            age) why="העותק המשותף ישן מ-$MAX_AGE שעות";;
-            future) why="העותק המשותף ($FIRST) לא מכסה את היום";;
-            ended) why="העותק המשותף כבר לא מכסה את היום";;
-            *) why="info.json לא נקרא";;
+              rm -f "$T/$ZIPN"
+              why="$INFO: ההורדה מהשחרור נכשלה או שה-sha256 לא תואם";;
+            age) why="$INFO: העותק המשותף ישן מ-$MAX_AGE שעות";;
+            future) why="$INFO: העותק המשותף ($FIRST) לא מכסה את היום";;
+            ended) why="$INFO: העותק המשותף כבר לא מכסה את היום";;
+            *) why="$INFO לא נקרא";;
           esac
-        else
-          why="אין info.json בשחרור gtfs-shared"
-        fi
+          echo "$why"
+        done
         echo "::warning::GTFS — לא מהעותק המשותף: $why"
         echo "⚠️ **GTFS — לא מהעותק המשותף:** $why" >> "$GITHUB_STEP_SUMMARY"
         bash "$GITHUB_ACTION_PATH/fetch.sh" "$OUT" || { rm -rf "$T"; exit 1; }

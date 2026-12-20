@@ -32,7 +32,7 @@ GEO_LEN מ' לפחות (במרחק של יותר מ-GEO_DEV מ'). לא נספר 
 עם תאריך של היום — אז נשאר התאריך המקורי מהריצה הקודמת (keep_prev).
 
 הקלט:
-  היום והימים הקרובים — ה-GTFS המלא של היום: NEW_GTFS (zip מקומי — ה-artifact gtfs-daily של line-history, או
+  היום והימים הקרובים — ה-GTFS המלא של היום: NEW_GTFS (zip מקומי — העותק המשותף gtfs-shared, או
                         ישר ממשרד התחבורה; NEW_GTFS_DAY — התאריך שלו). בלי — מהארכיון היומי של דאטאבוס ב-S3.
   השבוע שעבר         — SLICES_DIR: הפרוסות היומיות slice-YYYY-MM-DD.zip (tools/gtfs_slice.py, נכתבות כל יום
                         ב-line-history.yml לשחרור gtfs-slices): הנסיעות של כל יום מה-GTFS של אותו יום, וכל פרוסה
@@ -504,7 +504,7 @@ def open_feed(day, d0, d1, back=4):
 
 
 def open_new_feed(t0, d1):
-    """ה-GTFS של היום (לימים הקרובים): הקובץ המלא שהורד היום (NEW_GTFS — מה-artifact של line-history או ממשרד
+    """ה-GTFS של היום (לימים הקרובים): הקובץ המלא שהורד היום (NEW_GTFS — מהעותק המשותף gtfs-shared או ממשרד
     התחבורה; NEW_GTFS_DAY — התאריך שלו, ברירת מחדל היום), ואם אין — מהארכיון של דאטאבוס ב-S3 כמו קודם."""
     src = os.environ.get('NEW_GTFS', '')
     if src and os.path.exists(src):

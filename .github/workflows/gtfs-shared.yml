@@ -11,13 +11,13 @@ on:
 permissions:
   contents: write   # השחרור gtfs-shared
 
-concurrency:
-  group: gtfs-shared
-  cancel-in-progress: false
-
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # נעילה משותפת לכל מי שמפרסם (line-history, live-bus-gtfs) — אחד בכל פעם
+    concurrency:
+      group: gtfs-shared-publish
+      cancel-in-progress: false
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

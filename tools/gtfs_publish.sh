@@ -8,12 +8,15 @@
 # בשחרור:
 #   gtfs-YYYY-MM-DD.zip      הקובץ עצמו; התאריך = התאריך הראשון ב-calendar.txt (קובץ שעלה בערב מתחיל מחר)
 #   clusters-YYYY-MM-DD.zip  רשימת האשכולות של המשרד (ClusterToLine), כשיש
-#   timetable.sqlite.gz      לוח הזמנים המדויק (tools/gtfs_timetable.py)
-#   info.json                {zip, clusters, first_date, last_date, mot_last_modified, source, sha256, uploaded_at}
-#                            — עולה אחרון, כך שמי שקורא אותו מוצא את הקבצים שהוא מצביע עליהם.
-# לפני ההעלאה: unzip -t, הקבצים העיקריים קיימים, ומעל 100MB. קובץ ישן מזה שכבר בשחרור — לא מעלים.
-# אותו קובץ (אותו תאריך ואותו sha256) — מדלגים; אם הקודם הגיע מהארכיון והפעם ממשרד התחבורה — רק info.json מתעדכן.
-# נשמרים 3 ימים לכל היותר: נמחקים קבצים מלפני יותר מיומיים מהחדש.
+#   timetable-YYYY-MM-DD.sqlite.gz   לוח הזמנים המדויק (tools/gtfs_timetable.py)
+#   info-YYYY-MM-DD.json     {zip, clusters, timetable, timetable_sha256, first_date, last_date, mot_last_modified,
+#                             source, sha256, uploaded_at} — לכל תאריך (get-gtfs מוצא כך גם את הקובץ של היום)
+#   info.json                עותק של info-<התאריך החדש ביותר>.json
+#   ה-info עולים אחרונים, כך שמי שקורא אותם מוצא את הקבצים שהם מצביעים עליהם.
+# לפני ההעלאה: unzip -t, הקבצים העיקריים קיימים, ומעל 100MB.
+# אותו קובץ (אותו תאריך ואותו sha256) — מדלגים; אם הקודם הגיע מהארכיון והפעם ממשרד התחבורה — רק ה-info מתעדכן.
+# קובץ מהארכיון לא מחליף קובץ ממשרד התחבורה לאותו תאריך.
+# נשמרים 3 ימים לכל היותר: נמחקים קבצים מלפני יותר מיומיים מהחדש ביותר.
 set -euo pipefail
 ZIP=$1; SRC=$2; CL=${3:-}
 R=gtfs-shared
@@ -36,53 +39,70 @@ done
 read -r FIRST LAST < <(python3 "$HERE/gtfs_timetable.py" --dates "$ZIP")
 SHA=$(sha256sum "$ZIP" | cut -d' ' -f1)
 MTIME=$(date -u -r "$ZIP" +%Y-%m-%dT%H:%M:%SZ)
+export FIRST LAST SHA MTIME
 echo "הקובץ: $FIRST עד $LAST, מקור $SRC, sha256 $SHA"
 
 gh release view "$R" --repo "$REPO" >/dev/null 2>&1 || \
   gh release create "$R" --repo "$REPO" --prerelease --title "GTFS — העותק המשותף לכל האתר" \
     --notes "קובץ ה-GTFS של משרד התחבורה (ואם המשרד חסום — מהארכיון של דאטאבוס), ולוח הזמנים המדויק. 3 ימים אחרונים. נוצר ומתעדכן אוטומטית (tools/gtfs_publish.sh)."
 
-# --- מה כבר בשחרור ---
-OLD_FIRST=""; OLD_SHA=""; OLD_SRC=""
-if gh release download "$R" --repo "$REPO" --pattern info.json --dir "$W/old" >/dev/null 2>&1; then
-  read -r OLD_FIRST OLD_SHA OLD_SRC < <(python3 -c 'import json,sys; i=json.load(open(sys.argv[1])); print(i.get("first_date",""), i.get("sha256",""), i.get("source",""))' "$W/old/info.json")
-  echo "בשחרור עכשיו: $OLD_FIRST, מקור $OLD_SRC"
+# --- מה כבר בשחרור: info-<תאריך>.json לקובץ של אותו תאריך, info.json לחדש ביותר (קובץ פגום = אין) ---
+readinfo() {  # "first_date sha256 source", או כלום
+  python3 -c 'import json,sys; i=json.load(open(sys.argv[1])); print(i["first_date"], i["sha256"], i.get("source") or "-")' "$1" 2>/dev/null || true
+}
+DAY_SHA=""; DAY_SRC=""; LATEST=""
+if gh release download "$R" --repo "$REPO" --pattern "info-$FIRST.json" --dir "$W/old" >/dev/null 2>&1; then
+  read -r _ DAY_SHA DAY_SRC < <(readinfo "$W/old/info-$FIRST.json") || true
 fi
+if gh release download "$R" --repo "$REPO" --pattern info.json --dir "$W/old" >/dev/null 2>&1; then
+  read -r LATEST _ < <(readinfo "$W/old/info.json") || true
+fi
+echo "בשחרור: החדש ביותר ${LATEST:-אין}; לתאריך $FIRST: ${DAY_SRC:-אין}"
+NEWEST=$FIRST; [ -n "$LATEST" ] && [ "$LATEST" \> "$FIRST" ] && NEWEST=$LATEST
+KEEP=$(date -d "$NEWEST - 2 days" +%F)
 
-info() {  # info.json, עולה אחרון
-  CLN=${1:-} SRCV=$2 FIRST=$FIRST LAST=$LAST MTIME=$MTIME SHA=$SHA python3 -c '
-import datetime, json, os, sys
-e = os.environ
-json.dump({"zip": "gtfs-%s.zip" % e["FIRST"], "clusters": e["CLN"] or None,
-           "first_date": e["FIRST"], "last_date": e["LAST"],
-           "mot_last_modified": e["MTIME"] if e["SRCV"] == "mot" else None,
-           "archive_last_modified": e["MTIME"] if e["SRCV"] == "archive" else None,
-           "source": e["SRCV"], "sha256": e["SHA"],
-           "uploaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-          open(sys.argv[1], "w"), ensure_ascii=False, indent=1)' "$W/info.json"
-  gh release upload "$R" "$W/info.json" --clobber --repo "$REPO"
+note() { echo "$1"; echo "- gtfs-shared: $1" >> "$SUMMARY"; }
+
+# info-<תאריך>.json, ו-info.json אם זה הקובץ החדש ביותר — עולים אחרונים
+put_info() {
+  gh release upload "$R" "$W/info-$FIRST.json" --clobber --repo "$REPO"
+  if [ "$FIRST" = "$NEWEST" ]; then
+    cp "$W/info-$FIRST.json" "$W/info.json"
+    gh release upload "$R" "$W/info.json" --clobber --repo "$REPO"
+  fi
 }
 
-if [ -n "$OLD_FIRST" ] && [ "$FIRST" \< "$OLD_FIRST" ]; then
-  echo "בשחרור כבר יש קובץ חדש יותר ($OLD_FIRST) — לא מעלים"; echo "- gtfs-shared: כבר יש קובץ חדש יותר ($OLD_FIRST)" >> "$SUMMARY"; exit 0
+if [ "$FIRST" \< "$KEEP" ]; then
+  note "הקובץ ($FIRST) ישן מהשמורים בשחרור (מ-$KEEP) — לא מעלים"; exit 0
 fi
-if [ "$FIRST" = "$OLD_FIRST" ] && [ "$SHA" = "$OLD_SHA" ]; then
-  if [ "$SRC" = mot ] && [ "$OLD_SRC" = archive ]; then
-    # אותו קובץ, והפעם ישר ממשרד התחבורה — רק המקור והזמן מתעדכנים (gtfs-gate.yml מפסיק לנסות שוב)
-    OLD_CL=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("clusters") or "")' "$W/old/info.json")
-    info "$OLD_CL" mot
-    echo "אותו קובץ — המקור עודכן למשרד התחבורה"; echo "- gtfs-shared: אותו קובץ, המקור עודכן למשרד התחבורה" >> "$SUMMARY"
+if [ -n "$DAY_SHA" ] && [ "$SHA" = "$DAY_SHA" ]; then
+  if [ "$SRC" = mot ] && [ "$DAY_SRC" = archive ]; then
+    # אותו קובץ, והפעם ישר ממשרד התחבורה — רק המקור מתעדכן (gtfs-gate.yml מפסיק לנסות שוב)
+    python3 -c '
+import datetime, json, os, sys
+i = json.load(open(sys.argv[1]))
+i.update(source="mot", mot_last_modified=os.environ["MTIME"], archive_last_modified=None,
+         uploaded_at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+json.dump(i, open(sys.argv[2], "w"), ensure_ascii=False, indent=1)' "$W/old/info-$FIRST.json" "$W/info-$FIRST.json"
+    put_info
+    note "אותו קובץ ($FIRST) — המקור עודכן למשרד התחבורה"
   else
-    echo "אותו קובץ כבר בשחרור — מדלגים"; echo "- gtfs-shared: אותו קובץ כבר בשחרור ($FIRST)" >> "$SUMMARY"
+    note "אותו קובץ כבר בשחרור ($FIRST) — מדלגים"
   fi
   exit 0
 fi
+if [ "$SRC" = archive ] && [ "$DAY_SRC" = mot ]; then
+  note "לתאריך $FIRST כבר יש קובץ ממשרד התחבורה — לא מחליפים אותו בקובץ מהארכיון"; exit 0
+fi
 
-# --- לוח הזמנים המדויק ---
+# --- לוח הזמנים המדויק, לפי התאריך (הקובץ של הערב לא מחליף את הלוח של היום) ---
+TT=timetable-$FIRST.sqlite.gz
 python3 "$HERE/gtfs_timetable.py" "$ZIP" "$W/timetable.sqlite"
-gzip -9 "$W/timetable.sqlite"
+gzip -9c "$W/timetable.sqlite" > "$W/$TT"
+rm -f "$W/timetable.sqlite"
+TTSHA=$(sha256sum "$W/$TT" | cut -d' ' -f1)
 
-# --- העלאה: הקובץ, האשכולות, הלוח, ובסוף info.json ---
+# --- העלאה: הקובץ, האשכולות, הלוח, ובסוף info ---
 cp "$ZIP" "$W/gtfs-$FIRST.zip"
 gh release upload "$R" "$W/gtfs-$FIRST.zip" --clobber --repo "$REPO"
 rm -f "$W/gtfs-$FIRST.zip"
@@ -92,17 +112,28 @@ if [ -n "$CL" ] && [ -s "$CL" ] && unzip -tq "$CL" >/dev/null 2>&1; then
   cp "$CL" "$W/$CLN"
   gh release upload "$R" "$W/$CLN" --clobber --repo "$REPO"
 fi
-gh release upload "$R" "$W/timetable.sqlite.gz" --clobber --repo "$REPO"
-info "$CLN" "$SRC"
+gh release upload "$R" "$W/$TT" --clobber --repo "$REPO"
+CLN=$CLN SRCV=$SRC TT=$TT TTSHA=$TTSHA python3 -c '
+import datetime, json, os, sys
+e = os.environ
+json.dump({"zip": "gtfs-%s.zip" % e["FIRST"], "clusters": e["CLN"] or None,
+           "timetable": e["TT"], "timetable_sha256": e["TTSHA"],
+           "first_date": e["FIRST"], "last_date": e["LAST"],
+           "mot_last_modified": e["MTIME"] if e["SRCV"] == "mot" else None,
+           "archive_last_modified": e["MTIME"] if e["SRCV"] == "archive" else None,
+           "source": e["SRCV"], "sha256": e["SHA"],
+           "uploaded_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+          open(sys.argv[1], "w"), ensure_ascii=False, indent=1)' "$W/info-$FIRST.json"
+put_info
 
-# --- ניקוי: עד 3 ימים ---
-KEEP=$(date -d "$FIRST - 2 days" +%F)
+# --- ניקוי: עד 3 ימים (מהחדש ביותר), לכל סוגי הקבצים ---
 for a in $(gh release view "$R" --repo "$REPO" --json assets --jq '.assets[].name'); do
   case "$a" in
-    gtfs-????-??-??.zip|clusters-????-??-??.zip)
-      d=${a%.zip}; d=${d: -10}
+    gtfs-????-??-??.zip|clusters-????-??-??.zip|timetable-????-??-??.sqlite.gz|info-????-??-??.json)
+      d=${a%%.*}; d=${d: -10}
       if [ "$d" \< "$KEEP" ]; then gh release delete-asset "$R" "$a" --repo "$REPO" -y && echo "נמחק: $a"; fi;;
+    timetable.sqlite.gz)  # השם הישן, בלי תאריך
+      gh release delete-asset "$R" "$a" --repo "$REPO" -y && echo "נמחק: $a";;
   esac
 done
-echo "הועלה ל-$R: gtfs-$FIRST.zip ($SRC)"
-echo "- gtfs-shared: הועלה gtfs-$FIRST.zip (מקור: $SRC, עד $LAST)" >> "$SUMMARY"
+note "הועלה gtfs-$FIRST.zip (מקור: $SRC, עד $LAST)"

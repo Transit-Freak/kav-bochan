@@ -25,12 +25,12 @@ z=zipfile.ZipFile(sys.argv[1]); c=list(csv.DictReader(io.TextIOWrapper(z.open("c
 d=min(r["start_date"] for r in c); print(d[:4]+"-"+d[4:6]+"-"+d[6:])' "$1"
 }
 
-# 0 = קובץ תקין (ומכסה את היום, אם צריך)
+# 0 = קובץ תקין (ומכסה את היום, אם צריך); 1 = פגום (למשל דף חסימה ב-HTML עם 200) — לנסות שוב; 2 = מתחיל מחר
 usable() {
   unzip -tq "$1" >/dev/null 2>&1 || { log "הקובץ פגום (unzip -t)"; return 1; }
   local f; f=$(first_date "$1") || { log "אין calendar.txt תקין"; return 1; }
   if [ "${NEED_TODAY:-false}" = true ] && [ "$f" \> "$TODAY" ]; then
-    log "הקובץ מתחיל ב-$f — לא מכסה את היום ($TODAY)"; return 1
+    log "הקובץ מתחיל ב-$f — לא מכסה את היום ($TODAY)"; return 2
   fi
   return 0
 }
@@ -39,15 +39,18 @@ echo "### הורדת GTFS" >> "$SUMMARY"
 N=${MOT_ATTEMPTS:-3}; wait=60
 for i in $(seq 1 "$N"); do
   if curl -fsSLR --connect-timeout 20 --max-time 600 -A "$UA" -o "$OUT.part" "$MOT_URL"; then
-    if usable "$OUT.part"; then
+    usable "$OUT.part"; u=$?
+    if [ "$u" = 0 ]; then
       mv -f "$OUT.part" "$OUT"; echo mot > "$OUT.source"
       log "משרד התחבורה, ניסיון $i/$N: הצליח (הקובץ עודכן ב-$(TZ=Asia/Jerusalem date -r "$OUT" '+%F %H:%M'))"
       exit 0
     fi
-    # הקובץ ירד אבל לא מתאים (למשל מתחיל מחר) — ניסיון נוסף לא ישנה; ישר לארכיון
-    break
+    # הקובץ מתחיל מחר — ניסיון נוסף לא ישנה; ישר לארכיון. קובץ פגום — מנסים שוב
+    [ "$u" = 2 ] && break
+    log "משרד התחבורה, ניסיון $i/$N: הקובץ שירד פגום"
+  else
+    log "משרד התחבורה, ניסיון $i/$N: נכשל"
   fi
-  log "משרד התחבורה, ניסיון $i/$N: נכשל"
   if [ "$i" -lt "$N" ]; then sleep "$wait"; wait=$((wait * 3)); fi
 done
 rm -f "$OUT.part"

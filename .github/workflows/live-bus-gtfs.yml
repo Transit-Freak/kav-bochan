@@ -40,8 +40,6 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/live_bus_gtfs.py
-            /tools/gtfs_timetable.py
-            /tools/gtfs_publish.sh
             /.github/actions/get-gtfs/
 
       - name: ה-GTFS של היום — ממשרד התחבורה
@@ -52,6 +50,17 @@ jobs:
           MOT_ATTEMPTS=4 bash .github/actions/get-gtfs/fetch.sh /tmp/g/gtfs.zip
           echo "מקור: $(cat /tmp/g/gtfs.zip.source)"
           ls -la /tmp/g
+
+      # לג'וב publish (למטה) — העותק המשותף
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: gtfs-publish-live
+          path: |
+            /tmp/g/gtfs.zip
+            /tmp/g/gtfs.zip.source
+          retention-days: 1
+          compression-level: 0
 
       - name: הקבצים להיום ולמחר
         run: |
@@ -83,13 +92,35 @@ jobs:
           echo "קבצים בשחרור: $n"
           [ "$n" -eq 1 ] || { echo "::error::בשחרור $n קבצים — צריך להיות אחד"; exit 1; }
 
-      # GTFS אחד לכל האתר (שלמה 20.12.2026): גם הקובץ של הערב עולה לעותק המשותף (שחרור gtfs-shared). אותו קובץ
-      # שכבר שם (אותו תאריך ואותו sha256) — מדלגים. רץ אחרי האוטובוס הבא, כדי לא לעכב אותו.
-      - name: עותק משותף של ה-GTFS (gtfs-shared)
-        if: always()
+  # GTFS אחד לכל האתר (שלמה 20.12.2026): גם הקובץ של הערב עולה לעותק המשותף (שחרור gtfs-shared). אותו קובץ
+  # שכבר שם (אותו תאריך ואותו sha256) — מדלגים. ג'וב נפרד, אחרי האוטובוס הבא, עם נעילה משותפת לכל מי שמפרסם.
+  publish:
+    needs: build
+    if: always() && needs.build.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: gtfs-shared-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gtfs_publish.sh
+            /tools/gtfs_timetable.py
+            /tools/live_bus_gtfs.py
+      - uses: actions/download-artifact@v4
         continue-on-error: true
-        timeout-minutes: 20
+        with:
+          name: gtfs-publish-live
+          path: /tmp/pub
+      - name: עותק משותף של ה-GTFS (gtfs-shared)
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: bash tools/gtfs_publish.sh /tmp/g/gtfs.zip "$(cat /tmp/g/gtfs.zip.source)"
+        run: bash tools/gtfs_publish.sh /tmp/pub/gtfs.zip "$(cat /tmp/pub/gtfs.zip.source)"

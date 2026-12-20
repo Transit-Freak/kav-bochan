@@ -5,7 +5,8 @@
 יקרא את הלוח המדויק בלי להוריד 140MB. אותם כללים כמו tools/live_bus_gtfs.py:
   - יום פעיל לשירות: start_date <= יום <= end_date והיום בשבוע מסומן ב-calendar.txt (אין calendar_dates).
   - הזמנים — arrival_time, בשניות מחצות של יום השירות (יכולים לעבור את 86400 — נסיעה אחרי חצות).
-  - נסיעה של אתמול שזמן ההגעה האחרון שלה >= 86400 נכללת גם ביום שאחרי, עם הזזה של ‎-86400.
+  - נסיעה של אתמול שזמן ההגעה האחרון שלה >= 86400 נכללת גם ביום שאחרי, עם הזזה של ‎-86400 (גם כשהשירות
+    פעיל בשני הימים — אז פעמיים). היום שלפני התאריך הראשון בקובץ — לפי אותו יום בשבוע הבא.
   - תחנה — לפי stop_code (רק קודים מספריים), נסיעות רק של קווים שקיימים ב-routes.txt.
 
 הטבלאות:
@@ -140,7 +141,11 @@ def build(src, out):
 
 
 def active(db, day):
-    """השירותים שפעילים ביום (datetime.date)"""
+    """השירותים שפעילים ביום (datetime.date). היום שלפני התאריך הראשון בקובץ — לפי אותו יום בשבוע הבא
+    (כמו live_bus_gtfs.active), כדי שביום הראשון של הקובץ יופיעו הנסיעות של אתמול שאחרי חצות."""
+    first = datetime.date.fromisoformat(db.execute('SELECT first_date FROM tt_meta').fetchone()[0])
+    if day == first - datetime.timedelta(days=1):
+        day += datetime.timedelta(days=7)
     return {r[0] for r in db.execute(
         "SELECT service_id FROM tt_cal WHERE d0 <= ?1 AND d1 >= ?1 AND instr(days, ?2) > 0",
         (day.isoformat(), str(day.isoweekday() % 7 + 1)))}
@@ -154,13 +159,9 @@ def stop_departures(db, code, day):
     for rid, sid, dep, offs, dur, idx in db.execute(
             '''SELECT t.route_id, t.service_id, t.dep, o.secs, o.dur, ps.idx FROM tt_pat_stops ps
                JOIN tt_trips t ON t.pat = ps.pat JOIN tt_off o ON o.off = t.off WHERE ps.stop_code = ?''', (code,)):
-        if sid in today:
-            shift = 0
-        elif sid in prev and dep + dur >= 86400:
-            shift = -86400
-        else:
-            continue
-        out.append((rid, dep + shift, dep + shift + json.loads(offs)[idx]))
+        # שירות שפעיל אתמול והיום — הנסיעה פעמיים: של היום, ושל אתמול אחרי חצות
+        for shift in ([0] if sid in today else []) + ([-86400] if sid in prev and dep + dur >= 86400 else []):
+            out.append((rid, dep + shift, dep + shift + json.loads(offs)[idx]))
     out.sort(key=lambda x: x[2])
     return out
 
