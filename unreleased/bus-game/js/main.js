@@ -1282,9 +1282,10 @@ function advForm(on) {
 }
 // בחירת מצב: במשחק חדש, ובהתחלה מחדש
 let modePick = 'medium';
-function askMode(fresh) {
-  modePick = normMode(bank.mode); syncModePick();
-  $('#modeAsk').dataset.fresh = fresh ? '1' : ''; $('#modeAsk').hidden = false;
+// force: תמיד משחק חדש (גם באותה רמה), ובחירה מראש של "בינוני" — מעבר מהרשת האמיתית לתכנון
+function askMode(fresh, force = false) {
+  modePick = force ? 'medium' : normMode(bank.mode); syncModePick();
+  $('#modeAsk').dataset.fresh = fresh ? '1' : ''; $('#modeAsk').dataset.force = force ? '1' : ''; $('#modeAsk').hidden = false;
 }
 function buildModePickers() {
   document.querySelectorAll('.modepick').forEach(g => { g.innerHTML = MODE_ORDER.map(m => `<button type="button" data-mode="${m}" role="radio"><b>${MODES[m].label}</b><span>${MODES[m].desc}</span></button>`).join(''); });
@@ -1531,14 +1532,19 @@ async function chooseRole(role, cityChosen = false) {
   $('#roleAsk').hidden = true;
   if (role !== 'dispatcher') sim.ops.shift = null;          // משמרת של סדרן נגמרת כשעוברים תפקיד
   try { localStorage.setItem(legacyKey('rolePicked'), '1'); } catch { }
-  if (role === 'planner') {
-    // ממשיכים משחק של מתכנן; אחרת (רשת מוכנה או משחק ריק) — משחק חדש עם בחירת רמה
-    if (bank.role === 'planner' && lineDefs.length) { applyRoleUI(false); return; }
-    bank.role = 'planner'; applyRoleUI(false); askMode(true); return;
-  }
   const real = lines.some(L => L.def.real);
+  if (role === 'planner') {
+    // ממשיכים משחק של מתכנן; אחרת (רשת מוכנה או משחק ריק) — משחק חדש עם בחירת רמה.
+    // על הרשת האמיתית (אחרי סדרן, נהג או פקח) — תמיד משחק חדש, גם אם נבחרה אותה רמה (הרשת היא במצב יצירתי)
+    if (bank.role === 'planner' && lineDefs.length && !real) { applyRoleUI(false); return; }
+    bank.role = 'planner'; applyRoleUI(false); askMode(true, real); return;
+  }
+  // נהג, סדרן ופקח עובדים על הרשת האמיתית, שמחליפה את המשחק. קווים שהשחקן בנה — נשמרים קודם כמשחק שמור
+  let kept = null;
+  if (!real && lineDefs.length) kept = saveSlot('לפני החלפת תפקיד');
   if (!real) await presetNetwork();
   bank.role = role; bank.save(sim.time); applyRoleUI(true);
+  if (kept) setTimeout(() => toast('הקווים שבניתם נשמרו: "לפני החלפת תפקיד" (לשונית "קופה", משחקים שמורים)'), 300);
 }
 // הרשת האמיתית: כל הקווים העירוניים בשני הכיוונים, בתדירות של השעה הנוכחית ובשעות הפעילות שלהם,
 // עם מספיק אוטובוסים לשעת השיא; וכמה דקות קדימה, כדי שהאוטובוסים כבר בדרך
@@ -2078,7 +2084,7 @@ function bindReset() {
   $('#resetNoSave').onclick = () => { $('#resetAsk').hidden = true; startMode(modePick, false); };
   $('#resetSave').onclick = () => { $('#resetAsk').hidden = true; startMode(modePick, true); };
   document.querySelectorAll('.modepick').forEach(g => g.onclick = e => { const b = e.target.closest('[data-mode]'); if (b) { modePick = b.dataset.mode; syncModePick(); } });
-  $('#modeGo').onclick = () => { $('#modeAsk').hidden = true; if (modePick !== bank.mode || !$('#modeAsk').dataset.fresh) resetGame(false, modePick); };
+  $('#modeGo').onclick = () => { $('#modeAsk').hidden = true; if (modePick !== bank.mode || !$('#modeAsk').dataset.fresh || $('#modeAsk').dataset.force) resetGame(false, modePick); };
   $('#stageClose').onclick = () => { $('#stageModal').hidden = true; flushToasts(); };
   $('#opsBox').onclick = e => { const b = e.target.closest('[data-insp]'); if (!b) return; bank.inspectors = Math.max(0, Math.min(sim.ops.inspRange[1], (bank.inspectors || 0) + +b.dataset.insp)); bank.save(sim.time); renderOps(); };
   $('#opsBox').onchange = e => { const c = e.target.closest('[data-set]'); if (!c) return; bank.settings[c.dataset.set] = c.checked; bank.save(sim.time); renderOps(); };
