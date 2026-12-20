@@ -139,6 +139,26 @@
       ],
       "zones_note": "שכונות נוף הגליל: מפ\"י / GovMap (שכבה 22), באמצעות גרסאות לעם, ספטמבר 2026",
       "neighbourhoods": "neighbourhoods.json"
+    },
+    "rehovot": {
+      "name": "רחובות",
+      "gtfs_name": "רחובות",
+      "dir": "world/rehovot",
+      "origin": [
+        31.891,
+        34.803
+      ],
+      "half": [
+        3350,
+        3000
+      ],
+      "clip": 400,
+      "city_stops": true,
+      "residents": 150000,
+      "inspectors_day": [
+        1,
+        5
+      ]
     }
   }
 }
