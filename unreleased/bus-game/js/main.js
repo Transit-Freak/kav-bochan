@@ -799,11 +799,11 @@ function saveLineFromForm(o = {}) {
   if (o.headway) $('#fHead').value = String(o.headway);
   if (o.hours) setHoursForm(o.hours);
   const hours = formHours();
+  if (hours[1] <= hours[0]) { toast('שעת הסיום צריכה להיות אחרי שעת ההתחלה'); return; }      // לפני כל תשלום
   const cost = formCost(), { buy, sell, fee } = cost;
   if (formBlocked(cost)) { toast('אין מספיק כסף'); return; }
   if (fee) { bank.spend('buy', fee); }
   career.payStops(cost.feeIds || []);
-  if (hours[1] <= hours[0]) { toast('שעת הסיום צריכה להיות אחרי שעת ההתחלה'); return; }
   const number = ($('#fNum').value || '1').trim().slice(0, 3), name = ($('#fName').value || '').trim().slice(0, 40);
   if (buy) bank.spend('buy', buy);
   if (sell) bank.refund(sell);
