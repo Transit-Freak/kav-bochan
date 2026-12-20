@@ -87,10 +87,23 @@ export class Sim {
     if (L.short && (avg === null || since > avg)) return since;
     return avg;
   }
+  // מחיקת קו: מי שחיכה לו בתחנה, ומי שבדרך אליו (מעבר) — מוותרים (נספרים בתחנה, ואירוע giveup). מחזיר כמה
   removeLine(line) {
+    let lost = 0;
+    for (const L of this.lines) if (L === line || (L.retired && this.current(L) === line))
+      L.queues.forEach((q, k) => { for (const p of q) lost += this.gaveUpAt(p, L.stops[k]); q.length = 0; });
     this.lines = this.lines.filter(l => l !== line && !(l.retired && this.current(l) === line));
-    this.pending = this.pending.filter(x => !x.p.legs.some(g => this.current(g.L) === line));
+    this.pending = this.pending.filter(x => { const g = x.p.legs[x.p.leg]; if (!x.p.legs.some(g => this.current(g.L) === line)) return true; lost += this.gaveUpAt(x.p, g && g.L.stops[g.from]); return false; });
     this.net?.invalidate();
+    return lost;
+  }
+  // נוסע שהקו שלו נמחק: ויתר (בלי פקחים ומבקרים סמויים)
+  gaveUpAt(p, stop) {
+    if (stop) this.events.push({ type: 'giveup', p, stop });
+    if (p.role) return 0;
+    const st = stop && this.stopStats.get(stop.id); if (st) st.gaveUp++;
+    const prev = p.leg > 0 && p.legs[p.leg - 1]?.L; if (prev && this.lines.includes(prev)) prev.stats.gaveUp++;
+    return 1;
   }
   // מסלול חדש לקו (עריכה): הקו הישן ממשיך רק עם האוטובוסים שכבר בדרך, עד סוף המסלול הישן, ואז נעלם.
   // מי שמחכה בתחנה שנשארה בקו (והיעד שלו עדיין אחריה) — עובר לתור של הקו החדש באותו מקום; האחרים הולכים
@@ -312,7 +325,7 @@ export class Sim {
   }
   joinQueue(p) {
     const g = this.mapLeg(p.legs[p.leg]);
-    if (!g || !this.lines.includes(g.L)) return;          // הקו נמחק בינתיים
+    if (!g || !this.lines.includes(g.L)) { const o = p.legs[p.leg]; this.gaveUpAt(p, o?.L.stops[o.from]); return; }          // הקו נמחק בינתיים — ויתר
     p.legs[p.leg] = g; p.line = g.L; p.from = g.from; p.to = g.to; p.t0 = this.time;
     g.L.queues[g.from].push(p);
     this.events.push({ type: 'spawn', p, stop: g.L.stops[g.from] });

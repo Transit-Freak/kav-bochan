@@ -867,9 +867,11 @@ function removeLine(L, refund = true) {
   const got = refund ? fleetValue(L.def) : 0;
   if (got) { bank.refund(got); bank.save(sim.time); toast(`קו ${L.def.number} נמחק. ${L.def.fleet} הרכבים שלו נמכרו ב-${money(got)}`); }
   else if (refund && L.def.fleet && isLease(L.def)) toast(`קו ${L.def.number} נמחק. ${L.def.fleet} הרכבים בליסינג הוחזרו`);
-  sim.removeLine(L); lines = lines.filter(x => x !== L);
+  // הגרסאות הקודמות של הקו (אחרי עריכת מסלול) — לפני sim.removeLine, שמוציא אותן מהרשימה
   for (const K of sim.lines) if (K.retired && sim.current(K) === L) K.buses = [];
-  scene.remove(lineGroups.get(L.id)); lineGroups.delete(L.id);
+  const lost = sim.removeLine(L); lines = lines.filter(x => x !== L);
+  if (lost && refund) setTimeout(() => toast(`${num(lost)} נוסעים שחיכו לקו ${L.def.number} ויתרו והלכו`), 1500);
+  dropGroup(lineGroups.get(L.id)); lineGroups.delete(L.id);
   lineDefs = lineDefs.filter(d => d.id !== L.id); saveLines(lineDefs);
   L.buses = []; sim.roster.dirty = true;
   if (selectedLine === L) selectedLine = null;
