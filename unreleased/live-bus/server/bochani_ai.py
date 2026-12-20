@@ -181,7 +181,7 @@ How to work:
 · Definitions that change the answer: alerts "active" / "now" = an alert_periods window covers now (not future or past alerts); "alerts in the last month / this week" = alerts whose window started in that time and up to now: do not count alerts that start later (say separately how many are upcoming), and say the site keeps only alerts that have not ended yet; never claim a whole class of lines is always accessible (or never): accessibility is per line in lines_catalog.wheelchair, and urban lines can be marked not accessible too; count vehicles as distinct plates: a total over several operators is COUNT(DISTINCT plate), not the sum of the operator rows; give that number as the answer, not a row count with a warning; compare a city's peak hour with its typical daytime hour (median of 07–19), not with its single fastest hour; a ranking is sorted by the measure you rank by. When a question needs a per-line tool for many lines (e.g. license history of 55 lines), go through all of them with lines_history in batches of 60 (up to about 300 lines; beyond that say the answer is partial) instead of sampling a few, and say how many you checked.
 · Answer exactly what was asked, first, in the first sentence. Do not add figures nobody asked for (punctuality, ridership) unless they change the answer. If the question has a word you can read two ways, pick the reading that fits the site's data and say in a few words which one you took.
 · Vehicle size: before calling trips "regular bus" (אוטובוס רגיל), check size / seats in vehicles (a minibus has ≤ about 20 seats) and suspect_data.
-· Trips through a stop on a day or at an hour (by line, by city, what could be moved elsewhere): call stop_trips, then group its x table with sql. Say if the day is an estimate.
+· Trips through a stop on a day or at an hour (by line, by city, what could be moved elsewhere): call stop_trips, then group its x table with sql. Say so only when the result is an estimate (exact=false).
 · "How big is X's activity" (an operator, a city, urban vs intercity): answer with a few short lines of the main figures (lines, trips per weekday, buses) split the way the person asked. No method explanations unless asked.
 · If you say you computed or checked something, the result (the numbers, the list) must be in the answer itself. Never end with "I computed it" without the figures.
 · Inline links are required, not optional: when the answer names two or more specific items (lines in a ranking, stops, vehicles, zones) that have their own page (a list of lines, stops, vehicles, alerts), call inline_links once with all of them and put each link at the end of the sentence or list item about that item: "קו 994 של אגד, מכרמיאל לאילת ([לפתוח בהקו בזמן](L1))" or make the item's own words the link. One link per item, only to a page that shows that item. Every sentence that sends the reader to a page ("בדף של חיפה בצי הרכבים אפשר…", "בהקו בזמן רואים…") makes those words the link. suggest_link stays for the one or two main buttons; do not repeat as a button a page already linked in the text.
@@ -466,7 +466,7 @@ TOOLS = [
     {'name': 'stop_arrivals', 'description': 'Real-time: trips arriving at a stop in the next 2 hours, with the vehicles assigned.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer', 'description': 'Public stop code, e.g. 19980'}},
                       'required': ['stop_code'], 'additionalProperties': False}},
-    {'name': 'stop_trips', 'description': 'Every planned trip passing one stop on a given date (any coming day), optionally between two times: line, operator, from/to city, makat, time at the stop. Exact from the Ministry of Transport daily timetable for today and tomorrow; for other days an estimate from the weekly timetable. Use for "how many buses pass stop X on Friday at noon, by line / by city", "what could be moved away from this stop". The list is saved as an x table: count and group it with sql.',
+    {'name': 'stop_trips', 'description': 'Every planned trip passing one stop on a given date (any coming day), optionally between two times: line, operator, from/to city, makat, time at the stop. Exact from the Ministry of Transport timetable for every day the current GTFS file covers (about a month ahead); later days are an estimate from the weekly timetable. Use for "how many buses pass stop X on Friday at noon, by line / by city", "what could be moved away from this stop". The list is saved as an x table: count and group it with sql.',
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer'}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD'},
                       'from_time': {'type': 'string', 'description': 'HH:MM, optional'}, 'to_time': {'type': 'string', 'description': 'HH:MM, optional'}},
                       'required': ['stop_code', 'date'], 'additionalProperties': False}},
@@ -1246,6 +1246,49 @@ def _cities(long_name):
     return parts[0].rsplit('-', 1)[-1].strip() or None, dest.rsplit('-', 1)[-1].strip() or None
 
 
+TT_DIR = os.path.join(os.path.dirname(DB), 'tt')
+
+
+def _tt_path(day):
+    """קובץ הלוח המדויק (build_db.fetch_timetables) שמכסה את היום: החדש ביותר שמתחיל עד היום ונגמר אחריו."""
+    try:
+        names = sorted((f for f in os.listdir(TT_DIR) if re.fullmatch(r'tt-\d{4}-\d{2}-\d{2}\.sqlite', f)), reverse=True)
+    except OSError:
+        return None
+    for f in names:
+        p = os.path.join(TT_DIR, f)
+        try:
+            with sqlite3.connect(f'file:{p}?mode=ro', uri=True) as db:
+                d0, d1 = db.execute('SELECT first_date, last_date FROM tt_meta').fetchone()
+        except (sqlite3.Error, TypeError):
+            continue
+        if d0 <= day.isoformat() <= d1:
+            return p
+    return None
+
+
+def _tt_stop(path, code, day):
+    """כל המעברים בתחנה ביום מהלוח המדויק: [(route_id, זמן בתחנה בשניות מחצות)], כולל נסיעות של אתמול אחרי חצות
+    (כמו stop_departures ב-tools/gtfs_timetable.py)."""
+    with sqlite3.connect(f'file:{path}?mode=ro', uri=True) as db:
+        first = datetime.date.fromisoformat(db.execute('SELECT first_date FROM tt_meta').fetchone()[0])
+        def active(d):
+            if d == first - datetime.timedelta(days=1):
+                d += datetime.timedelta(days=7)
+            return {r[0] for r in db.execute("SELECT service_id FROM tt_cal WHERE d0 <= ?1 AND d1 >= ?1 AND instr(days, ?2) > 0",
+                                             (d.isoformat(), str(d.isoweekday() % 7 + 1)))}
+        today, prev = active(day), active(day - datetime.timedelta(days=1))
+        out = []
+        for rid, sid, dep, offs, dur, idx in db.execute(
+                """SELECT t.route_id, t.service_id, t.dep, o.secs, o.dur, ps.idx FROM tt_pat_stops ps
+                   JOIN tt_trips t ON t.pat = ps.pat JOIN tt_off o ON o.off = t.off WHERE ps.stop_code = ?""", (int(code),)):
+            for shift in ([0] if sid in today else []) + ([-86400] if sid in prev and dep + dur >= 86400 else []):
+                out.append((rid, dep + shift + json.loads(offs)[idx]))
+        info = {r[0]: r[1:] for r in db.execute('SELECT route_id, agency, short, long_name, makat, direction, alternative FROM tt_routes')}
+        st = db.execute('SELECT name, city FROM tt_stops WHERE stop_code = ?', (int(code),)).fetchone()
+    return out, info, st
+
+
 def _day_digit(d):
     return str((d.weekday() + 1) % 7 + 1)          # ראשון=1 ... שישי=6, שבת=7
 
@@ -1255,8 +1298,8 @@ def _day_kind(d):
 
 
 def tool_stop_trips(stop_code, date, from_time=None, to_time=None):
-    """כל הנסיעות שעוברות בתחנה ביום מסוים: לפי הלוח היומי של משרד התחבורה כשיש קובץ ליום (היום ומחר),
-    ואחרת הערכה: היציאות של אותו יום בשבוע (schedule) ועוד הזמן מהמוצא עד התחנה לפי הלוח של היום או מחר."""
+    """כל הנסיעות שעוברות בתחנה ביום מסוים: מדויק מהלוח של משרד התחבורה לכל יום שבקובץ ה-GTFS (tt/, כחודש קדימה),
+    ובלעדיו מהלוח היומי של היום ומחר. אחרי סוף הקובץ: הערכה מהיציאות של אותו יום בשבוע (schedule) ועוד הזמן עד התחנה."""
     try:
         code = str(int(stop_code))
         day = datetime.date.fromisoformat(str(date)[:10])
@@ -1269,6 +1312,29 @@ def tool_stop_trips(stop_code, date, from_time=None, to_time=None):
     today = datetime.datetime.now(ISRAEL).date()
     if day < today:
         return {'error': 'past dates are not kept; for what actually ran use rides_on_day'}
+    in_range = lambda m: lo <= m < hi   # noqa: E731
+    tt = _tt_path(day)
+    try:
+        got = _tt_stop(tt, code, day) if tt else None
+    except Exception as e:  # noqa: BLE001 — לוח פגום או שנמחק באמצע: ממשיכים ללוח של היום ומחר או להערכה
+        print('timetable read failed', type(e).__name__, flush=True)
+        got = None
+    if got:
+        trips = []
+        rows, info, st = got
+        if st is None and not rows:
+            return {'error': f'stop {code} is not in the timetable (unknown stop code)'}
+        for rid, at in rows:
+            m = at // 60
+            if at >= 0 and in_range(m):
+                a, short, long_name, mk, dr, alt = info.get(rid, (None,) * 6)
+                fc, tc = _cities(long_name)
+                trips.append({'line': short, 'operator': a, 'makat': mk, 'direction': dr, 'alternative': alt, 'from_city': fc, 'to_city': tc,
+                              'route_id': rid, 'time': '%02d:%02d' % divmod(m, 60), 'estimated': False, 'weight': 1})
+        trips.sort(key=lambda t: t['time'])
+        return {'stop': {'code': code, 'name': st and st[0], 'city': st and st[1]}, 'date': day.isoformat(), 'exact': True,
+                'trips': trips, 'count': len(trips), 'source': f'לוח הזמנים של משרד התחבורה ליום {day.isoformat()}',
+                'note': 'one row per trip (time = arrival at the stop; 24:10 = 00:10 next day)'}
     files = {}
     for d in (today, today + datetime.timedelta(days=1)):
         s = _lb_gz(f'{d.isoformat()}/s/{int(code) % 256}')
@@ -1340,7 +1406,7 @@ def tool_stop_trips(stop_code, date, from_time=None, to_time=None):
                         trips.append({'line': name, 'operator': '/'.join(sorted(map(str, g['ops']))), 'makat': mk, 'direction': dr, 'alternative': None,
                                       'from_city': fc, 'to_city': tc, 'route_id': None, 'time': '%02d:%02d' % divmod(m, 60), 'estimated': True, 'weight': w})
         src = (f'הערכה: היציאות של אותו יום בשבוע לפי לוח הזמנים השבועי (קו פח), ועוד זמן הנסיעה עד התחנה לפי הלוח של {"/".join(d.isoformat() for d in order)}. '
-               'בלי נסיעות לילה (00:00–04:00). הלוח המדויק ליום הזה יהיה זמין רק יום לפני')
+               'בלי נסיעות לילה (00:00–04:00). היום הזה אחרי סוף הלוח שמשרד התחבורה פרסם')
     trips.sort(key=lambda t: t['time'])
     st0 = next((s[code] for s in files.values() if code in s), {})
     res = {'stop': {'code': code, 'name': st0.get('n'), 'city': st0.get('c')}, 'date': day.isoformat(), 'exact': exact,

@@ -10,6 +10,7 @@ SCHEMA למטה הוא גם התיעוד שבוחני מקבל, ולכן כל ע
 import fcntl
 import datetime
 import gzip
+import hashlib
 import fnmatch
 import json
 import os
@@ -18,7 +19,9 @@ import sqlite3
 import sys
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
+from zoneinfo import ZoneInfo
 
 SITE = os.environ.get('BOCHANI_SITE', 'https://kavbochan.app/')
 
@@ -1221,7 +1224,75 @@ def _build(path, tmp):
         raise RuntimeError(f'build looks empty, kept the previous database: {core}')
     os.replace(tmp, path)
     _cache.clear()
+    try:
+        done.append('timetables ' + ','.join(fetch_timetables(os.path.join(os.path.dirname(path), 'tt'))))
+    except Exception as e:  # noqa: BLE001 — בלי לוח מדויק בוחני ממשיך עם הלוח של היום ומחר והערכה
+        print('timetables failed', type(e).__name__, e, flush=True)
+        done.append(f'timetables failed: {type(e).__name__}')
     return done
+
+
+TT_RELEASE = 'https://github.com/Transit-Freak/kav-bochan/releases/download/gtfs-shared/'
+
+
+def fetch_timetables(tt_dir):
+    """לוח הזמנים המדויק לכל יום בקובץ ה-GTFS (tools/gtfs_timetable.py, בשחרור gtfs-shared): tt-<יום ראשון>.sqlite.
+    לוקחים את החדש ואת זה שמכסה את היום (הקובץ שעולה בערב מתחיל מחר), ונשארים 3 לכל היותר."""
+    os.makedirs(tt_dir, exist_ok=True)
+    today = datetime.datetime.now(ZoneInfo('Asia/Jerusalem')).date()
+    infos = {}
+    for name in ['info.json'] + [f'info-{today - datetime.timedelta(days=k)}.json' for k in range(3)]:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(TT_RELEASE + name, headers={'User-Agent': 'bochani-db/1.0'}), timeout=60) as r:
+                i = json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                continue
+            raise
+        if i.get('timetable') and i.get('first_date'):
+            infos[i['first_date']] = i
+            if i['first_date'] <= today.isoformat():
+                break                       # יש לוח שמכסה את היום
+    got = []
+    for first, i in infos.items():
+        out = os.path.join(tt_dir, f'tt-{first}.sqlite')
+        sha = i.get('timetable_sha256') or ''
+        try:
+            with open(out + '.sha') as f:
+                have = f.read().strip()
+        except OSError:
+            have = None
+        if os.path.exists(out) and have == sha:
+            got.append(first)
+            continue
+        try:
+            with urllib.request.urlopen(urllib.request.Request(TT_RELEASE + i['timetable'], headers={'User-Agent': 'bochani-db/1.0'}), timeout=300) as r:
+                raw = r.read()
+            if sha and hashlib.sha256(raw).hexdigest() != sha:
+                raise RuntimeError('sha256 mismatch')
+            with open(out + '.tmp', 'wb') as f:
+                f.write(gzip.decompress(raw))
+            db = sqlite3.connect(out + '.tmp')
+            try:
+                db.execute('SELECT first_date, last_date FROM tt_meta').fetchone()[1]
+                db.execute('SELECT count(*) FROM tt_trips').fetchone()
+            finally:
+                db.close()
+            os.replace(out + '.tmp', out)
+            with open(out + '.sha', 'w') as f:
+                f.write(sha)
+            got.append(first)
+        except Exception as e:  # noqa: BLE001 — קובץ אחד שנכשל (רשת, sha, פגום) לא עוצר את האחרים ואת הניקוי
+            print('timetable', first, 'failed', type(e).__name__, e, flush=True)
+            if os.path.exists(out):
+                got.append(first + '(old)')
+    for old in sorted(f for f in os.listdir(tt_dir) if re.fullmatch(r'tt-\d{4}-\d{2}-\d{2}\.sqlite', f))[:-3]:
+        for ext in ('', '.sha'):
+            try:
+                os.remove(os.path.join(tt_dir, old + ext))
+            except OSError:
+                pass
+    return sorted(got)
 
 
 def refresh_alerts(path):
