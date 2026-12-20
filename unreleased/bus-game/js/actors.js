@@ -1617,8 +1617,8 @@ reachPreview(pid, hasCard = true) {
     return this.busSitters(seatH, depth);
   }
   busSitter(V, vi, seatH, depth) {
-      if (V.busDone) return; V.busDone = true;
-      if (!V.gltf || !V.sit) return;
+      if (V.busDone || !V.gltf || !V.sit) return;   // הדגם עוד לא נטען: מנסים שוב בפעם הבאה, לא מסמנים כמוכן
+      V.busDone = true;
       try {
         const [armPose, side, pushFore] = POSE_OF[vi % POSE_OF.length];
         const key = `bus|${V.gltf.userData.file}|${armPose === 'phone' ? 'thighs' : armPose}|${side}|${pushFore ? 1 : 0}`;
