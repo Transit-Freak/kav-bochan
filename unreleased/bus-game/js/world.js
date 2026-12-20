@@ -188,22 +188,24 @@ function* groundLayers(src, { base = false, lite = false } = {}) {
 function run(gen) { for (;;) { const r = gen.next(); if (r.done) return r.value; } }
 // שכבות שטוחות ← רשת אחת (צבע לכל קודקוד), בחומר המשותף של הקרקע
 let groundMat = null;
-function flatMesh(layers) {
+// compact (משבצות): צבע ב-8 ביט והנורמל (תמיד למעלה) ב-8 ביט — 26 בתים לקודקוד במקום 44
+function flatMesh(layers, compact = false) {
   let n = 0; for (const L of layers) n += L.pos.length;
-  const pos = new Float32Array(n), col = new Float32Array(n), uv = new Float32Array(n / 3 * 2);
+  const pos = new Float32Array(n), col = compact ? new Uint8Array(n) : new Float32Array(n), uv = new Float32Array(n / 3 * 2), K = compact ? 255 : 1;
   let o = 0;
   for (const L of layers) {
     pos.set(L.pos, o);
-    for (let i = 0; i < L.pos.length; i += 3) { col[o + i] = L.col.r; col[o + i + 1] = L.col.g; col[o + i + 2] = L.col.b; }
+    const r = compact ? Math.round(L.col.r * K) : L.col.r, gg = compact ? Math.round(L.col.g * K) : L.col.g, b = compact ? Math.round(L.col.b * K) : L.col.b;
+    for (let i = 0; i < L.pos.length; i += 3) { col[o + i] = r; col[o + i + 1] = gg; col[o + i + 2] = b; }
     o += L.pos.length;
   }
   for (let i = 0, j = 0; i < n; i += 3, j += 2) { uv[j] = pos[i] / 14; uv[j + 1] = pos[i + 2] / 14; }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3, compact));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  const nor = new Float32Array(n); for (let i = 1; i < n; i += 3) nor[i] = 1;
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  const nor = compact ? new Int8Array(n) : new Float32Array(n); for (let i = 1; i < n; i += 3) nor[i] = compact ? 127 : 1;
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3, compact));
   groundMat = groundMat || new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTexture(3, 226, 255, 0.35), depthWrite: false });
   return new THREE.Mesh(g, groundMat);
 }
@@ -534,7 +536,7 @@ function* buildTile(T, level, hidden) {
   const layers = yield* groundLayers(D, { lite });
   for (const L of layers) { L.pos = clipTris(L.pos, X0, X1, Z0, Z1); yield; }
   if (layers.some(L => L.pos.length)) {
-    const m = flatMesh(layers.filter(L => L.pos.length)); m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; own.push(m.geometry); g.add(m);
+    const m = flatMesh(layers.filter(L => L.pos.length), true); m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; own.push(m.geometry); g.add(m);
   }
   // בניינים (ברמה 1: בלי חלונות, קווי גג וצל)
   if (D.buildings.length) {
@@ -542,8 +544,12 @@ function* buildTile(T, level, hidden) {
     const bg = new THREE.BufferGeometry();
     bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     if (!lite) bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     bg.computeVertexNormals();
+    // צבע ונורמל ב-8 ביט (כמו בקרקע של המשבצת)
+    const nf = bg.attributes.normal.array, ni = new Int8Array(nf.length), ci = new Uint8Array(col.length);
+    for (let i = 0; i < nf.length; i++) ni[i] = Math.round(nf[i] * 127);
+    for (let i = 0; i < col.length; i++) ci[i] = Math.round(col[i] * 255);
+    bg.setAttribute('normal', new THREE.BufferAttribute(ni, 3, true)); bg.setAttribute('color', new THREE.BufferAttribute(ci, 3, true));
     const m = new THREE.Mesh(bg, lite ? S.bMat1 : S.bMat); m.name = 'buildings'; m.castShadow = !lite; m.receiveShadow = true; own.push(bg); g.add(m);
     if (!lite && lines.length) {
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
