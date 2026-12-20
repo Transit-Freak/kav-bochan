@@ -13,7 +13,7 @@ import { FINGERS } from './fingers.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // העיניים 1.57 מ' מעל רצפת האוטובוס (אדם בגובה ממוצע). אותה מערכת צירים של האוטובוס כמו במבט הנהג (הרצפה ב-0.675 מעל הכביש)
-const FLOOR = 0.675, EYE = FLOOR + 1.57, REACH = 1.2;
+const FLOOR = 0.675, EYE = FLOOR + 1.57, REACH = 1.9;
 // ההזזות של המכשיר כשמשהו בדרך (clearance, במערכת המצלמה): קודם בלי הזזה, אחר כך 3/6/9/12 ס"מ בשמונה כיוונים במישור המסך.
 // אף פעם לא אל המצלמה (המכשיר נשאר בגודל של מכשיר ביד — שלמה 16.11)
 const CLEAR_OFFS = (() => { const a = [[0, 0, 0]]; for (const r of [0.03, 0.06, 0.09, 0.12]) for (const [dx, dy] of [[0, -1], [0, 1], [-0.7, -0.7], [0.7, -0.7], [1, 0], [-1, 0], [-0.7, 0.7], [0.7, 0.7]]) a.push([dx * r, dy * r, 0]);
@@ -146,7 +146,7 @@ export class InspectorFP {
     this.saved = { near: c.near, far: c.far, fov: c.fov };
     c.near = 0.05; c.far = 2500; c.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / c.aspect)), 70, 100); c.updateProjectionMatrix();
     if (!this.handSet) { const h = this.g.people.handMesh?.(0, this.reader.handPose); if (h) { this.reader.setHand(h); this.handSet = true; } }
-    this.g.scene.add(c); c.add(this.reader.group); this.reader.show('רב-קו · מוכן לבדיקה', 'הקישו על נוסע', null);
+    this.g.scene.add(c); c.add(this.reader.group); this.reader.onTop(); this.reader.show('רב-קו · מוכן לבדיקה', 'הקישו על נוסע', null);
     // בגוף ראשון — בזמן אמת (×1): במהירות גבוהה היורדים "נורים" מהדלת. ביציאה חוזרים למהירות הקודמת
     this.speed0 = this.g.speed(); this.g.setSpeed(1);
     // לא נכנסים לאוטובוס לתוך מי שעולה או יורד: מתחילים בנקודה הראשונה במעבר שרחוקה 50 ס"מ לפחות מכל הולך
@@ -581,12 +581,12 @@ export class InspectorFP {
       const A = scr(h.clone().add(new THREE.Vector3(0, 0.2, 0))), B = scr(h.clone().add(new THREE.Vector3(0, -0.85, 0)));
       if (!A || !B) continue;
       const side = scr(h.clone().addScaledVector(new THREE.Vector3().setFromMatrixColumn(c.matrixWorld, 0), 0.28));
-      const half = Math.max(40, side ? Math.hypot(side[0] - A[0], side[1] - A[1]) : 40);
+      const half = Math.max(55, side ? Math.hypot(side[0] - A[0], side[1] - A[1]) * 1.3 : 55);
       const dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy || 1, u = THREE.MathUtils.clamp(((x - A[0]) * dx + (y - A[1]) * dy) / L2, 0, 1);
       const d = Math.hypot(x - (A[0] + u * dx), y - (A[1] + u * dy));
       if (d <= half && d < bd) { bd = d; best = pid; }
     }
-    if (best == null) { const near = [...(this.g.people.onboardPos || []).values()].some(h => h.distanceTo(cam) <= REACH); if (!near) this.g.toast('אין נוסע קרוב — התקרבו אליו (▲▼)'); return; }
+    if (best == null) { const near = [...(this.g.people.onboardPos || []).values()].some(h => h.distanceTo(cam) <= REACH); this.g.toast(near ? 'הקישו על הנוסע עצמו' : 'אין נוסע קרוב — התקרבו אליו (▲▼)'); return; }
     this.check(best);
   }
   // הבדיקה (כשנייה): הנוסע מרים יד אל המעבר — עם רב-קו, או יד ריקה כשאין לו — המכשיר מתקרב לכרטיס, צפצוף, ואז התוצאה
@@ -780,7 +780,7 @@ export class InspectorFP {
       if (this.cine) return;
       if (pts.size > 1) { tilt(-dy * 0.0025); return; }
       if (!d || (d.moved += Math.hypot(dx, dy)) < 8) return;
-      this.yawHome = false; this.yaw -= dx * 0.006; tilt(dy * 0.003); });      // גרירה רק מסובבת את המבט; הולכים בכפתורים ▲▼
+      this.yawHome = false; this.yaw -= dx * 0.006; tilt(-dy * 0.003); });      // גרירה רק מסובבת את המבט; הולכים בכפתורים ▲▼
     const up = e => { if (!pts.delete(e.pointerId)) return; const t = d; d = null; if (this.bus && t && t.moved < 8 && e.type === 'pointerup') this.tap(e.clientX, e.clientY); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { if (!this.bus) return; e.preventDefault(); tilt(-e.deltaY * 0.0012); }, { passive: false });
@@ -977,7 +977,14 @@ function buildReader() {
     if (h.color) skin.emissive.copy(h.color);
     WRIST = h.wrist.clone().applyMatrix4(hm.matrix); samplePts(); aimArm(); };
   aimArm();
-  return { group, show, face, pts, aimArm, setHand, handPose, cfg, hO, rest: dev.position.clone(), faceRest: face.getWorldPosition(new THREE.Vector3()) };
+  // היד והמכשיר מצוירים תמיד מעל הסצנה (כמו במשחקי מבט ראשון): לפניהם מנקים את עומק התמונה — כך היד לא נכנסת לבגד או למושב של נוסע קרוב
+  const clr = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -1, 0.001, 0, -1, 0, 0.001, -1], 3)),
+    new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, transparent: true }));
+  clr.frustumCulled = false; clr.renderOrder = 10000; clr.onBeforeRender = r => r.clearDepth(); group.add(clr);
+  // (כולם בשלב השקופים — אחרי החלונות של האוטובוס, אחרת חלון שמאחורי מושב היה מצויר מעליו)
+  const onTop = () => group.traverse(m => { if (!m.isMesh || m === clr) return; m.renderOrder = 10001; for (const t of [].concat(m.material)) if (t && !t.transparent) { t.transparent = true; t.needsUpdate = true; } });
+  onTop();
+  return { group, show, face, pts, aimArm, setHand: h => { setHand(h); onTop(); }, onTop, handPose, cfg, hO, rest: dev.position.clone(), faceRest: face.getWorldPosition(new THREE.Vector3()) };
 }
 let AC = null;
 function beep(ok) {

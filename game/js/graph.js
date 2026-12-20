@@ -22,18 +22,15 @@ export class RoadGraph {
     for (let e = 0; e < this.E; e++) has.add(this.edges[2 * e] + ',' + this.edges[2 * e + 1]);
     const rings = [], seen = new Set(); this.ringNode = new Uint16Array(N);
     for (let a = 0; a < N; a++) {
-      if (seen.has(a)) continue;
+      if (seen.has(a) || !this.out[a].some(([w]) => one(a, w))) continue;
+      // המעגל הקצר ביותר שחוזר ל-a (Dijkstra על רחובות חד-סטריים, עד 160 מ')
       let found = null;
-      const dfs = (v, path, len) => {
-        if (found || path.length > 48 || len > 160) return;
-        for (const [w, l] of this.out[v]) {
-          if (!one(v, w)) continue;
-          if (w === a && path.length >= 3) { found = path.slice(); return; }
-          if (path.includes(w)) continue;
-          path.push(w); dfs(w, path, len + l); path.pop(); if (found) return;
-        }
-      };
-      dfs(a, [a], 0);
+      { const dist = new Map([[a, 0]]), prev = new Map(), heap = new MinHeap(); heap.push(0, a); let best = Infinity, last = -1;
+        while (heap.size) { const [k, v] = heap.pop(); if (k > dist.get(v) + 1e-9) continue; if (k >= best || k > 160) break;
+          for (const [w, l] of this.out[v]) { if (!one(v, w)) continue;
+            if (w === a) { if (k + l < best && v !== a) { best = k + l; last = v; } continue; }
+            if (k + l < (dist.get(w) ?? Infinity)) { dist.set(w, k + l); prev.set(w, v); heap.push(k + l, w); } } }
+        if (last >= 0) { found = []; for (let v = last; v !== undefined; v = prev.get(v)) found.push(v); found.reverse(); if (found.length < 3) found = null; } }
       if (!found) continue;
       const P = found.map(i => this.xy(i)), n = P.length;
       let A = 0, per = 0, cx = 0, cy = 0;
@@ -98,6 +95,11 @@ export class RoadGraph {
       const m = (e1 - e2) / 2; c.x += nx * m; c.y += ny * m; c.h = (e1 + e2) / 2 - 0.1;
       c.w = c.h >= 5 ? 5 : 4;          // מעבר רחב בצומת: 5 מ' בכביש רחב, 4 מ' ברחוב רגיל
     }
+    // שני מעברים על אותו רחוב, זה ליד זה (צומת שבנויה משתי צמתים סמוכות) — נשאר אחד
+    for (let i = out.length - 1; i >= 0; i--) {
+      const c = out[i];
+      if (out.some((d, j) => j < i && Math.abs(c.ux * d.ux + c.uy * d.uy) > 0.9 && Math.abs((c.x - d.x) * -d.uy + (c.y - d.y) * d.ux) < Math.min(c.h, d.h) * 0.6 && Math.abs((c.x - d.x) * d.ux + (c.y - d.y) * d.uy) < 16)) out.splice(i, 1);
+    }
     // כביש עם שני מסלולים (ואי באמצע): שני המעברים בקו ישר אחד, כדי שהחצייה תהיה רציפה — המעבר השני זז על המסלול שלו אל הקו של הראשון
     const done = new Set();
     for (const c of out) {
@@ -159,6 +161,7 @@ export class RoadGraph {
   len(a, b) { const [ax, ay] = this.xy(a), [bx, by] = this.xy(b); return Math.hypot(bx - ax, by - ay); }
   edge(e) { return [this.edges[2 * e], this.edges[2 * e + 1]]; }
   // הנקודה של תחנה על הקשת שלה
+  stopPointXY(o) { const [a, b] = this.edge(o.e), [ax, ay] = this.xy(a), [bx, by] = this.xy(b); return [ax + (bx - ax) * o.t, ay + (by - ay) * o.t]; }
   stopPoint(stop) {
     const [a, b] = this.edge(stop.e), [ax, ay] = this.xy(a), [bx, by] = this.xy(b);
     return [ax + (bx - ax) * stop.t, ay + (by - ay) * stop.t];
@@ -238,6 +241,107 @@ export class RoadGraph {
     const kind = (x, y, ux, uy) => { let v = 1, w = 0; near(x, y, (q, d, tx, ty) => { if (d < q[4] && Math.abs(tx * ux + ty * uy) > 0.8 && q[4] > w) { w = q[4]; v = q[6]; } return false; }); return v; };
     return (this.wn = { nb, side, road, signed, half, kind });
   }
+  // רשת המדרכות: בכל צומת "פינות" — נקודה על המדרכה בין כל שני רחובות סמוכים. מדרכה מחברת פינה לפינה לאורך הרחוב,
+  // וחצייה מחברת את שתי הפינות משני צדי רחוב (במעבר החציה אם יש קרוב; בלי מעבר — עם "קנס", כך שחוצים רק כשכדאי).
+  // מדרכה שנופלת על אספלט או על האי של כיכר — יקרה, כדי שהדרך תעדיף את המדרכה האמיתית.
+  sideNet() {
+    if (this.sn) return this.sn;
+    const W = this.walkNet(), N = this.N, legs = [], base = new Int32Array(N + 1), RN = this.ringNode || [];
+    // המרחק של המדרכה ממרכז הרחוב, לכל צד: אם שם יש רחוב מקביל (נתיב תחבורה ציבורית, מפרצים, המסלול השני של השדרה) — המדרכה רחוקה יותר, אחריו
+    const wc = new Map(), wfit = (u, v, sg) => {
+      const key = (u * N + v) * 2 + (sg > 0 ? 1 : 0); let r = wc.get(key); if (r !== undefined) return r;
+      const [ux, uy] = this.xy(u), [vx, vy] = this.xy(v), l = Math.hypot(vx - ux, vy - uy) || 1, dx = (vx - ux) / l, dy = (vy - uy) / l, nx = -dy * sg, ny = dx * sg, w = W.side(u, v);
+      r = w;
+      if (l > 4) for (const k of [0, 1.5, 3, 4.5, 6, 8, 10]) { const ww = w + k;
+        if ([0.25, 0.5, 0.75].every(t => !W.half(ux + (vx - ux) * t + nx * ww, uy + (vy - uy) * t + ny * ww, dx, dy))) { r = ww; break; } }
+      wc.set(key, r); wc.set((v * N + u) * 2 + (sg > 0 ? 0 : 1), r); return r;
+    };
+    for (let u = 0; u < N; u++) {
+      const [ux, uy] = this.xy(u);
+      legs[u] = W.nb[u].map(v => { const [vx, vy] = this.xy(v), l = Math.hypot(vx - ux, vy - uy) || 1; return { v, dx: (vx - ux) / l, dy: (vy - uy) / l, a: Math.atan2(vy - uy, vx - ux), wl: wfit(u, v, 1), wr: wfit(u, v, -1) }; }).sort((p, q) => p.a - q.a);
+      base[u + 1] = base[u] + (legs[u].length ? Math.max(2, legs[u].length) : 0);
+    }
+    const C = base[N], pos = new Float64Array(2 * C), adj = Array.from({ length: C }, () => []);
+    const L = (u, i) => base[u] + i, R = (u, i) => { const n = legs[u].length; return base[u] + (n === 1 ? 1 : (i - 1 + n) % n); };
+    for (let u = 0; u < N; u++) {
+      const g = legs[u], n = g.length, [ux, uy] = this.xy(u); if (!n) continue;
+      if (n === 1) { const { dx, dy, wl, wr } = g[0]; pos.set([ux - dy * wl, uy + dx * wl], 2 * L(u, 0)); pos.set([ux + dy * wr, uy - dx * wr], 2 * (base[u] + 1)); continue; }
+      for (let i = 0; i < n; i++) {
+        const A = g[i], B = g[(i + 1) % n];
+        const p1x = ux - A.dy * A.wl, p1y = uy + A.dx * A.wl, p2x = ux + B.dy * B.wr, p2y = uy - B.dx * B.wr;
+        const cr = A.dx * B.dy - A.dy * B.dx; let x, y;
+        if (Math.abs(cr) < 0.25) { x = (p1x + p2x) / 2; y = (p1y + p2y) / 2; }
+        else { const t = ((p2x - p1x) * B.dy - (p2y - p1y) * B.dx) / cr; x = p1x + A.dx * t; y = p1y + A.dy * t; }
+        const m = Math.max(A.wl, B.wr) * 2.2, d = Math.hypot(x - ux, y - uy);
+        if (d > m) { let bx = (p1x + p2x) / 2 - ux, by = (p1y + p2y) / 2 - uy; const bl = Math.hypot(bx, by) || 1; x = ux + bx / bl * m * 0.6; y = uy + by / bl * m * 0.6; }
+        pos[2 * L(u, i)] = x; pos[2 * L(u, i) + 1] = y;
+      }
+    }
+    const P = c => [pos[2 * c], pos[2 * c + 1]];
+    // פינה על האי של כיכר (קרובה למרכז יותר מהצומת עצמה) — לא הולכים דרכה
+    const isl = new Uint8Array(C);
+    for (let u = 0; u < N; u++) { const r = RN[u] && this.rings[RN[u] - 1]; if (!r) continue; const [ux, uy] = this.xy(u), du = Math.hypot(ux - r.x, uy - r.y);
+      for (let c = base[u]; c < base[u + 1]; c++) if (Math.hypot(pos[2 * c] - r.x, pos[2 * c + 1] - r.y) < du - 0.5) isl[c] = 1; }
+    // פינה שנופלת על האספלט (בתוך צומת גדולה) — יקרה, כדי שלא יחצו דרכה באלכסון
+    for (let c = 0; c < C; c++) if (!isl[c] && W.road(pos[2 * c], pos[2 * c + 1], 0)) isl[c] = 2;
+    // נוגע באספלט (גם קו ההפרדה בין שני מסלולים צמודים, בלי אי באמצע)
+    const onRoad = (p, q) => [0.3, 0.5, 0.7].filter(t => W.road(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, 0.4)).length;
+    const link = (a, b, cost, via, zeb) => { cost += (isl[a] === 1 || isl[b] === 1 ? 80 : 0) + (zeb ? 0 : (isl[a] === 2 ? 25 : 0) + (isl[b] === 2 ? 25 : 0)); adj[a].push([b, cost, via]); adj[b].push([a, cost, via && via.slice().reverse()]); };
+    const zc = new Uint8Array(C), zd = [];      // פינה שמעבר חציה מגיע אליה, ואיזה מעבר
+    // חציות: בכל צומת, מעבר לכל רחוב שנכנס אליה; במעבר חציה קרוב — דרכו
+    const CW = this.crossings(), cg = new Map(); for (const c of CW) { const key = Math.floor(c.x / 30) * 65536 + Math.floor(c.y / 30); (cg.get(key) || cg.set(key, []).get(key)).push(c); }
+    const zebra = (ux, uy, o) => { let best = null, bd = 30;
+      for (let gx = Math.floor(ux / 30) - 1; gx <= Math.floor(ux / 30) + 1; gx++) for (let gy = Math.floor(uy / 30) - 1; gy <= Math.floor(uy / 30) + 1; gy++)
+        for (const c of cg.get(gx * 65536 + gy) || []) { if (Math.abs(c.ux * o.dx + c.uy * o.dy) < 0.85) continue;
+          const al = (c.x - ux) * o.dx + (c.y - uy) * o.dy, lat = (c.x - ux) * -o.dy + (c.y - uy) * o.dx;
+          if (al < -1 || al > 26 || Math.abs(lat) > c.h + 1) continue; if (al < bd) { bd = al; best = c; } }
+      return best; };
+    const leg = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), r = L > 3 ? onRoad(p, q) : 0; return L * (r >= 2 ? 10 : 1 + r * 1.5); };      // הדרך מהפינה אל תחילת החצייה — יקרה אם היא על האספלט
+    for (let u = 0; u < N; u++) {
+      const g = legs[u], n = g.length, [ux, uy] = this.xy(u); if (!n) continue;
+      if (n === 1) { const a = L(u, 0), b = base[u] + 1, pa = P(a), pb = P(b); link(a, b, Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) + 20); continue; }
+      for (let i = 0; i < n; i++) {
+        if (n === 2 && i === 1) break;
+        const o = g[i], a = R(u, i), b = L(u, i), pa = P(a), pb = P(b);
+        const ringLeg = RN[u] && RN[u] === RN[o.v];
+        let z = zebra(ux, uy, o);
+        if (z) { const nx = -z.uy, ny = z.ux, e = z.h + 0.7, rx = o.dy, ry = -o.dx, sg = nx * rx + ny * ry >= 0 ? 1 : -1;
+          const zA = [z.x + nx * e * sg, z.y + ny * e * sg], zB = [z.x - nx * e * sg, z.y - ny * e * sg];
+          const d = leg(pa, zA) + 2 * e + leg(zB, pb);
+          if (Math.hypot(zA[0] - pa[0], zA[1] - pa[1]) > 14 || Math.hypot(zB[0] - pb[0], zB[1] - pb[1]) > 14) z = null; else {
+          zc[a] = zc[b] = 1; zd[a] = zd[b] = z; link(a, b, d + 1, [zA, zB], true); continue; } }      // מעבר רחוק מהפינה (בצומת גדולה) — לא שלה
+        // חוצים בניצב לרחוב: שתי הפינות זזות לאורך הרחוב עד לאותה נקודה, ומשם חוצים ישר
+        const aa = (pa[0] - ux) * o.dx + (pa[1] - uy) * o.dy, ab = (pb[0] - ux) * o.dx + (pb[1] - uy) * o.dy, m = Math.max(aa, ab, 0.5);
+        const A2 = [pa[0] + o.dx * (m - aa), pa[1] + o.dy * (m - aa)], B2 = [pb[0] + o.dx * (m - ab), pb[1] + o.dy * (m - ab)];
+        const d = leg(pa, A2) + Math.hypot(B2[0] - A2[0], B2[1] - A2[1]) + leg(B2, pb);
+        link(a, b, d + (ringLeg ? 60 : n === 2 ? 60 : 14), [A2, B2]);
+      }
+    }
+    // מדרכות
+    for (let u = 0; u < N; u++) for (let i = 0; i < legs[u].length; i++) {
+      const v = legs[u][i].v; if (v < u) continue;
+      const j = legs[v].findIndex(o => o.v === u); if (j < 0) continue;
+      const ring = RN[u] && RN[u] === RN[v] ? this.rings[RN[u] - 1] : null;
+      for (const [a, b] of [[L(u, i), R(v, j)], [R(u, i), L(v, j)]]) {
+        const pa = P(a), pb = P(b), d = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+        const r = onRoad(pa, pb); const zz = zc[a] && zc[b] && d < 12 && r < 2; let k = zz ? 1 : r >= 2 ? 10 : 1 + r * 1.5;      // בין שני מעברי חציה (אי תנועה בכניסה לכיכר) — רגיל
+        if (ring) { const [ux, uy] = this.xy(u), [vx, vy] = this.xy(v), mx = (pa[0] + pb[0]) / 2, my = (pa[1] + pb[1]) / 2;
+          if (Math.hypot(mx - ring.x, my - ring.y) < Math.hypot((ux + vx) / 2 - ring.x, (uy + vy) / 2 - ring.y)) k = 8; }
+        link(a, b, d * k, undefined, zz);
+      }
+    }
+    // שני מעברי חציה שנגמרים על אותו אי תנועה (בכניסה לכיכר) — הולכים ישר מאחד לשני
+    { const G = new Map(), key = (x, y) => Math.floor(x / 6) * 65536 + Math.floor(y / 6), node = new Int32Array(C);
+      for (let u = 0; u < N; u++) for (let c = base[u]; c < base[u + 1]; c++) node[c] = u;
+      for (let c = 0; c < C; c++) { const k = key(pos[2 * c], pos[2 * c + 1]); (G.get(k) || G.set(k, []).get(k)).push(c); }
+      for (let c = 0; c < C; c++) { const x = pos[2 * c], y = pos[2 * c + 1];
+        for (let gx = Math.floor(x / 6) - 1; gx <= Math.floor(x / 6) + 1; gx++) for (let gy = Math.floor(y / 6) - 1; gy <= Math.floor(y / 6) + 1; gy++)
+          for (const o of G.get(gx * 65536 + gy) || []) { if (o <= c || node[o] === node[c] || !zc[c] || !zc[o]) continue;
+            const d = Math.hypot(pos[2 * o] - x, pos[2 * o + 1] - y); if (d > 6) continue;
+            const z1 = zd[c], z2 = zd[o]; if (!z1 || !z2 || z1 === z2 || Math.abs(z1.ux * z2.ux + z1.uy * z2.uy) < 0.8) continue;      // שני מעברים מקבילים — שני חצאי אותו רחוב
+            adj[c].push([o, d * 1.2]); adj[o].push([c, d * 1.2]); } } }
+    return (this.sn = { legs, base, pos, adj, L, R, P, onRoad, wfit });
+  }
   // הקשת הקרובה לנקודה (בשני הכיוונים): { e, t, s } — s: ‎1 הנקודה מימין לכיוון הקשת, ‎-1 משמאל
   nearEdge(x, y) {
     if (!this.eg) {
@@ -257,44 +361,59 @@ export class RoadGraph {
   // מסלול הליכה על המדרכות מ-A ל-B. כל אחד — תחנה (בצד ימין של הקשת שלה) או { e, t, s } (nearEdge).
   // הדרך הקצרה ברחובות; ממשיכים בצד של A, ועוברים לצד של B בצומת האחרונה בדרך (חוצים שם). null — אין דרך קצרה מ-max
   walkPath(A, B, max = 1500) {
-    const W = this.walkNet(), [a, b] = this.edge(A.e), [c, d] = this.edge(B.e), sA = A.s ?? 1, sB = B.s ?? 1;
-    const P = o => { const [p, q] = this.edge(o.e), [px, py] = this.xy(p), [qx, qy] = this.xy(q); return [px + (qx - px) * o.t, py + (qy - py) * o.t]; };
-    const pA = P(A), pB = P(B);
-    let nodes;
-    if ((a === c && b === d) || (a === d && b === c)) nodes = [];
-    else {
-      const N = this.N, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), heap = new MinHeap();
-      const Lab = this.len(a, b), Lcd = this.len(c, d);
-      dist[a] = Lab * A.t; dist[b] = Lab * (1 - A.t); heap.push(dist[a], a); heap.push(dist[b], b);
-      let best = Infinity, end = -1;
-      while (heap.size) {
-        const [k, u] = heap.pop();
-        if (k > dist[u] + 1e-9) continue;
-        if (k >= best || k > max) break;
-        if (u === c && k + Lcd * B.t < best) { best = k + Lcd * B.t; end = c; }
-        if (u === d && k + Lcd * (1 - B.t) < best) { best = k + Lcd * (1 - B.t); end = d; }
-        for (const w of W.nb[u]) { const nk = k + this.len(u, w); if (nk < dist[w]) { dist[w] = nk; prev[w] = u; heap.push(nk, w); } }
-      }
-      if (end < 0) return null;
-      nodes = []; for (let u = end; u !== -1; u = prev[u]) nodes.push(u);
-      nodes.reverse();
+    // תחנה: לפי המקום שלה עצמה (הרציף), לא לפי הקשת של הקו — לפעמים הרציף על רחוב צדדי או במפרץ ליד
+    const snap = o => { if (o.x == null) return o;
+      const [a, b] = this.edge(o.e), [ax, ay] = this.xy(a), [bx, by] = this.xy(b), l = Math.hypot(bx - ax, by - ay) || 1, w = this.walkNet().side(a, b), c = this.stopPointXY(o), sg = o.s ?? 1;
+      if (!this.walkNet().road(c[0] + (by - ay) / l * w * sg, c[1] - (bx - ax) / l * w * sg, 0.4)) return o;      // המדרכה של הקשת בסדר
+      const n = this.nearEdge(o.x, o.y); return n && Math.hypot(...this.stopPointXY(n).map((v, i) => v - [o.x, o.y][i])) < 25 ? n : o; };
+    A = snap(A); B = snap(B);
+    const S = this.sideNet(), W = this.walkNet(), C = S.base[this.N];
+    const end = (o, id) => {
+      const [a, b] = this.edge(o.e), [ax, ay] = this.xy(a), [bx, by] = this.xy(b), l = Math.hypot(bx - ax, by - ay) || 1, dx = (bx - ax) / l, dy = (by - ay) / l;
+      const w = W.side(a, b), cx = ax + (bx - ax) * o.t, cy = ay + (by - ay) * o.t, s = o.s ?? 1;
+      const i = S.legs[a].findIndex(q => q.v === b), j = S.legs[b].findIndex(q => q.v === a); if (i < 0 || j < 0) return null;
+      const side = sg => { const ws = S.wfit(a, b, -sg); return { p: [cx + dy * ws * sg, cy - dx * ws * sg], c: sg > 0 ? [S.R(a, i), S.L(b, j)] : [S.L(a, i), S.R(b, j)] }; };
+      return { e: o.e, t: o.t, s, w, me: side(s), other: side(-s), id };
+    };
+    const eA = end(A, C), eB = end(B, C + 2); if (!eA || !eB) return null;
+    const P = c => c === C ? eA.me.p : c === C + 1 ? eA.other.p : c === C + 2 ? eB.me.p : c === C + 3 ? eB.other.p : S.P(c);
+    const D = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+    // קטע מהתחנה אל הפינה שעובר על האספלט (הצד השני של מסלול בשדרה בלי אי) — יקר כמו מדרכה על הכביש
+    const DW = (p, q) => { const r = S.onRoad(p, q); return D(p, q) * (r >= 2 ? 10 : 1 + r * 1.5) + (W.road(q[0], q[1], 0) ? 25 : 0); };
+    const extra = new Map(), add = (a, b, cost, via) => { (extra.get(a) || extra.set(a, []).get(a)).push([b, cost, via]); };
+    add(C, C + 1, 2 * eA.w + 60); add(C + 1, C, 2 * eA.w + 60);
+    for (const [v, sd] of [[C, eA.me], [C + 1, eA.other]]) for (const c of sd.c) add(v, c, DW(sd.p, S.P(c)));
+    for (const [v, sd] of [[C + 2, eB.me], [C + 3, eB.other]]) for (const c of sd.c) add(c, v, DW(sd.p, S.P(c)));
+    add(C + 3, C + 2, 2 * eB.w + 60);
+    if (A.e === B.e || this.edge(A.e).join() === this.edge(B.e).slice().reverse().join()) {
+      const same = this.edge(A.e).join() === this.edge(B.e).join() ? eA.s === eB.s : eA.s !== eB.s;
+      add(C, same ? C + 2 : C + 3, D(eA.me.p, same ? eB.me.p : eB.other.p)); add(C + 1, same ? C + 3 : C + 2, D(eA.other.p, same ? eB.other.p : eB.me.p));
     }
-    const center = [pA, ...nodes.map(u => this.xy(u)), pB], n = center.length;
-    // הצד ביחס לכיוון ההליכה: בקטע הראשון — הצד של A, בקטע האחרון — הצד של B
-    const rel = (o, s, p, q) => { const [x, y] = this.edge(o.e), [xa, ya] = this.xy(x), [xb, yb] = this.xy(y); return (q[0] - p[0]) * (xb - xa) + (q[1] - p[1]) * (yb - ya) >= 0 ? s : -s; };
-    const s0 = rel(A, sA, center[0], center[1]), s1 = rel(B, sB, center[n - 2], center[n - 1]);
-    const ds = [];
-    for (let i = 0; i + 1 < n; i++) ds.push(i === 0 ? W.side(a, b) : i === n - 2 ? W.side(c, d) : W.side(nodes[i - 1], nodes[i]));
-    // החצייה: בצומת האחרונה בדרך (3 רחובות ומעלה); אין צומת — בתחילת הדרך
-    let cross = 0; for (let i = n - 2; i >= 1; i--) if (W.nb[nodes[i - 1]].length >= 3) { cross = i; break; }
-    let sg = ds.map((v, i) => v * (s0 === s1 || i < cross ? s0 : s1));
-    sg = W.signed(center, sg);
-    if (n === 2 && s0 !== s1) {          // אותו קטע, צדדים שונים: חוצים מיד בהתחלה
-      const [p, q] = center, l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, tx = (q[0] - p[0]) / l, ty = (q[1] - p[1]) / l, k = Math.min(l / 2, 2);
-      const o = (x, y, d) => [x + ty * d, y - tx * d], m = [p[0] + tx * k, p[1] + ty * k];
-      return this.aroundBays([o(...p, ds[0] * s0), o(...m, ds[0] * s0), o(...m, ds[0] * s1), o(...q, ds[0] * s1)]);
+    const dist = new Map([[C, 0]]), prev = new Map(), heap = new MinHeap(); heap.push(0, C);
+    const lim = max * 1.6 + 80;
+    while (heap.size) {
+      const [k, u] = heap.pop(); if (k > (dist.get(u) ?? Infinity) + 1e-9) continue;
+      if (u === C + 2) break; if (k > lim) return null;
+      const nb = u < C ? S.adj[u] : []; const ex = extra.get(u);
+      for (const list of ex ? [nb, ex] : [nb]) for (const [v, cost, via] of list) { const nk = k + cost; if (nk < (dist.get(v) ?? Infinity)) { dist.set(v, nk); prev.set(v, [u, via]); heap.push(nk, v); } }
     }
-    return this.aroundBays(offsetSegs(center, sg));
+    if (!prev.has(C + 2)) return null;
+    const out = []; let u = C + 2;
+    while (u !== C) { out.push(P(u)); const [pu, via] = prev.get(u); if (via) for (let k = via.length - 1; k >= 0; k--) out.push(via[k]); u = pu; }
+    out.push(P(C)); out.reverse();
+    const pts = out.filter((p, i, a) => !i || D(p, a[i - 1]) > 0.3);
+    // קטע שחוצה את הכביש ליד מעבר חציה ובמקביל לו — מזיזים אותו אל הפסים
+    if (!this._zg) { this._zg = new Map(); for (const c of this.crossings()) { const k = Math.floor(c.x / 20) * 65536 + Math.floor(c.y / 20); (this._zg.get(k) || this._zg.set(k, []).get(k)).push(c); } }
+    for (let i = 1; i + 2 < pts.length; i++) { const a = pts[i], b = pts[i + 1], L = D(a, b); if (L < 3) continue;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (!W.road(mx, my, 0)) continue;
+      let best = null, bl = 3.5;
+      for (let gx = Math.floor(mx / 20) - 1; gx <= Math.floor(mx / 20) + 1; gx++) for (let gy = Math.floor(my / 20) - 1; gy <= Math.floor(my / 20) + 1; gy++)
+        for (const z of this._zg.get(gx * 65536 + gy) || []) { const nx = -z.uy, ny = z.ux;
+          if (Math.abs(((b[0] - a[0]) * nx + (b[1] - a[1]) * ny) / L) < 0.85) continue;
+          const lat = (mx - z.x) * z.ux + (my - z.y) * z.uy, al = (mx - z.x) * nx + (my - z.y) * ny;
+          if (Math.abs(lat) < bl && Math.abs(al) < 2.5 && L < 2 * z.h + 5) { bl = Math.abs(lat); best = [z, lat]; } }
+      if (best) { const [z, lat] = best; pts[i] = [a[0] - z.ux * lat, a[1] - z.uy * lat]; pts[i + 1] = [b[0] - z.ux * lat, b[1] - z.uy * lat]; } }
+    return this.aroundBays(pts);
   }
   // הליכה מהתחנה לאורך הרחוב שלה (dir: 1 — בכיוון הקשת, ‎-1 — נגדו), על המדרכה של התחנה, מ-d0 עד d1 מטרים.
   // בצומת — ממשיכים ישר ככל האפשר (וחוצים את הרחוב הצדדי). הסוף לא על האספלט (ממשיכים עוד קצת אם צריך)
@@ -346,8 +465,27 @@ export class RoadGraph {
   // מפרצי חניה שנחתכו במדרכה (sim.js, layPath — bayShapes): הולך רגל עוקף אותם על המדרכה שנשארת מאחוריהם.
   // נקודה שנופלת במפרץ (ועוד 0.5 מ') זזה החוצה אל השפה + העומק + 0.75 (באמצע המפרץ — 3.75 מ' מהשפה), וליד מפרץ מוסיפים נקודות כל מטר
   // גם מקומות החניה בחניון (blocks — sim.js, lotFor): נקודה בתוך מקום זזה אל הצד הקרוב שלו (0.6 מ' מחוץ לו)
+  // לולאה או בליטה קטנה בדרך (קורה בקטעי רחוב קצרים מאוד ליד כיכר): חותכים אותה
+  unloop(pts) {
+    const X = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0]; if (Math.abs(den) < 1e-9) return null;
+      const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t > 0 && t < 1 && u > 0 && u < 1 ? [a[0] + r[0] * t, a[1] + r[1] * t] : null; };
+    const out = pts.slice();
+    for (let i = 0; i + 3 < out.length; i++) for (let j = Math.min(out.length - 2, i + 8); j >= i + 2; j--) {
+      const q = X(out[i], out[i + 1], out[j], out[j + 1]); if (!q) continue;
+      let L = 0; for (let k = i + 1; k <= j; k++) L += Math.hypot(out[k][0] - out[k - 1][0], out[k][1] - out[k - 1][1]);
+      if (L < 40) { out.splice(i + 1, j - i, q); break; }
+    }
+    // בליטה: יוצאים מהדרך וחוזרים כמעט לאותו מקום — הולכים ישר
+    const d = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (let i = 0; i + 2 < out.length; i++) for (let j = Math.min(out.length - 1, i + 5); j >= i + 2; j--) {
+      let L = 0; for (let k = i + 1; k <= j; k++) L += d(out[k - 1], out[k]);
+      const D = d(out[i], out[j]); if (D < 12 && D < L * 0.4) { out.splice(i + 1, j - i - 1); break; }
+    }
+    return out;
+  }
   aroundBays(pts) {
-    if (pts?.length > 1) pts = this.viaZebra(pts);
+    if (pts?.length > 3) pts = this.unloop(pts);
+    if (pts?.length > 1 && !this.sn) pts = this.viaZebra(pts);
     const B = [...this.bays || [], ...this.blocks || []]; if (!B.length || !pts?.length) return pts;
     const near = (x, y) => B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1), out = [];
     for (let i = 0; i < pts.length; i++) {

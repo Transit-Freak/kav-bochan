@@ -14,6 +14,41 @@ import { INSPECTOR_DAY, FINE, RESERVE_COST } from './ops.js';
 import { DispUI } from './dispui.js';
 import { Cloud, GOOGLE, userOk, hash } from './cloud.js';
 import { CITY_ID, DEFAULT_CITY, cityKey, legacyKey, cityInfo, loadCities, switchCity, backToDefault, ownKey, busLots } from './cityconf.js';
+const NEXT_ROLE = 'busgame.nextRole';     // מתכנן שבחר עיר אחרת: אחרי הטעינה ממשיכים ישר לתכנון (askPlannerCity)
+// ---------- תחנות שהשחקן הקים (שלמה 16.12): נשמרות לכל עיר, ונכנסות לרשימת התחנות של העיר בטעינה — לפני הביקוש, התושבים
+// והסיכות, כך שהן תחנות רגילות לכל דבר. אחרי ההקמה המשחק נשמר ונטען מחדש, והתכנון של הקו ממשיך מאותו מקום (RESUME_PLAN)
+const RESUME_PLAN = 'busgame.resumePlan';
+const STOP_PRICE = { pole: 15000, shelter: 40000 };      // עמוד בלבד (מדרכה צרה) / סככה — לפי רוחב המדרכה, כמו בתחנות האמיתיות
+const customKey = () => cityKey('customStops');
+function loadCustomStops() { try { const a = JSON.parse(localStorage.getItem(customKey()) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
+function saveCustomStops(a) { try { localStorage.setItem(customKey(), JSON.stringify(a)); } catch { } }
+// הביקוש של תחנה חדשה: כל בניין שייך לתחנה הקרובה אליו (כמו ב-tools/build_demand.py). בניינים שהתחנה החדשה קרובה אליהם
+// יותר — החלק שלהם (לפי שטח הבנייה) עובר מהתחנה הישנה אל החדשה: תושבים, עבודה, לימודים וקניות
+function splitDemand(dj, stops, newIds) {
+  const isNew = new Set(newIds), old = stops.filter(s => !isNew.has(s.id)), fresh = stops.filter(s => isNew.has(s.id));
+  const tot = new Map(), moved = new Map();
+  for (const b of city.buildings) {
+    const P = b.pts; if (!P || P.length < 3) continue;
+    let a = 0, x = 0, y = 0;
+    for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; x += p[0]; y += p[1]; }
+    x /= P.length; y /= P.length; const w = Math.abs(a) / 2 * Math.max(1, Math.round((b.h || 3) / 3));
+    let bo = null, bd = 900; for (const s of old) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; bo = s; } }
+    if (!bo) continue;
+    tot.set(bo.id, (tot.get(bo.id) || 0) + w);
+    let bn = null, nd = bd; for (const s of fresh) { const d = Math.hypot(s.x - x, s.y - y); if (d < nd) { nd = d; bn = s; } }
+    if (bn) { const k = bn.id + '|' + bo.id; moved.set(k, (moved.get(k) || 0) + w); }
+  }
+  for (const n of fresh) {
+    let zo = null, zd = Infinity; for (const s of old) { const d = Math.hypot(s.x - n.x, s.y - n.y); if (d < zd && dj.stops[s.id]) { zd = d; zo = s; } }
+    const row = [zo ? dj.stops[zo.id][0] : 0, 0, 0, 0, 0];
+    for (const [k, w] of moved) {
+      const [nid, oid] = k.split('|'); if (nid !== n.id || !dj.stops[oid] || !tot.get(oid)) continue;
+      const f = w / tot.get(oid), r = dj.stops[oid];
+      for (let i = 1; i <= 4; i++) { const v = r[i] * f; r[i] -= v; row[i] += v; }
+    }
+    dj.stops[n.id] = row;
+  }
+}
 import { Coverage, Career, CoverageLayer, STAGES, newCareer, COVER_M } from './career.js';
 import { MODES, MODE_ORDER, modeOf, normMode, HARD_GONE } from './difficulty.js';
 import { setupLook, updateLook } from './look.js';
@@ -130,6 +165,9 @@ async function init() {
   graph = new RoadGraph(city);
   assignRoadWidths(city, graph);
   try { scene.add(zebraMesh(graph.crossings())); } catch (e) { console.warn('crossings', e); }
+  const custom = loadCustomStops().filter(s => s && typeof s.id === 'string' && Number.isInteger(s.e) && s.e >= 0 && s.e < graph.E && !city.stops.some(c => c.id === s.id));
+  for (const s of custom) city.stops.push({ id: s.id, code: '', name: String(s.name || 'תחנה חדשה').slice(0, 40), x: +s.x, y: +s.y, e: s.e, t: Math.max(0, Math.min(1, +s.t || 0)), w: 0, custom: true });
+  if (custom.length) splitDemand(dj, city.stops, custom.map(s => s.id));
   stopsById = new Map(city.stops.map(s => [s.id, s]));
   msg.textContent = 'טוען את האוטובוס והנוסעים…';
   const assets = params.has('placeholders') ? { bus: null, person: null, people: [] } : await loadAssets('assets/');
@@ -171,6 +209,7 @@ async function init() {
         camera.position.copy(pose.p); controls.target.copy(pose.t);
         camAnim = { t: 0, dur: 2, p0: pose.p.clone(), t0: pose.t.clone(), p1, t1, f0: pose.fov, f1, rel, ctrl, minD: controls.minDistance, near: camera.near }; controls.minDistance = 0; camera.near = 0.05;   // (קרוב לקרקע: המדרכה לא נחתכת)
         if (rel) { camAnim.p1.copy(o.position).add(rel.p); camAnim.t1.copy(o.position).add(rel.t); } } } });
+  Object.defineProperty(G, "insp", { get: () => fp, configurable: true });
   drive = new DriveControls({ canvas, camera, toast, setSpeed, speed: () => sim.speed, ui: { root: $('#drvCtl'), stop: $('#dhStop'), score: $('#dhScore') } });
   dispUI = new DispUI({ sim, toast, setSpeed: v => { night?.manual(); setSpeed(v); }, speed: () => sim.speed, started: () => { showTab('dispatch'); openPanel(); }, preset: t => presetNetwork(t), warm: PRESET_WARM, active: () => bank.role === 'dispatcher' && $('#roleAsk').hidden && cams.current !== 'driver' });
   G.disp = dispUI;
@@ -206,7 +245,11 @@ async function init() {
   }
   // משחק ריק שעוד לא נבחר בו תפקיד (פעם ראשונה, או אחרי "התחל מחדש" ורענון) — מסך הפתיחה
   let picked = false; try { picked = localStorage.getItem(legacyKey('rolePicked')) === '1'; } catch { }
-  if (!lineDefs.length && (!saved || !picked)) setTimeout(() => askRole(), 400);
+  let nextRole = null; try { nextRole = localStorage.getItem(NEXT_ROLE); localStorage.removeItem(NEXT_ROLE); } catch { }
+  let resume = null; try { resume = JSON.parse(sessionStorage.getItem(RESUME_PLAN) || 'null'); sessionStorage.removeItem(RESUME_PLAN); } catch { }
+  if (resume) setTimeout(() => resumePlan(resume), 500);
+  else if (nextRole === 'planner') setTimeout(() => chooseRole('planner', true), 400);
+  else if (!lineDefs.length && (!saved || !picked)) setTimeout(() => askRole(), 400);
   night = new NightFast(sim, () => lines, { setSpeed, toast, busy: () => !!planning || !$('#lineForm').hidden });
   bindUI(); applyModeUI(); renderLines(); renderMoney();
   // תפקיד הפקח מוסתר בגרסה הזו (עוד בעבודה). שמירה ישנה של פקח — עוברת לסדרן
@@ -324,9 +367,90 @@ canvas.addEventListener('pointerup', e => {
     const z = pickZone(e.clientX, e.clientY);
     if (z != null || dview.focus != null) { dview.tapT = performance.now(); focusZone(z === dview.focus ? null : z); return; }
   }
+  if (planning && buildMode) { buildStopAt(e.clientX, e.clientY); return; }
   const s = pickStop(e.clientX, e.clientY);
   if (s) tapStop(s);
 });
+// ---------- הקמת תחנה: בזמן תכנון מסלול, "הקמת תחנה" ואז הקשה על הרחוב
+let buildMode = false, pendingStop = null;
+function setBuildMode(on) {
+  buildMode = !!on; const b = $('#planBuild'); if (!b) return;
+  b.setAttribute('aria-pressed', String(buildMode)); b.classList.toggle('on', buildMode);
+  b.textContent = buildMode ? 'הקישו על הרחוב…' : '＋ הקמת תחנה';
+}
+const revEdgeOf = (() => { let M = null; return e => {
+  if (!M) { M = new Map(); for (let i = 0; i < graph.E; i++) { const [a, b] = graph.edge(i); M.set(a + ',' + b, i); } }
+  const [a, b] = graph.edge(e); return M.get(b + ',' + a);
+}; })();
+function streetName(x, y) {
+  const near = [];
+  for (const r of city.roads) {
+    if (!r.name || r.cls === 'f') continue; let bd = Infinity;
+    for (let i = 1; i < r.pts.length; i++) { const [ax, ay] = r.pts[i - 1], [bx, by] = r.pts[i], L2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L2)); bd = Math.min(bd, Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y)); }
+    if (bd < 200) near.push([bd, r.name]);
+  }
+  near.sort((a, b) => a[0] - b[0]);
+  // הרחוב עצמו (גם כביש ראשי בלי שם בנתוני המפה): הרחוב עם שם הכי קרוב, עד 200 מ'; ואם אין — ליד התחנה הקרובה
+  const first = near[0]?.[1];
+  let nm;
+  if (first) { const second = near[0][0] < 80 ? near.find(n => n[1] !== first && n[0] < 70)?.[1] : null; nm = second ? `${first}/${second}` : first; }
+  else { let bs = null, bd = Infinity; for (const s of city.stops) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; bs = s; } } nm = bs ? `ליד ${bs.name}` : 'תחנה חדשה'; }
+  if (city.stops.some(s => s.name === nm)) nm += " ב'";
+  return nm.slice(0, 40);
+}
+function buildStopAt(cx, cy) {
+  const r = canvas.getBoundingClientRect(), ray = new THREE.Raycaster(), hit = new THREE.Vector3();
+  ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+  if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return;
+  const x = hit.x, y = -hit.z, ne = graph.nearEdge(x, y);
+  if (!ne) { planError('הקישו על רחוב שאוטובוס יכול לנסוע בו.'); return; }
+  const [px, py] = graph.stopPointXY(ne);
+  if (Math.hypot(px - x, py - y) > 20) { planError('הקישו על הכביש עצמו, במקום שבו תעמוד התחנה.'); return; }
+  const rev = revEdgeOf(ne.e);
+  const cands = [{ e: ne.e, t: ne.t }]; if (rev != null) cands.push({ e: rev, t: 1 - ne.t });
+  cands.forEach((c, i) => { c.id = 'tmp' + c.e + '_' + i; [c.x, c.y] = graph.stopPointXY(c); });
+  // הכיוון: בקו שכבר יש בו תחנות — מה שמוסיף הכי מעט אורך; בקו ריק — הצד שבו הקישו (תחנה עומדת מימין לכיוון הנסיעה)
+  const P = planning.stops; let pick = null, at = P.length;
+  if (P.length) {
+    let bd = Infinity;
+    for (const c of cands) for (let i = 0; i <= P.length; i++) {
+      const a = P[i - 1], b = P[i], add = (a ? segLen(a, c) : 0) + (b ? segLen(c, b) : 0) - (a && b ? segLen(a, b) : 0);
+      if (add < bd) { bd = add; pick = c; at = i; }
+    }
+    if (!pick || !isFinite(bd)) { planError(NO_ROUTE); return; }
+  } else pick = ne.s === 1 || rev == null ? cands[0] : cands[1];
+  const close = city.stops.find(s => Math.hypot(s.x - pick.x, s.y - pick.y) < 50 && people.stopFrame(s).tx * people.stopFrame(pick).tx + people.stopFrame(s).ty * people.stopFrame(pick).ty > 0.5);
+  if (close) { planError(`יש כבר תחנה קרובה מאוד באותו כיוון: ${close.name}. אפשר להוסיף אותה לקו.`); return; }
+  const f = people.stopFrame(pick), kind = f.shelter ? 'shelter' : 'pole', price = career.creative ? 0 : STOP_PRICE[kind];
+  pendingStop = { ...pick, name: streetName(pick.x, pick.y), kind, price, at };
+  $('#planErr').hidden = true;
+  $('#stopAskTxt').textContent = `${pendingStop.name} · ${kind === 'shelter' ? 'סככה עם ספסל' : 'עמוד בלבד (המדרכה צרה)'} · ${price ? money(price) : 'חינם'}. אחרי ההקמה המשחק נשמר ונטען מחדש עם התחנה, והתכנון ממשיך.`;
+  $('#stopAskOk').disabled = !career.creative && bank.money < price;
+  $('#stopAskOk').textContent = $('#stopAskOk').disabled ? `אין מספיק כסף (${money(price)})` : 'להקים';
+  $('#stopAsk').hidden = false;
+}
+function confirmBuildStop() {
+  const p = pendingStop; pendingStop = null; $('#stopAsk').hidden = true; setBuildMode(false);
+  if (!p || !planning) return;
+  if (p.price && bank.money < p.price) { planError(`אין מספיק כסף להקמת התחנה (${money(p.price)}).`); return; }
+  const id = 'u' + Date.now().toString(36);
+  const list = loadCustomStops(); list.push({ id, name: p.name, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, e: p.e, t: Math.round(p.t * 1000) / 1000, kind: p.kind }); saveCustomStops(list);
+  if (p.price) bank.spend('buy', p.price);
+  career.payStops([id]);
+  const ids = planning.stops.map(s => s.id); ids.splice(p.at, 0, id);
+  try { sessionStorage.setItem(RESUME_PLAN, JSON.stringify({ edit: planning.edit?.id ?? null, stops: ids, color: planning.color, name: p.name })); } catch { }
+  bank.save(sim.time); location.reload();
+}
+function resumePlan(R) {
+  const L = R.edit != null ? lines.find(l => l.id === R.edit) : null;
+  if (L) editRoute(L); else startPlanning();
+  if (!planning) return;
+  if (R.color) planning.color = R.color;
+  const st = (R.stops || []).map(id => stopsById.get(id)).filter(Boolean);
+  if (st.length > 1) { if (!tryStops(st)) { planning.stops = st; updatePlan(); } } else { planning.stops = st; updatePlan(); }
+  toast(`התחנה "${R.name || ''}" הוקמה ונוספה למסלול`);
+}
 function pickZone(cx, cy) { return dlayer.pick(cx, cy, camera, canvas.getBoundingClientRect(), isTouch ? 30 : 22); }
 function tapStop(s) {
   if (!s) return;
@@ -412,6 +536,7 @@ function updatePlan() {
 }
 function cancelPlanning() {
   if (!planning) return;
+  setBuildMode(false);
   if (planning.group) scene.remove(planning.group);
   if (planning.edit) { const g = lineGroups.get(planning.edit.id); if (g) g.visible = planning.edit.visible; }
   planning = null; form = null; $('#plan').hidden = true; $('#lineForm').hidden = true;
@@ -433,7 +558,7 @@ function editRoute(L) {
 }
 // אורך מסלול בין שתי תחנות (במטמון — ההוספה בודקת כל מקום אפשרי)
 function segLen(a, b) {
-  const key = a.id + '>' + b.id, M = planning.segs;
+  const key = a.id + '>' + b.id, M = planning.segs || (planning.segs = new Map());
   if (M.has(key)) return M.get(key);
   const r = graph.route(a, b); let len = Infinity;
   if (r) { len = 0; for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); }
@@ -824,6 +949,10 @@ function bindUI() {
   $('#newLine').onclick = startPlanning;
   $('#planUndo').onclick = () => { if (!planning) return; planning.stops.pop(); drawPlan(planning.stops.length ? computeRoute(graph, planning.stops) : null); updatePlan(); };
   $('#planCancel').onclick = cancelPlanning;
+  $('#planBuild').onclick = () => setBuildMode(!buildMode);
+  Object.assign(G, { plan: () => planning, startPlanning, tapStop, buildStopAt, stops: () => city.stops, money: () => bank.money });   // לבדיקות
+  $('#stopAskOk').onclick = confirmBuildStop;
+  $('#stopAskNo').onclick = () => { pendingStop = null; $('#stopAsk').hidden = true; };
   $('#planDone').onclick = finishPlanning;
   $('#planSel').onclick = e => { const a = e.target.closest('button')?.dataset.r; if (a) routeAction(a); };
   $('#dlClose').onclick = () => setDemandView(false);
@@ -1349,7 +1478,21 @@ const realHw = (def, h) => { const m = def.real?.hw?.[h]; return m ? snapHw(m) :
 const LINE_COLOR = { 1: '#0ea5e9', 2: '#ef4444', 3: '#22c55e', 11: '#f59e0b' };
 const ROLE_OFF = new Set([]);   // תפקידים שלא מוצעים עדיין (הפקח חזר לבטא 0.5)
 const ROLE_NAME = { driver: 'נהג', planner: 'מתכנן', dispatcher: 'סדרן', inspector: 'פקח' };
-function askRole() { if (cams.current !== 'free') cams.set('free'); $('#inspHud').hidden = true; renderCityPick(); $('#roleAsk').hidden = false; }
+function askRole() { if (cams.current !== 'free') cams.set('free'); $('#inspHud').hidden = true; renderCityPick(); $('#roleStep').hidden = false; $('#cityStep').hidden = true; $('#roleAsk').hidden = false; }
+// מתכנן, כשיש כמה ערים: קודם בוחרים עיר (שלמה 16.12: "שלוחצים מתכנן יופיעו ישר האפשרויות"). עיר אחרת — הדף נטען בה
+// ומסך התפקידים מדולג (NEXT_ROLE), כדי שהשחקן ימשיך ישר לתכנון
+function askPlannerCity() {
+  const ids = Object.keys(cityInfo.all || {});
+  const box = $('#cityCards');
+  box.innerHTML = ids.map(id => { const c = cityInfo.all[id], cur = id === CITY_ID;
+    return `<button type="button" data-city="${esc(id)}"${cur ? ' class="on" aria-pressed="true"' : ''}><b>${esc(c.name)}</b><span>${c.residents ? esc(Number(c.residents).toLocaleString('he-IL')) + ' תושבים' : ''}${cur ? ' · כאן עכשיו' : ''}</span></button>`; }).join('');
+  box.onclick = e => { const b = e.target.closest('[data-city]'); if (!b) return;
+    if (b.dataset.city === CITY_ID) { chooseRole('planner', true); return; }
+    try { localStorage.setItem(NEXT_ROLE, 'planner'); } catch { }
+    bank.save(sim.time); switchCity(b.dataset.city); };
+  $('#cityBack').onclick = () => { $('#cityStep').hidden = true; $('#roleStep').hidden = false; };
+  $('#roleStep').hidden = true; $('#cityStep').hidden = false;
+}
 // ---------- בחירת עיר (במסך הפתיחה, מעל התפקידים): כל עיר — מפה נפרדת ושמירה נפרדת. מעבר עיר טוען את הדף מחדש
 function showCityName(name) {
   document.title = 'משחק הקווים · ' + name;
@@ -1382,8 +1525,9 @@ function renderBarCity() {
   document.addEventListener('pointerdown', e => { if (!box.hidden && !box.contains(e.target) && e.target !== btn && !btn.contains(e.target)) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !box.hidden) close(); });
 }
-async function chooseRole(role) {
+async function chooseRole(role, cityChosen = false) {
   if (ROLE_OFF.has(role)) return;
+  if (role === 'planner' && !cityChosen && Object.keys(cityInfo.all || {}).length > 1) { askPlannerCity(); return; }
   $('#roleAsk').hidden = true;
   if (role !== 'dispatcher') sim.ops.shift = null;          // משמרת של סדרן נגמרת כשעוברים תפקיד
   try { localStorage.setItem(legacyKey('rolePicked'), '1'); } catch { }
@@ -1459,7 +1603,7 @@ function applyRoleUI(fresh) {
   if (r === 'dispatcher') { showTab('dispatch'); openPanel(); dispUI.enter(); }
   if (r === 'driver') { if (fresh) askLine(); else setTimeout(() => { const b = pickBus(); if (b) cams.modes.driver.drive(b); else toast('אין אוטובוס בדרך'); }, 1500); }
   plannerLayers(r !== 'inspector' && cams.current !== 'driver');
-  if (r === 'inspector') prepInspector();
+  if (r === 'inspector') { prepInspector(); setTimeout(() => { if (bank.role === 'inspector' && !fp?.bus && !sw && $('#roleAsk').hidden && lines.some(L => L.buses.some(b => b.state === 'drive' || b.state === 'dwell'))) quickInspect(); }, 1500); }      // מתחילים ממבט הפקח, בתחנה
   if (r === 'inspector') { $('#panel').classList.add('min'); placeInspHud(); setTimeout(() => cams.set('follow'), fresh ? 30 : 1500); if (fresh) toast('אתם הפקחים: כשהאוטובוס עומד בתחנה — "בדיקת כרטיסים"'); }
 }
 // נהג: בוחרים קו (מהקווים האמיתיים), מקבלים סידור עבודה, ומתחילים מהיציאה הראשונה
@@ -1619,7 +1763,7 @@ function stepWait() {
 { let d = null;
   canvas.addEventListener('pointerdown', e => { if (sw && e.isPrimary) { d = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture?.(e.pointerId); } });
   canvas.addEventListener('pointermove', e => { if (!sw || !d || !e.isPrimary) return;
-    sw.yaw += (e.clientX - d.x) * 0.006; sw.pitch = THREE.MathUtils.clamp(sw.pitch + (e.clientY - d.y) * 0.005, -1.1, 1.1); d = { x: e.clientX, y: e.clientY }; });
+    sw.yaw += (e.clientX - d.x) * 0.006; sw.pitch = THREE.MathUtils.clamp(sw.pitch - (e.clientY - d.y) * 0.005, -1.1, 1.1); d = { x: e.clientX, y: e.clientY }; });
   addEventListener('pointerup', () => { d = null; });
   addEventListener('keydown', e => { if (!sw) return; if (e.key === 'Escape') endWait(false);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') sw.yaw += e.key === 'ArrowLeft' ? 0.15 : -0.15; });
@@ -1631,7 +1775,7 @@ function renderInsp() {
   const S = L && L.stops[Math.min(L.stops.length - 1, b.next)];
   $('#ihTxt').textContent = !b ? 'מחפשים אוטובוס…' : b.state === 'dwell' ? `בתחנה: ${S?.name || ''}` : `בדרך אל: ${S?.name || ''}`;
   $('#ihStat').textContent = `${b ? b.pax.filter(p => !p.role).length : 0} נוסעים · נבדקו ${insp.checked} · נתפסו ${insp.caught} · ניקוד ${insp.pts}`;
-  $('#ihCheck').disabled = !b || b.state !== 'dwell';
+  $('#ihCheck').disabled = !b; $('#ihCheck').textContent = b && b.state !== 'dwell' ? 'לחכות לו בתחנה' : 'עלייה לאוטובוס';
 }
 // ---------- סדרן: כל קו כרצועה — תחנות כקווים קטנים, אוטובוסים כנקודות לפי האיחור; צפיפות ופערים מסומנים.
 // הקשה על אוטובוס בוחרת אותו: החזקה בתחנה, ישר למסוף, רכב חלופי (בתקלה). לכל קו: "אוטובוס נוסף"
