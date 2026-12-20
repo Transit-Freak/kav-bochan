@@ -97,36 +97,64 @@ export class Demand {
     const daily = dailyTrips(N, pop, A, dist);
     // התחנות כמו שהיו לפני שהשחקן הקים תחנות (main.js, splitDemand): מזהה ← השורה המקורית — לתושבים הקבועים (residents.js)
     this.base = data.base || null;
-    // לכל שעה: נסיעות לשעה מכל תחנה לכל תחנה (הלוך + חזור), סכום, והתפלגות מצטברת להגרלה
+    // לכל שעה: סך הנסיעות לשעה (hourTot), ובין אזורים (zoneHour, zonePurp). הטבלה המלאה תחנה×תחנה — רק לשעה אחת בכל פעם
+    // (rates: 24 עותקים היו כ-60MB בעיר גדולה): השעה הנוכחית להגרלה (sample), ועוד אחת לחישובים של שעה אחרת (summary, zoneFlows).
     // zonePurp[h]: נסיעות לשעה בין אזורים לפי סוג היעד — [(מוצא*Z+יעד)*4 + סוג], סוג: 0 הביתה, 1 עבודה, 2 לימודים, 3 קניות
     this.daily = daily;                   // לתושבים הקבועים (residents.js)
-    this.hour = []; this.hourTot = new Float64Array(24); this.cdf = []; this.zoneHour = []; this.zonePurp = [];
-    this.cdfOther = []; this.hourTotOther = new Float64Array(24);
-    const zo = this.zoneOf;
+    this.hourTot = new Float64Array(24); this.zoneHour = []; this.zonePurp = [];
+    this.hourTotOther = new Float64Array(24);
+    this.cur = { h: -1, R: new Float32Array(N * N), C: new Float64Array(N * N), CO: new Float64Array(N * N) };
+    this.tmp = { h: -1, R: new Float32Array(N * N) };
     for (let h = 0; h < 24; h++) {
-      const R = new Float32Array(N * N), ZP = new Float32Array(Z * Z * 4);
-      Object.keys(RATES).forEach((p, pi) => {
-        const T = daily[p], ko = PROFILES[p].out[h], kb = PROFILES[p].back[h];
-        for (let o = 0; o < N; o++) for (let d = 0; d < N; d++) {
-          const v = T[o * N + d]; if (!v) continue;
-          R[o * N + d] += v * ko; R[d * N + o] += v * kb;
-          ZP[(zo[o] * Z + zo[d]) * 4 + pi + 1] += v * ko; ZP[(zo[d] * Z + zo[o]) * 4] += v * kb;
-        }
-      });
+      const ZP = new Float32Array(Z * Z * 4), R = this.fillHour(h, this.cur.R, ZP);
       this.zonePurp.push(ZP);
-      const C = new Float64Array(N * N); let acc = 0;
+      let acc = 0;
       const ZR = new Float32Array(Z * Z);
       for (let k = 0; k < N * N; k++) {
-        acc += R[k]; C[k] = acc;
+        acc += R[k];
         if (R[k]) ZR[this.zoneOf[(k / N) | 0] * Z + this.zoneOf[k % N]] += R[k];
       }
-      this.hour.push(R); this.cdf.push(C); this.hourTot[h] = acc; this.zoneHour.push(ZR);
-      // רק "קניות ושונות" (כשיש תושבים קבועים — עבודה ולימודים באים מהם)
-      const T = daily.other, ko = PROFILES.other.out[h], kb = PROFILES.other.back[h], CO = new Float64Array(N * N); let ao = 0;
-      for (let k = 0; k < N * N; k++) { const o = (k / N) | 0, d = k % N; ao += T[k] * ko + T[d * N + o] * kb; CO[k] = ao; }
-      this.cdfOther.push(CO); this.hourTotOther[h] = ao;
+      this.hourTot[h] = acc; this.zoneHour.push(ZR);
+      this.hourTotOther[h] = this.otherCdf(h, null);
     }
+    this.cur.h = -1;
     this.dayTot = this.hourTot.reduce((a, b) => a + b, 0);
+  }
+  // נסיעות לשעה h מכל תחנה לכל תחנה (הלוך + חזור) לתוך R (ו-ZP: בין אזורים לפי סוג, אם נתון)
+  fillHour(h, R, ZP = null) {
+    const N = this.N, Z = this.Z, zo = this.zoneOf, daily = this.daily;
+    R.fill(0);
+    Object.keys(RATES).forEach((p, pi) => {
+      const T = daily[p], ko = PROFILES[p].out[h], kb = PROFILES[p].back[h];
+      for (let o = 0; o < N; o++) for (let d = 0; d < N; d++) {
+        const v = T[o * N + d]; if (!v) continue;
+        R[o * N + d] += v * ko; R[d * N + o] += v * kb;
+        if (ZP) { ZP[(zo[o] * Z + zo[d]) * 4 + pi + 1] += v * ko; ZP[(zo[d] * Z + zo[o]) * 4] += v * kb; }
+      }
+    });
+    return R;
+  }
+  // רק "קניות ושונות" (כשיש תושבים קבועים — עבודה ולימודים באים מהם): ההתפלגות המצטברת לשעה h לתוך CO (או רק הסכום)
+  otherCdf(h, CO) {
+    const N = this.N, T = this.daily.other, ko = PROFILES.other.out[h], kb = PROFILES.other.back[h]; let ao = 0;
+    for (let k = 0; k < N * N; k++) { const o = (k / N) | 0, d = k % N; ao += T[k] * ko + T[d * N + o] * kb; if (CO) CO[k] = ao; }
+    return ao;
+  }
+  // הטבלה של השעה h (נסיעות לשעה, N×N). השעה של ההגרלה נשמרת; שעה אחרת — בטבלה הנוספת (עד הבקשה הבאה)
+  rates(h) {
+    if (this.cur.h === h) return this.cur.R;
+    if (this.tmp.h !== h) { this.fillHour(h, this.tmp.R); this.tmp.h = h; }
+    return this.tmp.R;
+  }
+  // השעה של ההגרלה: הטבלה וההתפלגויות המצטברות. נבנית מחדש כשהשעה מתחלפת
+  hourOf(t) {
+    const h = Math.floor((t / 3600) % 24), c = this.cur;
+    if (c.h !== h) {
+      if (this.tmp.h === h) { const R = c.R; c.R = this.tmp.R; this.tmp.R = R; this.tmp.h = -1; } else this.fillHour(h, c.R);
+      let acc = 0; const R = c.R, C = c.C; for (let k = 0; k < R.length; k++) { acc += R[k]; C[k] = acc; }
+      this.otherCdf(h, c.CO); c.h = h;
+    }
+    return c;
   }
   // נסיעות לשעה בזמן t (שניות מתחילת היום הראשון), בהמשכיות בין השעות
   rateAt(t) {
@@ -140,14 +168,14 @@ export class Demand {
     return a + (b - a) * f;
   }
   sampleOther(t, rand) {
-    const h = Math.floor((t / 3600) % 24), C = this.cdfOther[h], r = rand() * C[C.length - 1];
+    const C = this.hourOf(t).CO, r = rand() * C[C.length - 1];
     let lo = 0, hi = C.length - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < r) lo = m + 1; else hi = m; }
     return lo;
   }
   // הגרלת זוג מוצא-יעד לפי השעה. מחזיר o*N+d
   sample(t, rand) {
-    const h = Math.floor((t / 3600) % 24), C = this.cdf[h], r = rand() * C[C.length - 1];
+    const C = this.hourOf(t).C, r = rand() * C[C.length - 1];
     let lo = 0, hi = C.length - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; if (C[m] < r) lo = m + 1; else hi = m; }
     return lo;
@@ -285,7 +313,7 @@ export class Network {
     for (const L of all.lines) lineWant[L.id] = new Float64Array(24);
     const noConn = new Float64Array(Z * Z), dayZ = new Float64Array(Z * Z);
     for (let h = 0; h < 24; h++) {
-      const R = D.hour[h];
+      const R = D.rates(h);
       for (let k = 0; k < N * N; k++) {
         const r = R[k]; if (!r) continue;
         const zk = D.zoneOf[(k / N) | 0] * Z + D.zoneOf[k % N];
@@ -307,7 +335,7 @@ export class Network {
   }
   // לשעה h: לכל זוג אזורים — נסיעות לשעה, כמה מהן יש להן חיבור, וכמה צפויים לנסוע בפועל
   zoneFlows(h) {
-    const D = this.D, N = D.N, Z = D.Z, T = this.tableAtHour(h), R = D.hour[h];
+    const D = this.D, N = D.N, Z = D.Z, T = this.tableAtHour(h), R = D.rates(h);
     const pot = new Float64Array(Z * Z), cov = new Float64Array(Z * Z), ride = new Float64Array(Z * Z);
     for (let k = 0; k < N * N; k++) {
       const r = R[k]; if (!r) continue;
