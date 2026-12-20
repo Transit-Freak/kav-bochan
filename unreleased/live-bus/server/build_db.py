@@ -199,9 +199,12 @@ CREATE TABLE rail_cut (date TEXT, train TEXT, line TEXT, at_code TEXT, at_statio
 -- trains that stopped in the middle of their route (kind 'silent' = stopped reporting), minute = minutes after midnight.
 CREATE TABLE rail_hourly (date TEXT, hour INTEGER, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL);
 
-CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoints TEXT, operator TEXT, mode TEXT, last_change TEXT, last_change_date TEXT, change_kinds TEXT, historical_only INTEGER);
+CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoints TEXT, operator TEXT, mode TEXT, last_change TEXT, last_change_date TEXT, change_kinds TEXT, historical_only INTEGER, wheelchair TEXT);
 -- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: NULL = bus (most bus lines, including every current one), 'bus' = only old operator-website records, 'rail','taxi','lightrail','demand' = other modes.
 -- last_change: kind of the latest event ('removed' = the line no longer runs, 'new', 'route', 'freq', 'stops-add', 'snapshot'/'baseline' = only recorded, no change).
+-- wheelchair: 'accessible' / 'not accessible' from the national feed (same for all trips of the variant), NULL = not marked.
+--   Lets you check accessibility for many lines at once: join routes ON lines_catalog.rd = routes.makat||'-'||routes.direction||'-'||routes.alternative
+--   for city / line_type, and skip last_change = 'removed'.
 -- change_kinds: comma list of all kinds of events in its history. Full history of one line: tool line_history(rd).
 -- Old archive records have rd/makat like 'website…' or 'archive…' and historical operator names ('אגד תעבורה', 'ויאוליה'...):
 -- joining lines_catalog to vehicles/routes by operator works for current lines only. endpoints has the long_name format.
@@ -653,9 +656,10 @@ def _build(path, tmp):
 
     def history():
         L = get('line-history/data/lines.json')
-        db.executemany('INSERT OR REPLACE INTO lines_catalog VALUES (?,?,?,?,?,?,?,?,?,?)',
+        WA = {'1': 'accessible', '2': 'not accessible'}
+        db.executemany('INSERT OR REPLACE INTO lines_catalog VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                        [(x['rd'], x['rd'].split('-')[0], x.get('line'), x.get('dest'), x.get('op'), x.get('tt'), x.get('lk'), x.get('ld'),
-                         ','.join(x.get('ks') or []), 1 if x.get('historicalOnly') else 0) for x in L['lines']])
+                         ','.join(x.get('ks') or []), 1 if x.get('historicalOnly') else 0, WA.get(str(x.get('wa') or ''))) for x in L['lines']])
         meta('lines_catalog', 'הקו בזמן', None, None, L.get('gen'), None)
         D = get('line-history/data/digest.json')
         kinds = {'new': 'וריאנט חדש', 'route': 'שינוי מסלול', 'redraw': 'תיקון שרטוט', 'terminal': 'שינוי קצה המסלול', 'extend': 'הארכת קו',
