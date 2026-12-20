@@ -141,7 +141,14 @@ def summary():
                     metro.append({'day': name[:10], **json.load(open(os.path.join(mdir, name), encoding='utf-8'))})
                 except (OSError, ValueError):
                     pass
-    return {'ideas': [g for g in ideas if g['kind'] != 'question'], 'unsaved': unsaved,
+    tests = rows('tests.jsonl', 3000)
+    try:
+        with open(os.path.join(DATA, 'test_key'), encoding='utf-8') as f:
+            tkey = f.read().strip()
+    except OSError:
+        tkey = ''
+    return {'tests': tests[::-1][:300], 'test_key': tkey,
+            'ideas': [g for g in ideas if g['kind'] != 'question'], 'unsaved': unsaved,
             'questions': [g for g in ideas if g['kind'] == 'question' and g['answered'] != ['computed_from_data']],
             'computed': [g for g in ideas if g['kind'] == 'question' and g['answered'] == ['computed_from_data']],
             'fails': fails[::-1][:60], 'fail_reasons': by_reason, 'mistakes': mistakes[::-1][:60], 'fb_up': fb_up, 'fb_down': sum(1 for x in fb if x.get('vote') == 'down'), 'downs': downs[::-1][:60],
@@ -196,7 +203,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
 <header><b>ניהול הקו הבוחן</b><small id="upd"></small></header>
 <nav id="tabs"></nav><main id="m"><p class="mut">טוען…</p></main>
 <script>
-const T=[['home','סקירה'],['ideas','רעיונות'],['q','שאלות בלי תשובה'],['fail','כשלים'],['mist','טעויות'],['fb','👎 משוב'],['use','שימוש'],['act','פעולות']];
+const T=[['home','סקירה'],['ideas','רעיונות'],['q','שאלות בלי תשובה'],['fail','כשלים'],['mist','טעויות'],['fb','👎 משוב'],['tests','בדיקות'],['use','שימוש'],['act','פעולות']];
 let D=null,tab=(location.hash||'#home').slice(1);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=s=>s?String(s).replace('T',' ').slice(5,16).replace(/^(\d\d)-(\d\d)/,'$2.$1'):'';
@@ -227,6 +234,11 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='fail')m.innerHTML='<div class="card">'+Object.entries(D.fail_reasons).map(([k,v])=>`${esc(R.reason[k]||k)}: <b>${v}</b>`).join(' · ')+'</div>'+list(D.fails,f=>`<div class="card">${ok(f)}<b class="${f.rescued?'':'bad'}">${esc(R.reason[f.reason]||f.reason)}</b>${f.rescued?' <span class="ok">(ניצלה בסיכום)</span>':''}<div>${f.q?esc(f.q):'<span class="mut">השאלה לא נשמרה</span>'}</div>${f.said?`<div class="mut">בוחני כתב: ${esc(f.said)}</div>`:''}<div class="mut">${t(f.t)} · ${f.secs} שניות · ${f.rounds} סבבים · ${esc(f.tools)}</div></div>`)+doneBox(D.done.fail,(f,bt)=>`<div class="card">${bt(f)}<b>${esc(R.reason[f.reason]||f.reason)}</b><div>${f.q?esc(f.q):''}</div><div class="mut">${t(f.t)}</div></div>`);
  if(tab==='fb')m.innerHTML=`<div class="card">👍 <b>${num(D.fb_up)}</b> · 👎 <b>${num(D.fb_down)}</b></div><p class="mut">תשובות שאנשים סימנו 👎, עם השאלה והתשובה. משיחות בלי שמירה נספר רק הסימון.</p>`+list(D.downs,x=>`<div class="card">${ok(x)}${x.q?`<div><b>${esc(x.q)}</b></div>`:'<span class="mut">בלי שמירה</span>'}${x.note?`<div class="bad">💬 ${esc(x.note)}</div>`:''}${x.a?`<details><summary class="mut">התשובה של בוחני</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details>`:''}<div class="mut">${t(x.t)}</div></div>`)+doneBox(D.done.fb,(x,bt)=>`<div class="card">${bt(x)}<div>${x.q?esc(x.q):'בלי שמירה'}</div><div class="mut">${t(x.t)}</div></div>`);
  if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}</div></div>`)+doneBox(D.done.mist,(x,bt)=>`<div class="card">${bt(x)}<div>✗ ${esc(x.wrong)}</div><div class="mut">${t(x.t)}</div></div>`);
+ if(tab==='tests'){const F={yes:'😊 ענה',partly:'😐 ענה חלקית',no:'😟 לא מצא'},S={requests:'נרשם כשאלה או רעיון',failures:'כשל',mistakes:'טעות',timings:'זמן'};
+  const qa=D.tests.filter(x=>x.src==='qa'),oth=D.tests.filter(x=>x.src!=='qa'&&x.src!=='timings');
+  m.innerHTML=`<p class="mut">שאלות ששאלו את בוחני בבדיקה (במצב בדיקה, או עם מפתח הבדיקה). הן לא נכנסות לרעיונות, לשאלות בלי תשובה, לכשלים ולטעויות.</p><div class="card">${num(qa.length)} שאלות · 😊 ${qa.filter(x=>x.found==='yes').length} · 😐 ${qa.filter(x=>x.found==='partly').length} · 😟 ${qa.filter(x=>x.found==='no').length}</div>`
+  +list(qa,x=>`<div class="card"><b>${esc(x.q)}</b><div class="mut">${t(x.t)} · ${esc(F[x.found]||x.found)}${x.exam?' · מצב בדיקה':''}</div><details><summary class="mut">התשובה</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details></div>`)
+  +(oth.length?'<h2>מה נרשם בזמן הבדיקות</h2>'+oth.map(x=>`<div class="card"><b>${esc(S[x.src]||x.src)}</b> ${esc(x.request||x.q||x.wrong||'')}${x.reason?` · ${esc(R.reason[x.reason]||x.reason)}`:''}${x.why?`<div class="mut">${esc(x.why)}</div>`:''}<div class="mut">${t(x.t)}</div></div>`).join(''):'');}
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
   m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
@@ -234,6 +246,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <h2>מצב בדיקה</h2><p class="mut">בזמן הבדיקה בוחני לא עונה באתר, רק לשאלות הבדיקה.</p>${b.maintenance?`<div class="card bad">פעיל עד ${new Date(b.maintenance.until*1000).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>`:''}
   <div class="card"><label>עד מתי: <input type="datetime-local" id="until" value="${dv}"></label></div>
   <div class="btns"><button data-a="exam_on">הפעלת מצב בדיקה</button><button data-a="exam_off">סיום מצב בדיקה</button></div>
+  <h2>מפתח בדיקה</h2><p class="mut">שאלה שנשלחת עם המפתח הזה נרשמת רק בלשונית "בדיקות". הוא לא נותן גישה לשום דבר אחר.</p><div class="card"><code>${esc(D.test_key||'עוד לא נוצר: יופיע אחרי עדכון בוחני')}</code></div>
   <h2>האוטובוס הבא</h2><div class="btns"><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button><button data-a="log_live">יומן האוטובוס הבא</button></div>
   <h2>ניסוי מטרופולין</h2><div class="btns"><button data-a="metro_schedule">ליום החול הבא</button><button data-a="metro_week">חמישה ימי חול, מהיום</button></div>
   <h2>השרת</h2><div class="btns"><button data-a="status">מצב השרת</button></div><pre id="out" hidden></pre>`;}}
