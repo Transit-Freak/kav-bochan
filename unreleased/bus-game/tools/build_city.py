@@ -51,7 +51,8 @@ EL = raw['elements']
 LAT0, LON0 = CFG['origin']             # מרכז העיר (בערך) — world/cities.json
 KX = 111320 * math.cos(math.radians(LAT0)); KY = 110574
 def P(lat, lon): return ((lon - LON0) * KX, (lat - LAT0) * KY)
-HALF_X, HALF_Y = CFG['half']           # גבולות העולם במשחק (מטרים מהמרכז)
+HALF_X, HALF_Y = CFG['half']
+AS_PARKING = set(CFG.get('as_parking', []))           # גבולות העולם במשחק (מטרים מהמרכז)
 def inside(x, y, m=0): return abs(x) <= HALF_X + m and abs(y) <= HALF_Y + m
 def dm(v): return int(round(v * 10))
 
@@ -173,6 +174,9 @@ for e in EL:
         # מרכזים מסחריים ואזורי תעשייה (לכתובות וליעדים של הנוסעים, ולמטיילים): קניון (shop=mall), מסחר (landuse=retail/commercial), תעשייה
         pk = 'mall' if t.get('shop') == 'mall' or t.get('landuse') in ('retail', 'commercial') else 'ind' if t.get('landuse') == 'industrial' else None
         if pk and len(g) >= 3 and t.get('power') != 'plant' and any(inside(x, y, 100) for x, y in g): places_raw.append((pk, (t.get('name') or '').strip(), g))
+        # as_parking ב-world/cities.json: מבנה ב-OSM שהוא בעצם חניון אוטובוסים (רחובות: "חניון אגד", מסומן building) — שטח חניה, לא בניין
+        if e['id'] in AS_PARKING:
+            add_area({'amenity': 'parking'}, g); continue
         if 'building' in t and t.get('building') != 'no':
             add_building(e['id'], t, g, e['id']); continue
         hw = t.get('highway')
@@ -506,6 +510,30 @@ def near_edges(x, y, r=1):
         for j in range(-r, r + 1): out.update(grid.get((gx + i, gy + j), ()))
     return out
 
+# כיוון הנסיעה בתחנה לפי הצורה של הקווים האמיתיים (real_lines.json, אם כבר נבנה): תחנה בפינה לא נצמדת לרחוב החוצה.
+# קשת שהכיוון שלה רחוק ביותר מ-60° מכיוון הקו בתחנה — עונש של 30 מ' (רחובות: הפועל הצעיר/יהושע פורר)
+HEAD = {}
+_rl = os.path.join(W, 'real_lines.json')
+if os.path.exists(_rl):
+    _ll = [l for c in json.load(open(_rl, encoding='utf-8')).get('cities', {}).values() for l in c.get('lines', [])]
+    _pos = {r['stop_id']: P(float(r['stop_lat']), float(r['stop_lon'])) for r in csv.DictReader(open(os.path.join(W, 'gtfs_stops.csv'), encoding='utf-8-sig'))}
+    for l in _ll:
+        sh = l.get('shape') or []
+        if len(sh) < 3: continue
+        for sid in l['stops']:
+            if sid not in _pos: continue
+            px, py = _pos[sid]
+            i = min(range(len(sh)), key=lambda k: (sh[k][0] - px) ** 2 + (sh[k][1] - py) ** 2)
+            if math.hypot(sh[i][0] - px, sh[i][1] - py) > 30: continue
+            a, b = sh[max(0, i - 1)], sh[min(len(sh) - 1, i + 1)]
+            if a != b: HEAD.setdefault(sid, []).append(math.atan2(b[1] - a[1], b[0] - a[0]))
+def head_pen(sid, a, b):
+    hs = HEAD.get(sid)
+    if not hs: return 0
+    ang = math.atan2(gnodes[b][1] - gnodes[a][1], gnodes[b][0] - gnodes[a][0])
+    ok = any(abs((ang - h + math.pi) % (2 * math.pi) - math.pi) < math.radians(60) for h in hs)
+    return 0 if ok else 30
+
 stops = []
 src = os.path.join(W, 'gtfs_stops.csv')
 for r in csv.DictReader(open(src, encoding='utf-8-sig')):
@@ -514,7 +542,7 @@ for r in csv.DictReader(open(src, encoding='utf-8-sig')):
     best = None
     for ei in near_edges(x, y):
         a, b = gedges[ei]; d, t, side = proj(x, y, a, b)
-        score = d + (0 if side <= 0 else 25)
+        score = d + (0 if side <= 0 else 25) + head_pen(r['stop_id'], a, b)
         if best is None or score < best[0]: best = (score, ei, t, d)
     if not best or best[3] > 35: continue
     stops.append({'id': r['stop_id'], 'code': r['stop_code'], 'name': r['stop_name'].replace("''", '"'),

@@ -106,7 +106,10 @@ def main():
         if not os.path.exists(f):
             print('אין מסלול ל', rid, r['number']); continue
         L = json.load(open(f))
-        v = L['versions'][-1]
+        # הגרסה האחרונה עם רשימת תחנות (גרסה "removed" — בלי תחנות, או עם 0 במקום רשימה)
+        v = next((v for v in reversed(L['versions']) if isinstance(v.get('stops'), list) and v['stops']), None)
+        if v is None:
+            print('אין מסלול עם תחנות ל', rid, r['number']); continue
         pool = L['pool']
         codes = [pool[i][0] for i in v['stops']]
         ids, missing = [], []

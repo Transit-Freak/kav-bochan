@@ -388,16 +388,22 @@ function solarMesh(city) {
   add(new THREE.BoxGeometry(1.5, 0.68, 0.06).translate(0, 0.34, -0.45), 0x8f9296);     // מעמד המכל
   add(new THREE.BoxGeometry(1.8, 0.9, 0.05).translate(0, 0.45, 0.05), 0x8f9296);      // מעמד הקולט (הצד הגבוה)
   const geo = mergeAll(parts);
-  const S = city.solar, n = S.length / 4;
-  const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
+  // במשבצות של 800 מ', כמו העצים: משבצת שמחוץ למסך לא מצוירת (בעיר גדולה יש יותר מ-10,000 דודים)
+  const S = city.solar, n = S.length / 4, mat = new THREE.MeshLambertMaterial({ vertexColors: true }), tiles = new Map();
+  for (let i = 0; i < n; i++) { const k = Math.floor(S[i * 4] / 10 / TILE) + ',' + Math.floor(S[i * 4 + 1] / 10 / TILE); if (!tiles.has(k)) tiles.set(k, []); tiles.get(k).push(i); }
+  const g = new THREE.Group(); g.name = 'solar';
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  for (let i = 0; i < n; i++) {
-    q.setFromAxisAngle(up, S[i * 4 + 3] / 1000);
-    m.compose(p.set(S[i * 4] / 10, S[i * 4 + 2] / 10, -S[i * 4 + 1] / 10), q, one);
-    im.setMatrixAt(i, m);
+  for (const ids of tiles.values()) {
+    const im = new THREE.InstancedMesh(geo, mat, ids.length);
+    ids.forEach((i, j) => {
+      q.setFromAxisAngle(up, S[i * 4 + 3] / 1000);
+      m.compose(p.set(S[i * 4] / 10, S[i * 4 + 2] / 10, -S[i * 4 + 1] / 10), q, one);
+      im.setMatrixAt(j, m);
+    });
+    im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true; im.name = 'solar';
+    g.add(im);
   }
-  im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true; im.name = 'solar';
-  return im;
+  return g;
 }
 function mergeAll(list) {
   let n = 0; for (const g of list) n += g.attributes.position.count;

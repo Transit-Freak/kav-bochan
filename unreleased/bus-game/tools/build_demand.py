@@ -81,6 +81,7 @@ B = []   # (x, y, floor, kind)
 for e in raw['elements']:
     t = e.get('tags', {})
     if e['type'] != 'way' or 'geometry' not in e or 'building' not in t or t.get('building') == 'no': continue
+    if e['id'] in CFG.get('as_parking', []): continue      # חניון אוטובוסים שמסומן כבניין (build_city.py) — לא מגורים ולא עבודה
     ring = [P(p['lat'], p['lon']) for p in e['geometry'] if p]
     if len(ring) >= 2 and ring[0] == ring[-1]: ring = ring[:-1]
     if len(ring) < 3: continue
@@ -139,7 +140,10 @@ H = []      # {name, kind, geom}
 for nid, name, town, bbox, mp in NB['rows']:
     g = MultiPolygon([Polygon([PL(*q) for q in poly[0]], [[PL(*q) for q in h] for h in poly[1:]]) for poly in mp]).buffer(0)
     H.append({'name': name, 'kind': 'hood', 'geom': g})
-for e in raw['elements']:
+# עיר שכל התחנות שלה בתוך העיר (city_stops) ויש לה קובץ שכונות — בלי מושבים: שטחי מגורים עם שם ב-OSM הם שם העיר עצמה
+# או יישובים שכנים, ותחנה של העיר לא שייכת אליהם (רחובות)
+SKIP_VILL = bool(CFG.get('city_stops') and NB['rows'])
+for e in ([] if SKIP_VILL else raw['elements']):
     t = e.get('tags', {})
     if e['type'] == 'way' and t.get('landuse') == 'residential' and t.get('name') and 'geometry' in e:
         g = Polygon([P(q['lat'], q['lon']) for q in e['geometry']]).buffer(0)
@@ -232,9 +236,23 @@ else: zones_from_osm()
 used = [i for i in range(len(H)) if i in lab0]
 for i in range(len(H)):
     if i not in used: print('  no stops (not a zone):', H[i]['name'])
+# יותר שכונות מסמלים (22): מאחדים את השכונה עם הכי מעט תחנות עם השכנה שהגבול המשותף איתה הכי ארוך, עד שיש סמל לכל אחת.
+# השם — של החלק עם יותר תחנות; כל השמות נשמרים ב-parts (רחובות: 36 שכונות עם תחנות)
+N_SHAPES = 22
+parts = {i: [H[i]['name']] for i in used}
+while len(used) > N_SHAPES:
+    cnt = {i: sum(1 for k in lab0 if k == i) for i in used}
+    a = min(used, key=lambda i: (cnt[i], H[i]['geom'].area))
+    ga = H[a]['geom'].buffer(25)
+    b = max((j for j in used if j != a), key=lambda j: (ga.intersection(H[j]['geom'].buffer(25)).area, -H[j]['geom'].distance(H[a]['geom'])))
+    keep, drop = (a, b) if cnt[a] > cnt[b] else (b, a)
+    H[keep] = dict(H[keep], geom=H[keep]['geom'].union(H[drop]['geom']).buffer(0))
+    parts[keep] = parts[keep] + parts[drop]
+    lab0 = [keep if k == drop else k for k in lab0]; used.remove(drop)
+    print('  merged:', parts[keep][0], '<-', ', '.join(parts[drop]))
 remap = {k: z for z, k in enumerate(used)}
 lab = [remap[i] for i in lab0]
-Z = [H[i] for i in used]
+Z = [dict(H[i], parts=parts[i]) for i in used]
 
 # ---------- סמלים: לכל שכונה צורה משלה. המשפחות — צורות שדומות זו לזו בגודל קטן; שכנות לא מקבלות אותה משפחה
 SHAPES = [('circle', 'round'), ('triangle', 'tri'), ('square', 'sq'), ('star', 'star'), ('diamond', 'dia'), ('plus', 'cross'),
@@ -269,6 +287,7 @@ for z, h in enumerate(Z):
     lp = polylabel(big, 2)
     pop = sum(acc[i]['home'] for i in h['stops']) / home_all * RESIDENTS
     zones.append({'id': z, 'name': h['name'], 'x': round(lp.x), 'y': round(lp.y), 'sym': h['sym'], 'kind': h['kind'], 'poly': rings(h['geom'])})
+    if len(h['parts']) > 1: zones[-1]['parts'] = h['parts']
     print(z, h['name'], h['kind'], 'sym', h['sym'], 'stops', len(h['stops']), 'pop', round(pop), [STOPS[j]['name'] for j in h['stops']][:3])
 assert len(set(z['name'] for z in zones)) == len(zones) and len(set(z['sym'] for z in zones)) == len(zones)
 
