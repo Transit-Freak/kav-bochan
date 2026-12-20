@@ -198,7 +198,7 @@
   .kbb-panel{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:min(360px,calc(100vw - 32px));max-height:min(520px,70vh);display:flex;flex-direction:column;background:#fff;color:#0f172a;border-radius:18px;box-shadow:0 18px 50px #0f172a40;overflow:hidden;direction:rtl}
   .kbb-panel[hidden]{display:none}
   .kbb-h{display:flex;align-items:center;gap:8px;padding:12px 14px;background:#0f172a;color:#fff;font-weight:700}
-  .kbb-h small{font-weight:400;opacity:.7;margin-inline-start:auto}
+  .kbb-ver{all:unset;cursor:pointer;font-weight:400;font-size:12.5px;opacity:.75;margin-inline-start:auto;padding:2px 6px;border-radius:6px}.kbb-ver:hover,.kbb-ver:focus-visible{opacity:1;outline:1px solid rgba(255,255,255,.5)}
   .kbb-new{background:none;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;font-weight:400;cursor:pointer}.kbb-new:focus-visible{outline:2px solid #f59e0b}
   .kbb-x{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
   .kbb-log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#f8fafc}
@@ -300,7 +300,7 @@
   // מחוץ ל-body, כדי שהאוטובוס לא יזוז יחד עם הדף כשגוררים אותו
   const host = document.createElement('div'); host.className = 'kbb'; document.documentElement.appendChild(host);
   host.innerHTML = `<button class="kbb-fab" type="button" aria-label="בוחני, העוזר של הקו הבוחן" aria-expanded="false">${bochani('kbbF')}</button>
-  <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block">${bochani('kbbH')}</span>בוחני <small>בטא</small><button class="kbb-new" type="button" aria-label="שיחה חדשה" title="שיחה חדשה">↻ שיחה חדשה</button><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
+  <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block">${bochani('kbbH')}</span>בוחני <button class="kbb-ver" type="button" title="מה חדש בבוחני">בטא</button><button class="kbb-new" type="button" aria-label="שיחה חדשה" title="שיחה חדשה">↻ שיחה חדשה</button><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
   <div class="kbb-log" aria-live="polite"></div>
   <div class="kbb-att" hidden></div>
   <form class="kbb-f"><label class="kbb-clip" title="צירוף קובץ CSV או Excel" aria-label="צירוף קובץ CSV או Excel"><input type="file" accept=".csv,.xlsx" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></label><input id="kbb-q" autocomplete="off" placeholder="למשל: באילו אוטובוסים נוסע קו 794 ברכסים" aria-label="מה לחפש"><button>שלח</button></form></section>`;
@@ -363,6 +363,11 @@
   }
   function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); readyChips(); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
+  // מספר הגרסה של בוחני (versions.json, דרך version.js): "בטא 0.4", ולחיצה פותחת את מה שהשתנה
+  const verBtn = host.querySelector('.kbb-ver');
+  const showVer = () => { const v = window.kbVersion && window.kbVersion.current('bochani'); if (v) verBtn.textContent = 'בטא ' + v; };
+  showVer(); setTimeout(showVer, 1500); fab.addEventListener('click', showVer);
+  verBtn.onclick = () => { if (window.kbVersion) window.kbVersion.open('bochani'); };
   host.querySelector('.kbb-x').onclick = () => open(false);
   // שיחה חדשה: בוחני שוכח את מה שנשאל עד עכשיו, והחלון מתחיל מההתחלה
   host.querySelector('.kbb-new').onclick = () => {
