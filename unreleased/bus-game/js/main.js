@@ -24,7 +24,7 @@ const STOP_PRICE = { pole: 500, shelter: 1200 };
 const stopPrice = kind => career.creative || !modeOf(bank).stopFee ? 0 : STOP_PRICE[kind];
 const customKey = () => cityKey('customStops');
 function loadCustomStops() { try { const a = JSON.parse(localStorage.getItem(customKey()) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
-function saveCustomStops(a) { try { localStorage.setItem(customKey(), JSON.stringify(a)); } catch { } }
+function saveCustomStops(a) { try { localStorage.setItem(customKey(), JSON.stringify(a)); return true; } catch { return false; } }
 // הביקוש של תחנה חדשה: כל בניין שייך לתחנה הקרובה אליו (כמו ב-tools/build_demand.py). בניינים שהתחנה החדשה קרובה אליהם
 // יותר — החלק שלהם (לפי שטח הבנייה) עובר מהתחנה הישנה אל החדשה: תושבים, עבודה, לימודים וקניות
 function splitDemand(dj, stops, newIds) {
@@ -268,6 +268,7 @@ async function init() {
   let picked = false; try { picked = localStorage.getItem(legacyKey('rolePicked')) === '1'; } catch { }
   let nextRole = null; try { nextRole = localStorage.getItem(NEXT_ROLE); localStorage.removeItem(NEXT_ROLE); } catch { }
   let resume = null; try { resume = JSON.parse(sessionStorage.getItem(RESUME_PLAN) || 'null'); sessionStorage.removeItem(RESUME_PLAN); } catch { }
+  try { const t = reloadTried(), left = t.filter(id => !stopsById.has(id)); if (left.length !== t.length) sessionStorage.setItem(RELOAD_TRY, JSON.stringify(left)); } catch { }
   try { const n = sessionStorage.getItem(AFTER_LOAD); if (n) { sessionStorage.removeItem(AFTER_LOAD); setTimeout(() => toast(n), 900); } } catch { }
   if (resume) setTimeout(() => resumePlan(resume), 500);
   else if (nextRole === 'planner') setTimeout(() => chooseRole('planner', true), 400);
@@ -479,7 +480,8 @@ function confirmBuildStop() {
   if (p.price && bank.money < p.price) { planError(`אין מספיק כסף להקמת התחנה (${money(p.price)}).`); return; }
   const id = 'u' + Date.now().toString(36);
   const [ea, eb] = graph.edge(p.e), [ax, ay] = graph.xy(ea), [bx, by] = graph.xy(eb), el = Math.hypot(bx - ax, by - ay) || 1;
-  const list = loadCustomStops(); list.push({ id, name: p.name, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, e: p.e, t: Math.round(p.t * 1000) / 1000, d: [Math.round((bx - ax) / el * 1000) / 1000, Math.round((by - ay) / el * 1000) / 1000], kind: p.kind }); saveCustomStops(list);
+  const list = loadCustomStops(); list.push({ id, name: p.name, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, e: p.e, t: Math.round(p.t * 1000) / 1000, d: [Math.round((bx - ax) / el * 1000) / 1000, Math.round((by - ay) / el * 1000) / 1000], kind: p.kind });
+  if (!saveCustomStops(list)) { planError('לא הצלחתי לשמור את התחנה — אין מקום בדפדפן. לא נגבה כסף.'); return; }
   if (p.price) bank.spend('buy', p.price);
   career.payStops([id]);
   const ids = planning.stops.map(s => s.id); ids.splice(p.at, 0, id);
@@ -498,6 +500,11 @@ function resumePlan(R) {
   const rev = R.rev != null ? lines.find(l => l.id === R.rev) : null;
   if (rev && !L) { planning.rev = rev; $('#planTxt').innerHTML = `<b>קו ${esc(rev.def.number)} — הכיוון ההפוך</b>. אפשר להוסיף תחנות או לבטל את האחרונה <span id="planCount" class="pill"></span>`; }
   const st = (R.stops || []).map(id => stopsById.get(id)).filter(Boolean), nw = stopsById.get(R.id);
+  if (!nw) {        // התחנה לא נטענה (לא נשמרה במכשיר, או שאין שם רחוב) — ממשיכים את התכנון בלעדיה
+    planning.stops = st.length < 2 || computeRoute(graph, st).error === undefined ? st : [];
+    if (planning.stops.length > 1) drawPlan(computeRoute(graph, planning.stops));
+    updatePlan(); toast(`התחנה "${R.name || ''}" לא נשמרה. אפשר לנסות להקים אותה שוב`); return;
+  }
   let added = true;
   if (st.length > 1 && !tryStops(st)) {
     // אין מסלול עם התחנה במקום שחושב — המסלול בלעדיה, והתחנה במקום הכי קצר שיש אליו דרך
@@ -1839,7 +1846,7 @@ function waitAt(b) {
 function startWait(b) {
   const L = b.line, k = waitAt(b);
   if (k < 0) { toast('האוטובוס בדרך לתחנה האחרונה. בחרו אוטובוס אחר'); if (!fp?.bus) inspPrev = null; return; }
-  const S = L.stops[k], f = people.stopFrame(S); if (!f) { toast('לא מצאתי את התחנה'); return; }
+  const S = L.stops[k], f = people.stopFrame(S); if (!f) { toast('לא מצאתי את התחנה'); if (!fp?.bus) inspPrev = null; return; }
   const eye = frameV(f, 1.0, 1.3, 0.12 + 1.57), look = frameV(f, -30, -1.5, 1.4).sub(eye);
   b.inspStop = k;
   sw = { b, k, S, eye, yaw: Math.atan2(look.x, look.z), pitch: 0, speed0: sim.speed || G.lastSpeed || 1, fast: false,
@@ -2043,19 +2050,22 @@ async function loadSlot(id) {
 }
 // טעינה של משחק שמור (שמירה בשם, או השמירה האוטומטית מהענן): הקווים, הצי, הקופה והשעה
 // התחנות שהשחקן הקים, מתוך שמירה: נוספות לתחנות של העיר במכשיר (לא מוחקים תחנות שכבר יש). מחזיר כמה תחנות חדשות
-// נוספו — הן נכנסות לעיר רק בטעינה מחדש של הדף
+// נוספו (המזהים) — הן נכנסות לעיר רק בטעינה מחדש של הדף. השמירה במכשיר נכשלה — אין חדשות
 function restoreCustomStops(arr) {
-  if (!Array.isArray(arr) || !arr.length) return 0;
-  const list = loadCustomStops(), have = new Set(list.map(s => s?.id)); let n = 0;
+  if (!Array.isArray(arr) || !arr.length) return [];
+  const list = loadCustomStops(), have = new Set(list.map(s => s?.id)), n = [];
   for (const s of arr) if (s && typeof s.id === 'string' && /^u[0-9a-z]{1,20}$/.test(s.id) && isFinite(+s.x) && isFinite(+s.y) && !have.has(s.id)) {
     list.push({ id: s.id, name: String(s.name || 'תחנה חדשה').slice(0, 40), x: +s.x, y: +s.y, e: Number.isInteger(s.e) ? s.e : -1, t: +s.t || 0, ...(Array.isArray(s.d) ? { d: s.d.slice(0, 2).map(Number) } : {}), kind: s.kind === 'pole' ? 'pole' : 'shelter' });
-    have.add(s.id); if (!stopsById.has(s.id)) n++;
+    have.add(s.id); if (!stopsById.has(s.id)) n.push(s.id);
   }
-  saveCustomStops(list); return n;
+  return n.length && saveCustomStops(list) ? n : [];
 }
 const AFTER_LOAD = 'busgame.afterLoad';      // הודעה להצגה אחרי טעינה מחדש של הדף
+// תחנות שכבר טענו בשבילן את הדף מחדש בסשן הזה ועדיין לא נכנסו לעיר — לא טוענים שוב (בלי לולאה של טעינות)
+const RELOAD_TRY = 'busgame.stopsReload';
+const reloadTried = () => { try { const a = JSON.parse(sessionStorage.getItem(RELOAD_TRY) || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } };
 function applySave(sl) {
-  const extra = restoreCustomStops(sl.stops); quietMissing = extra > 0;
+  const tried = reloadTried(), extra = restoreCustomStops(sl.stops).filter(id => !tried.includes(id)); quietMissing = extra.length > 0;
   cancelPlanning(); $('#modeAsk').hidden = true;
   for (const L of [...lines]) removeLine(L, false);
   sim.time = sl.time; sim.resetStops(); sim.resetToday(); sim.pending = []; sim.ops.shift = null;
@@ -2069,7 +2079,11 @@ function applySave(sl) {
   for (const d of sl.lines) { const dd = JSON.parse(JSON.stringify(d)); lineDefs.push(dd); addLine(dd, false); }
   saveLines(lineDefs); bank.save(sim.time); quietMissing = false;
   // בשמירה יש תחנות שהשחקן הקים ועוד אין בעיר במכשיר הזה — טוענים את הדף מחדש, והקווים נבנים איתן
-  if (extra) { try { sessionStorage.setItem(AFTER_LOAD, `נטען המשחק השמור, עם ${extra === 1 ? 'התחנה' : extra + ' התחנות'} שהקמתם`); } catch { } location.reload(); return; }
+  if (extra.length) {
+    let ok = false; try { sessionStorage.setItem(RELOAD_TRY, JSON.stringify([...tried, ...extra])); sessionStorage.setItem(AFTER_LOAD, `נטען המשחק השמור, עם ${extra.length === 1 ? 'התחנה' : extra.length + ' התחנות'} שהקמתם`); ok = true; } catch { }
+    if (ok) { location.reload(); return; }
+    for (const d of lineDefs) if (d.stopIds.some(id => !stopsById.has(id))) { if (!missLines.length) setTimeout(() => { const n = missLines; missLines = []; toast(`${n.length === 1 ? `בקו ${n[0]}` : `בקווים ${n.join(', ')}`} חסרות תחנות שלא נמצאו במפה — הן הוסרו מהמסלול`); }, 1200); missLines.push(d.number); }
+  }
   applyModeUI(); renderLines(); renderMoney(); renderSlots(); renderMissions(); showTab('lines');
   applyRoleUI(false);
 }
