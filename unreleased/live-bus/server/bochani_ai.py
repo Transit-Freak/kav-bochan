@@ -1994,6 +1994,7 @@ class Handler(BaseHTTPRequestHandler):
                     os.remove(upload)
                 except OSError:
                     pass
+        answer = re.sub(r'(?i)<br\s*/?>', '\n', answer or '')    # תגית HTML שהמודל כתב לפעמים בתחילת תשובה
         answer, follow = split_follow(STRAY_OPEN.sub('', apply_inline(answer, links)))
         follow = follow or getattr(req_local, 'follow', [])
         ui = [l for l in links if 'sel' in l][:2]
