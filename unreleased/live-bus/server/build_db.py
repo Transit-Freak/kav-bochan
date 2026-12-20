@@ -35,6 +35,7 @@ CREATE TABLE vehicles (plate TEXT, operator TEXT, first_seen TEXT, last_seen TEX
   trips_per_day REAL, active_days INTEGER, total_trips INTEGER, km_per_day REAL, km_measured INTEGER, lines_count INTEGER,
   cancel_reason TEXT, cancel_date TEXT, final_cancel_date TEXT, armor TEXT, in_registry INTEGER, contractor INTEGER, active INTEGER);
 -- צי הרכבים: every bus seen on lines; one row per plate per operator (a bus that moved between operators has two rows).
+--   "How many buses" in total = COUNT(DISTINCT plate), never COUNT(*). Per operator COUNT(*) is fine (say a bus that moved is counted in both).
 -- first_seen/last_seen: first/last day it broadcast on a line. year: model year from the licensing registry.
 -- type: licensing category ('צבורי עירוני' urban, 'צבורי בין-עירוני' intercity, 'צבורי עיר מפרק' articulated, 'זעיר צבורי' minibus, 'צבורי להסע מיוחד' special transport...).
 -- "Active" (as on the site) = last_seen within N days of meta.updated for dataset 'vehicles' (N in meta.note). max(last_seen) can lag
