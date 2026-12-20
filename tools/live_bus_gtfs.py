@@ -54,6 +54,11 @@ def city_of(desc):
     return (c[:j] if j >= 0 else c).split(' קומה')[0].strip()
 
 
+def desc_parts(desc):
+    """route_desc של משרד התחבורה ("67001-1-#") — מק"ט, כיוון וחלופה."""
+    return ((desc or '').split('-') + ['', '', ''])[:3]
+
+
 def main():
     src, out, days = sys.argv[1], sys.argv[2], [datetime.date.fromisoformat(d) for d in sys.argv[3:]]
     z = zipfile.ZipFile(src)
@@ -148,7 +153,7 @@ def main():
         rl = []
         for rid in sorted(used, key=int):
             r = routes[rid]
-            mkt, dr, alt = (r['route_desc'].split('-') + ['', '', ''])[:3]
+            mkt, dr, alt = desc_parts(r['route_desc'])
             rl.append([int(rid), int(r['agency_id']), r['route_short_name'], r['route_long_name'], mkt, dr, alt, r['route_type']])
         dump(os.path.join(dd, 'routes.json'), {'d': d.isoformat(), 't0': t0, 'ag': ag, 'r': rl})
         print(d, 'קווים:', len(rl), 'נסיעות:', sum(len(L['t']) for L in lines.values()), file=sys.stderr)
