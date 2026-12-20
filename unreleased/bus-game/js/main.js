@@ -187,9 +187,6 @@ async function init() {
   if (moved) saveCustomStops(stored);
   assignRoadWidths(city, graph);
   try { scene.add(zebraMesh(graph.crossings())); } catch (e) { console.warn('crossings', e); }
-  // רשת המדרכות של הולכי הרגל (graph.js) — עכשיו, במסך הטעינה, ולא בהליכה הראשונה באמצע המשחק (בעיר גדולה — שנייה ויותר)
-  msg.textContent = 'מסמן מדרכות ומעברי חצייה…'; await new Promise(r => setTimeout(r, 20));
-  try { graph.sideNet(); } catch (e) { console.warn('sideNet', e); }
   if (custom.length) splitDemand(dj, city.stops, custom.map(s => s.id));
   stopsById = new Map(city.stops.map(s => [s.id, s]));
   msg.textContent = 'טוען את האוטובוס והנוסעים…';
@@ -255,6 +252,9 @@ async function init() {
   // המפרצים והחניונים ידועים רק מהקווים (sim.js, layPath): מחשבים לכל הקווים עכשיו, וקו חדש — כשהוא נוסף
   for (const L of sim.lines) sim.layPath(L);
   drawBays(); sim.onBay = drawBays;
+  // רשת המדרכות של הולכי הרגל (graph.js, sideNet: שנייה ויותר בעיר גדולה, וכ-20MB) — רק כשיש קווים (הולכים מהתחנות ואליהן).
+  // משחק שמור עם קווים — כאן, במסך הטעינה; משחק בלי קווים — כשהקו הראשון נוסף (sideNetSoon), ולא בהליכה הראשונה
+  if (sim.lines.length) { msg.textContent = 'מסמן מדרכות ומעברי חצייה…'; await new Promise(r => setTimeout(r, 20)); sideNetSoon(); }
   // שמירה מלפני המאגר המשותף והנהגים: הרכבים של כל קו נכנסים למאגר (הם כבר נספרים לפי סוג), והנהגים שהקווים צריכים נרשמים
   sim.roster.ensure();
   if (bank.driversMigrated) { const n = bank.driversMigrated; bank.driversMigrated = 0; bank.save(t0); if (n) setTimeout(() => toast(`הרכבים של כל הקווים עברו למאגר משותף, ו-${n} הנהגים שלכם נרשמו בסידור (לשונית "סדרן")`), 900); }
@@ -302,6 +302,12 @@ async function init() {
   renderer.render(scene, camera);      // מאחורי מסך הטעינה לא מציירים (הוא אטום) — כאן הציור הראשון, כדי שהרשתות יעלו לכרטיס לפני שהמסך נפתח
   $('#loading').classList.add('gone');
   G.ready = true;
+}
+let sideNetAsked = false;
+function sideNetSoon(now = true) {
+  if (sideNetAsked || graph.sn) return; sideNetAsked = true;
+  const go = () => { try { graph.sideNet(); } catch (e) { console.warn('sideNet', e); } };
+  if (now) go(); else setTimeout(go, 200);
 }
 // השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
 // בלי מיפוי טונים — שיידר אחר). בלי זה הם נבנו ברגע המעבר למבט נהג או פקח, והמסך נתקע עד חצי דקה בטלפון
@@ -2647,6 +2653,7 @@ G.advance = dt => tick(dt);
 function tick(dt) {
   if (G.ready) {
     night.update();
+    if (sim.lines.length && !sideNetAsked) sideNetSoon(false);
     const simDt = sim.step(dt);
     buses.update(sim.lines, simDt, dt);
     // הולכים מהבית לתחנה ומהתחנה ליעד (commute.js) — לפני people.update, כי הוא קורא את אירועי הירידה של הפריים
