@@ -54,7 +54,7 @@
   function open(t) {
     var T = DATA && DATA[t]; if (!T) return;
     var vs = T.versions || [], cur = vs[0];
-    var ov = document.createElement("div"); ov.id = "kb-ver-ov";
+    var ov = document.createElement("div"); ov.id = "kb-ver-ov"; ov.style.zIndex = "2147483600";   // מעל החלון של בוחני
     ov.innerHTML = '<div id="kb-ver-card" role="dialog" aria-modal="true" aria-label="' + L.whatsNew + '">' +
       '<h2>' + esc(nameOf(T)) + ' <span class="vtag">' + L.ver + esc(cur.v) + '</span><button class="vx" aria-label="' + L.close + '">✕</button></h2>' +
       '<div class="vd">' + fmtD(cur.d) + '</div>' + list(items(cur)) +
@@ -79,6 +79,8 @@
     document.addEventListener("keydown", onKey);
     ov.querySelector(".vx").focus();
   }
+  // בוחני מראה את הגרסה שלו בכותרת החלון (שלמה 20.12): מפתח bochani ב-versions.json
+  window.kbVersion = { open: open, current: function (t) { var T = DATA && DATA[t]; return T && T.versions && T.versions[0] ? T.versions[0].v : ""; } };
   function render() {
     var t = toolOf(), T = DATA && DATA[t];
     var box = document.getElementById("kb-ver");
@@ -130,7 +132,7 @@
   function bochani() {
     if (!/(^|\.)kavbochan\.app$|^localhost$|^127\.0\.0\.1$/.test(location.hostname)) return;
     if (/\/game\//.test(location.pathname) || (me && me.getAttribute("data-tool") === "kavbug") || document.querySelector(".kbb")) return;
-    var s = document.createElement("script"); s.src = base + "bochani/bot.js?v=20261217a"; s.defer = true; s.setAttribute("data-root", base);
+    var s = document.createElement("script"); s.src = base + "bochani/bot.js?v=20261220a"; s.defer = true; s.setAttribute("data-root", base);
     document.body.appendChild(s);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { start(); bochani(); }); else { start(); bochani(); }
