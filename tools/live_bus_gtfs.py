@@ -15,7 +15,8 @@ live-bus-gtfs, מוחלפים בכל ריצה, ונכנסים לאתר בכל פ
   l/<n>.json   הנסיעות, לפי line_ref % 64: {line_ref: {p: [[קודי תחנות]], d: [[מרחק מהמוצא]], o: [[שניות מהיציאה]],
                t: [[מספר הנסיעה (trip_id בלי הסיומת), יציאה, p, o], ...]}}
   s/<n>.json   היציאות מכל תחנה, לפי קוד התחנה % 256: {קוד: {n, c, la, lo, x: [[line_ref, trip_id, יציאה, הגעה, מרחק], ...]}}
-נסיעות של D-1 שנמשכות אחרי חצות נכללות ב-D, עם זמנים שליליים ליציאה (לפני חצות).
+נסיעות של D-1 שנמשכות אחרי חצות נכללות ב-D, עם זמנים שליליים ליציאה (לפני חצות) — גם כשאותו שירות פעיל ב-D
+(אז הנסיעה מופיעה פעמיים: של אתמול ושל היום).
 """
 import csv, datetime, gzip, io, json, os, sys, zipfile
 from zoneinfo import ZoneInfo
@@ -41,6 +42,11 @@ def secs(t):
 
 
 def active(cal, day):
+    """השירותים של היום. היום שלפני התאריך הראשון בקובץ (הקובץ שעולה בערב מתחיל מחר) — לפי אותו יום בשבוע
+    הבא, שכבר בקובץ: בלי זה, ביום הראשון של הקובץ חסרות הנסיעות של אתמול שנמשכות אחרי חצות."""
+    first = min(c['start_date'] for c in cal)
+    if day.strftime('%Y%m%d') < first and (day + datetime.timedelta(days=1)).strftime('%Y%m%d') >= first:
+        day += datetime.timedelta(days=7)
     ds, wd = day.strftime('%Y%m%d'), DAYS[day.weekday()]
     return {c['service_id'] for c in cal if c['start_date'] <= ds <= c['end_date'] and c[wd] == '1'}
 
@@ -52,6 +58,11 @@ def city_of(desc):
     c = desc[i + 4:].strip()
     j = c.find(' רציף')
     return (c[:j] if j >= 0 else c).split(' קומה')[0].strip()
+
+
+def desc_parts(desc):
+    """route_desc של משרד התחבורה ("67001-1-#") — מק"ט, כיוון וחלופה."""
+    return ((desc or '').split('-') + ['', '', ''])[:3]
 
 
 def main():
@@ -93,11 +104,10 @@ def main():
             seq = st.get(tid)
             if not seq:
                 continue
-            if sid in need[d]:
-                shift = 0
-            elif sid in need[prev] and max(x[2] for x in seq) >= 86400:
-                shift = -86400  # נסיעה של אתמול שעוד נוסעת אחרי חצות
-            else:
+            # נסיעה של היום, ו/או נסיעה של אתמול שעוד נוסעת אחרי חצות (שירות שפעיל בשני הימים — פעמיים)
+            shifts = ([0] if sid in need[d] else []) + \
+                ([-86400] if sid in need[prev] and max(x[2] for x in seq) >= 86400 else [])
+            if not shifts:
                 continue
             seq.sort()
             dep = seq[0][2]
@@ -111,7 +121,8 @@ def main():
             if ok not in L['_o']:
                 L['_o'][ok] = len(L['o'])
                 L['o'].append(list(ok))
-            L['t'].append([int(tid.split('_')[0]) if tid.split('_')[0].isdigit() else tid, dep + shift, L['_p'][pk], L['_o'][ok]])
+            for shift in shifts:
+                L['t'].append([int(tid.split('_')[0]) if tid.split('_')[0].isdigit() else tid, dep + shift, L['_p'][pk], L['_o'][ok]])
             used.add(rid)
         # הקבצים לפי קו
         lsh = [{} for _ in range(LSH)]
@@ -148,7 +159,7 @@ def main():
         rl = []
         for rid in sorted(used, key=int):
             r = routes[rid]
-            mkt, dr, alt = (r['route_desc'].split('-') + ['', '', ''])[:3]
+            mkt, dr, alt = desc_parts(r['route_desc'])
             rl.append([int(rid), int(r['agency_id']), r['route_short_name'], r['route_long_name'], mkt, dr, alt, r['route_type']])
         dump(os.path.join(dd, 'routes.json'), {'d': d.isoformat(), 't0': t0, 'ag': ag, 'r': rl})
         print(d, 'קווים:', len(rl), 'נסיעות:', sum(len(L['t']) for L in lines.values()), file=sys.stderr)

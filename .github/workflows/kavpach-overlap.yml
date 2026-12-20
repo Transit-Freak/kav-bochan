@@ -4,11 +4,6 @@ on:
     workflows: [line-history]
     types: [completed]
   workflow_dispatch:
-    inputs:
-      run_id:
-        description: 'הריצה של line-history שממנה לקחת את ה-GTFS (ריק = הריצה המוצלחת האחרונה)'
-        required: false
-        default: ''
   push:
     branches: [main]
     paths:
@@ -18,7 +13,6 @@ on:
       - .github/workflows/kavpach-overlap.yml
 permissions:
   contents: write
-  actions: read
 concurrency:
   group: kavpach-overlap
   cancel-in-progress: false
@@ -38,21 +32,12 @@ jobs:
           ref: main
       - name: Geometry overlap regression tests
         run: python3 -m unittest discover -s tests -p test_shape_overlap.py -v
-      - name: Reuse daily GTFS or fetch current source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GTFS_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/kavpach-gtfs
-          if [ -z "${GTFS_RUN_ID:-}" ]; then
-            GTFS_RUN_ID=$(gh run list --workflow line-history.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          fi
-          if ! gh run download "$GTFS_RUN_ID" --name gtfs-daily --dir /tmp/kavpach-gtfs; then
-            curl -fSL --connect-timeout 30 --max-time 1200 --retry 3 \
-              https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip -o /tmp/kavpach-gtfs/gtfs.zip
-          fi
-          unzip -o /tmp/kavpach-gtfs/gtfs.zip trips.txt routes.txt stop_times.txt shapes.txt -d /tmp/kavpach-gtfs
+      # GTFS אחד לכל האתר: מהעותק המשותף (שחרור gtfs-shared), ואם אין — ממשרד התחבורה / הארכיון של דאטאבוס
+      - name: ה-GTFS המשותף
+        uses: ./.github/actions/get-gtfs
+        with:
+          output: /tmp/kavpach-gtfs/gtfs.zip
+      - run: unzip -o /tmp/kavpach-gtfs/gtfs.zip trips.txt routes.txt stop_times.txt shapes.txt -d /tmp/kavpach-gtfs
       - name: Compute shared stops and directed shape lengths
         env:
           TRIPS: /tmp/kavpach-gtfs/trips.txt

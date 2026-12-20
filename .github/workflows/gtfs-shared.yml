@@ -1,0 +1,45 @@
+name: gtfs-shared
+
+# העותק המשותף של ה-GTFS (שחרור gtfs-shared, tools/gtfs_publish.sh) — הורדה מחדש ממשרד התחבורה בלבד.
+# מופעל מ-gtfs-gate.yml כשהעותק המשותף הגיע מהארכיון של דאטאבוס (המשרד היה חסום) והמשרד עונה שוב (שלמה 20.12.2026).
+# רק הורדה ופרסום — בלי הסריקה הארוכה של line-history. אם המשרד שוב לא עונה, הריצה נכשלת, העותק מהארכיון נשאר,
+# והבדיקה הבאה של gtfs-gate.yml תנסה שוב.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # השחרור gtfs-shared
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # נעילה משותפת לכל מי שמפרסם (line-history, live-bus-gtfs) — אחד בכל פעם
+    concurrency:
+      group: gtfs-shared-publish
+      cancel-in-progress: false
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gtfs_publish.sh
+            /tools/gtfs_timetable.py
+            /tools/live_bus_gtfs.py
+            /.github/actions/get-gtfs/
+
+      - name: ה-GTFS ממשרד התחבורה (בלי ארכיון)
+        run: |
+          MOT_ATTEMPTS=4 bash .github/actions/get-gtfs/fetch.sh /tmp/g/gtfs.zip --mot-only
+          curl -fsSL -A "Mozilla/5.0" --retry 3 -o /tmp/g/clusters.zip "https://gtfs.mot.gov.il/gtfsfiles/ClusterToLine.zip" \
+            || { rm -f /tmp/g/clusters.zip; echo "אין ClusterToLine"; }
+
+      - name: פרסום לעותק המשותף
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash tools/gtfs_publish.sh /tmp/g/gtfs.zip mot /tmp/g/clusters.zip

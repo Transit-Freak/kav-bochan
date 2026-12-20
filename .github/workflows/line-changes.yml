@@ -2,7 +2,7 @@ name: line-changes
 
 # מצגת לשינוי בקו (line-changes) — כל יום: השינויים במסלולים ובתחנות שיכנסו לתוקף
 # בשבועיים הקרובים, בכל הארץ, מהשוואת ה-GTFS של היום לשבוע שעבר (tools/line_changes.py).
-# "היום והימים הקרובים" — ה-GTFS המלא שהורד היום ב"הקו בזמן" (ה-artifact gtfs-daily), ואם אין — ישר ממשרד התחבורה.
+# "היום והימים הקרובים" — ה-GTFS המלא מהעותק המשותף (שחרור gtfs-shared, .github/actions/get-gtfs), ואם אין — ממשרד התחבורה.
 # "השבוע שעבר" — 7 הפרוסות היומיות האחרונות (שחרור gtfs-slices, נכתבות ב-line-history.yml: הנסיעות של כל יום
 # מה-GTFS של אותו יום). ליום בלי פרוסה (השבוע הראשון, או יום שלא נשמר) — אוטומטית מהארכיון היומי של דאטאבוס ב-S3,
 # כמו קודם, וגם ה-GTFS של היום נקרא משם אם לא הורד. ב-index.json (base) רשום מאיפה הגיע כל יום.
@@ -23,15 +23,9 @@ on:
   schedule:
     - cron: '23 20 * * *'   # 22:23/23:23 בישראל — רשת ביטחון בלבד
   workflow_dispatch:
-    inputs:
-      run_id:
-        description: 'הריצה של line-history שממנה לקחת את ה-GTFS של היום (ריק = ממשרד התחבורה)'
-        required: false
-        default: ''
 
 permissions:
   contents: write
-  actions: read   # הורדת ה-artifact של line-history
 
 concurrency:
   group: line-changes
@@ -51,6 +45,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/
+            /.github/actions/
             /line-changes/
             /line-history/data/changes/
             /line-history/data/neighborhoods/
@@ -66,30 +61,34 @@ jobs:
             echo "go=yes" >> "$GITHUB_OUTPUT"
           fi
 
+      # GTFS אחד לכל האתר: מהעותק המשותף (שחרור gtfs-shared), ואם אין — ממשרד התחבורה / הארכיון של דאטאבוס.
+      # need-today: "היום והימים הקרובים" — קובץ שמכסה את היום. אם הכל נכשל — line_changes.py קורא את היום מ-S3
+      - name: ה-GTFS של היום (העותק המשותף)
+        id: gtfs
+        if: steps.need.outputs.go == 'yes'
+        continue-on-error: true
+        uses: ./.github/actions/get-gtfs
+        with:
+          need-today: 'true'
+          output: /tmp/gtfs-new/gtfs.zip
+
       - name: ה-GTFS של היום ו-7 הפרוסות של השבוע שעבר
         if: steps.need.outputs.go == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          GTFS_SOURCE: ${{ steps.gtfs.outputs.source }}
+          GTFS_FIRST: ${{ steps.gtfs.outputs.first-date }}
         run: |
           mkdir -p /tmp/gtfs-new /tmp/slices
           T=$(TZ=Asia/Jerusalem date +%F)
-          # היום: הקובץ ש"הקו בזמן" הוריד בריצה שהפעילה אותנו; אחרת (או אם כבר נמחק) — ממשרד התחבורה
-          if [ -n "$RUN_ID" ] && gh run download "$RUN_ID" --repo "$REPO" --name gtfs-daily --dir /tmp/gtfs-new; then
+          # היום: הקובץ מהעותק המשותף (צעד קודם). NEW_GTFS_DAY = היום, לא תאריך העדכון של הקובץ: ב-23.11 הרצה ידנית
+          # קיבלה את הקובץ שעודכן ב-22.11 בערב, והלוח הראה את השבוע מ-22.11, עם יום ראשון שכבר עבר.
+          if [ -s /tmp/gtfs-new/gtfs.zip ]; then
             echo "NEW_GTFS=/tmp/gtfs-new/gtfs.zip" >> "$GITHUB_ENV"; echo "NEW_GTFS_DAY=$T" >> "$GITHUB_ENV"
-            echo "ה-GTFS של היום: מ-line-history ($RUN_ID)"
-          elif curl -fSLR --connect-timeout 20 --max-time 900 --retry 3 --retry-all-errors --retry-delay 30 \
-                 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o /tmp/gtfs-new/gtfs.zip \
-                 "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"; then
-            # היום, כמו בקובץ מ-line-history — הקובץ הנוכחי של המשרד הוא הקובץ של היום. לא תאריך העדכון שלו:
-            # ב-23.11 הרצה ידנית קיבלה את הקובץ שעודכן ב-22.11 בערב, והלוח הראה את השבוע מ-22.11, עם יום ראשון שכבר עבר.
-            echo "NEW_GTFS=/tmp/gtfs-new/gtfs.zip" >> "$GITHUB_ENV"
-            echo "NEW_GTFS_DAY=$T" >> "$GITHUB_ENV"
-            echo "הקובץ עודכן במשרד ב-$(TZ=Asia/Jerusalem date -r /tmp/gtfs-new/gtfs.zip '+%F %H:%M')"
-            echo "ה-GTFS של היום: ממשרד התחבורה"
+            echo "ה-GTFS של היום: ${GTFS_SOURCE} (מתחיל ב-${GTFS_FIRST})"
           else
-            rm -f /tmp/gtfs-new/gtfs.zip; echo "ה-GTFS של היום לא הורד — ייקרא מהארכיון ב-S3"
+            echo "ה-GTFS של היום לא הורד — ייקרא מהארכיון ב-S3"
           fi
           # השבוע שעבר: פרוסה לכל יום (יום שחסר — line_changes.py לוקח מ-S3)
           for i in 7 6 5 4 3 2 1; do

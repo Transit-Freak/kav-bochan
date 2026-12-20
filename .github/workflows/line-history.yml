@@ -100,6 +100,25 @@ jobs:
             || curl -fsSL -A "$UA" --retry 3 -o clusters.zip "https://gtfs.mot.gov.il/gtfsfiles/ClusterToLine.zip" \
             || echo "אין ClusterToLine היום"
 
+      # GTFS אחד לכל האתר (שלמה 20.12.2026): הקובץ שירד כאן עובר לג'וב publish (למטה), שמעלה אותו לשחרור
+      # gtfs-shared — עם נעילה משותפת לכל מי שמפרסם (gtfs-shared-publish). שאר הצינורות לוקחים משם (.github/actions/get-gtfs).
+      - name: הקובץ לפרסום המשותף
+        if: hashFiles('gtfs.zip') != '' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: python3 -c "import json; print(json.load(open('line-history/data/gtfs-info.json'))['source'])" > gtfs.source
+      - name: הקובץ לפרסום המשותף (artifact)
+        if: hashFiles('gtfs.zip') != '' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtfs-publish
+          path: |
+            gtfs.zip
+            gtfs.source
+            clusters.zip
+          retention-days: 1
+          compression-level: 0
+
       - name: רחוב לכל תחנה (stop_desc) לתיאורי החלופות
         if: hashFiles('stops.txt') != ''
         run: |
@@ -314,19 +333,6 @@ jobs:
           if [ -n "$DATES" ]; then export GPS_SIRI=/tmp/kbgps/fx GPS_SIRI_DATES="$DATES"; else export GPS_OFFLINE=1; fi
           node --max-old-space-size=6144 /tmp/kbgps/gps-scan.js gtfs.zip kavbug-data/gps-cache kavbug-data/gps-scan.json --history line-history/data/lines
 
-      # איחוד הצינור: ה-GTFS שכבר ירד כאן מפורסם כ-artifact, והצינורות של
-      # "הקו המדלג" ו"התחנה הבאה" נדלקים בסיום הריצה וניזונים ממנו —
-      # הורדה אחת ביום במקום שלוש, וכל הכלים מתעדכנים על אותו קובץ בדיוק.
-      - name: פרסום ה-GTFS לשאר הצינורות
-        if: hashFiles('gtfs.zip') != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: gtfs-daily
-          path: gtfs.zip
-          retention-days: 1
-          compression-level: 0
-
       # "פרוסה" יומית של ה-GTFS (tools/gtfs_slice.py): רק הנסיעות של היום (בשעון ישראל) — הנסיעות, התחנות שלהן,
       # הקווים, התחנות, השרטוטים והלוח של אותו יום. "מצגת לשינוי בקו" בונה מ-7 הפרוסות האחרונות את מה שכל קו עשה
       # בפועל בשבוע שעבר (במקום הארכיון של דאטאבוס ב-S3). הפרוסות נשמרות מחוץ להיסטוריה של git — כנכסים בשחרור
@@ -451,13 +457,46 @@ jobs:
           git fetch -q origin "$BR"
           git merge-base --is-ancestor HEAD "origin/$BR" || { echo "::error::השינויים של היום לא נשמרו: הדחיפה נדחתה בכל הניסיונות"; exit 1; }
 
-  # ההמשך אחרי הפעלה אוטומטית (שלמה 03.12). כש-gtfs-gate מפעיל את line-history (github-actions[bot]), GitHub לא
-  # מפעיל את מה שמחכה לו ב-workflow_run — מצגת לשינוי בקו, ההתראות, החפיפה של קו פח ובדיקת הקובץ — ומ-23.11 הם רצו
-  # רק בשעות הגיבוי שלהם. כאן מפעילים אותם ישירות (workflow_dispatch כן עובד), עם מספר הריצה כדי שייקחו את
-  # ה-GTFS שהורד כאן. בהפעלה ידנית או ב-push — workflow_run עובד כרגיל, ולכן לא מפעילים פעמיים.
-  chain:
+  # GTFS אחד לכל האתר: העלאה לשחרור gtfs-shared (tools/gtfs_publish.sh), עם נעילה משותפת לכל מי שמפרסם
+  # (line-history, live-bus-gtfs, gtfs-shared) — אחד בכל פעם. כשל כאן לא מפיל את הריצה.
+  publish:
     needs: run
-    if: success() && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/main'
+    if: always() && needs.run.result != 'skipped' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: gtfs-shared-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gtfs_publish.sh
+            /tools/gtfs_timetable.py
+            /tools/live_bus_gtfs.py
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gtfs-publish
+          path: /tmp/pub
+      - name: עותק משותף של ה-GTFS (gtfs-shared)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash tools/gtfs_publish.sh /tmp/pub/gtfs.zip "$(cat /tmp/pub/gtfs.source)" /tmp/pub/clusters.zip
+
+  # ההמשך אחרי הפעלה אוטומטית (שלמה 03.12). כש-gtfs-gate מפעיל את line-history (github-actions[bot]), GitHub לא
+  # מפעיל את מה שמחכה לו ב-workflow_run — מצגת לשינוי בקו, ההתראות, החפיפה של קו פח, בדיקת הקובץ, העדכון היומי,
+  # הקו המדלג והאוטובוס הבא — ומ-23.11 הם רצו
+  # רק בשעות הגיבוי שלהם. כאן מפעילים אותם ישירות (workflow_dispatch כן עובד). את
+  # ה-GTFS שהורד כאן הם לוקחים מהעותק המשותף (gtfs-shared). בהפעלה ידנית או ב-push — workflow_run עובד כרגיל, ולכן לא מפעילים פעמיים.
+  chain:
+    needs: [run, publish]
+    if: always() && needs.run.result == 'success' && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -467,9 +506,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RID: ${{ github.run_id }}
         run: |
-          gh workflow run line-changes.yml --repo "$REPO" --ref main -f run_id="$RID"
-          gh workflow run kavpach-overlap.yml --repo "$REPO" --ref main -f run_id="$RID"
+          gh workflow run line-changes.yml --repo "$REPO" --ref main
+          gh workflow run kavpach-overlap.yml --repo "$REPO" --ref main
+          gh workflow run update-weekly.yml --repo "$REPO" --ref main
+          gh workflow run skiplines-experiment.yml --repo "$REPO" --ref main
+          gh workflow run live-bus-gtfs.yml --repo "$REPO" --ref main
           gh workflow run gtfs-health.yml --repo "$REPO" --ref main
           gh workflow run notify-push.yml --repo "$REPO" --ref main -f chain=1

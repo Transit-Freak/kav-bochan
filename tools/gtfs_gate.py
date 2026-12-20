@@ -7,8 +7,12 @@ gtfs-gate.yml מריץ את זה כמה פעמים בבוקר. ההחלטה אם
   - מתי משרד התחבורה עדכן את הקובץ (Last-Modified, מבקשת HEAD — בלי להוריד 140MB).
   - האם הקובץ הזה כבר טופל (אותו Last-Modified).
 
-שימוש בצינור: python3 tools/gtfs_gate.py, עם המשתנים NOW_IL, LAST_MODIFIED, DAY_DONE, FILE_DONE.
-מדפיס סיבה בעברית, וכותב go=yes/no ו-lm_key=<מפתח הקובץ> ל-$GITHUB_OUTPUT.
+ועוד החלטה אחת (decide_refetch, שלמה 20.12.2026): אם העותק המשותף (שחרור gtfs-shared, info.json) הגיע מהארכיון
+של דאטאבוס כי משרד התחבורה היה חסום, ועכשיו המשרד עונה — מורידים שוב ממנו ומחליפים (gtfs-shared.yml, בלי
+הסריקה הארוכה של line-history). כל בדיקה של הבוקר היא ניסיון נוסף, עד שהעותק מגיע מהמשרד.
+
+שימוש בצינור: python3 tools/gtfs_gate.py, עם המשתנים NOW_IL, LAST_MODIFIED, DAY_DONE, FILE_DONE, SHARED_SOURCE.
+מדפיס סיבה בעברית, וכותב go=yes/no, refetch=yes/no ו-lm_key=<מפתח הקובץ> ל-$GITHUB_OUTPUT.
 """
 import os
 import sys
@@ -63,15 +67,31 @@ def decide(now_il, last_modified, day_done, file_done):
     return True, f"קובץ חדש ממשרד התחבורה ({last_modified.strip()}) — מפעילים את העדכון"
 
 
+def decide_refetch(now_il, go, shared_source, last_modified):
+    """להוריד שוב ממשרד התחבורה את העותק המשותף? מחזיר (refetch, סיבה).
+    shared_source — המקור ב-info.json של gtfs-shared (mot / archive / '' אם לא נקרא)."""
+    if go:
+        return False, "line-history מוריד ממילא את הקובץ ממשרד התחבורה"
+    if (now_il.hour, now_il.minute) < START:
+        return False, "לפני 08:00"
+    if shared_source != "archive":
+        return False, "העותק המשותף " + ("ממשרד התחבורה" if shared_source == "mot" else "לא נקרא") + " — אין מה להחליף"
+    if not lm_key(last_modified):
+        return False, "העותק המשותף מהארכיון, ומשרד התחבורה עדיין לא עונה — ננסה שוב בבדיקה הבאה"
+    return True, "העותק המשותף מהארכיון, ומשרד התחבורה עונה שוב — מורידים ממנו ומחליפים"
+
+
 def main():
     now = datetime.fromisoformat(os.environ["NOW_IL"])
     lm = os.environ.get("LAST_MODIFIED", "")
     go, why = decide(now, lm, os.environ.get("DAY_DONE") == "true", os.environ.get("FILE_DONE") == "true")
     print(why)
+    re_go, re_why = decide_refetch(now, go, os.environ.get("SHARED_SOURCE", ""), lm)
+    print("העותק המשותף:", re_why)
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
-            f.write(f"go={'yes' if go else 'no'}\nlm_key={lm_key(lm)}\n")
+            f.write(f"go={'yes' if go else 'no'}\nrefetch={'yes' if re_go else 'no'}\nlm_key={lm_key(lm)}\n")
     return 0
 
 

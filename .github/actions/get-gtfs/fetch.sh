@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# הורדת קובץ ה-GTFS: ממשרד התחבורה, כמה ניסיונות עם המתנה שגדלה; ואם המשרד חסום — מהארכיון היומי של דאטאבוס ב-S3
+# (אותו קובץ, נשמר שם ב-00:01 UTC). כל ניסיון נרשם בסיכום הריצה ($GITHUB_STEP_SUMMARY).
+#
+# שימוש: fetch.sh <קובץ פלט> [--mot-only]
+#   MOT_ATTEMPTS  מספר הניסיונות במשרד (ברירת מחדל 3; ההמתנה ביניהם 60, 180, 540 שניות ...)
+#   NEED_TODAY=true  הקובץ חייב לכסות את היום (התאריך הראשון ב-calendar.txt <= היום בישראל). קובץ של המשרד
+#                    שמתחיל מחר (עלה בערב) — עוברים לארכיון של היום.
+# בסוף: <קובץ פלט>.source = mot / archive. יציאה עם שגיאה אם לא הורד קובץ תקין.
+set -uo pipefail
+OUT=$1; MODE=${2:-}
+UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+MOT_URL=${MOT_URL:-https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip}
+S3="https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive"
+TODAY=$(TZ=Asia/Jerusalem date +%F)
+SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
+mkdir -p "$(dirname "$OUT")"
+rm -f "$OUT.source"
+
+log() { echo "$1"; echo "- $(date -u +%H:%M:%S) UTC · $1" >> "$SUMMARY"; }
+
+first_date() {
+  python3 -I -c 'import csv,io,sys,zipfile
+z=zipfile.ZipFile(sys.argv[1]); c=list(csv.DictReader(io.TextIOWrapper(z.open("calendar.txt"),"utf-8-sig")))
+d=min(r["start_date"] for r in c); print(d[:4]+"-"+d[4:6]+"-"+d[6:])' "$1"
+}
+
+# 0 = קובץ תקין (ומכסה את היום, אם צריך); 1 = פגום (למשל דף חסימה ב-HTML עם 200) — לנסות שוב; 2 = מתחיל מחר
+usable() {
+  unzip -tq "$1" >/dev/null 2>&1 || { log "הקובץ פגום (unzip -t)"; return 1; }
+  local f; f=$(first_date "$1") || { log "אין calendar.txt תקין"; return 1; }
+  if [ "${NEED_TODAY:-false}" = true ] && [ "$f" \> "$TODAY" ]; then
+    log "הקובץ מתחיל ב-$f — לא מכסה את היום ($TODAY)"; return 2
+  fi
+  return 0
+}
+
+echo "### הורדת GTFS" >> "$SUMMARY"
+N=${MOT_ATTEMPTS:-3}; wait=60
+for i in $(seq 1 "$N"); do
+  if curl -fsSLR --connect-timeout 20 --max-time 600 -A "$UA" -o "$OUT.part" "$MOT_URL"; then
+    usable "$OUT.part"; u=$?
+    if [ "$u" = 0 ]; then
+      mv -f "$OUT.part" "$OUT"; echo mot > "$OUT.source"
+      log "משרד התחבורה, ניסיון $i/$N: הצליח (הקובץ עודכן ב-$(TZ=Asia/Jerusalem date -r "$OUT" '+%F %H:%M'))"
+      exit 0
+    fi
+    # הקובץ מתחיל מחר — ניסיון נוסף לא ישנה; ישר לארכיון. קובץ פגום — מנסים שוב
+    [ "$u" = 2 ] && break
+    log "משרד התחבורה, ניסיון $i/$N: הקובץ שירד פגום"
+  else
+    log "משרד התחבורה, ניסיון $i/$N: נכשל"
+  fi
+  if [ "$i" -lt "$N" ]; then sleep "$wait"; wait=$((wait * 3)); fi
+done
+rm -f "$OUT.part"
+if [ "$MODE" = --mot-only ]; then log "משרד התחבורה לא ענה — בלי ארכיון (--mot-only)"; exit 1; fi
+
+for d in "$(date -u +%Y/%m/%d)" "$(date -u -d yesterday +%Y/%m/%d)"; do
+  if curl -fsSR --retry 3 --retry-delay 20 -o "$OUT.part" "$S3/$d/israel-public-transportation.zip" && usable "$OUT.part"; then
+    mv -f "$OUT.part" "$OUT"; echo archive > "$OUT.source"
+    log "⚠️ משרד התחבורה לא זמין — ה-GTFS מהארכיון של דאטאבוס ($d)"
+    exit 0
+  fi
+  log "הארכיון של דאטאבוס ($d): אין קובץ מתאים"
+done
+rm -f "$OUT.part"
+log "❌ לא הורד GTFS"
+exit 1

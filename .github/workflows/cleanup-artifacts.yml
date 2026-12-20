@@ -54,7 +54,7 @@ jobs:
             while IFS=$'\t' read -r id name size created; do
               case "$name" in
                 magihim-raw-*) del "$id" "$name" "$size" "$created";;
-                gtfs-daily)
+                gtfs-publish|gtfs-publish-live)
                   if [ "$created" \< "$cutoff" ]; then del "$id" "$name" "$size" "$created"
                   else echo "טרי — נשמר: $name ($created)"; kept=$((kept+1)); fi;;
                 github-pages)
