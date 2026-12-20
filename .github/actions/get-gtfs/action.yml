@@ -1,0 +1,96 @@
+name: get-gtfs
+description: >-
+  קובץ ה-GTFS מהעותק המשותף (שחרור gtfs-shared, tools/gtfs_publish.sh). אם אין שם קובץ מתאים — ממשרד התחבורה
+  (כמה ניסיונות), ואם המשרד חסום — מהארכיון היומי של דאטאבוס. כל נסיגה נרשמת כאזהרה בסיכום הריצה.
+
+inputs:
+  need-today:
+    description: 'true — הקובץ חייב לכסות את היום בישראל (התאריך הראשון ב-calendar.txt לא אחרי היום)'
+    default: 'false'
+  max-age-hours:
+    description: 'העותק המשותף ישן יותר מזה (לפי זמן העדכון במשרד) — מורידים מחדש'
+    default: '36'
+  output:
+    description: 'לאן לשמור את הקובץ'
+    default: gtfs.zip
+  clusters:
+    description: 'אם לא ריק — לאן לשמור את רשימת האשכולות (ClusterToLine.zip), כשיש'
+    default: ''
+  github-token:
+    default: ${{ github.token }}
+
+outputs:
+  source:
+    description: 'shared / mot / archive'
+    value: ${{ steps.get.outputs.source }}
+  first-date:
+    description: 'התאריך הראשון ב-calendar.txt (YYYY-MM-DD)'
+    value: ${{ steps.get.outputs.first_date }}
+
+runs:
+  using: composite
+  steps:
+    - id: get
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        NEED_TODAY: ${{ inputs.need-today }}
+        MAX_AGE: ${{ inputs.max-age-hours }}
+        OUT: ${{ inputs.output }}
+        CLUSTERS: ${{ inputs.clusters }}
+      run: |
+        set -uo pipefail
+        T=$(mktemp -d)
+        mkdir -p "$(dirname "$OUT")"
+        TODAY=$(TZ=Asia/Jerusalem date +%F)
+        why=""
+        if gh release download gtfs-shared --repo "$REPO" --pattern info.json --dir "$T" >/dev/null 2>&1; then
+          # zip sha first_date clusters, או סיבה לא להשתמש
+          read -r ok ZIPN SHA FIRST CLN < <(python3 -I - "$T/info.json" "$TODAY" "$NEED_TODAY" "$MAX_AGE" <<'PY'
+        import datetime, json, sys
+        i = json.load(open(sys.argv[1])); today, need, max_age = sys.argv[2], sys.argv[3] == 'true', float(sys.argv[4])
+        t = i.get('mot_last_modified') or i.get('archive_last_modified') or i.get('uploaded_at')
+        age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(t.replace('Z', '+00:00'))).total_seconds() / 3600
+        bad = ('age' if age > max_age else 'future' if need and i['first_date'] > today
+               else 'ended' if i['last_date'] < today else 'ok')
+        print(bad, i['zip'], i['sha256'], i['first_date'], i.get('clusters') or '-')
+        PY
+          ) || ok=error
+          case "$ok" in
+            ok)
+              if gh release download gtfs-shared --repo "$REPO" --pattern "$ZIPN" --dir "$T" >/dev/null 2>&1 \
+                 && [ "$(sha256sum "$T/$ZIPN" | cut -d' ' -f1)" = "$SHA" ]; then
+                mv -f "$T/$ZIPN" "$OUT"
+                echo "source=shared" >> "$GITHUB_OUTPUT"; echo "first_date=$FIRST" >> "$GITHUB_OUTPUT"
+                echo "ה-GTFS מהעותק המשותף: $ZIPN"
+                if [ -n "$CLUSTERS" ] && [ "$CLN" != - ]; then
+                  gh release download gtfs-shared --repo "$REPO" --pattern "$CLN" --dir "$T" >/dev/null 2>&1 \
+                    && mv -f "$T/$CLN" "$CLUSTERS" || echo "אין רשימת אשכולות"
+                fi
+                rm -rf "$T"; exit 0
+              fi
+              why="ההורדה מהשחרור נכשלה או שה-sha256 לא תואם";;
+            age) why="העותק המשותף ישן מ-$MAX_AGE שעות";;
+            future) why="העותק המשותף ($FIRST) לא מכסה את היום";;
+            ended) why="העותק המשותף כבר לא מכסה את היום";;
+            *) why="info.json לא נקרא";;
+          esac
+        else
+          why="אין info.json בשחרור gtfs-shared"
+        fi
+        echo "::warning::GTFS — לא מהעותק המשותף: $why"
+        echo "⚠️ **GTFS — לא מהעותק המשותף:** $why" >> "$GITHUB_STEP_SUMMARY"
+        bash "$GITHUB_ACTION_PATH/fetch.sh" "$OUT" || { rm -rf "$T"; exit 1; }
+        echo "source=$(cat "$OUT.source")" >> "$GITHUB_OUTPUT"
+        echo "first_date=$(python3 -I -c 'import csv,io,sys,zipfile
+        c=list(csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(sys.argv[1]).open("calendar.txt"),"utf-8-sig")))
+        d=min(r["start_date"] for r in c); print(d[:4]+"-"+d[4:6]+"-"+d[6:])' "$OUT")" >> "$GITHUB_OUTPUT"
+        rm -f "$OUT.source"
+        if [ -n "$CLUSTERS" ]; then
+          D=$(TZ=Asia/Jerusalem date +%Y/%m/%d)
+          curl -fsS -o "$CLUSTERS" "https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive/$D/ClusterToLine.zip" \
+            || curl -fsSL -A "Mozilla/5.0" --retry 3 -o "$CLUSTERS" "https://gtfs.mot.gov.il/gtfsfiles/ClusterToLine.zip" \
+            || { rm -f "$CLUSTERS"; echo "אין רשימת אשכולות"; }
+        fi
+        rm -rf "$T"

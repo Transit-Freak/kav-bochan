@@ -11,7 +11,7 @@ name: live-bus-gtfs
 # - pages-deploy.yml מוריד אותו בכל פרסום ל-live-bus/gtfs/ באתר, ומוחק משם כל יום שכבר עבר.
 
 on:
-  # אחרי ש"הקו בזמן" זיהה GTFS חדש במשרד התחבורה (הקובץ עצמו יורד כאן שוב, ישר מהמשרד)
+  # אחרי ש"הקו בזמן" זיהה GTFS חדש במשרד התחבורה (הקובץ עצמו יורד כאן שוב, ישר מהמשרד; ואם המשרד חסום — מהארכיון)
   workflow_run:
     workflows: [line-history]
     types: [completed]
@@ -30,7 +30,7 @@ jobs:
   build:
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,16 +40,17 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/live_bus_gtfs.py
+            /tools/gtfs_timetable.py
+            /tools/gtfs_publish.sh
+            /.github/actions/get-gtfs/
 
-      - name: ה-GTFS של היום — ישר ממשרד התחבורה
-        # תמיד מהמשרד עצמו (שלמה 18.12), לא מה-artifact של line-history ולא מהארכיון של דאטאבוס.
-        # אם המשרד לא עונה — הריצה נכשלת, והקובץ הקודם נשאר בשחרור
+      - name: ה-GTFS של היום — ממשרד התחבורה
+        # תמיד מהמשרד עצמו (שלמה 18.12), לא מה-artifact של line-history. כמה ניסיונות עם המתנה שגדלה, ורק אם המשרד
+        # חסום — מהארכיון היומי של דאטאבוס (שלמה 20.12); כל ניסיון נרשם בסיכום הריצה. אם גם זה נכשל — הריצה נכשלת,
+        # והקובץ הקודם נשאר בשחרור
         run: |
-          mkdir -p /tmp/g
-          curl -fSLR --connect-timeout 20 --max-time 900 --retry 5 --retry-all-errors --retry-delay 60 \
-            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" -o /tmp/g/gtfs.zip \
-            "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
-          echo "הקובץ עודכן במשרד ב-$(TZ=Asia/Jerusalem date -r /tmp/g/gtfs.zip '+%F %H:%M')"
+          MOT_ATTEMPTS=4 bash .github/actions/get-gtfs/fetch.sh /tmp/g/gtfs.zip
+          echo "מקור: $(cat /tmp/g/gtfs.zip.source)"
           ls -la /tmp/g
 
       - name: הקבצים להיום ולמחר
@@ -81,3 +82,14 @@ jobs:
           n=$(gh release view "$R" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
           echo "קבצים בשחרור: $n"
           [ "$n" -eq 1 ] || { echo "::error::בשחרור $n קבצים — צריך להיות אחד"; exit 1; }
+
+      # GTFS אחד לכל האתר (שלמה 20.12.2026): גם הקובץ של הערב עולה לעותק המשותף (שחרור gtfs-shared). אותו קובץ
+      # שכבר שם (אותו תאריך ואותו sha256) — מדלגים. רץ אחרי האוטובוס הבא, כדי לא לעכב אותו.
+      - name: עותק משותף של ה-GTFS (gtfs-shared)
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash tools/gtfs_publish.sh /tmp/g/gtfs.zip "$(cat /tmp/g/gtfs.zip.source)"

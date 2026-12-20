@@ -4,7 +4,7 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
-from gtfs_gate import decide, lm_key, lm_from_listing  # noqa: E402
+from gtfs_gate import decide, decide_refetch, lm_key, lm_from_listing  # noqa: E402
 
 LM = "Sun, 22 Nov 2026 17:31:19 GMT"   # הקובץ שעלה אתמול ב-19:31 שעון ישראל
 
@@ -63,3 +63,29 @@ def test_listing_fallback_gives_same_key_as_head():
 def test_listing_without_the_file():
     assert lm_from_listing("<pre>nothing here</pre>") == ""
     assert lm_from_listing("") == ""
+
+
+# העותק המשותף (gtfs-shared) הגיע מהארכיון של דאטאבוס כי המשרד היה חסום — מורידים שוב מהמשרד כשהוא עונה
+
+
+def test_refetch_when_archive_and_mot_answers():
+    assert decide_refetch(at(9), False, "archive", LM)[0] is True
+
+
+def test_no_refetch_while_mot_still_blocked():
+    go, why = decide_refetch(at(9), False, "archive", "")
+    assert go is False and "ננסה שוב" in why
+
+
+def test_no_refetch_when_shared_is_from_mot_or_unknown():
+    assert decide_refetch(at(9), False, "mot", LM)[0] is False
+    assert decide_refetch(at(9), False, "", LM)[0] is False
+
+
+def test_no_refetch_when_line_history_runs_anyway():
+    # קובץ חדש — line-history מוריד ממשרד התחבורה ומפרסם בעצמו
+    assert decide_refetch(at(9), True, "archive", LM)[0] is False
+
+
+def test_no_refetch_before_eight():
+    assert decide_refetch(at(7, 30), False, "archive", LM)[0] is False

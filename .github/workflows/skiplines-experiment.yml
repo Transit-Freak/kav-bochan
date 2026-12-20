@@ -5,7 +5,7 @@ name: skiplines-experiment
 
 on:
   # צינור מאוחד: נדלק בסיום הריצה היומית של "הקו בזמן" (10:30 ישראל)
-  # ומשתמש ב-GTFS שהיא כבר הורידה — בלי הורדה כפולה ובלי לו"ז נפרד.
+  # ומשתמש ב-GTFS שהיא כבר הורידה (העותק המשותף, gtfs-shared) — בלי הורדה כפולה ובלי לו"ז נפרד.
   workflow_run:
     workflows: ["line-history"]
     types: [completed]
@@ -35,25 +35,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ה-GTFS שכבר ירד בצינור המאוחד
-        if: github.event_name == 'workflow_run'
-        continue-on-error: true
-        uses: actions/download-artifact@v4
+      # GTFS אחד לכל האתר: מהעותק המשותף (שחרור gtfs-shared), ואם אין — ממשרד התחבורה / הארכיון של דאטאבוס
+      - name: ה-GTFS המשותף
+        uses: ./.github/actions/get-gtfs
         with:
-          name: gtfs-daily
-          github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id }}
+          output: gtfs.zip
 
-      - name: Fetch GTFS (הורדה ישירה רק אם אין קובץ מהצינור)
+      - name: פתיחת ה-GTFS
         run: |
           set -euo pipefail
-          if [ -f gtfs.zip ]; then
-            echo "משתמשים ב-GTFS מהצינור המאוחד"
-          else
-            UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-            curl -fSL --connect-timeout 20 --max-time 1200 --retry 15 --retry-all-errors --retry-delay 60 -A "$UA" \
-              -o gtfs.zip "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
-          fi
           unzip -o gtfs.zip stops.txt stop_times.txt trips.txt routes.txt shapes.txt agency.txt
           ls -la
 

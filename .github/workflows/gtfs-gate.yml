@@ -8,6 +8,8 @@ name: gtfs-gate
 # מדלג על רוב הריצות המתוזמנות "כל 10 דקות" — בפועל הבדיקה רצה 2–3 פעמים ביום, ב-3.12 אף לא פעם אחת, והקובץ של אתמול לא נכנס.
 # בבוקר כל הקבצים כבר שם, וכמה ניסיונות בשעות שונות מכסים ריצה שנפלה. ההחלטה עצמה: tools/gtfs_gate.py (נבדקת ב-tests/test_gtfs_gate.py).
 # המצב נשמר ב-cache של GitHub (בלי commit): gtfs-gate-file-<זמן הקובץ>, gtfs-gate-day-<תאריך>.
+# העותק המשותף (שלמה 20.12): אם ב-gtfs-shared/info.json המקור הוא הארכיון של דאטאבוס (המשרד היה חסום), ועכשיו המשרד
+# עונה — מפעיל את gtfs-shared.yml (הורדה מהמשרד ופרסום בלבד, בלי הסריקה של line-history). כל בדיקה היא ניסיון נוסף.
 
 on:
   schedule:
@@ -54,6 +56,18 @@ jobs:
           echo "lm=$lm" >> "$GITHUB_OUTPUT"
           echo "הקובץ במשרד התחבורה: ${lm:-לא ידוע}"
 
+      - name: מאיפה העותק המשותף (gtfs-shared)
+        id: shared
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          src=""
+          if gh release download gtfs-shared --repo "${{ github.repository }}" --pattern info.json --dir /tmp/shared >/dev/null 2>&1; then
+            src=$(python3 -c "import json; print(json.load(open('/tmp/shared/info.json')).get('source',''))") || src=""
+          fi
+          echo "source=$src" >> "$GITHUB_OUTPUT"
+          echo "העותק המשותף: ${src:-לא נקרא}"
+
       - name: כבר הפעלנו היום?
         id: day
         uses: actions/cache/restore@v4
@@ -85,7 +99,14 @@ jobs:
           LAST_MODIFIED: ${{ steps.info.outputs.lm }}
           DAY_DONE: ${{ steps.day.outputs.cache-hit }}
           FILE_DONE: ${{ steps.file.outputs.cache-hit }}
+          SHARED_SOURCE: ${{ steps.shared.outputs.source }}
         run: python3 tools/gtfs_gate.py
+
+      - name: הורדה מחדש ממשרד התחבורה (העותק המשותף הגיע מהארכיון)
+        if: steps.decide.outputs.refetch == 'yes' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run gtfs-shared.yml --repo "${{ github.repository }}" --ref main
 
       - name: הפעלת העדכון (line-history)
         if: steps.decide.outputs.go == 'yes' && inputs.dry_run != true

@@ -100,6 +100,20 @@ jobs:
             || curl -fsSL -A "$UA" --retry 3 -o clusters.zip "https://gtfs.mot.gov.il/gtfsfiles/ClusterToLine.zip" \
             || echo "אין ClusterToLine היום"
 
+      # GTFS אחד לכל האתר (שלמה 20.12.2026): הקובץ שירד כאן עולה מיד לשחרור gtfs-shared (עם האשכולות ולוח הזמנים
+      # המדויק, tools/gtfs_publish.sh), לפני הסריקה הארוכה — ושאר הצינורות לוקחים אותו משם (.github/actions/get-gtfs).
+      # כשל כאן לא מפיל את הסריקה.
+      - name: עותק משותף של ה-GTFS (gtfs-shared)
+        if: hashFiles('gtfs.zip') != '' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          SRC=$(python3 -c "import json; print(json.load(open('line-history/data/gtfs-info.json'))['source'])")
+          bash tools/gtfs_publish.sh gtfs.zip "$SRC" clusters.zip
+
       - name: רחוב לכל תחנה (stop_desc) לתיאורי החלופות
         if: hashFiles('stops.txt') != ''
         run: |
@@ -453,8 +467,8 @@ jobs:
 
   # ההמשך אחרי הפעלה אוטומטית (שלמה 03.12). כש-gtfs-gate מפעיל את line-history (github-actions[bot]), GitHub לא
   # מפעיל את מה שמחכה לו ב-workflow_run — מצגת לשינוי בקו, ההתראות, החפיפה של קו פח ובדיקת הקובץ — ומ-23.11 הם רצו
-  # רק בשעות הגיבוי שלהם. כאן מפעילים אותם ישירות (workflow_dispatch כן עובד), עם מספר הריצה כדי שייקחו את
-  # ה-GTFS שהורד כאן. בהפעלה ידנית או ב-push — workflow_run עובד כרגיל, ולכן לא מפעילים פעמיים.
+  # רק בשעות הגיבוי שלהם. כאן מפעילים אותם ישירות (workflow_dispatch כן עובד). את
+  # ה-GTFS שהורד כאן הם לוקחים מהעותק המשותף (gtfs-shared). בהפעלה ידנית או ב-push — workflow_run עובד כרגיל, ולכן לא מפעילים פעמיים.
   chain:
     needs: run
     if: success() && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/main'
@@ -467,9 +481,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RID: ${{ github.run_id }}
         run: |
-          gh workflow run line-changes.yml --repo "$REPO" --ref main -f run_id="$RID"
-          gh workflow run kavpach-overlap.yml --repo "$REPO" --ref main -f run_id="$RID"
+          gh workflow run line-changes.yml --repo "$REPO" --ref main
+          gh workflow run kavpach-overlap.yml --repo "$REPO" --ref main
           gh workflow run gtfs-health.yml --repo "$REPO" --ref main
           gh workflow run notify-push.yml --repo "$REPO" --ref main -f chain=1

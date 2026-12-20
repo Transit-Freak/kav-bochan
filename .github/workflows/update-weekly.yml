@@ -9,7 +9,7 @@ name: update-weekly
 
 on:
   # צינור מאוחד: נדלק בסיום הריצה היומית של "הקו בזמן" (10:30 ישראל)
-  # ומשתמש ב-GTFS שהיא כבר הורידה — הורדה אחת ביום לכל הכלים.
+  # ומשתמש ב-GTFS שהיא כבר הורידה (העותק המשותף, gtfs-shared) — הורדה אחת ביום לכל הכלים.
   workflow_run:
     workflows: ["line-history"]
     types: [completed]
@@ -43,25 +43,17 @@ jobs:
           df -h / | tail -1
       - uses: actions/checkout@v4
 
-      - name: ה-GTFS שכבר ירד בצינור המאוחד
-        if: github.event_name == 'workflow_run'
-        continue-on-error: true
-        uses: actions/download-artifact@v4
+      # GTFS אחד לכל האתר: מהעותק המשותף (שחרור gtfs-shared), ואם אין — ממשרד התחבורה / הארכיון של דאטאבוס.
+      # need-today: שמות התחנות והקווים עם לו"ז (current.json) — של היום, לא קובץ שמתחיל מחר
+      - name: ה-GTFS המשותף
+        uses: ./.github/actions/get-gtfs
         with:
-          name: gtfs-daily
-          github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id }}
+          need-today: 'true'
+          output: gtfs.zip
 
       - name: Fetch fresh GTFS stops + active set
         run: |
           set -euo pipefail
-          if [ ! -f gtfs.zip ]; then
-            UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-            URL="https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
-            curl -fSL --connect-timeout 20 --max-time 1200 --retry 15 --retry-all-errors --retry-delay 60 -A "$UA" -o gtfs.zip "$URL"
-          else
-            echo "משתמשים ב-GTFS מהצינור המאוחד"
-          fi
           unzip -o gtfs.zip stops.txt
           unzip -o gtfs.zip stop_times.txt
           unzip -o gtfs.zip translations.txt
