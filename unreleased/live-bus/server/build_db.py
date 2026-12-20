@@ -153,6 +153,17 @@ CREATE TABLE region_reliability (period TEXT, region TEXT, district TEXT, routes
 CREATE TABLE city_speed (city TEXT, population INTEGER, samples INTEGER, hour INTEGER, weekday_kmh REAL, friday_kmh REAL);
 -- איפה האוטובוס נתקע: average bus speed (km/h) in each town per hour of day, Sunday-Thursday and Friday (period in meta).
 -- NULL = too few samples that hour. Slowest = lowest kmh.
+CREATE TABLE dep_hourly (route_id TEXT, hour INTEGER, scheduled INTEGER, seen INTEGER, measured INTEGER, early INTEGER, on_time INTEGER, late INTEGER);
+-- מדד הדיוק, דוח יציאות: departures from the first stop by scheduled hour (0-23), per route_id (join routes for operator / line / city),
+--   summed over the last 30 days. early = left more than 2 min before schedule, on_time = up to 2 min early to 5 min late, late = more than
+--   5 min late (same as the site's "יציאה מוקדמת" / "דוח יציאות" tabs). seen = trip was observed at all; measured = departure measured.
+CREATE TABLE street_speed (city TEXT, street TEXT, segments INTEGER, samples INTEGER, lat REAL, lon REAL, weekday_kmh REAL, friday_kmh REAL,
+  slowest_hour INTEGER, slowest_kmh REAL, weekday_hours TEXT, friday_hours TEXT);
+-- איפה האוטובוס נתקע, by street: bus speed on each named street of each town (same period as city_speed). weekday_kmh / friday_kmh =
+--   average over 06:00-21:00; slowest_hour/slowest_kmh = the slowest weekday hour between 06:00 and 21:00; weekday_hours / friday_hours = 24 comma-separated
+--   hourly km/h (empty = too few samples). lat/lon = middle of the street's measured segments: to find which lines use a slow street,
+--   join stops (lat/lon) within ~150 m and then line_stops. Only streets with at least 6 measured weekday hours. Very low speeds
+--   (under ~5 km/h) are often terminals or layover spots where buses wait, not traffic: say so when one tops a list.
 
 CREATE TABLE stops (stop_code TEXT PRIMARY KEY, name TEXT, city TEXT, lat REAL, lon REAL);
 CREATE TABLE line_stops (makat TEXT, stop_code TEXT, city TEXT, stop_name TEXT);
@@ -375,7 +386,7 @@ def ends(long):
 TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
-          'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'stops': ['stops', 'line_stops'],
+          'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'street_speed': ['street_speed'], 'dep_hourly': ['dep_hourly'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
@@ -771,6 +782,85 @@ def _build(path, tmp):
         wdays = (M.get('days') or {}).get('wd') or ['']
         meta('city_speed', 'איפה האוטובוס נתקע', wdays[0], wdays[-1], M.get('built'), None)
 
+    def dep_hourly():
+        idx = get('bus/data/periods/index.json')
+        days = (idx.get('periods') or {}).get('30') or []
+        acc, got = {}, []
+        for d in days:
+            try:
+                req = urllib.request.Request(f'{SITE}bus/data/days/{d}.dep.json.gz', headers={'User-Agent': 'bochani-db/1.0'})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    D = json.load(gzip.GzipFile(fileobj=r))
+            except Exception:  # noqa: BLE001 — הדוח נשמר רק מ-24.11.2026
+                continue
+            got.append(d)
+            for rid, flat in D.items():
+                for i in range(0, len(flat) - 1, 2):
+                    m, v = flat[i], flat[i + 1]
+                    a = acc.setdefault((str(rid), int(m) // 60 % 24), [0, 0, 0, 0, 0, 0])
+                    a[0] += 1
+                    if v is None:
+                        continue
+                    a[1] += 1
+                    if v == 's':
+                        continue
+                    a[2] += 1
+                    a[3 if v < -120 else 5 if v > 300 else 4] += 1
+        if len(got) < max(1, len(days) - 5):
+            raise RuntimeError(f'dep_hourly: only {len(got)} of {len(days)} departure files')   # נשארים עם הטבלה של אתמול
+        db.executemany('INSERT INTO dep_hourly VALUES (?,?,?,?,?,?,?,?)', [(k[0], k[1], *v) for k, v in acc.items()])
+        meta('dep_hourly', 'מדד דיוק האוטובוסים (דוח יציאות)', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
+
+    def street_speed():
+        C = get('bus-speed/data/cities.json')
+        by_tile = {}
+        for ci, c in enumerate(C):
+            try:
+                X = get('bus-speed/data/xl/%d.json' % ci)
+            except Exception:  # noqa: BLE001 — יישוב בלי קובץ רחובות
+                continue
+            _cache.pop('bus-speed/data/xl/%d.json' % ci, None)
+            for k, lst in (X.get('t') or {}).items():
+                by_tile.setdefault(k, []).extend((c[0], i, X['n'][j] if 0 <= j < len(X['n']) else '') for i, j in lst)
+        acc, miss = {}, 0
+        for k, lst in by_tile.items():
+            try:
+                recs = get('bus-speed/data/t/%s.json' % k)
+            except Exception:  # noqa: BLE001
+                miss += 1
+                continue
+            _cache.pop('bus-speed/data/t/%s.json' % k, None)   # 700 אריחים: לא לשמור בזיכרון
+            for city, i, street in lst:
+                if not street or i >= len(recs):
+                    continue
+                r = recs[i]
+                wd = [float(v) if v else None for v in (str(r[4] or '').split(',') + [''] * 24)[:24]]
+                fr = [float(v) if v else None for v in (str(r[5] or '').split(',') + [''] * 24)[:24]]
+                if sum(v is not None for v in wd) < 6:
+                    continue
+                w = max(1, int(r[3] or 1))
+                a = acc.setdefault((city, street), {'n': 0, 's': 0, 'lat': 0.0, 'lon': 0.0, 'wd': [[0, 0] for _ in range(24)], 'fr': [[0, 0] for _ in range(24)]})
+                a['n'] += 1; a['s'] += w; a['lat'] += r[0] * w; a['lon'] += r[1] * w
+                for h in range(24):
+                    for key, arr in (('wd', wd), ('fr', fr)):
+                        if arr[h] is not None:
+                            a[key][h][0] += arr[h] * w; a[key][h][1] += w
+        rows = []
+        for (city, street), a in acc.items():
+            hw = [round(x / n, 1) if n else None for x, n in a['wd']]
+            hf = [round(x / n, 1) if n else None for x, n in a['fr']]
+            day = lambda hs: (lambda v: round(sum(v) / len(v), 1) if v else None)([x for x in hs[6:22] if x is not None])  # noqa: E731
+            dayw = [(h, x) for h, x in enumerate(hw) if x is not None and 6 <= h <= 21]
+            sh = min(dayw, key=lambda t: t[1]) if dayw else (None, None)
+            rows.append((city, street, a['n'], a['s'], round(a['lat'] / a['s'], 5), round(a['lon'] / a['s'], 5), day(hw), day(hf), sh[0], sh[1],
+                         ','.join('' if x is None else str(x) for x in hw), ','.join('' if x is None else str(x) for x in hf)))
+        if miss > max(5, len(by_tile) // 20):
+            raise RuntimeError(f'street_speed: {miss} of {len(by_tile)} tiles could not be read')   # נשארים עם הטבלה של אתמול
+        db.executemany('INSERT INTO street_speed VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', rows)
+        M = get('bus-speed/data/meta.json')
+        wdays = (M.get('days') or {}).get('wd') or ['']
+        meta('street_speed', 'איפה האוטובוס נתקע (לפי רחוב)', wdays[0], wdays[-1], M.get('built'), None)
+
     def stops():
         X = get('fares/data/stops.json')
         db.executemany('INSERT OR REPLACE INTO stops VALUES (?,?,?,?,?)', [(k, v[0], v[1], v[2], v[3]) for k, v in X['stops'].items()])
@@ -1108,7 +1198,7 @@ def _build(path, tmp):
 
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
-                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
+                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('street_speed', street_speed), ('dep_hourly', dep_hourly), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
                      ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug), ('site_files', site_files)]:
         step(name, fn)
