@@ -1,36 +1,19 @@
 {
- "checked": "2026-12-14 00:38",
+ "checked": "2026-12-20 15:23",
  "thresholds": {
   "planned": 12,
   "partial": 40
  },
  "rule": "טרם נבנה: שטח 0.3 קמ\"ר ומעלה, בלי מבנים, בלי רשת כבישים פנימית, בלי תחנות/מתקנים/עסקים. שטח קטן יותר (לרוב רק פיסה מהתב\"ע) או מתקן שאין בו מבנים מטבעו (מחצבה, בית זיקוק) — אינו מסומן בכלל, כי אין די ראיות להכרעה.",
  "summary": {
-  "planned": 4,
-  "built": 287,
-  "לא-מסומן": 75,
-  "partial": 48
+  "built": 225,
+  "לא-מסומן": 156,
+  "partial": 31,
+  "planned": 1
  },
  "zones": [
   {
-   "name": "עברונה",
-   "city": "",
-   "la": 29.6225,
-   "lo": 34.9826,
-   "area": 0.74,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 0,
-   "stops_in": 0,
-   "st": "planned",
-   "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 2
-  },
-  {
-   "name": "פארק תעשיות צבאים",
+   "name": "פארק תעשייה צבאים",
    "city": "",
    "la": 32.5423,
    "lo": 35.5053,
@@ -60,7 +43,6 @@
    "bparts": [
     0
    ],
-   "roads": 3,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -129,7 +111,6 @@
     0,
     0
    ],
-   "roads": 9,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -163,8 +144,7 @@
    "bparts": [
     0
    ],
-   "roads": 9,
-   "alive": "4 תחנות בפנים, רשת כבישים (19/קמ\"ר)"
+   "alive": "4 תחנות בפנים"
   },
   {
    "name": "אזור התעשייה אופקים",
@@ -257,16 +237,14 @@
    "bpk": 2.5,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "planned",
    "nparts": 4,
    "bparts": [
     1,
     0,
     0,
     0
-   ],
-   "roads": 14,
-   "alive": "רשת כבישים (35/קמ\"ר)"
+   ]
   },
   {
    "name": "אור-עקיבא",
@@ -429,7 +407,6 @@
     0,
     0
    ],
-   "roads": 1,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -599,8 +576,23 @@
    "nparts": 1,
    "bparts": [
     4
-   ],
-   "roads": 1
+   ]
+  },
+  {
+   "name": "אזור התעשייה עד הלום",
+   "city": "אשדוד",
+   "la": 31.7618,
+   "lo": 34.663,
+   "area": 0.59,
+   "bld": 104,
+   "bpk": 176.3,
+   "constr": 0,
+   "stops_in": 1,
+   "st": "built",
+   "nparts": 1,
+   "bparts": [
+    104
+   ]
   },
   {
    "name": "אשדוד צפוני",
@@ -635,24 +627,6 @@
     0
    ],
    "note": "מתקן שאין בו מבנים מעצם טבעו"
-  },
-  {
-   "name": "עד הלום",
-   "city": "אשדוד",
-   "la": 31.7622,
-   "lo": 34.6629,
-   "area": 0.69,
-   "bld": 103,
-   "bpk": 149.3,
-   "constr": 0,
-   "stops_in": 3,
-   "st": "built",
-   "nparts": 3,
-   "bparts": [
-    93,
-    10,
-    0
-   ]
   },
   {
    "name": "פארק המאה מזרח - תעשיה קלה",
@@ -738,11 +712,11 @@
   {
    "name": "אזור התעשייה הדרומי",
    "city": "אשקלון",
-   "la": 31.6341,
-   "lo": 34.5542,
-   "area": 1.75,
+   "la": 31.634,
+   "lo": 34.5545,
+   "area": 1.8,
    "bld": 177,
-   "bpk": 101.1,
+   "bpk": 98.3,
    "constr": 1,
    "stops_in": 13,
    "st": "built",
@@ -801,8 +775,7 @@
     0,
     0
    ],
-   "roads": 59,
-   "alive": "5 תחנות בפנים, רשת כבישים (50/קמ\"ר)"
+   "alive": "5 תחנות בפנים"
   },
   {
    "name": "באקה אל גרביה - אזור תעסוקה",
@@ -819,8 +792,6 @@
    "bparts": [
     2
    ],
-   "roads": 24,
-   "biz": 1,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -904,19 +875,19 @@
    ]
   },
   {
-   "name": "אזור תעשייה עמק שרה",
+   "name": "באר שבע - עמק שרה",
    "city": "באר שבע",
-   "la": 31.22,
-   "lo": 34.8105,
-   "area": 1.26,
-   "bld": 236,
-   "bpk": 187.3,
-   "constr": 0,
-   "stops_in": 21,
+   "la": 31.2184,
+   "lo": 34.8142,
+   "area": 4.3,
+   "bld": 352,
+   "bpk": 81.9,
+   "constr": 1,
+   "stops_in": 29,
    "st": "built",
    "nparts": 1,
    "bparts": [
-    236
+    352
    ]
   },
   {
@@ -969,7 +940,6 @@
    "bparts": [
     0
    ],
-   "roads": 1,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -1073,6 +1043,22 @@
    ]
   },
   {
+   "name": "אזור התעשייה הר-טוב",
+   "city": "בית שמש",
+   "la": 31.7684,
+   "lo": 34.99,
+   "area": 1.2,
+   "bld": 125,
+   "bpk": 104.2,
+   "constr": 0,
+   "stops_in": 15,
+   "st": "built",
+   "nparts": 1,
+   "bparts": [
+    125
+   ]
+  },
+  {
    "name": "אזור תעשיה ברוש מערב",
    "city": "בית שמש",
    "la": 31.7349,
@@ -1086,22 +1072,6 @@
    "nparts": 1,
    "bparts": [
     63
-   ]
-  },
-  {
-   "name": "אזור תעשיה הרטוב",
-   "city": "בית שמש",
-   "la": 31.7683,
-   "lo": 34.9898,
-   "area": 1.11,
-   "bld": 117,
-   "bpk": 105.4,
-   "constr": 0,
-   "stops_in": 15,
-   "st": "built",
-   "nparts": 1,
-   "bparts": [
-    117
    ]
   },
   {
@@ -1136,7 +1106,6 @@
     0,
     0
    ],
-   "roads": 1,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -1156,7 +1125,6 @@
     0,
     0
    ],
-   "roads": 6,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -1271,7 +1239,6 @@
    "bparts": [
     0
    ],
-   "roads": 1,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -1297,17 +1264,13 @@
    "la": 31.3466,
    "lo": 34.7348,
    "area": 0.07,
-   "bld": 1,
-   "bpk": 14.3,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    1
-   ],
-   "roads": 11,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "אזור תעשייה בנימינה",
@@ -1315,15 +1278,13 @@
    "la": 32.5142,
    "lo": 34.9482,
    "area": 0.08,
-   "bld": 30,
-   "bpk": 375.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    30
-   ]
+   "bparts": null
   },
   {
    "name": "בנימינה",
@@ -1331,19 +1292,13 @@
    "la": 32.5463,
    "lo": 34.9565,
    "area": 0.69,
-   "bld": 7,
-   "bpk": 10.1,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 5,
-   "st": "partial",
+   "st": "",
    "nparts": 2,
-   "bparts": [
-    7,
-    0
-   ],
-   "roads": 27,
-   "biz": 8,
-   "alive": "5 תחנות בפנים, 8 עסקים, רשת כבישים (39/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "כפר גליקסון",
@@ -1351,15 +1306,13 @@
    "la": 32.5076,
    "lo": 35.0053,
    "area": 0.14,
-   "bld": 24,
-   "bpk": 171.4,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    24
-   ]
+   "bparts": null
   },
   {
    "name": "בחן",
@@ -1367,17 +1320,13 @@
    "la": 32.3485,
    "lo": 35.022,
    "area": 0.33,
-   "bld": 1,
-   "bpk": 3.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    1
-   ],
-   "roads": 2,
-   "alive": "רשת כבישים (6/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "בת תפר",
@@ -1385,17 +1334,13 @@
    "la": 32.3414,
    "lo": 35.0099,
    "area": 0.09,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 13,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "יד חנה",
@@ -1403,15 +1348,13 @@
    "la": 32.3234,
    "lo": 35.0065,
    "area": 0.2,
-   "bld": 17,
-   "bpk": 85.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    17
-   ]
+   "bparts": null
   },
   {
    "name": "בת ים",
@@ -1419,15 +1362,13 @@
    "la": 32.008,
    "lo": 34.7471,
    "area": 0.8,
-   "bld": 179,
-   "bpk": 223.8,
-   "constr": 6,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 27,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    179
-   ]
+   "bparts": null
   },
   {
    "name": "ג'דידה מכר",
@@ -1435,17 +1376,13 @@
    "la": 32.9267,
    "lo": 35.1352,
    "area": 0.07,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 3,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "ירכא",
@@ -1453,17 +1390,13 @@
    "la": 32.9509,
    "lo": 35.1783,
    "area": 0.03,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 2,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "גוש חלב",
@@ -1471,15 +1404,13 @@
    "la": 33.022,
    "lo": 35.4519,
    "area": 0.1,
-   "bld": 11,
-   "bpk": 110.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    11
-   ]
+   "bparts": null
   },
   {
    "name": "מעגן מיכאל",
@@ -1487,16 +1418,13 @@
    "la": 32.5607,
    "lo": 34.9148,
    "area": 0.94,
-   "bld": 42,
-   "bpk": 44.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 2,
-   "bparts": [
-    42,
-    0
-   ]
+   "bparts": null
   },
   {
    "name": "באקה אל גרביה - תעשיה ומלאכ",
@@ -1504,17 +1432,13 @@
    "la": 32.404,
    "lo": 35.0498,
    "area": 0.1,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 14,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "ג'ת",
@@ -1522,18 +1446,13 @@
    "la": 32.3929,
    "lo": 35.0441,
    "area": 0.09,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 5,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 7,
-   "biz": 1,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "מגל",
@@ -1541,15 +1460,13 @@
    "la": 32.3869,
    "lo": 35.0334,
    "area": 0.14,
-   "bld": 26,
-   "bpk": 185.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    26
-   ]
+   "bparts": null
   },
   {
    "name": "גברעם",
@@ -1557,15 +1474,13 @@
    "la": 31.593,
    "lo": 34.6141,
    "area": 0.23,
-   "bld": 33,
-   "bpk": 143.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    33
-   ]
+   "bparts": null
   },
   {
    "name": "גדרה",
@@ -1573,17 +1488,13 @@
    "la": 31.8001,
    "lo": 34.768,
    "area": 0.3,
-   "bld": 2,
-   "bpk": 6.7,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    2
-   ],
-   "roads": 11,
-   "alive": "רשת כבישים (37/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "פארק תעשיה כנות",
@@ -1591,15 +1502,13 @@
    "la": 31.8014,
    "lo": 34.7593,
    "area": 0.54,
-   "bld": 55,
-   "bpk": 101.9,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 4,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    55
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשיה בני יהודה",
@@ -1607,15 +1516,13 @@
    "la": 32.8027,
    "lo": 35.717,
    "area": 0.17,
-   "bld": 20,
-   "bpk": 117.6,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    20
-   ]
+   "bparts": null
   },
   {
    "name": "מרום גולן",
@@ -1623,15 +1530,13 @@
    "la": 33.1307,
    "lo": 35.7778,
    "area": 0.06,
-   "bld": 24,
-   "bpk": 400.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    24
-   ]
+   "bparts": null
   },
   {
    "name": "גזית",
@@ -1639,17 +1544,13 @@
    "la": 32.6344,
    "lo": 35.4445,
    "area": 0.08,
-   "bld": 2,
-   "bpk": 25.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    2
-   ],
-   "roads": 4,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "גזר",
@@ -1657,15 +1558,13 @@
    "la": 31.8759,
    "lo": 34.9226,
    "area": 0.18,
-   "bld": 22,
-   "bpk": 122.2,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    22
-   ]
+   "bparts": null
   },
   {
    "name": "משמר דוד",
@@ -1673,16 +1572,13 @@
    "la": 31.8197,
    "lo": 34.9014,
    "area": 0.05,
-   "bld": 5,
-   "bpk": 100.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 2,
-   "bparts": [
-    3,
-    2
-   ]
+   "bparts": null
   },
   {
    "name": "גן יבנה",
@@ -1690,15 +1586,13 @@
    "la": 31.775,
    "lo": 34.7034,
    "area": 0.22,
-   "bld": 35,
-   "bpk": 159.1,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    35
-   ]
+   "bparts": null
   },
   {
    "name": "דאלית אל כרמל",
@@ -1706,15 +1600,13 @@
    "la": 32.6864,
    "lo": 35.059,
    "area": 0.1,
-   "bld": 5,
-   "bpk": 50.0,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    5
-   ]
+   "bparts": null
   },
   {
    "name": "לבון",
@@ -1829,8 +1721,6 @@
     4,
     0
    ],
-   "roads": 13,
-   "biz": 2,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -1967,7 +1857,6 @@
    "bparts": [
     2
    ],
-   "roads": 2,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -2001,7 +1890,6 @@
    "bparts": [
     2
    ],
-   "roads": 4,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -2019,7 +1907,6 @@
    "bparts": [
     0
    ],
-   "roads": 1,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -2104,8 +1991,6 @@
     1,
     0
    ],
-   "roads": 1,
-   "biz": 2,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -2129,7 +2014,7 @@
    "city": "הרצליה",
    "la": 32.145,
    "lo": 34.8594,
-   "area": 5.54,
+   "area": 5.53,
    "bld": 29,
    "bpk": 5.2,
    "constr": 0,
@@ -2140,8 +2025,7 @@
     24,
     5
    ],
-   "roads": 111,
-   "alive": "רשת כבישים (20/קמ\"ר), 29 מבנים"
+   "alive": "29 מבנים"
   },
   {
    "name": "יגור 1",
@@ -2149,15 +2033,13 @@
    "la": 32.7475,
    "lo": 35.0735,
    "area": 0.23,
-   "bld": 10,
-   "bpk": 43.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    10
-   ]
+   "bparts": null
   },
   {
    "name": "יגור 2",
@@ -2165,15 +2047,13 @@
    "la": 32.7373,
    "lo": 35.0813,
    "area": 0.17,
-   "bld": 32,
-   "bpk": 188.2,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    32
-   ]
+   "bparts": null
   },
   {
    "name": "כפר המכבי",
@@ -2181,15 +2061,13 @@
    "la": 32.7891,
    "lo": 35.1176,
    "area": 0.21,
-   "bld": 35,
-   "bpk": 166.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    35
-   ]
+   "bparts": null
   },
   {
    "name": "זכרון יעקב",
@@ -2197,17 +2075,13 @@
    "la": 32.5796,
    "lo": 34.9591,
    "area": 0.09,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "works": 1,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "זכרון יעקב מזרח",
@@ -2215,15 +2089,13 @@
    "la": 32.5743,
    "lo": 34.9597,
    "area": 0.2,
-   "bld": 46,
-   "bpk": 230.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    46
-   ]
+   "bparts": null
   },
   {
    "name": "חח\"ן",
@@ -2231,17 +2103,13 @@
    "la": 32.5605,
    "lo": 34.9809,
    "area": 0.99,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 7,
-   "alive": "רשת כבישים (7/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "מפעלי סיד",
@@ -2249,17 +2117,13 @@
    "la": 32.5845,
    "lo": 34.9751,
    "area": 0.1,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 1,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "זמר",
@@ -2267,18 +2131,13 @@
    "la": 32.358,
    "lo": 35.027,
    "area": 0.03,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 2,
-   "bparts": [
-    0,
-    0
-   ],
-   "roads": 2,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "זרזיר",
@@ -2286,18 +2145,13 @@
    "la": 32.7344,
    "lo": 35.218,
    "area": 0.07,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 8,
-   "biz": 1,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "גרופית",
@@ -2305,15 +2159,13 @@
    "la": 29.9366,
    "lo": 35.0649,
    "area": 0.11,
-   "bld": 5,
-   "bpk": 45.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    5
-   ]
+   "bparts": null
   },
   {
    "name": "מרכז אזורי חבל אילות",
@@ -2321,15 +2173,13 @@
    "la": 29.9004,
    "lo": 35.07,
    "area": 0.17,
-   "bld": 7,
-   "bpk": 41.2,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    7
-   ]
+   "bparts": null
   },
   {
    "name": "קטורה",
@@ -2337,16 +2187,13 @@
    "la": 29.962,
    "lo": 35.059,
    "area": 0.18,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "בני דרום",
@@ -2354,15 +2201,13 @@
    "la": 31.8216,
    "lo": 34.6949,
    "area": 0.11,
-   "bld": 35,
-   "bpk": 318.2,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    35
-   ]
+   "bparts": null
   },
   {
    "name": "מחלף אשדוד",
@@ -2370,15 +2215,13 @@
    "la": 31.823,
    "lo": 34.7008,
    "area": 0.35,
-   "bld": 10,
-   "bpk": 28.6,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    10
-   ]
+   "bparts": null
   },
   {
    "name": "עשרת",
@@ -2386,15 +2229,13 @@
    "la": 31.8241,
    "lo": 34.7418,
    "area": 0.09,
-   "bld": 21,
-   "bpk": 233.3,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    21
-   ]
+   "bparts": null
   },
   {
    "name": "קבוצת יבנה",
@@ -2402,15 +2243,13 @@
    "la": 31.8132,
    "lo": 34.7219,
    "area": 0.41,
-   "bld": 48,
-   "bpk": 117.1,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    48
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשיה דרומי",
@@ -2418,15 +2257,13 @@
    "la": 32.4478,
    "lo": 34.9139,
    "area": 0.32,
-   "bld": 76,
-   "bpk": 237.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 2,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    76
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשייה צפוני",
@@ -2434,15 +2271,13 @@
    "la": 32.4554,
    "lo": 34.9116,
    "area": 0.71,
-   "bld": 87,
-   "bpk": 122.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    87
-   ]
+   "bparts": null
   },
   {
    "name": "מפעלי גרנות",
@@ -2450,19 +2285,13 @@
    "la": 32.445,
    "lo": 34.954,
    "area": 0.24,
-   "bld": 2,
-   "bpk": 8.3,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    2
-   ],
-   "roads": 25,
-   "works": 1,
-   "biz": 1,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "פארק עסקים - יער חדרה",
@@ -2470,17 +2299,13 @@
    "la": 32.4327,
    "lo": 34.8913,
    "area": 0.54,
-   "bld": 1,
-   "bpk": 1.9,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    1
-   ],
-   "roads": 13,
-   "alive": "רשת כבישים (24/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "חולדה",
@@ -2488,15 +2313,13 @@
    "la": 31.8294,
    "lo": 34.8831,
    "area": 0.19,
-   "bld": 10,
-   "bpk": 52.6,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    10
-   ]
+   "bparts": null
   },
   {
    "name": "חולון",
@@ -2504,22 +2327,13 @@
    "la": 32.014,
    "lo": 34.8012,
    "area": 3.45,
-   "bld": 513,
-   "bpk": 148.7,
-   "constr": 6,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 52,
-   "st": "built",
+   "st": "",
    "nparts": 8,
-   "bparts": [
-    513,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0
-   ]
+   "bparts": null
   },
   {
    "name": "מבקיעים",
@@ -2527,16 +2341,13 @@
    "la": 31.6271,
    "lo": 34.5795,
    "area": 0.17,
-   "bld": 12,
-   "bpk": 70.6,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 2,
-   "st": "built",
+   "st": "",
    "nparts": 2,
-   "bparts": [
-    12,
-    0
-   ]
+   "bparts": null
   },
   {
    "name": "ניר עציון",
@@ -2544,15 +2355,13 @@
    "la": 32.6984,
    "lo": 34.9955,
    "area": 0.17,
-   "bld": 30,
-   "bpk": 176.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    30
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשיה יקום",
@@ -2560,15 +2369,13 @@
    "la": 32.2473,
    "lo": 34.844,
    "area": 0.12,
-   "bld": 14,
-   "bpk": 116.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    14
-   ]
+   "bparts": null
   },
   {
    "name": "שפיים",
@@ -2650,8 +2457,6 @@
    "bparts": [
     2
    ],
-   "roads": 44,
-   "biz": 4,
    "note": "שטח קטן מדי להכרעה"
   },
   {
@@ -2669,8 +2474,6 @@
    "bparts": [
     1
    ],
-   "roads": 44,
-   "works": 55,
    "note": "מתקן שאין בו מבנים מעצם טבעו"
   },
   {
@@ -3085,7 +2888,7 @@
    "alive": "9 תחנות בפנים, רשת כבישים (29/קמ\"ר)"
   },
   {
-   "name": "אזור תעשייה תפן",
+   "name": "מגדל תפן",
    "city": "יאנוח ג'ת",
    "la": 32.9777,
    "lo": 35.2754,
@@ -3291,7 +3094,7 @@
    ]
   },
   {
-   "name": "אזור תעשיה יוקנעם",
+   "name": "פארק תעשיות מתקדמות יקנעם",
    "city": "יקנעם עילית",
    "la": 32.668,
    "lo": 35.1053,
@@ -3427,16 +3230,13 @@
    "la": 31.8038,
    "lo": 35.2755,
    "area": 1.41,
-   "bld": 25,
-   "bpk": 17.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    25
-   ],
-   "alive": "25 מבנים"
+   "bparts": null
   },
   {
    "name": "טירה",
@@ -3444,19 +3244,13 @@
    "la": 32.2268,
    "lo": 34.9802,
    "area": 0.49,
-   "bld": 1,
-   "bpk": 2.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    1
-   ],
-   "roads": 10,
-   "works": 1,
-   "biz": 3,
-   "alive": "3 עסקים, רשת כבישים (20/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "כסרא-סמיע",
@@ -3464,17 +3258,13 @@
    "la": 32.9701,
    "lo": 35.3136,
    "area": 0.3,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 3,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 13,
-   "alive": "3 תחנות בפנים, רשת כבישים (43/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "כסייפה",
@@ -3482,17 +3272,13 @@
    "la": 31.2406,
    "lo": 35.1082,
    "area": 0.28,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 2,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 8,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "אזור תעשייה בפר אדומים",
@@ -3500,15 +3286,13 @@
    "la": 31.8179,
    "lo": 35.3439,
    "area": 0.04,
-   "bld": 11,
-   "bpk": 275.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    11
-   ]
+   "bparts": null
   },
   {
    "name": "חורשים",
@@ -3516,17 +3300,13 @@
    "la": 32.1401,
    "lo": 34.9695,
    "area": 0.14,
-   "bld": 3,
-   "bpk": 21.4,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    3
-   ],
-   "roads": 6,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "כפר ברא",
@@ -3534,15 +3314,13 @@
    "la": 32.1324,
    "lo": 34.9637,
    "area": 0.16,
-   "bld": 19,
-   "bpk": 118.8,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    19
-   ]
+   "bparts": null
   },
   {
    "name": "ג'וליס",
@@ -3550,17 +3328,13 @@
    "la": 32.938,
    "lo": 35.17,
    "area": 0.14,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 3,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "כפר יונה",
@@ -3568,18 +3342,13 @@
    "la": 32.3195,
    "lo": 34.9097,
    "area": 0.2,
-   "bld": 4,
-   "bpk": 20.0,
-   "constr": 3,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    4
-   ],
-   "roads": 2,
-   "biz": 1,
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "תנובות",
@@ -3587,16 +3356,13 @@
    "la": 32.3119,
    "lo": 34.9621,
    "area": 0.22,
-   "bld": 19,
-   "bpk": 86.4,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 2,
-   "bparts": [
-    19,
-    0
-   ]
+   "bparts": null
   },
   {
    "name": "כדורי",
@@ -3604,38 +3370,13 @@
    "la": 32.7063,
    "lo": 35.4063,
    "area": 0.07,
-   "bld": 18,
-   "bpk": 257.1,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 8,
-   "bparts": [
-    18,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0
-   ]
-  },
-  {
-   "name": "אזור תעשייה ציפורית",
-   "city": "כפר כנא",
-   "la": 32.7583,
-   "lo": 35.3177,
-   "area": 1.1,
-   "bld": 119,
-   "bpk": 108.2,
-   "constr": 0,
-   "stops_in": 15,
-   "st": "built",
-   "nparts": 1,
-   "bparts": [
-    119
-   ]
+   "bparts": null
   },
   {
    "name": "כפר כנא",
@@ -3643,17 +3384,13 @@
    "la": 32.7574,
    "lo": 35.3335,
    "area": 0.31,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 6,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 10,
-   "alive": "6 תחנות בפנים, רשת כבישים (32/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "משהד",
@@ -3661,18 +3398,27 @@
    "la": 32.7602,
    "lo": 35.3263,
    "area": 0.77,
-   "bld": 1,
-   "bpk": 1.3,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    1
-   ],
-   "roads": 4,
-   "biz": 2,
-   "alive": "רשת כבישים (5/קמ\"ר)"
+   "bparts": null
+  },
+  {
+   "name": "פארק תעשייה ציפורית",
+   "city": "כפר כנא",
+   "la": 32.7583,
+   "lo": 35.3177,
+   "area": 1.1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
+   "stops_in": 15,
+   "st": "",
+   "nparts": 1,
+   "bparts": null
   },
   {
    "name": "כפר סבא - אבו סנינא",
@@ -3680,15 +3426,13 @@
    "la": 32.1866,
    "lo": 34.9518,
    "area": 0.43,
-   "bld": 25,
-   "bpk": 58.1,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 2,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    25
-   ]
+   "bparts": null
   },
   {
    "name": "כפר סבא - אזור תעשיה ישן",
@@ -3696,15 +3440,13 @@
    "la": 32.1749,
    "lo": 34.9303,
    "area": 0.63,
-   "bld": 115,
-   "bpk": 182.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 11,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    115
-   ]
+   "bparts": null
   },
   {
    "name": "נווה ימין",
@@ -3712,17 +3454,13 @@
    "la": 32.1773,
    "lo": 34.9517,
    "area": 0.33,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 11,
-   "alive": "רשת כבישים (33/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "ניר אליהו",
@@ -3730,15 +3468,13 @@
    "la": 32.1953,
    "lo": 34.9505,
    "area": 0.22,
-   "bld": 17,
-   "bpk": 77.3,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    17
-   ]
+   "bparts": null
   },
   {
    "name": "ערב-שבלי",
@@ -3746,32 +3482,27 @@
    "la": 32.6829,
    "lo": 35.4071,
    "area": 0.01,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
    "st": "",
    "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "note": "שטח קטן מדי להכרעה"
+   "bparts": null
   },
   {
    "name": "אזור תעשייה כרמיאל",
    "city": "כרמיאל",
    "la": 32.9237,
-   "lo": 35.3255,
-   "area": 2.38,
-   "bld": 219,
-   "bpk": 92.0,
-   "constr": 4,
-   "stops_in": 25,
-   "st": "built",
+   "lo": 35.3248,
+   "area": 2.46,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
+   "stops_in": 26,
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    219
-   ]
+   "bparts": null
   },
   {
    "name": "הרחבה כרמיאל",
@@ -3779,23 +3510,13 @@
    "la": 32.9268,
    "lo": 35.3349,
    "area": 0.63,
-   "bld": 0,
-   "bpk": 0.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "partial",
+   "st": "",
    "nparts": 7,
-   "bparts": [
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0
-   ],
-   "roads": 4,
-   "alive": "רשת כבישים (6/קמ\"ר)"
+   "bparts": null
   },
   {
    "name": "כרמיה",
@@ -3803,15 +3524,13 @@
    "la": 31.6038,
    "lo": 34.5448,
    "area": 0.1,
-   "bld": 27,
-   "bpk": 270.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    27
-   ]
+   "bparts": null
   },
   {
    "name": "להבות חביבה",
@@ -3819,15 +3538,13 @@
    "la": 32.3977,
    "lo": 35.0097,
    "area": 0.1,
-   "bld": 9,
-   "bpk": 90.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    9
-   ]
+   "bparts": null
   },
   {
    "name": "עידן הנגב דרום",
@@ -3835,17 +3552,13 @@
    "la": 31.3648,
    "lo": 34.7891,
    "area": 2.34,
-   "bld": 1,
-   "bpk": 0.4,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 2,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    1
-   ],
-   "roads": 7,
-   "alive": "2 תחנות בפנים"
+   "bparts": null
   },
   {
    "name": "לאה גולדברג - לוד",
@@ -3853,15 +3566,13 @@
    "la": 31.9545,
    "lo": 34.8908,
    "area": 0.17,
-   "bld": 29,
-   "bpk": 170.6,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    29
-   ]
+   "bparts": null
   },
   {
    "name": "לוד - מתחם הרכבת",
@@ -4034,7 +3745,7 @@
    "note": "שטח קטן מדי להכרעה"
   },
   {
-   "name": "אזור תעשייה דרום",
+   "name": "אזור תעשייה מעלה מיכאל",
    "city": "מגדל העמק",
    "la": 32.6662,
    "lo": 35.241,
@@ -4232,7 +3943,7 @@
    ]
   },
   {
-   "name": "שער בנימין",
+   "name": "אזור התעשייה שער בנימין",
    "city": "מטה בנימין",
    "la": 31.8657,
    "lo": 35.2626,
@@ -4242,10 +3953,9 @@
    "constr": 0,
    "stops_in": 3,
    "st": "built",
-   "nparts": 2,
+   "nparts": 1,
    "bparts": [
-    28,
-    0
+    28
    ]
   },
   {
@@ -4399,7 +4109,7 @@
    ]
   },
   {
-   "name": "אזור תעשיה ברקן",
+   "name": "אזור התעשייה ברקן",
    "city": "מפעלי ברקן",
    "la": 32.1051,
    "lo": 35.117,
@@ -4415,7 +4125,7 @@
    ]
   },
   {
-   "name": "אריאל מערב",
+   "name": "פארק תעשיות אריאל מערב",
    "city": "מפעלי ברקן",
    "la": 32.0935,
    "lo": 35.1219,
@@ -4425,10 +4135,9 @@
    "constr": 0,
    "stops_in": 4,
    "st": "built",
-   "nparts": 2,
+   "nparts": 1,
    "bparts": [
-    70,
-    0
+    70
    ]
   },
   {
@@ -4467,22 +4176,6 @@
    "roads": 1
   },
   {
-   "name": "אזור תעשייה דלתון",
-   "city": "מרום הגליל",
-   "la": 33.027,
-   "lo": 35.479,
-   "area": 0.47,
-   "bld": 101,
-   "bpk": 214.9,
-   "constr": 0,
-   "stops_in": 0,
-   "st": "built",
-   "nparts": 1,
-   "bparts": [
-    101
-   ]
-  },
-  {
    "name": "מירון",
    "city": "מרום הגליל",
    "la": 33.0014,
@@ -4496,6 +4189,22 @@
    "nparts": 1,
    "bparts": [
     19
+   ]
+  },
+  {
+   "name": "פארק תעשיות רמת דלתון",
+   "city": "מרום הגליל",
+   "la": 33.027,
+   "lo": 35.479,
+   "area": 0.47,
+   "bld": 101,
+   "bpk": 214.9,
+   "constr": 0,
+   "stops_in": 0,
+   "st": "built",
+   "nparts": 1,
+   "bparts": [
+    101
    ]
   },
   {
@@ -4533,11 +4242,11 @@
   {
    "name": "אזור תעשייה",
    "city": "נהריה",
-   "la": 33.0315,
-   "lo": 35.0983,
-   "area": 0.55,
+   "la": 33.0351,
+   "lo": 35.1036,
+   "area": 0.5,
    "bld": 74,
-   "bpk": 134.5,
+   "bpk": 148.0,
    "constr": 0,
    "stops_in": 1,
    "st": "built",
@@ -4866,42 +4575,19 @@
    ]
   },
   {
-   "name": "גליל מערבי - שייח דנון",
-   "city": "נתיב השיירה",
-   "la": 32.9951,
-   "lo": 35.161,
-   "area": 1.06,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 0,
-   "stops_in": 0,
-   "st": "planned",
-   "nparts": 7,
-   "bparts": [
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0
-   ],
-   "roads": 3
-  },
-  {
    "name": "נתיבות",
    "city": "נתיבות",
    "la": 31.42,
    "lo": 34.5968,
    "area": 0.84,
-   "bld": 162,
-   "bpk": 192.9,
+   "bld": 163,
+   "bpk": 194.0,
    "constr": 0,
    "stops_in": 11,
    "st": "built",
    "nparts": 2,
    "bparts": [
-    134,
+    135,
     28
    ]
   },
@@ -5008,22 +4694,6 @@
    ]
   },
   {
-   "name": "אזור תעשיה תרדיון",
-   "city": "סח'נין",
-   "la": 32.8677,
-   "lo": 35.2732,
-   "area": 0.49,
-   "bld": 38,
-   "bpk": 77.6,
-   "constr": 0,
-   "stops_in": 4,
-   "st": "built",
-   "nparts": 1,
-   "bparts": [
-    38
-   ]
-  },
-  {
    "name": "סכנין",
    "city": "סח'נין",
    "la": 32.8692,
@@ -5044,6 +4714,22 @@
    "roads": 29,
    "biz": 1,
    "alive": "10 תחנות בפנים, רשת כבישים (76/קמ\"ר)"
+  },
+  {
+   "name": "פארק תעשיות משגב תרדיון",
+   "city": "סח'נין",
+   "la": 32.8677,
+   "lo": 35.2732,
+   "area": 0.49,
+   "bld": 38,
+   "bpk": 77.6,
+   "constr": 0,
+   "stops_in": 4,
+   "st": "built",
+   "nparts": 1,
+   "bparts": [
+    38
+   ]
   },
   {
    "name": "אזור התעשייה עומר",
@@ -5227,14 +4913,14 @@
    "la": 32.1753,
    "lo": 35.153,
    "area": 0.12,
-   "bld": 27,
-   "bpk": 225.0,
+   "bld": 28,
+   "bpk": 233.3,
    "constr": 0,
    "stops_in": 0,
    "st": "built",
    "nparts": 1,
    "bparts": [
-    27
+    28
    ]
   },
   {
@@ -5243,14 +4929,14 @@
    "la": 32.6661,
    "lo": 35.5803,
    "area": 0.14,
-   "bld": 17,
-   "bpk": 121.4,
+   "bld": 16,
+   "bpk": 114.3,
    "constr": 0,
    "stops_in": 0,
    "st": "built",
    "nparts": 1,
    "bparts": [
-    17
+    16
    ]
   },
   {
@@ -5324,34 +5010,15 @@
    "la": 32.6343,
    "lo": 35.3354,
    "area": 0.19,
-   "bld": 36,
-   "bpk": 189.5,
+   "bld": 35,
+   "bpk": 184.2,
    "constr": 0,
    "stops_in": 4,
    "st": "built",
    "nparts": 1,
    "bparts": [
-    36
+    35
    ]
-  },
-  {
-   "name": "עפולה ותמל",
-   "city": "עפולה",
-   "la": 32.5963,
-   "lo": 35.2986,
-   "area": 0.67,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 0,
-   "stops_in": 0,
-   "st": "planned",
-   "nparts": 3,
-   "bparts": [
-    0,
-    0,
-    0
-   ],
-   "roads": 1
   },
   {
    "name": "עפולה עלית",
@@ -5588,22 +5255,6 @@
    "alive": "2 מתקני תעשייה, רשת כבישים (52/קמ\"ר)"
   },
   {
-   "name": "איזור תעשיה קיסריה",
-   "city": "פרדס חנה כרכור",
-   "la": 32.4803,
-   "lo": 34.9469,
-   "area": 2.27,
-   "bld": 231,
-   "bpk": 101.8,
-   "constr": 1,
-   "stops_in": 44,
-   "st": "built",
-   "nparts": 1,
-   "bparts": [
-    231
-   ]
-  },
-  {
    "name": "גן שמואל",
    "city": "פרדס חנה כרכור",
    "la": 32.4511,
@@ -5652,20 +5303,32 @@
    ]
   },
   {
+   "name": "פארק תעשייה קיסריה",
+   "city": "פרדס חנה כרכור",
+   "la": 32.4803,
+   "lo": 34.9469,
+   "area": 2.27,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
+   "stops_in": 44,
+   "st": "",
+   "nparts": 1,
+   "bparts": null
+  },
+  {
    "name": "פרדס חנה-כרכור",
    "city": "פרדס חנה כרכור",
    "la": 32.4939,
    "lo": 34.9782,
    "area": 0.84,
-   "bld": 14,
-   "bpk": 16.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    14
-   ]
+   "bparts": null
   },
   {
    "name": "אזור התעשייה סגולה",
@@ -5673,15 +5336,13 @@
    "la": 32.107,
    "lo": 34.8931,
    "area": 1.3,
-   "bld": 440,
-   "bpk": 338.5,
-   "constr": 2,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 9,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    440
-   ]
+   "bparts": null
   },
   {
    "name": "אזור התעשייה קריית אריה",
@@ -5689,15 +5350,13 @@
    "la": 32.0971,
    "lo": 34.8591,
    "area": 2.43,
-   "bld": 496,
-   "bpk": 204.1,
-   "constr": 15,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 45,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    496
-   ]
+   "bparts": null
   },
   {
    "name": "אזור התעשייה רמת סיב",
@@ -5705,15 +5364,13 @@
    "la": 32.0885,
    "lo": 34.8576,
    "area": 0.75,
-   "bld": 238,
-   "bpk": 317.3,
-   "constr": 2,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 19,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    238
-   ]
+   "bparts": null
   },
   {
    "name": "פתח תקווה - תעשיה זעירה",
@@ -5721,15 +5378,13 @@
    "la": 32.0997,
    "lo": 34.8825,
    "area": 0.35,
-   "bld": 103,
-   "bpk": 294.3,
-   "constr": 1,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 12,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    103
-   ]
+   "bparts": null
   },
   {
    "name": "גן-נר",
@@ -5737,15 +5392,13 @@
    "la": 32.5323,
    "lo": 35.3269,
    "area": 0.04,
-   "bld": 8,
-   "bpk": 200.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    8
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשייה חדש",
@@ -5753,15 +5406,13 @@
    "la": 32.9624,
    "lo": 35.4846,
    "area": 0.2,
-   "bld": 53,
-   "bpk": 265.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 6,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    53
-   ]
+   "bparts": null
   },
   {
    "name": "בראון",
@@ -5769,23 +5420,13 @@
    "la": 32.2455,
    "lo": 35.1702,
    "area": 1.4,
-   "bld": 24,
-   "bpk": 17.1,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "partial",
+   "st": "",
    "nparts": 8,
-   "bparts": [
-    24,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0
-   ],
-   "alive": "24 מבנים"
+   "bparts": null
   },
   {
    "name": "בני דרור",
@@ -5793,15 +5434,13 @@
    "la": 32.2617,
    "lo": 34.904,
    "area": 0.14,
-   "bld": 24,
-   "bpk": 171.4,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    24
-   ]
+   "bparts": null
   },
   {
    "name": "פארק תעשיתי לב השרון",
@@ -5809,15 +5448,13 @@
    "la": 32.2752,
    "lo": 34.9209,
    "area": 0.23,
-   "bld": 35,
-   "bpk": 152.2,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 2,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    35
-   ]
+   "bparts": null
   },
   {
    "name": "קדרים",
@@ -5825,15 +5462,13 @@
    "la": 32.898,
    "lo": 35.4769,
    "area": 0.08,
-   "bld": 5,
-   "bpk": 62.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    5
-   ]
+   "bparts": null
   },
   {
    "name": "שדות ים",
@@ -5841,15 +5476,13 @@
    "la": 32.4939,
    "lo": 34.8948,
    "area": 0.18,
-   "bld": 14,
-   "bpk": 77.8,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    14
-   ]
+   "bparts": null
   },
   {
    "name": "קלנסווה",
@@ -5857,15 +5490,13 @@
    "la": 32.2897,
    "lo": 34.9868,
    "area": 0.43,
-   "bld": 102,
-   "bpk": 237.2,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 4,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    102
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשייה",
@@ -5873,15 +5504,13 @@
    "la": 32.9903,
    "lo": 35.711,
    "area": 0.89,
-   "bld": 79,
-   "bpk": 88.8,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 4,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    79
-   ]
+   "bparts": null
   },
   {
    "name": "אזור התעשייה קרית ארבע",
@@ -5889,15 +5518,13 @@
    "la": 31.5231,
    "lo": 35.1262,
    "area": 0.07,
-   "bld": 13,
-   "bpk": 185.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    13
-   ]
+   "bparts": null
   },
   {
    "name": "אושה",
@@ -5905,15 +5532,27 @@
    "la": 32.7943,
    "lo": 35.1143,
    "area": 0.14,
-   "bld": 17,
-   "bpk": 121.4,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 2,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    17
-   ]
+   "bparts": null
+  },
+  {
+   "name": "קרית אתא - מתאר כ/150",
+   "city": "קרית אתא",
+   "la": 32.7798,
+   "lo": 35.0726,
+   "area": 0.74,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
+   "stops_in": 0,
+   "st": "",
+   "nparts": 1,
+   "bparts": null
   },
   {
    "name": "רמת יוחנן",
@@ -5921,15 +5560,13 @@
    "la": 32.7924,
    "lo": 35.1245,
    "area": 0.15,
-   "bld": 23,
-   "bpk": 153.3,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 1,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    23
-   ]
+   "bparts": null
   },
   {
    "name": "אזור תעשייה צור שלום",
@@ -5937,15 +5574,13 @@
    "la": 32.8665,
    "lo": 35.0984,
    "area": 0.67,
-   "bld": 156,
-   "bpk": 232.8,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 9,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    156
-   ]
+   "bparts": null
   },
   {
    "name": "נעמן - מילואות דרום",
@@ -5953,32 +5588,27 @@
    "la": 32.8838,
    "lo": 35.0975,
    "area": 0.57,
-   "bld": 10,
-   "bpk": 17.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 4,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    10
-   ],
-   "alive": "4 תחנות בפנים"
+   "bparts": null
   },
   {
-   "name": "אזור תעשייה קריית גת",
+   "name": "פארק התעשייה קריית גת",
    "city": "קרית גת",
    "la": 31.5949,
    "lo": 34.7854,
    "area": 4.01,
-   "bld": 333,
-   "bpk": 83.0,
-   "constr": 2,
+   "bld": null,
+   "bpk": null,
+   "constr": 0,
    "stops_in": 34,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    333
-   ]
+   "bparts": null
   },
   {
    "name": "קרית טבעון",
@@ -5986,16 +5616,13 @@
    "la": 32.7074,
    "lo": 35.1086,
    "area": 0.44,
-   "bld": 10,
-   "bpk": 22.7,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 5,
-   "st": "partial",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    10
-   ],
-   "alive": "5 תחנות בפנים"
+   "bparts": null
   },
   {
    "name": "שער העמקים",
@@ -6003,15 +5630,13 @@
    "la": 32.7232,
    "lo": 35.1171,
    "area": 0.26,
-   "bld": 49,
-   "bpk": 188.5,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    49
-   ]
+   "bparts": null
   },
   {
    "name": "קרית ים ד",
@@ -6019,15 +5644,13 @@
    "la": 32.8527,
    "lo": 35.0832,
    "area": 0.06,
-   "bld": 15,
-   "bpk": 250.0,
+   "bld": null,
+   "bpk": null,
    "constr": 0,
    "stops_in": 0,
-   "st": "built",
+   "st": "",
    "nparts": 1,
-   "bparts": [
-    15
-   ]
+   "bparts": null
   },
   {
    "name": "אזור התעשייה קרית מלאכי",
@@ -6306,35 +5929,19 @@
    ]
   },
   {
-   "name": "אזור תעשייה גן שורק",
-   "city": "ראשון לציון",
-   "la": 31.9519,
-   "lo": 34.7685,
-   "area": 0.9,
-   "bld": 50,
-   "bpk": 55.6,
-   "constr": 1,
-   "stops_in": 7,
-   "st": "built",
-   "nparts": 1,
-   "bparts": [
-    50
-   ]
-  },
-  {
    "name": "אזור תעשייה חדש",
    "city": "ראשון לציון",
    "la": 31.9905,
    "lo": 34.7635,
    "area": 2.39,
-   "bld": 368,
-   "bpk": 154.0,
+   "bld": 370,
+   "bpk": 154.8,
    "constr": 8,
    "stops_in": 37,
    "st": "built",
    "nparts": 1,
    "bparts": [
-    368
+    370
    ]
   },
   {
@@ -6367,6 +5974,22 @@
    "nparts": 1,
    "bparts": [
     52
+   ]
+  },
+  {
+   "name": "מרכז עסקים שורק",
+   "city": "ראשון לציון",
+   "la": 31.9519,
+   "lo": 34.7685,
+   "area": 0.9,
+   "bld": 50,
+   "bpk": 55.6,
+   "constr": 1,
+   "stops_in": 7,
+   "st": "built",
+   "nparts": 1,
+   "bparts": [
+    50
    ]
   },
   {
@@ -6405,6 +6028,22 @@
    ]
   },
   {
+   "name": "אזור התעשייה עידן הנגב",
+   "city": "רהט",
+   "la": 31.3776,
+   "lo": 34.7865,
+   "area": 0.91,
+   "bld": 51,
+   "bpk": 56.0,
+   "constr": 0,
+   "stops_in": 2,
+   "st": "built",
+   "nparts": 1,
+   "bparts": [
+    51
+   ]
+  },
+  {
    "name": "אזור התעשייה רהט",
    "city": "רהט",
    "la": 31.3936,
@@ -6422,20 +6061,22 @@
    "alive": "4 תחנות בפנים"
   },
   {
-   "name": "עידן הנגב",
+   "name": "רהט - אזור תעסוקה צפוני",
    "city": "רהט",
-   "la": 31.3776,
-   "lo": 34.7865,
-   "area": 0.91,
-   "bld": 51,
-   "bpk": 56.0,
+   "la": 31.3969,
+   "lo": 34.7844,
+   "area": 0.92,
+   "bld": 0,
+   "bpk": 0.0,
    "constr": 0,
-   "stops_in": 2,
-   "st": "built",
+   "stops_in": 0,
+   "st": "partial",
    "nparts": 1,
    "bparts": [
-    51
-   ]
+    0
+   ],
+   "roads": 21,
+   "alive": "רשת כבישים (23/קמ\"ר)"
   },
   {
    "name": "אזור תעשייה ע\"ש רכטמן",
@@ -6572,7 +6213,7 @@
    ]
   },
   {
-   "name": "אזור תעשיה מבוא כרמל",
+   "name": "אזור התעשייה מבוא כרמל",
    "city": "רמת השופט",
    "la": 32.6166,
    "lo": 35.072,
@@ -6636,6 +6277,24 @@
    ]
   },
   {
+   "name": "שגב-שלום",
+   "city": "שגב שלום",
+   "la": 31.208,
+   "lo": 34.837,
+   "area": 0.5,
+   "bld": 1,
+   "bpk": 2.0,
+   "constr": 0,
+   "stops_in": 1,
+   "st": "partial",
+   "nparts": 1,
+   "bparts": [
+    1
+   ],
+   "roads": 59,
+   "alive": "רשת כבישים (118/קמ\"ר)"
+  },
+  {
    "name": "כפר עזה",
    "city": "שדות נגב",
    "la": 31.4846,
@@ -6668,7 +6327,7 @@
    ]
   },
   {
-   "name": "פארק תעשיות נ.ע.מ",
+   "name": "פארק תעשייה נעם",
    "city": "שדות נגב",
    "la": 31.4133,
    "lo": 34.615,
@@ -6931,7 +6590,7 @@
    "area": 0.48,
    "bld": 31,
    "bpk": 64.6,
-   "constr": 1,
+   "constr": 0,
    "stops_in": 0,
    "st": "built",
    "nparts": 1,
@@ -6962,16 +6621,15 @@
    "la": 32.148,
    "lo": 34.8067,
    "area": 0.26,
-   "bld": 10,
-   "bpk": 38.5,
+   "bld": 11,
+   "bpk": 42.3,
    "constr": 1,
    "stops_in": 2,
-   "st": "",
+   "st": "built",
    "nparts": 1,
    "bparts": [
-    10
-   ],
-   "note": "שטח קטן מדי להכרעה"
+    11
+   ]
   },
   {
    "name": "עתידים",
@@ -6979,18 +6637,18 @@
    "la": 32.111,
    "lo": 34.8405,
    "area": 0.5,
-   "bld": 80,
-   "bpk": 160.0,
-   "constr": 1,
+   "bld": 79,
+   "bpk": 158.0,
+   "constr": 0,
    "stops_in": 7,
    "st": "built",
    "nparts": 1,
    "bparts": [
-    80
+    79
    ]
   },
   {
-   "name": "קרית המלאכה",
+   "name": "קריית המלאכה",
    "city": "תל אביב יפו",
    "la": 32.0516,
    "lo": 34.7731,
@@ -7020,23 +6678,6 @@
    "bparts": [
     22
    ]
-  },
-  {
-   "name": "תל שבע",
-   "city": "תל שבע",
-   "la": 31.2558,
-   "lo": 34.8797,
-   "area": 0.39,
-   "bld": 0,
-   "bpk": 0.0,
-   "constr": 0,
-   "stops_in": 0,
-   "st": "planned",
-   "nparts": 1,
-   "bparts": [
-    0
-   ],
-   "roads": 1
   },
   {
    "name": "פארק תעשיות רותם",
