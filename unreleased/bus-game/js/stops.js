@@ -476,8 +476,9 @@ function fadeDepthMaterial() {
 }
 
 export class StopLayer {
-  constructor(scene, stops, frameOf) {
-    this.scene = scene; this.stops = stops; this.frameOf = frameOf;
+  // cull: מרחק (מ') שמעבר לו הסככות והעמודים לא מצוירים (עיר במשבצות — world.js, TileWorld); 0 — כולן תמיד
+  constructor(scene, stops, frameOf, { cull = 0 } = {}) {
+    this.scene = scene; this.stops = stops; this.frameOf = frameOf; this.cullR = cull; this.inst = [];
     const env = scene.userData.envMap || null;
     this.group = new THREE.Group(); this.group.name = 'stops'; scene.add(this.group);
     const frames = stops.map(frameOf);
@@ -496,21 +497,22 @@ export class StopLayer {
     // הגג: חומרים משלו עם שקיפות לכל סככה (aFade), כדי שאפשר יהיה לראות מלמעלה את מי שמתחת לגג
     this.shelterIdx = frames.map((f, i) => f.shelter ? i : -1).filter(i => i >= 0);
     this.roofFade = new Float32Array(this.shelterIdx.length).fill(1);
+    this.roofSlot = this.cullR ? new Float32Array(this.shelterIdx.length).fill(1) : this.roofFade;   // לפי המקום במופעים (cullStops)
     this.roofMeshes = [];
     if (withShelter.length) for (const k of ['steel', 'paint']) {
       const geo = mergeGeometries(SP.roof[k]);
       if (k !== 'paint') geo.deleteAttribute('color');
-      const fade = new THREE.InstancedBufferAttribute(this.roofFade, 1); fade.setUsage(THREE.DynamicDrawUsage);
+      const fade = new THREE.InstancedBufferAttribute(this.roofSlot, 1); fade.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aFade', fade);
       const im = new THREE.InstancedMesh(geo, fadeMaterial(mats[k]), withShelter.length);
       withShelter.forEach((M, i) => im.setMatrixAt(i, M));
       im.customDepthMaterial = fadeDepthMaterial();
       im.name = `stop-roof-${k}`; im.computeBoundingSphere(); im.castShadow = true; im.renderOrder = 2;
-      this.group.add(im); this.roofMeshes.push(im);
+      this.group.add(im); this.roofMeshes.push(im); this.inst.push({ im, list: withShelter, idx: this.shelterIdx });
     }
     // עמוד נפרד רק בתחנה בלי סככה; בסככה השלט על העמוד שלה (postParts)
-    const noShelter = this.matrices.filter((M, i) => !frames[i].shelter);
-    for (const [name, P, list] of [['shelter', SP, withShelter], ['pole', poleParts(), noShelter], ['post', postParts(), withShelter]]) {
+    const noShelter = this.matrices.filter((M, i) => !frames[i].shelter), poleIdx = frames.map((f, i) => f.shelter ? -1 : i).filter(i => i >= 0);
+    for (const [name, P, list, idx] of [['shelter', SP, withShelter, this.shelterIdx], ['pole', poleParts(), noShelter, poleIdx], ['post', postParts(), withShelter, this.shelterIdx]]) {
       for (const k of Object.keys(P)) {
         if (k === 'roof' || !P[k].length || !list.length) continue;
         const geo = mergeGeometries(P[k]);
@@ -519,7 +521,7 @@ export class StopLayer {
         list.forEach((M, i) => im.setMatrixAt(i, M));
         im.name = `stop-${name}-${k}`; im.computeBoundingSphere();
         if (k === 'glass') im.renderOrder = 1; else im.castShadow = true;   // הסככה מטילה צל (הזכוכית לא)
-        this.group.add(im);
+        this.group.add(im); this.inst.push({ im, list, idx });
       }
     }
     const [pg, kg] = padAndKerb(frames);
@@ -559,11 +561,30 @@ export class StopLayer {
       const cur = this.roofFade[j], nxt = Math.abs(want - cur) < 0.003 ? want : cur + (want - cur) * k;
       if (nxt !== cur) { this.roofFade[j] = nxt; changed = true; }
     });
+    if (changed && this.sel) { const S = this.sel.get(this.shelterIdx); for (let n = 0; n < S.length; n++) this.roofSlot[n] = this.roofFade[S[n]]; }
     if (changed) for (const im of this.roofMeshes) im.geometry.attributes.aFade.needsUpdate = true;
+  }
+  // עיר גדולה: רק הסככות והעמודים עד cullR מהמצלמה נכנסים למופעים (הקרובים בהתחלה, count = כמה שנכנסו).
+  // מחושב מחדש כשהמצלמה זזה 40 מ' ומעלה
+  cullStops(camera) {
+    const cam = camera.position;
+    if (this.cullAt && this.cullAt.distanceTo(cam) < 40) return;
+    (this.cullAt || (this.cullAt = new THREE.Vector3())).copy(cam);
+    const R = this.cullR, near = i => { const f = this.frameOf(this.stops[i]); return Math.hypot(f.kx - cam.x, -f.ky - cam.z, cam.y) < R; };
+    this.sel = new Map();
+    for (const { im, list, idx } of this.inst) {
+      let S = this.sel.get(idx);
+      if (!S) { S = []; idx.forEach((i, j) => { if (near(i)) S.push(j); }); this.sel.set(idx, S); }
+      for (let n = 0; n < S.length; n++) im.setMatrixAt(n, list[S[n]]);
+      im.count = S.length; im.instanceMatrix.needsUpdate = true;
+    }
+    const S = this.sel.get(this.shelterIdx);
+    if (S) { for (let n = 0; n < S.length; n++) this.roofSlot[n] = this.roofFade[S[n]]; for (const im of this.roofMeshes) im.geometry.attributes.aFade.needsUpdate = true; }
   }
   // הקנבסים של השלטים עלולים להימחק כשהדף ברקע — מציירים אותם מחדש
   refreshSigns() { for (const e of this.near.values()) e.key = null; }
   update(camera, lines, dt = 0) {
+    if (this.cullR) this.cullStops(camera);
     this.fadeRoofs(camera, dt);
     this.t -= dt;
     // הקווים השתנו (קו חדש, מסלול שנערך, קו שנמחק או הוסתר) — כל השלטים הקרובים מתעדכנים מיד, לא אחרי חצי שנייה

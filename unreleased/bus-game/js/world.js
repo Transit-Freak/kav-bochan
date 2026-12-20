@@ -21,11 +21,13 @@ export async function loadCity(url) {
 }
 export function parseCity(c) {
   const d = v => v / 10;
-  const city = { meta: c.meta, stops: c.stops };
+  const city = { meta: c.meta, stops: c.stops || [] };
   city.buildings = c.buildings.map((b, i) => ({ h: d(b[0]), pts: pairs(b, 1, d), st: c.bstyle?.[i] ?? 0, hp: c.bpop ? d(c.bpop[i]) : d(b[0]), res: c.bres?.[i] ?? 2 }));   // res: 1 מגורים, 2 לא ידוע, 0 לא מגורים
   city.roads = c.roads.map((r, i) => {
     const inf = c.rinfo?.[i];
-    return { cls: r[0], w: d(r[1]), pts: pairs(r, 2, d), kind: inf ? inf[0] : (r[0] === 'm' ? 3 : r[0] === 'f' ? 4 : 1), bus: inf ? inf[1] : 0, w0: inf ? d(inf[2]) : d(r[1]), name: c.rname && c.rname[i] >= 0 ? c.rnames[c.rname[i]] : '' };
+    const o = { cls: r[0], w: d(r[1]), pts: pairs(r, 2, d), kind: inf ? inf[0] : (r[0] === 'm' ? 3 : r[0] === 'f' ? 4 : 1), bus: inf ? inf[1] : 0, w0: inf ? d(inf[2]) : d(r[1]), name: c.rname && c.rname[i] >= 0 ? c.rnames[c.rname[i]] : '' };
+    if (c.rdash) o.dash = d(c.rdash[i]) % 8;       // משבצת (tools/build_tiles.py): קווי ההפרדה ממשיכים מהחלק הקודם של הרחוב
+    return o;
   });
   city.places = c.places || [];          // מרכזים מסחריים (mall) ואזורי תעשייה (ind): שם, מרכז ורדיוס — tools/build_city.py
   city.areas = c.areas.map(a => ({ kind: a[0], pts: pairs(a, 1, d) }));
@@ -35,6 +37,8 @@ export function parseCity(c) {
   city.rail = (c.rail || []).map(r => pairs(r, 0, d));
   city.platforms = (c.platforms || []).map(p => pairs(p, 0, d));
   city.railStations = c.rail_stations || [];
+  if (c.tree_ids) city.treeIds = c.tree_ids;
+  if (!c.graph) return city;                  // משבצת ציור — בלי הגרף
   const n = c.graph.nodes;
   city.nodes = new Float32Array(n.length);
   for (let i = 0; i < n.length; i++) city.nodes[i] = n[i] / 10;
@@ -107,10 +111,13 @@ function hash(i) { let x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - 
 export function buildWorld(scene, city, opts = {}) {
   const group = new THREE.Group(); group.name = 'world';
   scene.add(group);
-  group.add(groundMesh(city));
-  group.add(...buildingMeshes(city));
-  if (city.solar.length) group.add(solarMesh(city));
-  if (opts.trees !== false) group.add(trees(city));
+  if (city.tileIndex) group.userData.tiles = new TileWorld(group, city, opts);      // עיר במשבצות (t/index.json): נבנות לפי המרחק מהמצלמה
+  else {
+    group.add(groundMesh(city));
+    group.add(...buildingMeshes(city));
+    if (city.solar.length) group.add(solarMesh(city));
+    if (opts.trees !== false) group.add(trees(city));
+  }
   if (city.platforms.length) group.add(platformMesh(city));
   for (const st of city.railStations) group.add(stationSign(st));
   return group;
@@ -119,20 +126,31 @@ export function buildWorld(scene, city, opts = {}) {
 // ---------- הקרקע: כל השכבות השטוחות ברשת אחת, לפי הסדר
 // layers: רשימה של { pos: [], col: THREE.Color } — מצוירות בסדר הזה
 function groundMesh(city) {
-  const [HX, HY] = city.meta.half;
+  const layers = run(groundLayers(city, { base: true }));
+  const m = flatMesh(layers);
+  m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; m.frustumCulled = false;
+  return m;
+}
+// השכבות עצמן (גם למשבצת — TileWorld): src — עיר שלמה או משבצת (parseCity). lite: רמת פירוט 1 — בלי אבני שפה,
+// בלי סימון, ועיגולים של 5 צלעות בפניות. מחולל: עוצר (yield) מדי פעם, כדי שמשבצת תיבנה בכמה פריימים
+function* groundLayers(src, { base = false, lite = false } = {}) {
   const layers = [];
   const layer = hex => { const L = { pos: [], col: new THREE.Color(hex) }; layers.push(L); return L; };
+  const dn = lite ? 5 : 10;
   // קרקע: ריבוע גדול
-  {
+  if (base) {
+    const [HX, HY] = src.meta.half;
     const L = layer(GROUND), X = HX + 1600, Y = HY + 1600;
     L.pos.push(-X, 0, -Y, -X, 0, Y, X, 0, Y, -X, 0, -Y, X, 0, Y, X, 0, -Y);
   }
   // שטחים לפי הסדר, ובכל סדר — לפי הסוג
   const kinds = Object.keys(AREA_STYLE).sort((a, b) => AREA_STYLE[a][1] - AREA_STYLE[b][1]);
+  let n = 0;
   for (const k of kinds) {
     const L = layer(AREA_STYLE[k][0]);
-    for (const a of city.areas) {
+    for (const a of src.areas) {
       if (a.kind !== k || a.pts.length < 3) continue;
+      if (++n % 40 === 0) yield;
       let tris; try { tris = THREE.ShapeUtils.triangulateShape(a.pts.map(([x, y]) => new THREE.Vector2(x, y)), []); } catch { continue; }
       for (const t of tris) {
         const [p, q, r] = t.map(i => a.pts[i]);
@@ -141,30 +159,33 @@ function groundMesh(city) {
       }
     }
   }
+  yield;
   // מסילת הרכבת: מצע חצץ כהה ושתי מסילות אפורות (רוחב 1.435 מ'), מתחת לשבילים ולרחובות
-  if (city.rail.length) {
+  if (src.rail.length) {
     const bed = layer(RAIL_BED), steel = layer(RAIL_STEEL);
-    for (const r of city.rail) ribbon(bed.pos, r, 3.4);
-    for (const r of city.rail) { const N = miterNormals(r); for (const s of [-0.72, 0.72]) ribbon(steel.pos, r.map((p, i) => [p[0] + N[i][0] * s, p[1] + N[i][1] * s]), 0.16); }
+    for (const r of src.rail) ribbon(bed.pos, r, 3.4, 0, dn);
+    for (const r of src.rail) { const N = miterNormals(r); for (const s of [-0.72, 0.72]) ribbon(steel.pos, r.map((p, i) => [p[0] + N[i][0] * s, p[1] + N[i][1] * s]), 0.16, 0, dn); }
   }
-  const track = layer(TRACK), foot = layer(FOOT), casM = layer(CASING_M), cas = layer(CASING), kerb = layer(KERB);
-  const asph = ASPH.map(c => layer(c)), mark = layer(MARK);
-  const drive = city.roads.filter(r => r.cls !== 'f');
-  for (const r of city.roads) if (r.cls === 'f') ribbon((r.kind === 5 ? track : foot).pos, r.pts, r.w);
+  const track = layer(TRACK), foot = layer(FOOT), casM = layer(CASING_M), cas = layer(CASING), kerb = lite ? null : layer(KERB);
+  const asph = ASPH.map(c => layer(c)), mark = lite ? null : layer(MARK);
+  const drive = src.roads.filter(r => r.cls !== 'f');
+  n = 0;
+  for (const r of src.roads) if (r.cls === 'f') { ribbon((r.kind === 5 ? track : foot).pos, r.pts, r.w, 0, dn); if (++n % 150 === 0) yield; }
   for (const r of drive) {
     const major = r.kind === 3;
-    ribbon((major ? casM : cas).pos, r.pts, r.w + (major ? 4.4 : r.kind === 0 && r.w < 6 ? 1.6 : 3.6));
-    ribbon(kerb.pos, r.pts, r.w + 0.7);
+    ribbon((major ? casM : cas).pos, r.pts, r.w + (major ? 4.4 : r.kind === 0 && r.w < 6 ? 1.6 : 3.6), 0, dn);
+    if (kerb) ribbon(kerb.pos, r.pts, r.w + 0.7, 0, dn);
+    if (++n % 150 === 0) yield;
   }
   // האספלט הנוסף בפניות — בגוון של רחוב מקומי, לפני שאר האספלט (כך שהראשיים מעליו)
-  for (const p of city.patches) polyTris(asph[1].pos, p);
-  for (const r of drive) ribbon(asph[Math.min(3, r.kind)].pos, r.pts, r.w);
-  for (const r of drive) if (r.kind === 3 || r.w >= 9) dashes(mark.pos, r.pts, 0.15);
-
-  const m = flatMesh(layers);
-  m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; m.frustumCulled = false;
-  return m;
+  for (const p of src.patches) polyTris(asph[1].pos, p);
+  yield;
+  for (const r of drive) { ribbon(asph[Math.min(3, r.kind)].pos, r.pts, r.w, 0, dn); if (++n % 150 === 0) yield; }
+  if (mark) for (const r of drive) if (r.kind === 3 || r.w >= 9) dashes(mark.pos, r.pts, 0.15, r.dash || 0);
+  return layers;
 }
+// מריץ מחולל עד הסוף
+function run(gen) { for (;;) { const r = gen.next(); if (r.done) return r.value; } }
 // שכבות שטוחות ← רשת אחת (צבע לכל קודקוד), בחומר המשותף של הקרקע
 let groundMat = null;
 function flatMesh(layers) {
@@ -257,7 +278,7 @@ export function miterNormals(pts) {
   }
   return out;
 }
-export function ribbon(out, pts, w, h = 0) {
+export function ribbon(out, pts, w, h = 0, dn = 10) {
   const hw = w / 2, N = miterNormals(pts);
   for (let i = 0; i + 1 < pts.length; i++) {
     const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
@@ -274,19 +295,17 @@ export function ribbon(out, pts, w, h = 0) {
       let da = Math.abs(a2 - a1); if (da > Math.PI) da = 2 * Math.PI - da;
       need = da > 0.12;
     }
-    if (need) disc(out, pts[i][0], pts[i][1], hw, h);
+    if (need) disc(out, pts[i][0], pts[i][1], hw, h, dn);
   }
 }
-function disc(out, x, y, r, h) {
-  const N = 10;
+function disc(out, x, y, r, h, N = 10) {
   for (let k = 0; k < N; k++) {
     const a0 = k / N * Math.PI * 2, a1 = (k + 1) / N * Math.PI * 2;
     out.push(x, h, -y, x + Math.cos(a1) * r, h, -(y + Math.sin(a1) * r), x + Math.cos(a0) * r, h, -(y + Math.sin(a0) * r));
   }
 }
-function dashes(out, pts, w) {
+function dashes(out, pts, w, acc = 0) {
   const DASH = 3, GAP = 5;
-  let acc = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
     const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
     const L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.01) continue;
@@ -302,8 +321,26 @@ function dashes(out, pts, w) {
 
 // ---------- בניינים: קירות (כהים מעט למטה — "צל מגע"), חלונות לפי קומות, גג בגוון שנקבע בבנייה; קווי שפת הגג
 function buildingMeshes(city) {
+  const { pos, uv, col, lines } = run(buildingParts(city.buildings, true));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });   // הפאות מכוונות כלפי חוץ — צד אחד מספיק
+  const m = new THREE.Mesh(g, mat); m.name = 'buildings'; m.castShadow = true; m.receiveShadow = true;
+  mat.shadowSide = THREE.BackSide;   // רק הפאות האחוריות נכנסות למפת הצל — בלי פסים ("אקנה") על הגגות
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  const ln = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x9d968a, transparent: true, opacity: 0.5 }));
+  ln.name = 'roof-edges';
+  return [m, ln];
+}
+// הקירות והגגות של רשימת בניינים (מחולל — עוצר מדי פעם); edges: גם קווי שפת הגג
+function* buildingParts(list, edges) {
   const pos = [], uv = [], col = [], lines = [], c = new THREE.Color(), cb = new THREE.Color(), rc = new THREE.Color();
-  for (const b of city.buildings) {
+  let nb = 0;
+  for (const b of list) {
+    if (++nb % 150 === 0) yield;
     let area2 = 0;
     for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) area2 += b.pts[j][0] * b.pts[i][1] - b.pts[i][0] * b.pts[j][1];
     const pts = area2 < 0 ? b.pts.slice().reverse() : b.pts, n = pts.length, h = b.h;
@@ -320,7 +357,7 @@ function buildingMeshes(city) {
       pos.push(...A, ...B, ...C, ...A, ...C, ...D);
       uv.push(u0, 0, u1, 0, u1, v1, u0, 0, u1, v1, u0, v1);
       for (const k of [0, 0, 1, 0, 1, 1]) { const cc = k ? c : cb; col.push(cc.r, cc.g, cc.b); }
-      lines.push(x0, h + 0.03, -y0, x1, h + 0.03, -y1);
+      if (edges) lines.push(x0, h + 0.03, -y0, x1, h + 0.03, -y1);
     }
     const contour = pts.map(([x, y]) => new THREE.Vector2(x, y));
     let tris = [];
@@ -330,18 +367,7 @@ function buildingMeshes(city) {
       const [x, y] = pts[k]; pos.push(x, h, -y); uv.push(0.05, 0.05); col.push(rc.r, rc.g, rc.b);
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });   // הפאות מכוונות כלפי חוץ — צד אחד מספיק
-  const m = new THREE.Mesh(g, mat); m.name = 'buildings'; m.castShadow = true; m.receiveShadow = true;
-  mat.shadowSide = THREE.BackSide;   // רק הפאות האחוריות נכנסות למפת הצל — בלי פסים ("אקנה") על הגגות
-  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-  const ln = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x9d968a, transparent: true, opacity: 0.5 }));
-  ln.name = 'roof-edges';
-  return [m, ln];
+  return { pos, uv, col, lines };
 }
 
 // ---------- רציפי רכבת: לוח נמוך (0.9 מ') בהיר, דפנות כהות יותר — רשת אחת לכל הרציפים
@@ -451,4 +477,203 @@ function trees(city) {
   const Z = new THREE.Matrix4().makeScale(0, 0, 0);
   g.userData.hide = i => { const a = at.get(i); if (!a) return; for (const M of [a[0], a[1]]) { M.setMatrixAt(a[2], Z); M.instanceMatrix.needsUpdate = true; } };
   return g;
+}
+
+// ---------- משבצות (עיר גדולה): world/<עיר>/t/<x>_<y>.json — tools/build_tiles.py. במקום רשת אחת לכל העיר —
+// עד 6 רשתות לכל משבצת של 800 מ' (קרקע, בניינים, קווי גג, גזעים, נוף, דודי שמש), שנבנות לפי המרחק מהמצלמה:
+//   רמה 0 (עד 800 מ'): הכול, כמו בעיר בלי משבצות.
+//   רמה 1 (עד 3 ק"מ, ובמבט מלמעלה — עד פי 2.2 מהגובה): בלי חלונות, קווי גג, אבני שפה, סימון ודודי שמש; 40% מהעצים, בלי גזע; בלי צל.
+//   רמה 2: כלום — רק ריבוע הקרקע הגדול שמתחת לכל המשבצות.
+// משבצת נבנית בכמה פריימים (מחולל, עד budget מילישניות בפריים), הקרובה קודם (ומה שבמסך לפני מה שמאחור).
+// משבצת מורדת רמה רק כשהיא רחוקה משבצת אחת יותר מהגבול (כדי שלא תיבנה שוב ושוב), והרשתות שלה משוחררות (dispose).
+// השכבות השטוחות של כל משבצת נחתכות בדיוק בגבול שלה — כל נקודה בקרקע מצוירת ממשבצת אחת, בסדר השכבות הרגיל.
+const LOD0 = 800, LOD2 = 3000;
+const hash2 = (x, y, k) => hash(((x * 7919 + y * 104729) % 1000003) + k);      // לפי המקום (דצימטרים), לא לפי המספר ברשימה
+const shared = {};
+function sharedParts() {
+  if (shared.crownGeo) return shared;
+  shared.crownGeo = new THREE.IcosahedronGeometry(3.2, 0).scale(1, 0.85, 1).translate(0, 5.2, 0);
+  shared.trunkGeo = new THREE.CylinderGeometry(0.28, 0.38, 3.2, 4, 1, true).translate(0, 1.6, 0);
+  shared.crownMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+  shared.trunkMat = new THREE.MeshLambertMaterial({ color: 0x7a5a3f });
+  shared.bMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() }); shared.bMat.shadowSide = THREE.BackSide;
+  shared.bMat1 = new THREE.MeshLambertMaterial({ vertexColors: true });
+  shared.lineMat = new THREE.LineBasicMaterial({ color: 0x9d968a, transparent: true, opacity: 0.5 });
+  shared.solarMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  return shared;
+}
+function baseGround(city) {
+  const [HX, HY] = city.meta.half, X = HX + 1600, Y = HY + 1600;
+  const L = { pos: [-X, 0, -Y, -X, 0, Y, X, 0, Y, -X, 0, -Y, X, 0, Y, X, 0, -Y], col: new THREE.Color(GROUND) };
+  const m = flatMesh([L]); m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -11; m.frustumCulled = false;
+  return m;
+}
+// משולשים שטוחים (x,h,z) ← רק מה שבתוך המלבן [X0,X1]×[Z0,Z1]. נקודת חיתוך מחושבת תמיד מהקצה ה"קטן" של הצלע,
+// כך ששתי משבצות שכנות מקבלות בדיוק אותה נקודה על הגבול
+function clipTris(src, X0, X1, Z0, Z1) {
+  const out = [];
+  const cut = (p, q, ax, c) => { const [a, b] = p[ax] < q[ax] || (p[ax] === q[ax] && p[1 - ax] < q[1 - ax]) ? [p, q] : [q, p], t = (c - a[ax]) / (b[ax] - a[ax]), o = [0, 0]; o[ax] = c; o[1 - ax] = a[1 - ax] + (b[1 - ax] - a[1 - ax]) * t; return o; };
+  const side = (P, ax, c, sg) => { const o = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], ip = sg * (p[ax] - c) >= 0, iq = sg * (q[ax] - c) >= 0; if (ip) o.push(p); if (ip !== iq) o.push(cut(p, q, ax, c)); } return o; };
+  for (let i = 0; i + 8 < src.length; i += 9) {
+    const ax = src[i], az = src[i + 2], bx = src[i + 3], bz = src[i + 5], cx = src[i + 6], cz = src[i + 8], h = src[i + 1];
+    const x0 = Math.min(ax, bx, cx), x1 = Math.max(ax, bx, cx), z0 = Math.min(az, bz, cz), z1 = Math.max(az, bz, cz);
+    if (x1 <= X0 || x0 >= X1 || z1 <= Z0 || z0 >= Z1) continue;
+    if (x0 >= X0 && x1 <= X1 && z0 >= Z0 && z1 <= Z1) { for (let k = 0; k < 9; k++) out.push(src[i + k]); continue; }
+    let P = [[ax, az], [bx, bz], [cx, cz]];
+    P = side(P, 0, X0, 1); if (P.length > 2) P = side(P, 0, X1, -1); if (P.length > 2) P = side(P, 1, Z0, 1); if (P.length > 2) P = side(P, 1, Z1, -1);
+    for (let k = 1; k + 1 < P.length; k++) out.push(P[0][0], h, P[0][1], P[k][0], h, P[k][1], P[k + 1][0], h, P[k + 1][1]);
+  }
+  return out;
+}
+// משבצת אחת ברמה level ← קבוצה של רשתות. מחולל
+function* buildTile(T, level, hidden) {
+  const S = sharedParts(), lite = level > 0, g = new THREE.Group(), own = [];
+  const X0 = T.x * TILE, X1 = X0 + TILE, Z0 = -(T.y + 1) * TILE, Z1 = -T.y * TILE, D = T.data;
+  g.name = 'tile ' + T.x + '_' + T.y;
+  // קרקע
+  const layers = yield* groundLayers(D, { lite });
+  for (const L of layers) { L.pos = clipTris(L.pos, X0, X1, Z0, Z1); yield; }
+  if (layers.some(L => L.pos.length)) {
+    const m = flatMesh(layers.filter(L => L.pos.length)); m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; own.push(m.geometry); g.add(m);
+  }
+  // בניינים (ברמה 1: בלי חלונות, קווי גג וצל)
+  if (D.buildings.length) {
+    const { pos, uv, col, lines } = yield* buildingParts(D.buildings, !lite);
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (!lite) bg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    bg.computeVertexNormals();
+    const m = new THREE.Mesh(bg, lite ? S.bMat1 : S.bMat); m.name = 'buildings'; m.castShadow = !lite; m.receiveShadow = true; own.push(bg); g.add(m);
+    if (!lite && lines.length) {
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+      const ln = new THREE.LineSegments(lg, S.lineMat); ln.name = 'roof-edges'; own.push(lg); g.add(ln);
+    }
+    yield;
+  }
+  // עצים: גודל, סיבוב וגוון — לפי המקום של העץ. עץ שהוסתר (מפרץ חניה) — מטריצה אפס
+  const Tr = D.trees, ids = D.treeIds || [], at = new Map();
+  const pick = []; for (let j = 0; j < ids.length; j++) if (!lite || hash2(Tr[j * 4], Tr[j * 4 + 1], 0.13) < 0.4) pick.push(j);
+  if (pick.length) {
+    const crown = new THREE.InstancedMesh(S.crownGeo, S.crownMat, pick.length), trunk = lite ? null : new THREE.InstancedMesh(S.trunkGeo, S.trunkMat, pick.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), Z = new THREE.Matrix4().makeScale(0, 0, 0);
+    pick.forEach((j, n) => {
+      const x = Tr[j * 4], y = Tr[j * 4 + 1], k = Tr[j * 4 + 2] / 100;
+      q.setFromAxisAngle(up, hash2(x, y, 0) * 6.28);
+      s.set(k, k * (0.9 + hash2(x, y, 0.37) * 0.25), k); p.set(x / 10, 0, -y / 10);
+      m.compose(p, q, s); if (hidden.has(ids[j])) m.copy(Z);
+      crown.setMatrixAt(n, m); trunk?.setMatrixAt(n, m);
+      crown.setColorAt(n, c.setHex(GREENS[Math.floor(hash2(x, y, 0.71) * GREENS.length)]));
+      at.set(ids[j], n);
+    });
+    crown.computeBoundingSphere(); crown.castShadow = !lite; crown.receiveShadow = true; crown.name = 'tree-crowns'; g.add(crown);
+    if (trunk) { trunk.computeBoundingSphere(); trunk.receiveShadow = true; trunk.name = 'tree-trunks'; g.add(trunk); }
+    g.userData.trees = { at, crown, trunk };
+    yield;
+  }
+  // דודי שמש — רק ברמה 0
+  const So = D.solar, ns = So.length / 4;
+  if (!lite && ns) {
+    if (!S.solarGeo) S.solarGeo = solarGeo();
+    const im = new THREE.InstancedMesh(S.solarGeo, S.solarMat, ns), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+    for (let i = 0; i < ns; i++) { q.setFromAxisAngle(up, So[i * 4 + 3] / 1000); m.compose(p.set(So[i * 4] / 10, So[i * 4 + 2] / 10, -So[i * 4 + 1] / 10), q, one); im.setMatrixAt(i, m); }
+    im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true; im.name = 'solar'; g.add(im);
+  }
+  g.userData.own = own;
+  return g;
+}
+function solarGeo() {
+  const parts = [], add = (geo, hex) => {
+    geo = geo.index ? geo.toNonIndexed() : geo; geo.deleteAttribute('uv');
+    const n = geo.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(hex);
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(geo);
+  };
+  add(new THREE.CylinderGeometry(0.55, 0.55, 1.8, 6).rotateZ(Math.PI / 2).translate(0, 1.2, -0.45), 0xf7f7f4);
+  add(new THREE.BoxGeometry(1.9, 0.1, 1.6).rotateX(0.55).translate(0, 0.48, 0.7), 0x5d6f88);
+  add(new THREE.BoxGeometry(1.5, 0.68, 0.06).translate(0, 0.34, -0.45), 0x8f9296);
+  add(new THREE.BoxGeometry(1.8, 0.9, 0.05).translate(0, 0.45, 0.05), 0x8f9296);
+  return mergeAll(parts);
+}
+
+export class TileWorld {
+  constructor(group, city, opts = {}) {
+    this.group = group; this.city = city; this.dir = city.tileDir; this.opts = opts;
+    this.hidden = new Set(); this.job = null; this.inflight = 0; this.budget = 6;
+    this.stats = { built: 0, dropped: 0, fetched: 0, maxStepMs: 0 };
+    this.tiles = city.tileIndex.tiles.map(t => ({ x: t.x, y: t.y, key: t.x + '_' + t.y, level: 2, want: 2, obj: null, data: null, loading: false, d: 0, vis: false }));
+    this.byKey = new Map(this.tiles.map(t => [t.key, t]));
+    group.add(baseGround(city));
+    // main.js מסתיר עצים לפי המספר שלהם ב-city.json (מפרץ חניה) — scene.getObjectByName('trees').userData.hide
+    const tg = new THREE.Group(); tg.name = 'trees'; tg.userData.hide = i => this.hideTree(i); group.add(tg);
+    this.frustum = new THREE.Frustum(); this.pv = new THREE.Matrix4(); this.box = new THREE.Box3();
+  }
+  hideTree(i) {
+    this.hidden.add(i);
+    const T = this.city.trees, t = this.byKey.get(Math.floor(T[i * 4] / 10 / TILE) + '_' + Math.floor(T[i * 4 + 1] / 10 / TILE)), tr = t?.obj?.userData.trees;
+    const n = tr?.at.get(i); if (n == null) return;
+    const Z = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const M of [tr.crown, tr.trunk]) if (M) { M.setMatrixAt(n, Z); M.instanceMatrix.needsUpdate = true; }
+  }
+  // הרמה הרצויה לכל משבצת, לפי המרחק מהמצלמה (עם השהיה בירידת רמה)
+  levels(cam) {
+    const cx = cam.position.x, h = Math.max(0, cam.position.y), cy = -cam.position.z, far = Math.max(LOD2, 2.2 * h);
+    cam.updateMatrixWorld(); this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.pv);
+    for (const t of this.tiles) {
+      const x0 = t.x * TILE, y0 = t.y * TILE, dx = Math.max(x0 - cx, 0, cx - x0 - TILE), dy = Math.max(y0 - cy, 0, cy - y0 - TILE);
+      const d = t.d = Math.hypot(dx, dy, h);
+      let w = d < LOD0 ? 0 : d < far ? 1 : 2;
+      const cur = this.job?.t === t ? this.job.level : t.level;
+      if (w > cur && d < (cur === 0 ? LOD0 : far) + TILE) w = cur;
+      t.want = w;
+      this.box.min.set(x0, -5, -(y0 + TILE)); this.box.max.set(x0 + TILE, 60, -y0);
+      t.vis = this.frustum.intersectsBox(this.box);
+    }
+  }
+  drop(t) {
+    if (t.obj) { this.group.remove(t.obj); for (const g of t.obj.userData.own) g.dispose(); t.obj.traverse(o => { if (o.isInstancedMesh) o.dispose(); }); t.obj = null; this.stats.dropped++; }
+    t.level = 2;
+  }
+  fetchTile(t) {
+    t.loading = true; this.inflight++;
+    fetch(this.dir + 't/' + t.key + '.json').then(r => { if (!r.ok) throw new Error('tile ' + t.key + ' ' + r.status); return r.json(); })
+      .then(j => { t.data = parseCity(j); this.stats.fetched++; }).catch(e => { console.warn(e); t.failed = true; })
+      .finally(() => { t.loading = false; this.inflight--; });
+  }
+  // מה שעוד צריך לעשות (לטעינה: האם הכול מוכן)
+  pending() { return this.tiles.some(t => t.want !== t.level && !t.failed) || !!this.job; }
+  update(cam, budget = this.budget) {
+    this.levels(cam);
+    const t0 = performance.now();
+    for (const t of this.tiles) if (t.want === 2) { if (t.level !== 2) this.drop(t); if (!t.loading) t.data = null; if (this.job?.t === t) this.job = null; }
+    // הורדה: הקרובות קודם, ומה שבמסך לפני מה שמאחור
+    const need = this.tiles.filter(t => t.want < 2 && t.want !== t.level && !t.failed).sort((a, b) => (a.d * (a.vis ? 1 : 3) + a.want * 1e5) - (b.d * (b.vis ? 1 : 3) + b.want * 1e5));
+    for (const t of need) { if (this.inflight >= 6) break; if (!t.data && !t.loading) this.fetchTile(t); }
+    while (performance.now() - t0 < budget) {
+      if (!this.job) {
+        const t = need.find(t => t.data && t.want !== t.level);
+        if (!t) break;
+        this.job = { t, level: t.want, gen: buildTile(t, t.want, this.hidden) };
+      }
+      const a = performance.now(), r = this.job.gen.next(), ms = performance.now() - a;
+      if (ms > this.stats.maxStepMs) this.stats.maxStepMs = ms;
+      if (r.done) {
+        const { t, level } = this.job; this.job = null;
+        this.drop(t); t.obj = r.value; t.level = level; this.group.add(t.obj); this.stats.built++;
+        if (t.want === level) t.data = null;          // הנתונים כבר בעיר (city.json); בשינוי רמה — נטענים שוב (ממטמון הדפדפן)
+        const i = need.indexOf(t); if (i >= 0) need.splice(i, 1);
+      }
+    }
+  }
+  // במסך הטעינה: בונים את כל מה שצריך למבט הראשון, ומשאירים לדפדפן לנשום בין לבין
+  async prime(cam, onProgress) {
+    for (let k = 0; k < 100000; k++) {
+      this.update(cam, 40);
+      if (!this.pending() && !this.inflight) return;
+      onProgress?.(this.tiles.filter(t => t.level === t.want).length / this.tiles.length);
+      await new Promise(r => setTimeout(r, this.inflight && !this.job ? 8 : 0));
+    }
+  }
+  // משולשים בערך (למדידה)
+  info() { const lv = [0, 0, 0]; for (const t of this.tiles) lv[t.level]++; return { tiles: this.tiles.length, levels: lv, ...this.stats }; }
 }

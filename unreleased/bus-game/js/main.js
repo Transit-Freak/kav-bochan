@@ -154,19 +154,26 @@ const lineGroups = new Map();
 const FAR_LABELS = 1500;   // מרחק מצלמה שמעליו מסתירים את מספרי התחנות של הקווים
 let labelsFar = false;
 let planning = null, selectedStop = null, selectedLine = null;
+let world = null;
 
 async function init() {
   const msg = $('#loadMsg');
   // העיר (cityconf.js): השם והתיקייה מ-world/cities.json. עיר שהקבצים שלה עוד לא נבנו — חוזרים לברירת המחדל
   const ci = await loadCities(); showCityName(ci.name);
   let c, dj;
-  try { [c, dj] = await Promise.all([loadCity(ci.dir + 'city.json'), fetch(ci.dir + 'demand.json').then(r => { if (!r.ok) throw new Error('demand.json ' + r.status); return r.json(); })]); }
+  // עיר במשבצות (cities.json: "tiles"): העולם מצויר ממשבצות של 800 מ' לפי המרחק מהמצלמה (world.js, TileWorld). ?notiles — הכול כרשת אחת, כמו פעם
+  const tiled = ci.tiles && !params.has('notiles');
+  let tix = null;
+  try { [c, dj, tix] = await Promise.all([loadCity(ci.dir + 'city.json'), fetch(ci.dir + 'demand.json').then(r => { if (!r.ok) throw new Error('demand.json ' + r.status); return r.json(); }),
+    tiled ? fetch(ci.dir + 't/index.json').then(r => r.ok ? r.json() : null).catch(() => null) : null]); }
   catch (e) { if (CITY_ID !== DEFAULT_CITY) { msg.textContent = `${ci.name} עוד לא מוכנה. חוזרים ל${cityInfo.all[DEFAULT_CITY]?.name || 'עיר הראשונה'}…`; await new Promise(r => setTimeout(r, 1800)); if (backToDefault()) return new Promise(() => { }); } throw e; }
   city = c;
   controls.maxDistance = 2600 * Math.max(1, Math.max(...city.meta.half) / 2300);   // עיר גדולה יותר: אפשר להתרחק עד שרואים את כולה
   msg.textContent = 'בונה רחובות ובניינים…';
   await new Promise(r => setTimeout(r, 20));
-  buildWorld(scene, city);
+  if (tix) { city.tileIndex = tix; city.tileDir = ci.dir; }
+  world = buildWorld(scene, city);
+  if (world.userData.tiles) await world.userData.tiles.prime(camera);
   graph = new RoadGraph(city);
   // התחנות שהשחקן הקים — לפני assignRoadWidths (רוחב הרחוב: סככה או עמוד, מפרץ, כיסוי). המקום לפי x,y שנשמרו:
   // אחרי בנייה מחדש של קבצי העולם מספרי הקשתות משתנים, אז תחנה שהקשת שלה כבר לא שם — נצמדת לקשת הקרובה באותו כיוון
@@ -289,9 +296,10 @@ async function init() {
   else { const ab = $('#accountBox'); if (ab) ab.hidden = true; }
   setInterval(() => { if (cloud.on && !cloud.busy) pushAuto(); }, 60_000);
   document.addEventListener('visibilitychange', () => { if (document.hidden && !wiping) bank.save(sim.time); else refreshGraphics('visible'); });
-  Object.assign(G, { city, graph, sim, bank, people, buses, residents: () => residents, paxCardAt: (x, y) => paxCardAt(x, y), fp: () => fp, boardFP: () => boardFP(), shift: () => shift, drive: () => drive, lines: () => lines, stopsById, cams, planTap: id => tapStop(stopsById.get(id)), removeLine, startReverse, cloud: () => cloud, pushAuto, cloudStart, renderDispatch, renderOps, career: () => career, coverage: () => coverage, renderMissions, setCoverView, askMode, saveSlot, loadSlot, readSlots, resetGame, reverseStops, stopScreen, busScreen, startPlanning, finishPlanning, saveForm: saveLineFromForm, editLine: openEdit, TYPES, sched: () => sim.roster, hireDrivers, setDispView: v => { dispView = v; renderDispatch(true); },
+  Object.assign(G, { world, city, graph, sim, bank, people, buses, residents: () => residents, paxCardAt: (x, y) => paxCardAt(x, y), fp: () => fp, boardFP: () => boardFP(), shift: () => shift, drive: () => drive, lines: () => lines, stopsById, cams, planTap: id => tapStop(stopsById.get(id)), removeLine, startReverse, cloud: () => cloud, pushAuto, cloudStart, renderDispatch, renderOps, career: () => career, coverage: () => coverage, renderMissions, setCoverView, askMode, saveSlot, loadSlot, readSlots, resetGame, reverseStops, stopScreen, busScreen, startPlanning, finishPlanning, saveForm: saveLineFromForm, editLine: openEdit, TYPES, sched: () => sim.roster, hireDrivers, setDispView: v => { dispView = v; renderDispatch(true); },
     night, demand, dlayer, net: sim.net, editRoute, routeAction, saveRoute: () => finishPlanning(), cancelPlanning, setDemandView, renderDemand, showTab, planning: () => planning });
   msg.textContent = 'מכין את הגרפיקה…'; await warmShaders();
+  renderer.render(scene, camera);      // מאחורי מסך הטעינה לא מציירים (הוא אטום) — כאן הציור הראשון, כדי שהרשתות יעלו לכרטיס לפני שהמסך נפתח
   $('#loading').classList.add('gone');
   G.ready = true;
 }
@@ -320,7 +328,7 @@ let pins, stopView, pinBase = [];
 const PIN_COL = new THREE.Color(0x0ea5e9), PIN_SEL = new THREE.Color(0xf59e0b), PIN_ON = new THREE.Color(0x0369a1), PIN_USED = new THREE.Color(0x38bdf8);
 function buildStops() {
   const n = city.stops.length;
-  stopView = new StopLayer(scene, city.stops, s => people.stopFrame(s));
+  stopView = new StopLayer(scene, city.stops, s => people.stopFrame(s), { cull: world?.userData.tiles ? 900 : 0 });
   const pinGeo = new THREE.SphereGeometry(1, 14, 10);
   pins = new THREE.InstancedMesh(pinGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), n);
   pins.name = 'stop-pins'; pins.renderOrder = 5;
@@ -2672,7 +2680,8 @@ function tick(dt) {
   }
   farLabels();
   updateLook(look, camera, controls.target);
-  if (!viewHold) renderer.render(scene, camera);
+  if (G.ready) world?.userData.tiles?.update(camera);
+  if (!viewHold && G.ready) renderer.render(scene, camera);
   if (dview.on && dlayer) dlayer.draw(camera);
   fcount++; acc += dt; G.frames++;
   if (G.manual) return;

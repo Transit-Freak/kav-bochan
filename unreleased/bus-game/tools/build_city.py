@@ -859,3 +859,8 @@ out = {
 p = os.path.join(W, 'city.json')
 json.dump(out, open(p, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 print('buildings', len(buildings), 'roads', len(rrec), 'areas', len(areas), 'patches', len(patch_list), '->', p, os.path.getsize(p))
+# עיר גדולה ("tiles": true ב-world/cities.json): גם משבצות ציור של 800 מ' — world/<עיר>/t/ (tools/build_tiles.py, js/world.js TileWorld)
+if CFG.get('tiles'):
+    from build_tiles import write_tiles
+    write_tiles(out, W)
+
