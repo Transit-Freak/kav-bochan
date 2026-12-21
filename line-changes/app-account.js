@@ -67,15 +67,18 @@
       });
     }, Promise.resolve());
   }
-  function open(id) {
+  // with = מזהי שינויים קרובים (מהפעמון באזור האישי): אותו לוח, עם השינויים במקום הלו"ז הנוכחי
+  function open(id, withIds) {
     var u = K.user(); if (!u) return Promise.resolve();
     return K.client().then(function (c) {
       return c.from('lc_boards').select('q,edits,imgs').eq('id', id).single().then(function (r) {
         if (r.error) throw r.error;
         var b = r.data;
         return dlImgs(c, u.id, b.imgs).then(function () {
-          try { sessionStorage.setItem(PEND, JSON.stringify({ edits: b.edits })); } catch (e) { /* בלי אחסון — הלוח ייפתח בלי העיצוב */ }
-          location.href = location.pathname + (b.q || '');
+          var q = b.q || '';
+          if (withIds) { var sp = new URLSearchParams(q); sp.delete('m'); sp.set('c', withIds); q = '?' + sp.toString(); }
+          try { sessionStorage.setItem(PEND, JSON.stringify({ edits: b.edits })); if (!withIds) sessionStorage.setItem('lc-board-open', '1'); } catch (e) { /* בלי אחסון — הלוח ייפתח בלי העיצוב */ }
+          location.href = location.pathname + q;
         });
       });
     });
@@ -283,10 +286,10 @@
     if (dlg && dlg.open) draw();
   });
   // חזרה מ-Google, או חיבור שמור — מחברים בשקט (בלי לפתוח את החלון). ?acct=1 (הקישור "האזור האישי" בדף הבית) — פותח את החלון
-  var wantOpen = /[?&]acct=1/.test(location.search), wantBoard = (location.search.match(/[?&]board=([\w-]{4,40})/) || [])[1];
+  var wantOpen = /[?&]acct=1/.test(location.search), wantBoard = (location.search.match(/[?&]board=([\w-]{4,40})/) || [])[1], wantWith = (location.search.match(/[?&]with=([\w.,%-]{4,400})/) || [])[1];
   K.ready().then(function () {
     // ?board=<id> — פתיחת לוח מהאזור האישי (account/)
-    if (wantBoard && K.user()) { open(wantBoard).catch(function (e) { make(); btn.click(); msg = errText(e); draw(); }); return; }
+    if (wantBoard && K.user()) { open(wantBoard, wantWith ? decodeURIComponent(wantWith) : '').catch(function (e) { make(); btn.click(); msg = errText(e); draw(); }); return; }
     var e = K.takeError && K.takeError();
     if (e || wantOpen) { btn.click(); if (e) { msg = 'הכניסה עם Google לא הושלמה: ' + e; draw(); } }
   });
