@@ -143,6 +143,7 @@ const parseDays = (raw) => {
 // רכיב לעיצוב המק"ט, הכיוון והחלופה בתגיות ברורות (Badge style)
 // שקלים בקריאה אנושית: 12,400 → "12.4 אלף ₪", 3,180,000 → "3.2 מיליון ₪"
 const fmtShekels = (v) => {
+  if (v >= 1e9) return (v / 1e9).toFixed(2).replace(/\.?0+$/, '') + ' מיליארד ₪';
   if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + ' מיליון ₪';
   if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + ' אלף ₪';
   return Math.round(v).toLocaleString() + ' ₪';

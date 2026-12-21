@@ -20,14 +20,17 @@
     idx.changes.forEach(function (c) {
       var d = c.formal || c.eff;
       if (!mks[c.makat] || !d || d < idx.gen) return;
-      out.push({ line: c.line, d: d, kind: KT[c.kind || 'route'] || 'שינוי' });
+      out.push({ line: c.line, d: d, kind: KT[c.kind || 'route'] || 'שינוי', id: c.id });
     });
     return out.sort(function (a, b) { return a.d < b.d ? -1 : 1; });
   }
-  function newsHtml(q) {
+  // "לפתוח עם השינוי" — אותו לוח (הקווים והעיצוב), עם השינויים הקרובים במקום הלו"ז הנוכחי (line-changes/app-account.js, with=)
+  function newsHtml(q, bid) {
     var n = news(q); if (!n.length) return '';
+    var w = n.map(function (x) { return x.id; }).join(',');
     var t = n.slice(0, 2).map(function (x) { var p = x.d.split('-'); return 'קו ' + x.line + ' — ' + x.kind + ' מ-' + (+p[2]) + '.' + (+p[1]); }).join(' · ');
-    return '<small class="news">🔔 ' + E(t) + (n.length > 2 ? ' · ועוד ' + (n.length - 2) : '') + '</small>';
+    return '<small class="news">🔔 ' + E(t) + (n.length > 2 ? ' · ועוד ' + (n.length - 2) : '') +
+      (bid ? ' · <a href="../line-changes/?board=' + encodeURIComponent(bid) + '&with=' + encodeURIComponent(w) + '">לפתוח עם השינוי</a>' : '') + '</small>';
   }
 
   /* הכלים המועדפים (שלמה 05.12): רק הם מסתובבים סביב העין בדף הבית, והם ראשונים ברשימת הכלים (home/home.js, applyFav).
@@ -110,9 +113,14 @@
   // כשהשמירה של הבחירה האחרונה הצליחה — כמו בכיבוי החגים
   var MYC = ['fleet', 'bus', 'bus-speed', 'next-station', 'skip-stops', 'ratzif', 'fares', 'alerts'];
   var mycMsg = '', mycErr = '', mycForm = {}, mycSeq = 0, mycQ = Promise.resolve(), cities = null;
-  function mycPref() { var p = window.KBMyCityPref ? KBMyCityPref() : { c: '', t: {}, lc: '' }; if (K.user() && K.meta().myc) { var m = K.meta().myc; p.c = m.c || ''; p.t = m.t || {}; } try { if (localStorage.getItem('kb.myc.pin')) { var l = JSON.parse(localStorage.getItem('kb.myc') || 'null'); if (l) { p.c = l.c || ''; p.t = l.t || {}; } } } catch (e) { } return p; }
+  function mycPref() {
+    var p = window.KBMyCityPref ? KBMyCityPref() : { c: '', cs: [], t: {}, lc: '' }, set = function (m) { p.c = m.c || ''; p.cs = Array.isArray(m.cs) ? m.cs.filter(Boolean) : (m.c ? [m.c] : []); p.t = m.t || {}; };
+    if (K.user() && K.meta().myc) set(K.meta().myc);
+    try { if (localStorage.getItem('kb.myc.pin')) { var l = JSON.parse(localStorage.getItem('kb.myc') || 'null'); if (l) set(l); } } catch (e) { }
+    return p;
+  }
   function setMyc(o, msg) {
-    var v = { c: o.c || '', t: {} }; Object.keys(o.t || {}).forEach(function (k) { if (o.t[k]) v.t[k] = o.t[k]; });
+    var cs = (o.cs || (o.c ? [o.c] : [])).filter(Boolean), v = { c: cs[0] || '', cs: cs, t: {} }; Object.keys(o.t || {}).forEach(function (k) { if (o.t[k]) v.t[k] = o.t[k]; });
     try { localStorage.setItem('kb.myc', JSON.stringify(v)); if (K.user()) localStorage.setItem('kb.myc.pin', '1'); } catch (e) { }
     mycMsg = msg; mycErr = '';
     if (K.user()) {
@@ -124,30 +132,100 @@
         }, function () { if (my === mycSeq) { mycMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
       });
     }
-    draw();
+    later(draw);
   }
   function cityOk(c) { return !c || !cities || cities.indexOf(c) >= 0; }
   function toolName(k) { var t = H && H.ALL && H.ALL.filter(function (x) { return x.k === k; })[0]; return t ? t.n.replace(/^🔒\s*/, '') : k; }
-  function mycHtml() {
-    var p = mycPref(), main = p.c || p.lc;
-    var opts = '<datalist id="myccl">' + (cities || []).map(function (c) { return '<option value="' + E(c) + '">'; }).join('') + '</datalist>';
-    var rows = MYC.map(function (k) {
-      var v = p.t[k] || '', mode = v === '-' ? 'none' : (v || mycForm[k]) ? 'other' : 'same';
-      return '<li class="mycr"><span class="mycn">' + E(toolName(k)) + '</span>' +
-        '<select id="mycs-' + E(k) + '" data-myc="' + E(k) + '" aria-label="העיר ב' + E(toolName(k)) + '">' +
-        '<option value="same"' + (mode === 'same' ? ' selected' : '') + '>' + 'כמו העיר שלי' + '</option>' +
-        '<option value="other"' + (mode === 'other' ? ' selected' : '') + '>עיר אחרת</option>' +
-        '<option value="none"' + (mode === 'none' ? ' selected' : '') + '>בלי עיר בכלי הזה</option></select>' +
-        (mode === 'other' ? '<input id="myci-' + E(k) + '" data-myci="' + E(k) + '" list="myccl" dir="auto" value="' + E(v) + '" placeholder="שם העיר" aria-label="העיר ב' + E(toolName(k)) + '">' : '') + '</li>';
-    }).join('');
-    return '<section class="card" id="myc"><h2>העיר שלי</h2>' +
-      '<p class="muted">העיר שלך מופיעה ראשונה בכלים: בצי הרכבים, במדד הדיוק, במפות ועוד. שאר הערים נשארות כרגיל, וקישור עם עיר אחרת תמיד קובע.</p>' + opts +
-      '<label>העיר שלי לכל הכלים<input id="mycc" data-mycc="1" list="myccl" dir="auto" value="' + E(p.c) + '" placeholder="' + E(p.lc ? p.lc + ' (המקום שלי במצגת)' : 'למשל קרית מלאכי') + '"></label>' +
-      (p.c ? '<button type="button" class="lnk" data-act="mycclr">ניקוי</button>' : '') +
-      '<details' + (Object.keys(p.t).length ? ' open' : '') + '><summary>עיר אחרת לכלי מסוים</summary>' +
-      '<p class="muted">אפשר לבחור לכל כלי עיר אחרת, אותה עיר לכמה כלים, או בלי עיר בכלל.</p><ul class="mycl">' + rows + '</ul></details>' +
+  /* העיר שלי — כמה ערים (שלמה 21.12). הראשונה היא "העיר שלי" של כל הכלים (KBMyCity) */
+  function cityBar() {
+    var p = mycPref(), cs = p.cs;
+    return '<section class="bar" id="myc"><div class="barh"><h2>📍 הערים שלי</h2>' +
+      '<p class="muted">' + (cs.length ? 'הכלים נפתחים עם העיר הראשונה ברשימה. שאר הערים משמשות כאן, למשל להתראות של קו באג' : 'עוד לא בחרת עיר. בלי עיר הכלים נפתחים על כל הארץ') + '</p></div>' +
+      '<div class="chips">' + cs.map(function (c, i) {
+        return '<span class="chip"><span dir="auto">' + E(c) + '</span>' + (i === 0 && cs.length > 1 ? '<small>ראשית</small>' : '') +
+          '<button type="button" data-act="cdel" data-i="' + i + '" aria-label="להוריד את ' + E(c) + '">✕</button></span>';
+      }).join('') +
+      '<datalist id="myccl">' + (cities || []).map(function (c) { return '<option value="' + E(c) + '">'; }).join('') + '</datalist>' +
+      '<input id="mycc" data-mycc="1" class="addin" list="myccl" dir="auto" placeholder="+ עיר" aria-label="להוסיף עיר"></div>' +
+      (!cs.length && p.lc ? '<p class="muted">המקום שלי במצגת: ' + E(p.lc) + '. הכלים משתמשים בו עד שבוחרים עיר</p>' : '') +
       '<p class="err" role="alert">' + E(mycErr) + '</p><p class="ok" role="status">' + E(mycMsg) + '</p></section>';
   }
+  // עיר אחרת לכלי מסוים (my-place.js, myc.t)
+  function cityRow(k) {
+    var p = mycPref(), v = p.t[k] || '', mode = v === '-' ? 'none' : (v || mycForm[k]) ? 'other' : 'same';
+    return '<div class="o"><b>📍 העיר בכלי הזה</b><div class="sr"><select id="mycs-' + E(k) + '" data-myc="' + E(k) + '" aria-label="העיר ב' + E(toolName(k)) + '">' +
+      '<option value="same"' + (mode === 'same' ? ' selected' : '') + '>' + E(p.c ? 'כמו הערים שלי (' + p.c + ')' : 'כמו הערים שלי') + '</option>' +
+      '<option value="other"' + (mode === 'other' ? ' selected' : '') + '>עיר אחרת</option>' +
+      '<option value="none"' + (mode === 'none' ? ' selected' : '') + '>בלי עיר בכלי הזה</option></select>' +
+      (mode === 'other' ? '<input id="myci-' + E(k) + '" data-myci="' + E(k) + '" list="myccl" dir="auto" value="' + E(v) + '" placeholder="שם העיר" aria-label="העיר ב' + E(toolName(k)) + '">' : '') + '</div></div>';
+  }
+
+  /* הקווים שלי (שלמה 21.12) — my-place.js (KBMyLines). נשמרים בדפדפן (kb.myl) ובחשבון (user_metadata.myl), כמו הערים */
+  var LN = null, lnLoading = null, lnQ = '', mylMsg = '', mylSeq = 0, mylQ = Promise.resolve();
+  function myls() {
+    var l = null, pin = false;
+    try { l = JSON.parse(localStorage.getItem('kb.myl') || 'null'); pin = !!localStorage.getItem('kb.myl.pin'); } catch (e) { }
+    var m = K.user() && K.meta().myl, o = (pin && l) || m || l || [];
+    return Array.isArray(o) ? o.filter(function (x) { return x && x.m; }).map(function (x) { return { m: x.m, n: x.n, o: x.o, f: x.f, t: x.t }; }) : [];
+  }
+  function setMyl(l, msg) {
+    var v = l.slice(0, 40);
+    try { localStorage.setItem('kb.myl', JSON.stringify(v)); if (K.user()) localStorage.setItem('kb.myl.pin', '1'); } catch (e) { }
+    mylMsg = msg;
+    if (K.user()) {
+      var my = ++mylSeq;
+      mylQ = mylQ.then(function () {
+        if (my !== mylSeq) return;
+        return K.setMeta({ myl: v }).then(function () {
+          if (my === mylSeq) { try { localStorage.removeItem('kb.myl.pin'); } catch (e) { } }
+        }, function () { if (my === mylSeq) { mylMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
+      });
+    }
+    draw();
+  }
+  // רשימת הקווים של המצגת (line-changes/data/lines.json) — נטענת רק כשמחפשים קו
+  function loadLines() {
+    if (LN || lnLoading) return lnLoading || Promise.resolve(LN);
+    lnLoading = fetch('../line-changes/data/lines.json').then(function (r) { return r.json(); }).then(function (j) {
+      LN = j.lines.map(function (a) { return { m: a[0], n: a[1], o: j.ops[a[2]] || '', f: a[3], t: a[4], c: (a[5] || []).map(function (i) { return j.cities[i]; }) }; });
+      return LN;
+    }).catch(function () { lnLoading = null; return null; });
+    return lnLoading;
+  }
+  function lineLabel(l) { return l.f === l.t ? l.f : l.f + ' ← ' + l.t; }
+  function lineMatches() {
+    if (!LN) return [];
+    var q = lnQ.trim(), mine = {}; myls().forEach(function (x) { mine[x.m] = 1; });
+    var cs = mycPref().cs, out;
+    if (q) {
+      var num = /^\d+\S*$/.test(q);
+      out = LN.filter(function (l) { return num ? l.n === q || l.n.indexOf(q) === 0 : (l.f + ' ' + l.t + ' ' + l.o + ' ' + l.c.join(' ')).indexOf(q) >= 0; });
+      if (num) out.sort(function (a, b) { return (a.n === q ? 0 : 1) - (b.n === q ? 0 : 1) || (cs.some(function (c) { return b.c.indexOf(c) >= 0; }) ? 1 : 0) - (cs.some(function (c) { return a.c.indexOf(c) >= 0; }) ? 1 : 0); });
+    } else if (cs.length) {
+      out = LN.filter(function (l) { return l.c.indexOf(cs[0]) >= 0; }).sort(function (a, b) { return (parseInt(a.n, 10) || 999) - (parseInt(b.n, 10) || 999); });
+    } else out = [];
+    return out.filter(function (l) { return !mine[l.m]; }).slice(0, 12);
+  }
+  function lineBar() {
+    var l = myls(), open = lnQ !== null && lnOpen;
+    var h = '<section class="bar" id="myl"><div class="barh"><h2>⭐ הקווים שלי</h2>' +
+      '<p class="muted">' + (l.length ? 'הקווים שלך שמורים בחשבון. כרגע הם משמשים להתראות של קו באג, ובהמשך גם בשאר הכלים' : 'עוד לא בחרת קווים') + '</p></div>' +
+      '<div class="chips">' + l.map(function (x, i) {
+        return '<span class="chip ln"><b>' + E(x.n || x.m) + '</b><small dir="auto">' + E((x.o || '') + (x.f ? ' · ' + (x.f === x.t ? x.f : x.f + ' ← ' + x.t) : '')) + '</small>' +
+          '<button type="button" data-act="ldel" data-i="' + i + '" aria-label="להוריד את קו ' + E(x.n) + '">✕</button></span>';
+      }).join('') + '<button type="button" class="addb" data-act="ladd" aria-expanded="' + !!open + '">+ קו</button></div>';
+    if (open) {
+      var m = lineMatches();
+      h += '<div class="lsrch"><input id="lnq" data-lnq="1" dir="auto" placeholder="מספר קו, עיר או חברה" aria-label="חיפוש קו" value="' + E(lnQ) + '">' +
+        (!LN ? '<p class="muted">טוען את רשימת הקווים…</p>' : !m.length ? '<p class="muted">' + (lnQ ? 'לא נמצא קו' : 'מקלידים מספר קו או שם עיר') + '</p>' :
+          '<p class="muted">' + (lnQ ? 'לוחצים על קו כדי להוסיף אותו' : 'הצעות מהעיר שלך:') + '</p><div class="sug">' + m.map(function (x) {
+            return '<button type="button" data-act="lpick" data-m="' + E(x.m) + '"><b>' + E(x.n) + '</b><small dir="auto">' + E(x.o + ' · ' + lineLabel(x)) + '</small></button>';
+          }).join('') + '</div>') + '</div>';
+    }
+    return h + '<p class="ok" role="status">' + E(mylMsg) + '</p></section>';
+  }
+  var lnOpen = false;
+
   function draw() {
     // מה שכבר הוקלד נשאר גם כשהטופס מצויר מחדש (הודעת שגיאה, מעבר בין כניסה להרשמה)
     var keep = {}; ['u', 'p', 'p2', 'c', 'nu', 'op', 'np', 'mycc'].concat(MYC.map(function (k) { return 'myci-' + k; })).forEach(function (id) { var el = document.getElementById(id); if (el) keep[id] = el.value; });
@@ -170,13 +248,149 @@
         '<p class="muted">' + (mode === 'up' ? 'בהרשמה בשם משתמש לא נשמר מייל ולא פרטים אישיים.' : 'חשבון אחד לכל האתר — גם למשחק הקווים.') + '</p>' +
         '<p class="err" role="alert">' + E(msg) + '</p></section>';
     } else {
-      h += '<section class="card"><div class="who"><div><p class="muted">מחוברים בתור</p><b dir="auto">' + E(K.name()) + '</b></div>' +
-        '<button type="button" class="btn2" data-act="out"' + (busy ? ' disabled' : '') + '>יציאה</button></div>' +
-        '<p class="ok" role="status">' + E(ok) + '</p><p class="err" role="alert">' + E(msg) + '</p></section>';
-      // שינוי שם משתמש וסיסמה (שלמה 05.12) — רק בחשבון בשם משתמש; בחשבון Google נכנסים דרך Google
-      if (K.local()) {
+      h += '<div class="who"><span class="muted">מחוברים בתור</span> <b dir="auto">' + E(K.name()) + '</b>' +
+        '<button type="button" class="lnk" data-act="out"' + (busy ? ' disabled' : '') + '>יציאה</button></div>' +
+        '<p class="ok" role="status">' + E(ok) + '</p><p class="err" role="alert">' + E(msg) + '</p>';
+      h += cityBar() + lineBar();
+      var ts = tools(), cur = ts.filter(function (t) { return t.k === sel; })[0] || ts[0];
+      h += '<h2 class="tth">מה תרצו לשמור? לוחצים על כלי</h2><div class="tiles" role="tablist" aria-label="הכלים">' + ts.map(function (t) {
+        var on = t.k === cur.k;
+        return '<button type="button" class="t" role="tab" aria-selected="' + on + '" aria-controls="tp" data-act="tool" data-k="' + E(t.k) + '" style="--a:' + E(t.a) + '">' +
+          '<span class="ic" data-icon="' + E(t.icon || t.k) + '">' + (t.glyph || '') + '</span><span class="tn">' + E(t.n) + '</span><small>' + E(sub(t.k)) + '</small></button>';
+      }).join('') + '</div>';
+      h += '<section class="panel" id="tp" role="tabpanel" style="--a:' + E(cur.a) + '"><div class="ph"><h2>' + E(cur.n) + '</h2>' +
+        (cur.h ? '<a class="btn2" href="../' + E(cur.h) + '">לפתיחת הכלי</a>' : '') + '</div>' + panel(cur.k) + '</section>';
+    }
+    app.innerHTML = h;
+    if (H && H.fillIcons) { H.fillIcons(app); var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
+    Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
+    var f = document.getElementById(u ? 'lnq' : 'u');
+    if (f && (u ? lnOpen && focusLn : !document.activeElement.closest('#app'))) { f.focus({ preventScroll: true }); if (u) { var v = f.value; f.value = ''; f.value = v; } }
+    focusLn = false;
+    if (legacyHash && u) { var lh = document.getElementById(legacyHash); if (lh) { lh.scrollIntoView({ block: 'start' }); legacyHash = ''; } }
+  }
+  var focusLn = false;
+
+
+  /* קו באג — התראות על תקלות חדשות (שלמה 21.12): בקווים שלי ו/או בערים שלי, לפי סוג ובסף. "חדשה" = תקלה שעוד לא
+     סומנה כנקראה. ההגדרות בחשבון: user_metadata.tp.kavbug = { on, sc: lines|cities|both, ty: {cmp, nav, gps}, real, km, day, seen: [] }.
+     הנתונים — הסריקה של קו באג (country-scan-lite.json, gps-scan.json), נטענים רק כשההתראות פעילות */
+  var KB_DATA = 'https://transit-freak.github.io/kav-bug/', KB_DEF = { on: false, sc: 'both', ty: { cmp: 1, nav: 1, gps: 0 }, real: true, km: 1, day: 20, seen: [] };
+  var kbIssues = null, kbLoading = null, kbMsg = '';
+  var KB_CMP = { detour: 'עיקוף', spur: 'שלוחה', selfloop: 'סיבוב במקום', repeat: 'מקטע כפול' };
+  function tp() { return (K.user() && K.meta().tp) || {}; }
+  function kbPref() { var o = tp().kavbug || {}, r = {}; Object.keys(KB_DEF).forEach(function (k) { r[k] = o[k] !== undefined ? o[k] : KB_DEF[k]; }); r.ty = Object.assign({}, KB_DEF.ty, o.ty || {}); return r; }
+  var kbQ = Promise.resolve();
+  function setKb(ch, msg) {
+    var all = {}, cur = tp(); Object.keys(cur).forEach(function (k) { all[k] = cur[k]; });
+    var v = kbPref(); Object.keys(ch).forEach(function (k) { v[k] = ch[k]; });
+    v.seen = (v.seen || []).slice(-400); all.kavbug = v; kbMsg = msg || '';
+    kbQ = kbQ.then(function () { return K.setMeta({ tp: all }); }).catch(function () { kbMsg = 'השמירה בחשבון לא הצליחה'; }).then(draw);
+    if (v.on) loadKb();
+    draw();
+  }
+  function loadKb() {
+    if (kbIssues || kbLoading) return kbLoading;
+    var get = function (f) { return fetch(KB_DATA + f).then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { return { issues: [] }; }); };
+    kbLoading = Promise.all([get('country-scan-lite.json'), get('gps-scan.json')]).then(function (r) {
+      kbIssues = (r[0].issues || []).map(function (x) {
+        return { k: x._k || (x.rd + '@' + x.lat + ',' + x.lng), ty: x.type === 'ניווט' ? 'nav' : 'cmp', kind: x.type === 'ניווט' ? 'ניווט ברכב' : (KB_CMP[x.type] || 'השוואה לקווים'), v: x.verdict,
+          n: x.line, o: x.operator, mk: String(x.rd || '').split('-')[0], city: x.city || '', from: x.from, to: x.to, km: +x.excessKm || 0, day: +x.wasteDayKm || 0 };
+      }).concat((r[1].issues || []).map(function (x) {
+        return { k: 'gps:' + x.rd + '@' + (x.firstDate || x.lat), ty: 'gps', kind: 'GPS בפועל', v: x.verdict, n: x.line, o: x.operator, mk: String(x.rd || '').split('-')[0],
+          city: x.city || '', from: x.from, to: x.to, km: +x.excessKm || 0, day: +x.wasteDayKm || 0 };
+      }));
+      draw(); return kbIssues;
+    });
+    return kbLoading;
+  }
+  function kbMatches() {
+    if (!kbIssues) return [];
+    var p = kbPref(), mks = {}, cs = mycPref().cs;
+    myls().forEach(function (l) { mks[l.m] = 1; });
+    return kbIssues.filter(function (x) {
+      if (!p.ty[x.ty]) return false;
+      if (x.ty !== 'gps' && x.v !== 'אמיתי' && !(x.v === 'ספק' && !p.real)) return false;
+      if (x.km < (+p.km || 0) || x.day < (+p.day || 0)) return false;
+      var inL = !!mks[x.mk], inC = cs.some(function (c) { return x.city.split(' ↔ ').indexOf(c) >= 0; });
+      return p.sc === 'lines' ? inL : p.sc === 'cities' ? inC : inL || inC;
+    }).sort(function (a, b) { return b.day - a.day; });
+  }
+  function kbNew() { var seen = {}; kbPref().seen.forEach(function (k) { seen[k] = 1; }); return kbMatches().filter(function (x) { return !seen[x.k]; }); }
+  function segBtns(act, cur, opts) {
+    return '<span class="seg" role="group">' + opts.map(function (o) { return '<button type="button" data-act="' + act + '" data-v="' + o[0] + '" aria-pressed="' + (String(cur) === String(o[0])) + '">' + o[1] + '</button>'; }).join('') + '</span>';
+  }
+  function kbPanel() {
+    var p = kbPref(), h = '<div class="opts"><div class="o"><b>🔔 התראות על תקלות חדשות</b>' +
+      '<div class="sr"><span>התראות</span>' + segBtns('kbon', p.on ? 1 : 0, [[1, 'פעיל'], [0, 'כבוי']]) + '</div>';
+    if (p.on) {
+      h += '<div class="sr"><span>על מה</span>' + segBtns('kbsc', p.sc, [['lines', 'הקווים שלי'], ['cities', 'הערים שלי'], ['both', 'שניהם']]) + '</div>' +
+        '<div class="sr"><span>איזה סוג</span><span class="chks">' + [['cmp', 'השוואה לקווים'], ['nav', 'ניווט ברכב'], ['gps', 'GPS בפועל']].map(function (t) {
+          return '<label><input type="checkbox" data-kbty="' + t[0] + '"' + (p.ty[t[0]] ? ' checked' : '') + '> ' + t[1] + '</label>';
+        }).join('') + '</span></div>' +
+        '<div class="sr"><span>רק תקלות אמיתיות</span>' + segBtns('kbreal', p.real ? 1 : 0, [[1, 'כן'], [0, 'גם ספק']]) + '</div>' +
+        '<div class="sr"><span>סף: עיקוף של לפחות</span><span class="num"><input type="number" min="0" step="0.5" data-kbn="km" value="' + E(p.km) + '" aria-label="עיקוף מינימלי בק&quot;מ"> ק"מ</span></div>' +
+        '<div class="sr"><span>סף: בזבוז של לפחות</span><span class="num"><input type="number" min="0" step="5" data-kbn="day" value="' + E(p.day) + '" aria-label="בזבוז מינימלי בק&quot;מ ליום"> ק"מ ביום</span></div>' +
+        (p.sc !== 'cities' && !myls().length ? '<p class="muted">עוד לא בחרת קווים — בוחרים למעלה ב"הקווים שלי".</p>' : '') +
+        (p.sc !== 'lines' && !mycPref().cs.length ? '<p class="muted">עוד לא בחרת עיר — בוחרים למעלה ב"הערים שלי".</p>' : '');
+    } else h += '<p class="muted">כשמפעילים, מופיע כאן פעמון על כל תקלה חדשה שקו באג מוצא בקווים או בערים שלך.</p>';
+    h += '<p class="ok" role="status">' + E(kbMsg) + '</p></div>';
+    if (p.on) {
+      var all = kbMatches(), nw = kbNew(), nk = {}; nw.forEach(function (x) { nk[x.k] = 1; });
+      h += '<div class="o"><b>התקלות שמתאימות להגדרות' + (kbIssues ? ' (' + all.length + ')' : '') + '</b>' +
+        (!kbIssues ? '<p class="muted">טוען את הסריקה של קו באג…</p>' : !all.length ? '<p class="muted">אין כרגע תקלות שמתאימות להגדרות.</p>' :
+          (nw.length ? '<div class="sr"><span class="news">🔔 ' + nw.length + (nw.length === 1 ? ' תקלה חדשה' : ' תקלות חדשות') + '</span><button type="button" class="lnk" data-act="kbseen">סימון הכל כנקרא</button></div>' : '<p class="muted">אין תקלות חדשות מאז הביקור האחרון.</p>') +
+          '<ul class="kbl">' + all.slice(0, 30).map(function (x) {
+            return '<li' + (nk[x.k] ? ' class="nw"' : '') + '><a href="../kavbug/' + (x.ty === 'nav' ? '#nav' : x.ty === 'gps' ? '#gps' : '') + '"><b>קו ' + E(x.n) + '</b></a> <span dir="auto">' + E(x.o + ' · ' + x.city) + '</span>' +
+              '<small>' + E(x.kind + ' · ' + (x.v || '') + ' · עיקוף ' + x.km.toFixed(1) + ' ק"מ · ' + Math.round(x.day) + ' ק"מ ביום') + (nk[x.k] ? ' · <em>חדש</em>' : '') + '</small></li>';
+          }).join('') + '</ul>' + (all.length > 30 ? '<p class="muted">ועוד ' + (all.length - 30) + '. הרשימה המלאה בקו באג.</p>' : '')) + '</div>';
+    }
+    return h + '</div>';
+  }
+  /* האריחים: כל הכלים של דף הבית (בלי נגישות אזורי תעשייה), המשחק רק לבודקים, ו"כל האתר" */
+  var sel = (location.hash.match(/^#t=([\w-]+)/) || [])[1] || (/^#(fav|hag|pw|name)$/.test(location.hash) ? 'site' : '') || 'line-changes', tester = null;
+  var legacyHash = /^#(fav|hag|myc|myl|pw|name)$/.test(location.hash) ? location.hash.slice(1) : '';
+  function tools() {
+    var all = (H && H.ALL ? H.ALL : []).filter(function (t) { return t.k !== 'parks' && (t.k !== 'game' || tester); }).map(function (t) {
+      var h = t.h && t.h.charAt(0) !== '#' ? t.h : (t.k === 'kavpach' ? '#פח' : t.k === 'golden' ? '#מוזהב' : '');
+      return { k: t.k, n: t.n.replace(/^🔒\s*/, ''), a: t.a || '#0ea5e9', h: h };
+    });
+    return all.concat([{ k: 'site', n: 'כל האתר', a: '#0ea5e9', h: '', glyph: '⚙', icon: '-' }]);
+  }
+  function sub(k) {
+    if (k === 'line-changes') return boards ? (boards.length ? boards.length + (boards.length === 1 ? ' לוח' : ' לוחות') : 'אין לוחות') : '';
+    if (k === 'site') return 'מראה, חשבון, מועדפים';
+    if (k === 'game') return 'בודק בטא';
+    if (k === 'kavbug') { var kp = kbPref(); if (!kp.on) return ''; if (!kbIssues) return '🔔 …'; var nn = kbNew().length; return nn ? '🔔 ' + nn + (nn === 1 ? ' חדשה' : ' חדשות') : '🔔 פעיל'; }
+    if (MYC.indexOf(k) >= 0) { var v = mycPref().t[k]; return v === '-' ? 'בלי עיר' : v ? '📍 ' + v : ''; }
+    return '';
+  }
+  // מה כל כלי כבר עושה עם הערים והקווים שלי — רק מה שקיים באתר היום
+  var USES = {
+    fleet: 'העיר שלי מופיעה ראשונה בכרטיסי הערים.', bus: 'העיר שלי מופיעה ראשונה ברשימת הערים.', 'bus-speed': 'המפה נפתחת על העיר שלי, והיא ראשונה בהשוואת הערים.',
+    'next-station': 'העיר שלי נבחרת במכתב לרשות ומסומנת ברשימת הערים.', 'skip-stops': 'העיר שלי ראשונה ברשימת הערים.', ratzif: 'העיר שלי ראשונה ברשימה, עם כפתור 📍.',
+    fares: 'העיר שלי ממולאת בבדיקת ההנחה.', alerts: 'כפתור 📍 ממלא את העיר שלי בחיפוש.'
+  };
+  function panel(k) {
+    var h = '';
+    if (k === 'site') {
+      var th = window.kbTheme ? kbTheme.get() : 'auto';
+      h += '<div class="opts"><div class="o"><b>מראה</b><div class="sr"><span>ערכת צבעים</span><span class="seg" role="group" aria-label="ערכת צבעים">' +
+        [['auto', 'לפי המכשיר'], ['light', 'בהיר'], ['dark', 'כהה']].map(function (x) { return '<button type="button" data-act="theme" data-v="' + x[0] + '" aria-pressed="' + (th === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</span></div>' +
+        '<p class="muted">נגישות (גודל טקסט, ניגודיות ועוד) — בכפתור הנגישות בראש כל דף.</p></div>' + hagHtml() + '</div>' + favHtml() + (K.local() ? '<div class="o">' + namePw() + '</div>' : '');
+      return h;
+    }
+    if (k === 'line-changes') return lcPanel();
+    if (k === 'kavbug') return kbPanel() + '<p class="muted soon">עוד הגדרות לקו באג (סוג הבדיקה, מיון ועיר) נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
+    if (k === 'game') return '<div class="o"><b>משחק הקווים · בטא</b><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. השמירות שלך נשמרות במשחק עצמו.</p></div>';
+    if (MYC.indexOf(k) >= 0) h += '<div class="opts">' + cityRow(k) + '<div class="o"><b>מה הכלי עושה עם הערים שלי</b><p class="muted">' + E(USES[k]) + '</p></div></div>';
+    h += '<p class="muted soon">עוד הגדרות לכלי הזה (מסננים, תצוגה, סדר ורשימות שמורות) נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
+    return h;
+  }
+  function namePw() {
+    var s = '';
         var ty = showPw ? 'text' : 'password';
-        h += '<section class="card"><h2>שם המשתמש והסיסמה</h2>' +
+        s += '<h3>שם המשתמש והסיסמה</h3>' +
           '<form id="fn" method="post" action="#" autocomplete="on" novalidate>' +
           '<label>שם משתמש חדש<input id="nu" name="username" autocomplete="username" dir="auto" required minlength="2" maxlength="16" spellcheck="false" autocapitalize="none">' +
           '<span class="hint">2–16 תווים: אותיות בעברית או באנגלית, ספרות ורווח. מהכניסה הבאה נכנסים בשם החדש</span></label>' +
@@ -187,35 +401,31 @@
           '<button type="button" data-act="pw" aria-pressed="' + showPw + '">' + (showPw ? 'הסתרה' : 'הצגה') + '</button></span></label>' +
           '<label>סיסמה חדשה<input id="np" name="new-password" type="' + ty + '" autocomplete="new-password" dir="ltr" required minlength="6">' +
           '<span class="hint">לפחות 6 תווים</span></label>' +
-          '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שינוי הסיסמה</button></form></section>';
-      }
-      // משחק הקווים · בטא — אותו חשבון (game/gate.js)
-      h += '<section class="card"><h2>משחק הקווים · בטא</h2><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. בכל שבוע נפתחים 2 מקומות לבודקים.</p>' +
-        '<a class="btn2" href="../game/">למשחק הקווים</a></section>';
-      h += '<section class="card"><h2>הלוחות שלי</h2>';
+          '<button type="submit" class="btn2"' + (busy ? ' disabled' : '') + '>שינוי הסיסמה</button></form>';
+      
+    return s;
+  }
+  function lcPanel() {
+    var h = '';
+      h += '<div class="o"><b>הלוחות שלי</b><p class="muted">לוח שמור = הקווים שבחרת וכל העיצוב. לוחצים "פתיחה" ומקבלים את המצגת עם הלו״ז העדכני של היום.</p>';
       if (boards === null) h += '<p class="muted">טוען…</p>';
       else if (!boards.length) h += '<p class="muted">עוד אין לוחות שמורים. בונים לוח ב"מצגת לשינוי בקו" ושומרים אותו בכפתור "הלוחות שלי".</p>';
       else h += '<ul class="boards">' + boards.map(function (b) {
-        return '<li><span class="nm"><b dir="auto">' + E(b.name) + '</b><small>עודכן ' + E(when(b.updated_at)) + '</small>' + newsHtml(b.q) + '</span>' +
+        return '<li><span class="nm"><b dir="auto">' + E(b.name) + '</b><small>עודכן ' + E(when(b.updated_at)) + '</small>' + newsHtml(b.q, b.id) + '</span>' +
           '<a class="btn" href="../line-changes/?board=' + encodeURIComponent(b.id) + '">פתיחה</a></li>';
       }).join('') + '</ul>';
       h += '<a class="btn2" href="../line-changes/">ללוח חדש במצגת לשינוי בקו</a>';
-      h += '<p class="muted">🔔 לא צריך להירשם להתראות: כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון.</p></section>';
+      h += '<p class="muted">🔔 לא צריך להירשם להתראות: כל לוח שמור נבדק לבד, וכשיש שינוי קרוב בקווים שלו מופיע פעמון.</p></div>';
       var pf = (K.meta().lc || {}), pl = pf.place || (pf.city ? { k: 'c', n: pf.city, c: pf.city } : null), hasEd = !!(prefRow || pf.ed || pf.look || pf.form);
       // הלוח לדוגמה לעריכת ההעדפות: הקווים של הלוח השמור האחרון, או קו אחד
-      h += '<section class="card"><h2>ההעדפות שלי</h2>' +
+      h += '<div class="o"><b>ההעדפות שלי</b>' +
         '<p>📍 <b>המקום שלי:</b> <span dir="auto">' + E(pl ? pl.n + (pl.k !== 'c' && pl.c && pl.c !== pl.n ? ', ' + pl.c : '') : 'לא נבחר') + '</span>' +
         (pl ? ' <button type="button" class="lnk" data-act="plclr">ניקוי</button>' : '') + '</p>' +
         '<p class="muted">עיר, שכונה או רחוב שנבחרים לבד כשנכנסים למצגת. בוחרים במצגת: מחפשים את המקום, פותחים אותו ולוחצים ☆ המקום שלי.</p>' +
         '<a class="btn2" href="../line-changes/?m=tt">לבחירת המקום במצגת</a>' +
         '<p>⚙️ <b>העדפות הלוח:</b> ' + (hasEd ? 'נשמרו' : 'לא נבחרו') + (hasEd ? ' <button type="button" class="lnk" data-act="edclr">ניקוי</button>' : '') + '</p>' +
-        '<p class="muted">עותק של הכל: כל האפשרויות של הלוח, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן. שומרים במצגת: בונים לוח כמו שרוצים ← "הלוחות שלי" ← "ההעדפות שלי" ← "שמירת הלוח הזה כהעדפה".</p></section>';
-    }
-    h += mycHtml() + favHtml() + hagHtml();
-    app.innerHTML = h;
-    if (H && H.fillIcons) { H.fillIcons(app); var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
-    Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
-    var f = document.getElementById(u ? 'c' : 'u'); if (f && !u && !document.activeElement.closest('#app')) f.focus({ preventScroll: true });
+        '<p class="muted">עותק של הכל: כל האפשרויות של הלוח, הטקסטים שנערכו, הכותרת, ההערות והתמונות. כל לוח חדש מתחיל מהן. שומרים במצגת: בונים לוח כמו שרוצים ← "הלוחות שלי" ← "ההעדפות שלי" ← "שמירת הלוח הזה כהעדפה".</p></div>';
+    return '<div class="opts">' + h + '</div>';
   }
   function run(f, after) {
     if (busy) return; busy = true; msg = ''; ok = ''; draw();
@@ -236,9 +446,27 @@
     if (b.hasAttribute('data-mode')) { mode = b.getAttribute('data-mode'); msg = ''; draw(); return; }
     var a = b.getAttribute('data-act');
     if (a === 'pw') { showPw = !showPw; draw(); return; }
+    if (a === 'tool') {
+      sel = b.getAttribute('data-k');
+      try { history.replaceState(history.state, '', location.pathname + location.search + '#t=' + sel); } catch (e) { }
+      draw(); var tp = document.getElementById('tp'); if (tp && tp.getBoundingClientRect().top > innerHeight * .6) tp.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (a === 'kbon') { setKb({ on: b.getAttribute('data-v') === '1' }, b.getAttribute('data-v') === '1' ? 'ההתראות פעילות' : 'ההתראות כבויות'); return; }
+    if (a === 'kbsc') { setKb({ sc: b.getAttribute('data-v') }, 'נשמר'); return; }
+    if (a === 'kbreal') { setKb({ real: b.getAttribute('data-v') === '1' }, 'נשמר'); return; }
+    if (a === 'kbseen') { var sn = kbPref().seen.concat(kbNew().map(function (x) { return x.k; })); setKb({ seen: sn }, 'סומן כנקרא'); return; }
+    if (a === 'theme') { if (window.kbTheme) kbTheme.set(b.getAttribute('data-v')); draw(); return; }
+    if (a === 'cdel') { var pd = mycPref(), cs = pd.cs.slice(), gone = cs.splice(+b.getAttribute('data-i'), 1)[0]; setMyc({ cs: cs, t: pd.t }, gone + ' הוסרה'); return; }
+    if (a === 'ladd') { lnOpen = !lnOpen; focusLn = lnOpen; draw(); if (lnOpen) loadLines().then(function () { focusLn = true; draw(); }); return; }
+    if (a === 'ldel') { var l0 = myls(), x0 = l0.splice(+b.getAttribute('data-i'), 1)[0]; setMyl(l0, 'קו ' + x0.n + ' הוסר'); return; }
+    if (a === 'lpick') {
+      var mk = b.getAttribute('data-m'), ln = (LN || []).filter(function (x) { return x.m === mk; })[0]; if (!ln) return;
+      var l1 = myls(); l1.push({ m: ln.m, n: ln.n, o: ln.o, f: ln.f, t: ln.t }); lnQ = ''; focusLn = true;
+      setMyl(l1, 'קו ' + ln.n + ' נוסף לקווים שלי'); return;
+    }
     if (a === 'fav') { var f = favs(), k = b.getAttribute('data-k'), i = f.indexOf(k); if (i >= 0) f.splice(i, 1); else f.push(k); setFavs(f); return; }
     if (a === 'favclr') { setFavs([]); return; }
-    if (a === 'mycclr') { var pc = mycPref(); setMyc({ c: '', t: pc.t }, 'נוקה'); return; }
     if (a === 'hag') { setHag(!hagOn()); return; }
     if (a === 'google') run(function () { return K.google(); });
     if (a === 'plclr' || a === 'edclr') {
@@ -253,12 +481,26 @@
     }
     if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; });
   });
+  /* אירוע change נורה כשהשדה מאבד פוקוס, כלומר באמצע לחיצה על כפתור. ציור מיידי מחליף את הכפתור לפני ה-click
+     ו"בולע" אותו, אז מציירים רק אחרי שהלחיצה הסתיימה */
+  var laterT = 0;
+  function later(f) {
+    clearTimeout(laterT);
+    var go = function () { window.removeEventListener('pointerup', up, true); clearTimeout(laterT); f(); };
+    var up = function () { setTimeout(go, 0); };
+    window.addEventListener('pointerup', up, true); laterT = setTimeout(go, 400);
+  }
   app.addEventListener('change', function (ev) {
-    var el = ev.target, p = mycPref(), o = { c: p.c, t: {} }; Object.keys(p.t).forEach(function (k) { o.t[k] = p.t[k]; });
+    if (ev.target.hasAttribute('data-kbty')) { var ty = Object.assign({}, kbPref().ty); ty[ev.target.getAttribute('data-kbty')] = ev.target.checked ? 1 : 0; setKb({ ty: ty }, 'נשמר'); return; }
+    if (ev.target.hasAttribute('data-kbn')) { var o2 = {}; o2[ev.target.getAttribute('data-kbn')] = Math.max(0, +ev.target.value || 0); setKb(o2, 'נשמר'); return; }
+    var el = ev.target, p = mycPref(), o = { cs: p.cs.slice(), t: {} }; Object.keys(p.t).forEach(function (k) { o.t[k] = p.t[k]; });
     if (el.hasAttribute('data-mycc')) {
       var c = el.value.trim();
-      if (!cityOk(c)) { mycErr = 'לא מצאתי עיר בשם "' + c + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; draw(); return; }
-      o.c = c; setMyc(o, c ? 'נשמר. ' + c + ' תופיע ראשונה בכלים' : 'נוקה');
+      if (!cityOk(c)) { mycErr = 'לא מצאתי עיר בשם "' + c + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; later(draw); return; }
+      if (!c) return;
+      if (p.cs.indexOf(c) >= 0) { el.value = ''; mycErr = ''; mycMsg = c + ' כבר ברשימה'; later(draw); return; }
+      o.cs = p.cs.concat([c]); el.value = '';
+      setMyc(o, o.cs.length === 1 ? 'נשמר. ' + c + ' תופיע ראשונה בכלים' : c + ' נוספה לערים שלי');
     } else if (el.hasAttribute('data-myc')) {
       var k = el.getAttribute('data-myc');
       if (el.value === 'same') delete o.t[k]; else if (el.value === 'none') o.t[k] = '-';
@@ -266,10 +508,14 @@
       delete mycForm[k]; setMyc(o, el.value === 'none' ? 'ב' + toolName(k) + ' לא תופיע עיר' : 'ב' + toolName(k) + ' — כמו העיר שלי');
     } else if (el.hasAttribute('data-myci')) {
       var k2 = el.getAttribute('data-myci'), c2 = el.value.trim();
-      if (!cityOk(c2)) { mycErr = 'לא מצאתי עיר בשם "' + c2 + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; draw(); return; }
+      if (!cityOk(c2)) { mycErr = 'לא מצאתי עיר בשם "' + c2 + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; later(draw); return; }
       if (c2) o.t[k2] = c2; else delete o.t[k2];
       delete mycForm[k2]; setMyc(o, c2 ? 'ב' + toolName(k2) + ' תופיע ראשונה ' + c2 : 'ב' + toolName(k2) + ' — כמו העיר שלי');
     }
+  });
+  app.addEventListener('input', function (ev) {
+    if (!ev.target.hasAttribute('data-lnq')) return;
+    lnQ = ev.target.value; focusLn = true; draw();
   });
   app.addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -302,12 +548,19 @@
       return loadBoards();
     });
   });
-  K.on(function (u) { if (u && boards === null) loadBoards().then(draw, draw); else draw(); });
+  // משחק הקווים מופיע רק לבודקי הבטא (game/gate.js, הטבלה beta_testers)
+  function loadTester() {
+    var u = K.user(); if (!u) { tester = null; return Promise.resolve(); }
+    return K.client().then(function (c) { return c.from('beta_testers').select('user_id').eq('user_id', u.id).maybeSingle(); })
+      .then(function (r) { tester = !!(r && r.data); }, function () { tester = false; });
+  }
+  K.on(function (u) { if (u && boards === null) Promise.all([loadBoards(), loadTester()]).then(draw, draw); else draw(); if (u && kbPref().on) loadKb(); });
   fetch('../line-changes/data/places.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.cities) { cities = j.cities.slice().sort(function (a, b) { return a.localeCompare(b, 'he'); }); draw(); } }).catch(function () {});
   fetch('../line-changes/data/index.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { idx = j; if (K.user()) draw(); }).catch(function () {});
   K.ready().then(function (u) {
     var e = K.takeError && K.takeError(); if (e) msg = 'הכניסה עם Google לא הושלמה: ' + e;
     if (!u) return K.client().then(draw, draw);   // בלי חיבור שמור — טוענים את הספרייה כדי שהכניסה תהיה מיידית
-    return loadBoards().then(draw, draw);
+    if (kbPref().on) loadKb();
+    return Promise.all([loadBoards(), loadTester()]).then(draw, draw);
   });
 })();

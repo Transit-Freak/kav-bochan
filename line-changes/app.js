@@ -112,6 +112,14 @@
     // והמצגת שכבר הוכנה בלשונית הזו חוזרת מ-sessionStorage (עם פס "המצגת שלך" בשלב 1)
     var sp = new URLSearchParams(location.search);
     var want = (sp.get('c') || '').split(',').filter(Boolean).map(resolveId).filter(Boolean), fromUrl = want.length > 0 || !!goneMk;
+    // לוח שמור מהאזור האישי ששינוי בו כבר ירד מהרשימה — נפתח ישר במצגת עם הלו"ז העדכני של אותם קווים,
+    // ולא בבחירת השינוי מחדש (שלמה 21.12, הבקשה של נחמיה: "בלחיצת כפתור יצא לו"ז מעודכן")
+    var fromBoard = false; try { fromBoard = !!sessionStorage.getItem('lc-board-open'); sessionStorage.removeItem('lc-board-open'); } catch (e) { }
+    if (fromBoard && mode === 'chg' && goneMk && !want.length) {
+      var mks = [];
+      (sp.get('c') || '').split(',').forEach(function (t) { var m = String(t).match(/^\d{3,6}/); if (m && mks.indexOf(m[0]) < 0) mks.push(m[0]); });
+      if (mks.length) { sp.set('m', 'tt'); sp.set('c', mks.join(',')); location.replace(location.pathname + '?' + sp.toString()); return; }
+    }
     var ss = sessGet(), other = mode === 'tt' ? 'chg' : 'tt';
     if (!fromUrl) want = ss[mode] || [];
     Promise.all(want.map(loadPick).concat([Promise.all((ss[other] || []).map(loadPick))])).then(function (ps) {
