@@ -6,6 +6,17 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const D = 'data/';
 const S = { h: 8, d: 'wd', dsel: [], m: 'sp', tool: null, spot: null, csort: 'slow', cdir: 1, cgrp: 'all', qd: '', lay: { sp: 1, bn: 0, ld: 0, gf: 0 } };
+// ההגדרות מהאזור האישי (account/panels/bus-speed.js, my-place.js) — המצב שהכלי נפתח בו כשאין קישור עם מצב (#)
+const TP = (() => { try { return window.KBToolPrefs ? KBToolPrefs('bus-speed') : {}; } catch (e) { return {}; } })();
+function applyPrefs() {
+  if (['wd', 'fr', 'y'].includes(TP.d)) S.d = TP.d;
+  if (TP.m === 'sp' || TP.m === 'sl') S.m = TP.m;
+  if (Number.isInteger(TP.h) && TP.h >= 0 && TP.h < 24) S.h = TP.h;
+  if (Array.isArray(TP.lay) && TP.lay.length) S.lay = { sp: +TP.lay.includes('sp'), bn: +TP.lay.includes('bn'), ld: +TP.lay.includes('ld'), gf: +TP.lay.includes('gf') };
+  if (GRPS.some(g => g[0] === TP.cgrp)) S.cgrp = TP.cgrp;
+  if (['name', 'pop', 'now', 'slow', 'worstH'].includes(TP.csort)) S.csort = TP.csort;
+}
+const xlH = (k, d) => Number.isInteger(TP[k]) && TP[k] >= 0 && TP[k] < 24 ? TP[k] : d;   // שעות ברירת המחדל באקסל
 const MINZ = 13;   // מתחת לזה — עיגול לכל יישוב
 let META = null, CITIES = [], TILE = 0.05;
 const tiles = new Map();          // מפתח אריח → רשומות (או Promise בזמן טעינה)
@@ -780,7 +791,7 @@ function excelPane() {
     // שלמה 03.11: אפשר להקליד את היישוב והרחוב, ולבחור שעות
     `<label class="mut sm">יישוב</label><input id="xlc" list="xlc-l" placeholder="להקליד או לבחור" style="${inp}"><datalist id="xlc-l">${CITIES.map(c => c[0]).sort((a, b) => a.localeCompare(b, 'he')).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` +
     `<label class="mut sm">רחוב (לא חובה — ריק = כל הרחובות)</label><input id="xls" list="xls-l" placeholder="להקליד או לבחור" style="${inp}"><datalist id="xls-l"></datalist>` +
-    `<label class="mut sm">שעות</label><div style="display:flex;gap:8px;align-items:center">מ-${hsel('xlh0', 0)} עד ${hsel('xlh1', 23)}</div>` +
+    `<label class="mut sm">שעות</label><div style="display:flex;gap:8px;align-items:center">מ-${hsel('xlh0', xlH('xlh0', 0))} עד ${hsel('xlh1', xlH('xlh1', 23))}</div>` +
     `<button class="btn" id="xlcb" style="margin-top:6px">הורדה (xlsx)</button></div>`;
   $('#xl').onclick = excel;
   $('#xlcb').onclick = excelCity;
@@ -942,6 +953,8 @@ function readHash() {
 }
 
 (async function init() {
+  const fresh = !location.hash;   // בלי קישור עם מצב — נפתח לפי האזור האישי
+  if (fresh) applyPrefs();
   readHash();
   try {
     [META, CITIES] = await Promise.all([fetch(D + 'meta.json').then(r => r.json()), fetch(D + 'cities.json').then(r => r.json()).catch(() => [])]);
@@ -956,5 +969,5 @@ function readHash() {
   // העיר שלי (my-place.js): בלי קישור עם מיקום — המפה נפתחת עליה
   const mc = !location.hash && window.KBMyCity ? KBMyCity('bus-speed') : '', mcc = mc && CITIES.find(x => x[0] === mc);
   if (mcc) map.setView([mcc[3], mcc[4]], 13);
-  tool('map'); refresh(); draw();
+  tool(fresh && TITLES[TP.pane] && TP.pane !== 'spot' ? TP.pane : 'map'); refresh(); draw();
 })();

@@ -49,10 +49,16 @@ function KavPach() {
     return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash); };
   }, []);
 
+  // האזור האישי: ההגדרות שנבחרו לקו פח (KBToolPrefs) — מצב ההתחלה של הלשוניות. קישור ישיר לקו גובר על העיר והקווים שלי
+  const [TP] = useState(() => kbTp('kavpach'));
+  const [tpCity] = useState(() => (TP.myCity === 'filter' && !parseHash().makat ? kbMyCity('kavpach') : ''));
+  const [tpLines] = useState(() => (TP.myLines === 'mark' || TP.myLines === 'only' ? kbMyMakats() : []));
+  const myMkSet = useMemo(() => new Set(tpLines), [tpLines]);
+  const isMyLine = (l) => myMkSet.size > 0 && ((l.makats && l.makats.length) ? l.makats : [l.makat]).some(mk => myMkSet.has(String(mk || '').replace(/^0+/, '').trim()));
   const [trips, setTrips] = useState([]);
   const [lineCitiesMap, setLineCitiesMap] = useState(new Map());
   const [lineStopsMap, setLineStopsMap] = useState(new Map());
-  const [dset, updDset, resetDset, dsetDefault] = useStoredSettings('kb-deadhead-score-v3', DEADHEAD_DEFAULTS);
+  const [dset, updDset, resetDset, dsetDefault] = useStoredSettings('kb-deadhead-score-v3', DEADHEAD_DEFAULTS, { tool: 'kavpach', prefix: 'dh.' });
   const [dhObs, setDhObs] = useState(null);   // bus/data/deadhead.json — הלוך-חזור של אותו רכב מהשידורים (14 יום)
   // data-lines.json — הצבירה לכל קו, מחושבת מראש ב-GitHub Actions (tools/precompute_kavpach.mjs).
   // איתה המסך הראשון עולה בלי להוריד ולפענח את לוח הזמנים; הנסיעות נטענות ברקע ללשוניות האחרות
@@ -114,13 +120,14 @@ function KavPach() {
   const [loadError, setLoadError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
 
-  const [tab, setTab] = useState(() => (appMode === 'kavpach' && KP_TABS.includes(hashTab) ? hashTab : "redundant"));
+  const [tab, setTab] = useState(() => (appMode === 'kavpach' && KP_TABS.includes(hashTab) ? hashTab : tpPick(TP.tab, ['redundant', 'areas', 'allTrips', 'deadhead', 'simulator'], "redundant")));
   useEffect(() => { if (appMode === 'kavpach' && KP_TABS.includes(hashTab)) setTab(hashTab); }, [hashTab, appMode]);
   useEffect(() => { if (appMode === 'kavpach') syncTabHash('פח', KP_TABS, tab); }, [tab, appMode]);
   useEffect(() => { if (tab === "deadhead") setDhOpened(true); }, [tab]);
   const [dhOpen, setDhOpen] = useState(null);       // קו פתוח בטבלת הנסיעות התפעוליות
-  const [dhNearOnly, setDhNearOnly] = useState(false);
-  const [searchCity, setSearchCity] = useState("");
+  const [dhNearOnly, setDhNearOnly] = useState(TP.dhNear === true);
+  const [dhCity, setDhCity] = useState(tpCity);       // העיר שלי בלשונית הנסיעות התפעוליות
+  const [searchCity, setSearchCity] = useState(tpCity);
   const [overlapMap, setOverlapMap] = useState(null); // חפיפת מסלולים בין קווים (kavpach-overlap.json, מתעדכן לילית)
   useEffect(() => {
     if (!depsStart) return;
@@ -153,44 +160,46 @@ function KavPach() {
     const ix = liveOps.opOf[String(makat || '').replace(/^0+/, '').trim()];
     return ix == null ? '' : (liveOps.ops[ix] || '');
   }, [liveOps]);
-  const [filterDistrict, setFilterDistrict] = useState("all");
-  const [filterCategory, setFilterCategory] = useState("all");
-  const [redundantSortBy, setRedundantSortBy] = useState("score");
+  const [filterDistrict, setFilterDistrict] = useState(() => (typeof TP.district === 'string' && TP.district ? TP.district : "all"));
+  const [filterCategory, setFilterCategory] = useState(() => tpPick(TP.category, CATEGORIES, "all"));
+  const [redundantSortBy, setRedundantSortBy] = useState(() => tpPick(TP.sort, ['score', 'wastedKm', 'cost', 'count'], "score"));
   // חיפוש לפי מספר קו / מק"ט (כמה בפסיקים) ולפי חברה מפעילה — לנציגי חברות ולמשרד (שלמה 18.11).
   // "כל הקווים של החברה" מציג גם קווים יעילים (מתחת לסף הכניסה לרשימה), עם הציון שלהם
-  const [redLine, setRedLine] = useState("");
-  const [redOperator, setRedOperator] = useState("all");
-  const [redAllOfOp, setRedAllOfOp] = useState(true);
+  const [redLine, setRedLine] = useState(() => (TP.myLines === 'only' && !parseHash().makat ? tpLines.join(', ') : ""));
+  const [redOperator, setRedOperator] = useState(() => (typeof TP.operator === 'string' && TP.operator ? TP.operator : "all"));
+  const [redAllOfOp, setRedAllOfOp] = useState(TP.allOfOp !== false);
   // הגדרות הניקוד של המשתמש (שלמה 07.09: "לבחור מה זה קו טוב") + סינון מספרי
-  const [pset, updPset, resetPset, psetDefault] = useStoredSettings('kb-pach-score', PACH_DEFAULTS);
-  const [scoreBand, setScoreBand] = useState(null);   // רמת ציון מכרטיס הסיכום (min של STATUS_TIERS), null = הכל
-  const [pFilt, setPFilt] = useState({ minScore: null, minWasted: null, maxRiders: null, minTrips: null });
+  const [pset, updPset, resetPset, psetDefault] = useStoredSettings('kb-pach-score', PACH_DEFAULTS, { tool: 'kavpach', prefix: 'score.' });
+  const [scoreBand, setScoreBand] = useState(() => tpPick(TP.band, STATUS_TIERS.map(t => t.min), null));   // רמת ציון מכרטיס הסיכום (min של STATUS_TIERS), null = הכל
+  const [pFilt, setPFilt] = useState(() => ({ minScore: tpNum(TP.minScore), minWasted: tpNum(TP.minWasted), maxRiders: tpNum(TP.maxRiders), minTrips: tpNum(TP.minTrips) }));
   const pFiltOn = Object.values(pFilt).some(v => v != null);
-  const [showCrowded, setShowCrowded] = useState(false);
+  const [showCrowded, setShowCrowded] = useState(TP.crowded === true);
   const [visibleTripsCount, setVisibleTripsCount] = useState(60);
   const [visibleLineCount, setVisibleLineCount] = useState(30);
-  const [filterLineType, setFilterLineType] = useState("all");
+  const [filterLineType, setFilterLineType] = useState(() => tpPick(TP.lineType, ['עירוני', 'בינעירוני', 'אזורי'], "all"));
   
   // ── אזורים חלשים State ──
-  const [areaViewMode, setAreaViewMode] = useState("city");
-  const [areaSortBy, setAreaSortBy] = useState("wastedKm");
+  const [areaViewMode, setAreaViewMode] = useState(() => tpPick(TP.areaBy, ['city', 'district'], "city"));
+  const [areaSortBy, setAreaSortBy] = useState(() => tpPick(TP.areaSort, ['wastedKm', 'score', 'lineCount', 'avgRiders'], "wastedKm"));
+  const [areaCity, setAreaCity] = useState(tpCity);   // העיר שלי בניתוח לפי עיר
 
   const [optLine, setOptLine] = useState("");
-  const [optCity, setOptCity] = useState("all");
+  const [optCity, setOptCity] = useState(tpCity || "all");
   const [optOperator, setOptOperator] = useState("all");
   const [optKm, setOptKm] = useState(null);   // ק"מ בשבוע לפני ואחרי ההמלצות של הריצה האחרונה
   const [optRunInfo, setOptRunInfo] = useState({ operator: "all", city: "all" });   // הסינון של הריצה האחרונה — לשורת הסיכום ולשם קובץ האקסל
   const [optDirection, setOptDirection] = useState("all");
-  const [optDays, setOptDays] = useState([]); 
+  const [optDays, setOptDays] = useState(() => (Array.isArray(TP.simDays) ? TP.simDays.filter(d => /^[1-7]$/.test(d)) : []));
   const [optimizations, setOptimizations] = useState([]);
   const [showAllTripsInSimulator, setShowAllTripsInSimulator] = useState(false);
   const [visibleOptCount, setVisibleOptCount] = useState(50);
   
-  const [optMetric, setOptMetric] = useState("ridership");
-  const [optCustomGap, setOptCustomGap] = useState("");
-  const [optMinTrips, setOptMinTrips] = useState("");
-  const [optCancelThreshold, setOptCancelThreshold] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [optMetric, setOptMetric] = useState(() => tpPick(TP.simMetric, ['ridership', 'peakLoad'], "ridership"));
+  const [optCustomGap, setOptCustomGap] = useState(() => (tpNum(TP.simGap) != null ? String(TP.simGap) : ""));
+  const [optMinTrips, setOptMinTrips] = useState(() => (tpNum(TP.simMinTrips) != null ? String(TP.simMinTrips) : ""));
+  const [optCancelThreshold, setOptCancelThreshold] = useState(() => (tpNum(TP.simCancel) != null ? String(TP.simCancel) : ""));
+  // הגדרות מתקדמות שנבחרו באזור האישי — הפאנל נפתח כדי שיראו אותן
+  const [showAdvanced, setShowAdvanced] = useState(() => tpPick(TP.simMetric, ['peakLoad'], null) != null || ['simGap', 'simMinTrips', 'simCancel'].some(k => tpNum(TP[k]) != null));
 
   const [activeExplainId, setActiveExplainId] = useState(null);
   const explainRef = useRef(null);
@@ -979,13 +988,13 @@ const DAYS_FILTER = [
         avgAreaRiders: entry.totalAreaTrips > 0 ? (entry.totalAreaRiders / entry.totalAreaTrips).toFixed(1) : 0,
         annualExcess: entry.totalAnnualExcess
       };
-    }).sort((a, b) => {
+    }).filter(a => areaViewMode !== 'city' || !areaCity || a.name.includes(areaCity)).sort((a, b) => {
       if (areaSortBy === 'wastedKm') return b.wastedKm - a.wastedKm;
       if (areaSortBy === 'lineCount') return b.lineCount - a.lineCount;
       if (areaSortBy === 'avgRiders') return parseFloat(a.avgAreaRiders) - parseFloat(b.avgAreaRiders);
       return b.avgScore - a.avgScore;
     });
-  }, [tab, redundantLines, areaViewMode, areaSortBy]);
+  }, [tab, redundantLines, areaViewMode, areaSortBy, areaCity]);
 
   const handleViewAreaLines = (areaName) => {
     if (areaViewMode === 'district') {
@@ -1873,7 +1882,7 @@ const DAYS_FILTER = [
                       </label>
                     </div>
                   }
-                  footnote='ההגדרות נשמרות בדפדפן הזה בלבד. תוויות הסטטוס (חמור / לא יעיל / טעון בדיקה) והניתוח האזורי (ציון 80+) פועלים על הציון שקבעתם.'
+                  footnote='ההגדרות נשמרות בדפדפן הזה, ואפשר לקבוע אותן גם באזור האישי. תוויות הסטטוס (חמור / לא יעיל / טעון בדיקה) והניתוח האזורי (ציון 80+) פועלים על הציון שקבעתם.'
                 />
                 {/* סינון מספרי על הרשימה */}
                 <div className="bg-white border-2 border-slate-100 rounded-[2rem] px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-3 text-[12px] font-bold text-slate-700">
@@ -1907,6 +1916,7 @@ const DAYS_FILTER = [
                             <div className="px-3 py-1.5 rounded-full text-[11px] font-black bg-slate-100 text-slate-700 border border-slate-200">
                               {res.category}
                             </div>
+                            {isMyLine(res) && <span className="px-3 py-1.5 rounded-full text-[11px] font-black bg-yellow-100 text-yellow-800 border border-yellow-300">⭐ הקו שלי</span>}
                             {res.dhWeekly > 0 && (
                               <TipBadge className="px-3 py-1.5 rounded-full text-[11px] font-black bg-orange-100 text-orange-800 border border-orange-200" tip={`חזר ריק תוך 15 דקות, ${res.dhWeekly.toFixed(1)} פעמים בשבוע (מהשידורים)`}>
                                 נסיעה תפעולית · {res.dhWeekly.toFixed(1)} בשבוע
@@ -2190,6 +2200,12 @@ const DAYS_FILTER = [
                   </div>
                 </div>
 
+                {areaViewMode === 'city' && areaCity && (
+                  <div className="flex items-center justify-between bg-sky-50 border border-sky-200 rounded-2xl px-4 py-3">
+                    <span className="text-sm font-black text-sky-900">📍 העיר שלי: {areaCity}</span>
+                    <button type="button" className="text-xs font-black text-sky-700 hover:text-sky-900 underline" onClick={() => setAreaCity('')}>✕ כל הערים</button>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {areaStats.map((area, i) => (
                      <div key={i} className="bg-white border-2 border-slate-100 rounded-[2.5rem] p-7 shadow-sm hover:border-amber-400 transition-all text-right flex flex-col group relative">
@@ -2242,7 +2258,7 @@ const DAYS_FILTER = [
                      </div>
                   ))}
                   {areaStats.length === 0 && (
-                     <div className="col-span-full text-center py-20 text-slate-500 font-bold">לא נמצאו אזורים תואמים לסינון.</div>
+                     <div className="col-span-full text-center py-20 text-slate-500 font-bold">{areaViewMode === 'city' && areaCity ? `אין ב${areaCity} קווים חמורים (ציון 80 ומעלה).` : 'לא נמצאו אזורים תואמים לסינון.'}</div>
                   )}
                 </div>
               </div>
@@ -2281,7 +2297,7 @@ const DAYS_FILTER = [
                       </label>
                     </div>
                   }
-                  footnote='ההגדרות נשמרות רק בדפדפן הזה.'
+                  footnote='ההגדרות נשמרות בדפדפן הזה. אפשר לקבוע אותן גם באזור האישי, ואז הן עוברות לכל מכשיר שנכנסים בו לחשבון.'
                 />
               );
               if (D.mode !== 'vehicle') {
@@ -2294,7 +2310,14 @@ const DAYS_FILTER = [
                   </div>
                 );
               }
-              const rows = D.lines.filter(L => !dhNearOnly || L.hot);
+              const dhC = dhCity.toLowerCase();
+              const inDhCity = (L) => {
+                if (!dhC) return true;
+                if (String(L.origin || '').toLowerCase().includes(dhC) || String(L.dest || '').toLowerCase().includes(dhC)) return true;
+                const cs = lineCitiesMap.get(String(L.makat || '').replace(/^0+/, '').trim()) || lineCitiesMap.get(String(L.lineNum || '').replace(/^0+/, '').trim());
+                return cs ? Array.from(cs).some(c => c.includes(dhC)) : false;
+              };
+              const rows = D.lines.filter(L => (!dhNearOnly || L.hot) && inDhCity(L));
               return (
               <div className="space-y-8 transition-opacity duration-300 opacity-100">
                 <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
@@ -2321,6 +2344,12 @@ const DAYS_FILTER = [
                     <input type="checkbox" checked={dhNearOnly} onChange={e => setDhNearOnly(e.target.checked)} className="w-4 h-4 accent-rose-600" />
                     רק כשיש קו עמוס באזור באותה שעה
                   </label>
+                  {dhCity && (
+                    <div className="flex items-center justify-between bg-sky-50 border border-sky-200 rounded-2xl px-4 py-3 mt-4">
+                      <span className="text-sm font-black text-sky-900">📍 רק קווים שעוברים ב{dhCity} · {rows.length.toLocaleString()}</span>
+                      <button type="button" className="text-xs font-black text-sky-700 hover:text-sky-900 underline" onClick={() => setDhCity('')}>✕ כל הארץ</button>
+                    </div>
+                  )}
                 </div>
 
                 {settingsPanel}
@@ -2338,7 +2367,7 @@ const DAYS_FILTER = [
                           <tr className="border-b border-slate-100 hover:bg-orange-50/40 cursor-pointer" onClick={() => setDhOpen(dhOpen === L.groupKey ? null : L.groupKey)}>
                             <td className="p-3"><span className={`font-black text-base ${L.statusTier.color}`}>{L.score}/100</span></td>
                             <td className="p-3"><span className={`px-3 py-1 rounded-full text-[11px] font-black border ${L.statusTier.bg} ${L.statusTier.color}`}>{L.status}</span></td>
-                            <td className="p-3 font-black text-lg">{L.lineNum}</td>
+                            <td className="p-3 font-black text-lg">{L.lineNum}{isMyLine(L) && <span className="mr-1 text-sm" title="הקו שלי">⭐</span>}</td>
                             <td className="p-3 font-bold">{cityOnly2(L.origin)} – {cityOnly2(L.dest)}</td>
                             <td className="p-3 text-slate-600">{L.cluster || L.district}</td>
                             <td className="p-3 font-black">{L.n}</td>
@@ -2487,7 +2516,7 @@ const DAYS_FILTER = [
                                 )}
                                 {renderPrebookedInfo('trip-'+i, t.isEilatPrebooked)}
                                 {renderFeedingLineInfo('trip-'+i, t.isFeedingLine)}
-                                <span className="bg-slate-900 text-white px-3 py-1.5 rounded-xl">{t.lineNum}</span>
+                                <span className="bg-slate-900 text-white px-3 py-1.5 rounded-xl">{t.lineNum}</span>{isMyLine(t) && <span className="mr-1 text-sm" title="הקו שלי">⭐</span>}
                               </div>
                               {(() => {
                                 if (!searchCity) return null;

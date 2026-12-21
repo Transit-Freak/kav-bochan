@@ -5,7 +5,7 @@
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/feeder.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script src="../nav-restore.js?v=20261120b"></script><script src="../home-link.js" data-home="/"></script>
+  <script src="../nav-restore.js?v=20261120b"></script><script src="../home-link.js" data-home="/"></script><script src="../my-place.js?v=5"></script>
 <script src="../version.js" defer></script>
 <script src="../a11y.js?v=20261119" defer></script>
 <script src="../hagim.js?v=20261207" defer></script>
@@ -288,6 +288,20 @@
   const store = { get(k, d) { try { const v = localStorage.getItem("feeder-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("feeder-" + k, JSON.stringify(v)); } catch (e) { /* פרטי */ } } };
   // dir: "ta" לכיוון ת"א (ברירת המחדל, שלמה 15.10) · "away" · "main" · "all" · "dk:<תחנה הבאה/קודמת>"
   // day: "wk" ימי חול · "fri" שישי · "sat" מוצ"ש — סיכום מוכן מראש; או תאריך
+  // ההגדרות מהאזור האישי (my-place.js): KBToolPrefs למצב הפתיחה; הטווחים נשמרים גם בדפדפן, ולכן הם גוברים
+  // רק כשהשתנו באזור האישי מאז הפעם הקודמת (KBToolPrefsChanged)
+  const TP = window.KBToolPrefs ? KBToolPrefs("feeder") : {}, TPN = window.KBToolPrefsChanged ? KBToolPrefsChanged("feeder") : null;
+  if (TPN && [0, 1, 2, 3].some((i) => "th" + i in TPN)) {
+    const th = K.DEF_TH.slice();
+    for (let i = 0; i < 4; i++) { const v = TP["th" + i]; if (typeof v === "number" && v >= 1 && v <= 240) th[i] = Math.round(v) + 1; }
+    for (let i = 1; i < 4; i++) if (th[i] <= th[i - 1]) th[i] = th[i - 1] + 1;
+    store.set("th", th);
+  }
+  const nn = (x) => String(x || "").replace(/["'׳״]/g, "").replace(/קריית/g, "קרית").replace(/\s*-\s*/g, " ").replace(/\s+/g, " ").trim();
+  const FAV = (Array.isArray(TP.stations) ? TP.stations : []).map(nn).filter(Boolean);
+  const MYC = TP.mycity === "none" || !window.KBMyCities ? [] : KBMyCities("feeder").map(nn).filter(Boolean);
+  // 2 = תחנה מועדפת, 1 = בעיר שלי, 0 = אחרת
+  const mark = (c, name) => { const n = nn(name); return FAV.some((f) => c === f || n.includes(f)) ? 2 : MYC.some((m) => n.startsWith(m)) ? 1 : 0; };
   const S = { mode: "to", walk: 7, lines: 1, th: store.get("th", K.DEF_TH).slice(0, 4), st: "", op: "", q: "", open: null, dir: "ta", day: "wk" };
   const KINDS = { wk: { file: "summary.json", trips: "trips", label: "ימי חול" }, fri: { file: "summary-fri.json", trips: "trips-fri", label: "שישי" }, sat: { file: "summary-sat.json", trips: "trips-sat", label: "מוצאי שבת" } };
   const WD = ["א'", "ב'", "ג'", "ד'", "ה'", "שישי", "שבת"];
@@ -391,9 +405,9 @@
     dirUI();
     const by = {}; picked().forEach((r) => { (by[r.st] = by[r.st] || [r.stName, 0, 0])[1] += r.cnt[0]; by[r.st][2] += r.conn; });
     const q = S.q.trim();
-    const list = Object.entries(by).filter(([c, v]) => !q || v[0].includes(q)).sort((a, b) => b[1][1] - a[1][1]);
+    const list = Object.entries(by).filter(([c, v]) => !q || v[0].includes(q)).sort((a, b) => mark(b[0], b[1][0]) - mark(a[0], a[1][0]) || b[1][1] - a[1][1]);
     // קישורים אמיתיים (שלמה 04.11): כל תחנה ברשימה היא <a href> לכתובת של המסך שלה, כדי שאפשר לפתוח בלשונית חדשה
-    $("stl").innerHTML = '<a class="' + (S.st ? "" : "on") + '" data-c="" href="' + stHref("") + '">כל התחנות</a>' + list.map(([c, v]) => '<a data-c="' + c + '" class="' + (S.st === c ? "on" : "") + '" href="' + stHref(c) + '"><span>' + K.esc(v[0]) + "</span><b>" + v[1] + "</b></a>").join("");
+    $("stl").innerHTML = '<a class="' + (S.st ? "" : "on") + '" data-c="" href="' + stHref("") + '">כל התחנות</a>' + list.map(([c, v]) => '<a data-c="' + c + '" class="' + (S.st === c ? "on" : "") + '" href="' + stHref(c) + '"><span>' + ["", '<span title="בעיר שלי">📍</span> ', '<span title="תחנה מועדפת">⭐</span> '][mark(c, v[0])] + K.esc(v[0]) + "</span><b>" + v[1] + "</b></a>").join("");
     $("stl").querySelectorAll("a").forEach((b) => b.onclick = (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return; e.preventDefault(); S.st = b.dataset.c; S.open = null; if (S.dir.startsWith("dk:")) S.dir = "ta"; stList(); draw(); });
     const ops = [...new Set(rows.map((r) => r.op))].sort();
     $("op").innerHTML = '<option value="">כל המפעילים</option>' + ops.map((o) => "<option" + (o === S.op ? " selected" : "") + ">" + K.esc(o) + "</option>").join("");
@@ -482,6 +496,13 @@
   (async () => {
     // שחזור מהכתובת
     const H = new URLSearchParams(location.hash.slice(1));
+    if (!location.hash) {   // בלי כתובת מסוימת — לפי האזור האישי
+      if (TP.mode === "from" || TP.mode === "to") H.set("m", TP.mode);
+      if ([3, 5, 7, 10].includes(+TP.walk)) H.set("w", TP.walk);
+      if ([0, 1, 2].includes(+TP.lines) && TP.lines != null) H.set("l", TP.lines);
+      if (["wk", "fri", "sat"].includes(TP.day)) H.set("day", TP.day);
+      if (["ta", "away", "main", "all"].includes(TP.dir)) H.set("dir", TP.dir);
+    }
     if (H.get("m") === "from" || H.get("m") === "to") { S.mode = H.get("m"); $("mode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.m === S.mode)); }
     if (H.get("w")) { S.walk = +H.get("w"); $("walk").value = S.walk; }
     if (H.get("l")) { S.lines = +H.get("l"); $("lines").value = S.lines; }
@@ -495,7 +516,11 @@
     if (!opt.length) S.day = ALL[0];
     $("day").innerHTML = opt.join("") + '<optgroup label="יום בודד">' + ALL.map((d) => '<option value="' + d + '"' + (d === S.day ? " selected" : "") + ">" + dayLabel(d) + "</option>").join("") + "</optgroup>";
     if ([...$("day").options].some((o) => o.value === S.day)) $("day").value = S.day; else S.day = $("day").value;
+    // התחנה המועדפת הראשונה נפתחת לבד
+    if (!location.hash && TP.stopen !== false && FAV.length) { const f = Object.keys(K.C.STN).find((c) => mark(c, K.C.STN[c][0]) === 2 && FAV[0] && (c === FAV[0] || nn(K.C.STN[c][0]).includes(FAV[0]))); if (f) S.st = f; }
     await calc();
+    // מפעיל מהאזור האישי — לפי השם כמו שנכתב
+    if (!location.hash && TP.op) { const o = [...new Set(rows.map((r) => r.op))].find((x) => nn(x) === nn(TP.op)) || [...new Set(rows.map((r) => r.op))].find((x) => nn(x).includes(nn(TP.op))); if (o) { S.op = o; stList(); draw(); } }
   })().catch((e) => $("tbl").innerHTML = '<div class="msg">' + K.esc(e.message) + "</div>");
 })();
 </script>

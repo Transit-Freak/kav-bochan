@@ -541,6 +541,15 @@ let M = null;
 const SHOW_GPS_FREQ = false;
 const TABS = [['overview', 'מבט כללי'], ['early', 'יציאה מוקדמת'], ['dep', 'דוח יציאות'], ['ops', 'מפעילים ואשכולות'], ['blame', 'הסדרנים והפקקים'], ['region', 'לפי אזור'], ['city', 'לפי עיר'], ['stop', 'לפי תחנה'], ['line', 'לפי קו'], ['bunch', 'התקבצות'], ['vanish', 'איפה האוטובוס נעלם'], ['vehicle', 'חריגה מסוג הרכב'], ['worst', 'הנסיעות שאיחרו'], ['gps', SHOW_GPS_FREQ ? 'תדירות שידור GPS' : 'אמינות השידורים']];
 let tab = 'overview';
+// האזור האישי (account/panels/bus.js): סדר הלשוניות, לשוניות מוסתרות, תקופה, מפעיל, אשכול, דירוג, העיר והקווים שלי.
+// חלים בפתיחה בלי # בכתובת (קישור משותף גובר עליהם)
+const TP = window.KBToolPrefs ? KBToolPrefs('bus') : {};
+const TP_HIDE = new Set(Array.isArray(TP.hide) ? TP.hide : []);
+if (Array.isArray(TP.order)) { const o = TP.order.filter(k => TABS.some(([x]) => x === k)); TABS.sort((a, b) => { const i = o.indexOf(a[0]), j = o.indexOf(b[0]); return (i < 0 ? 99 + TABS.indexOf(a) : i) - (j < 0 ? 99 + TABS.indexOf(b) : j); }); }
+const tpTab = () => (TABS.find(([k]) => !TP_HIDE.has(k)) || TABS[0])[0];
+// הקווים שלי (KBMyLines) — לפי המק"ט שבקטלוג (CAT[rid][0])
+const tpMyMk = () => TP.mylines === 'off' || !window.KBMyLines ? new Set() : new Set(KBMyLines().map(x => String(x.m)));
+const rankSort = r => r === 'worst' ? {k: 'on', dir: 1} : r === 'best' ? {k: 'on', dir: -1} : r === 'early' ? {k: 'oearly', dir: -1} : r === 'miss' ? {k: 'miss', dir: -1} : r === 'vanish' ? {k: 'rvan', dir: -1} : {k: 'meas', dir: -1};
 // המספר של כל קטגוריה, על הכפתור שלה (שלמה 17.09: "שיראה את המדד של אחוזים לפי המדד")
 function tabBadge(k) {
   const t = M.tot;
@@ -636,7 +645,7 @@ function renderMain(days) {
   const hours = Array.from({length: 24}, (_, h) => { const v = M.H[h]; const sh = v && v[0] >= 30 ? v[1] / v[0] : null; return {x: String(h).padStart(2, '0'), y: sh == null ? null : Math.round(sh * 100), color: hourColor(sh), tip: `<b>${String(h).padStart(2, '0')}:00–${String(h).padStart(2, '0')}:59</b><br>${v && v[0] ? pct(v[1], v[0]) + ' בזמן · ' + num(v[0]) + ' הגעות' : 'אין נתונים'}`}; });
   app.innerHTML = `
     ${heroHtml(M.tot, days)}
-    <div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { const b = tabBadge(k); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${tabHref(k, {})}">${t}${b ? `<small${/%–/.test(b) ? ' title="מהמפעיל (או האזור) הכי פחות מדויק ועד הכי מדויק"' : ''}>${b}</small>` : ''}</a>`; }).join('')}</div>
+    <div class="tabbar" id="tabbar" role="tablist">${TABS.filter(([k]) => !TP_HIDE.has(k) || k === tab).map(([k, t]) => { const b = tabBadge(k); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${tabHref(k, {})}">${t}${b ? `<small${/%–/.test(b) ? ' title="מהמפעיל (או האזור) הכי פחות מדויק ועד הכי מדויק"' : ''}>${b}</small>` : ''}</a>`; }).join('')}</div>
     <div class="tabsec" data-tab="overview">
     <div class="panel"><div class="ptitle">התפלגות ההגעות לתחנות</div><p class="pdesc">כל הגעה לתחנה, לפי הפער מהלו״ז.</p>${distHtml(M.tot)}</div>
     <div class="cols2">
@@ -926,7 +935,7 @@ function renderFilters() {
     `<input class="search" id="lq" placeholder="חיפוש קו: מספר, יעד…" value="${esc(lq)}">`;
   $('#agsel').onchange = e => { agency = e.target.value; showAllL = false; renderLines(); renderWorst(); };
   const cs = $('#clsel'); if (cs) cs.onchange = e => { cluster = e.target.value; showAllL = false; renderLines(); renderWorst(); };
-  $('#lfilters').querySelectorAll('.fchip').forEach(b => b.onclick = () => { rank = b.dataset.r; showAllL = false; sortL = rank === 'worst' ? {k: 'on', dir: 1} : rank === 'best' ? {k: 'on', dir: -1} : rank === 'early' ? {k: 'oearly', dir: -1} : rank === 'miss' ? {k: 'miss', dir: -1} : rank === 'vanish' ? {k: 'rvan', dir: -1} : {k: 'meas', dir: -1}; renderFilters(); renderLines(); });
+  $('#lfilters').querySelectorAll('.fchip').forEach(b => b.onclick = () => { rank = b.dataset.r; showAllL = false; sortL = rankSort(rank); renderFilters(); renderLines(); });
   $('#lq').oninput = e => { lq = e.target.value; showAllL = false; renderLines(); };
 }
 function renderLines() {
@@ -943,10 +952,12 @@ function renderLines() {
     rows = rows.filter(r => (!numTok || r.short === numTok || (!txt && r.short.startsWith(numTok))) && (!txt || (r.long + ' ' + r.agency).includes(txt)));
   }
   sortRows(rows, sortL);
+  const myMk = tpMyMk();
+  if (myMk.size && !q) { const mine = rows.filter(r => myMk.has(String((CAT[r.rid] || [])[0]))); if (mine.length) rows = mine.concat(rows.filter(r => !mine.includes(r))); }
   const total = rows.length;
   if (!showAllL) rows = rows.slice(0, q ? 60 : 40);
   $('#t-lines').innerHTML = `<div class="tblbox"><table id="tlines"><thead><tr>${th('קו', 'short', sortL)}${th('מסלול', 'long', sortL)}${th('מפעיל', 'agency', sortL)}${th('אשכול', 'cluster', sortL)}${th('נסיעות', 'sched', sortL)}${th('נצפו', 'obs', sortL)}${th('לא נצפו', 'miss', sortL, TIP.miss)}${th('הגעות', 'meas', sortL)}${th('בזמן', 'on', sortL)}${th('יצאו מוקדם', 'oearly', sortL)}${th('איחור ממוצע', 'avg', sortL)}${th('מעל 20 דק׳', 'b4', sortL)}${reachT(M.tot) ? th('עד הסוף', 'rend', sortL, TIP.rend) + th('רק בהתחלה', 'rstart', sortL, TIP.rstart) : ''}</tr></thead><tbody>` +
-    rows.map(r => `<tr><td class="nm"><a class="linebtn" data-rid="${esc(r.rid)}" href="${tabHref('line', {line: r.rid})}">${esc(r.short)}</a></td><td style="font-size:12px;color:var(--mut)">${esc(r.long)}</td><td style="font-size:12px">${esc(r.agency)}</td><td style="font-size:12px;color:var(--mut)">${esc(r.cluster)}</td><td>${num(r.sched)}</td><td>${num(r.obs)}</td><td class="${missCls(r.miss)}" title="${r.sched > 0 ? num(Math.max(0, r.sched - r.obs)) + ' מתוך ' + num(r.sched) + ' נסיעות מתוכננות לא נצפו' : 'אין נסיעות מתוכננות לחישוב'}">${r.miss == null ? '—' : Math.round(r.miss * 100) + '%'}</td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.oearly == null ? '—' : Math.round(r.oearly * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td>${reachT(M.tot) ? `<td>${r.rend == null ? '—' : Math.round(r.rend * 100) + '%'}</td><td class="${r.rstart == null ? '' : r.rstart >= 0.1 ? 'd4' : r.rstart >= 0.05 ? 'd3' : ''}">${r.rstart == null ? '—' : Math.round(r.rstart * 100) + '%'}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' +
+    rows.map(r => `<tr><td class="nm"><a class="linebtn" data-rid="${esc(r.rid)}" href="${tabHref('line', {line: r.rid})}">${esc(r.short)}</a>${myMk.has(String((CAT[r.rid] || [])[0])) ? '<span class="kb-mycity">⭐ הקו שלי</span>' : ''}</td><td style="font-size:12px;color:var(--mut)">${esc(r.long)}</td><td style="font-size:12px">${esc(r.agency)}</td><td style="font-size:12px;color:var(--mut)">${esc(r.cluster)}</td><td>${num(r.sched)}</td><td>${num(r.obs)}</td><td class="${missCls(r.miss)}" title="${r.sched > 0 ? num(Math.max(0, r.sched - r.obs)) + ' מתוך ' + num(r.sched) + ' נסיעות מתוכננות לא נצפו' : 'אין נסיעות מתוכננות לחישוב'}">${r.miss == null ? '—' : Math.round(r.miss * 100) + '%'}</td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.oearly == null ? '—' : Math.round(r.oearly * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td>${reachT(M.tot) ? `<td>${r.rend == null ? '—' : Math.round(r.rend * 100) + '%'}</td><td class="${r.rstart == null ? '' : r.rstart >= 0.1 ? 'd4' : r.rstart >= 0.05 ? 'd3' : ''}">${r.rstart == null ? '—' : Math.round(r.rstart * 100) + '%'}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' +
     (total > rows.length ? `<button class="more" id="more-l">הצגת כל ${num(total)} הקווים</button>` : '') +
     `<div class="mut" style="margin-top:6px">${num(total)} מסלולים${agency ? ' של ' + esc(agency) : ''}${cluster ? ' באשכול ' + esc(cluster) : ''} (כיוון וחלופה נספרים בנפרד)${rank === 'miss' ? ` · בדירוג רק קווים עם לפחות ${MIN_RIDES} נסיעות בלו״ז` : rank === 'vanish' ? ` · בדירוג רק קווים עם לפחות ${MIN_RIDES} נסיעות ששודרו` : rank ? ` · בדירוג רק קווים עם לפחות ${MIN_RIDES} נסיעות שנצפו` : ''}</div>`;
   $('#tlines thead').onclick = e => { const k = e.target.closest('th') && e.target.closest('th').dataset.k; if (!k) return; sortL = {k, dir: sortL.k === k ? -sortL.dir : (['short', 'long', 'agency', 'cluster'].includes(k) ? 1 : -1)}; renderLines(); };
@@ -1661,6 +1672,18 @@ function init() {
     const pm = /^(7|30)(?:-(wk|fri|sat))?$/.exec(h || '');
     period = pm && DAYS.length >= 3 && (pm[1] === '7' || DAYS.length > 7) ? pm[1] : 'day';
     if (pm && period !== 'day') dtype = pm[2] || '';
+    if (!h && !t && !q) {
+      tab = tpTab();
+      const pp = TP.period;
+      if (pp === 'today' && TODAY) dayD = TODAY.d;
+      else if ((pp === '7' || pp === '30') && DAYS.length >= 3 && (pp === '7' || DAYS.length > 7)) { period = pp; if (['wk', 'fri', 'sat'].includes(TP.dtype)) dtype = TP.dtype; }
+      if (TP.agency) agency = layAg = TP.agency;
+      if (TP.cluster) cluster = TP.cluster;
+      if (TP.rank) { rank = TP.rank; sortL = rankSort(rank); }
+      if (['made', 'gap', 'num'].includes(TP.laysort)) laySort = TP.laysort;
+      const mc = window.KBMyCity ? KBMyCity('bus') : '';
+      if (TP.mycity === 'open' && mc) { openCity = mc; tab = 'city'; }
+    }
     render();
     // קישור ישיר לעיר או לקו (#30/city/city=..., #30/line/line=...): גוללים לחלון שלו, ולא נשארים בראש הדף על הנתונים הארציים
     const target = q && (openCity ? '#city-detail' : openLine ? '#line-detail' : null);

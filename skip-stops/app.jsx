@@ -5,6 +5,13 @@ const BUILD = window.SK_BUILD || "0";
 const PAGE = 100;
 
 const MYC = window.KBMyCity ? KBMyCity("skip-stops") : "";
+// ההגדרות מהאזור האישי (account/panels/skip-stops.js) — מצב הפתיחה. קישור עם מסך מסוים (#…) גובר עליהן
+const TP = !location.hash && window.KBToolPrefs ? KBToolPrefs("skip-stops") : {};
+const TP_R = Math.min(3000, Math.max(100, +TP.r || 300));   // רדיוס העיגול על המפה
+// הקווים שלי (my-place.js): מספר הקו + המפעיל
+const MYL = window.KBMyLines ? KBMyLines() : [];
+const MYL_SET = new Set(MYL.map((l) => l.n + "@" + l.o));
+const isMyLine = (it) => MYL_SET.has(it.line + "@" + it.op);
 function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' ק"מ' : Math.round(m) + " מ'"; }
 
 /* ---------- מפה ---------- */
@@ -263,7 +270,7 @@ function OverviewMap({ pts, area, onArea, onPick, fitKey }) {
   const drawRef = useRef(null);
   const [mode, setMode] = useState(null);     // null = עיון, "c" עיגול, "p" שטח
   const [c, setC] = useState(null);
-  const [r, setR] = useState(300);
+  const [r, setR] = useState(TP_R);
   const [poly, setPoly] = useState([]);
   const st = useRef({});
   st.current = { mode, onPick };
@@ -328,7 +335,7 @@ function OverviewMap({ pts, area, onArea, onPick, fitKey }) {
   }, [mode, c, r, poly, area]);
   const start = (m) => {
     setMode(m);
-    if (m === "c") { setC(area && area.t === "c" ? area.c : null); setR(area && area.t === "c" ? area.r : 300); }
+    if (m === "c") { setC(area && area.t === "c" ? area.c : null); setR(area && area.t === "c" ? area.r : TP_R); }
     else setPoly(area && area.t === "p" ? area.p : []);
   };
   const ready = mode === "c" ? !!c : poly.length >= 3;
@@ -563,14 +570,15 @@ function App() {
   const [openKey, setOpenKey] = useState(null);
   const [openSub, setOpenSub] = useState(null);
   const [page, setPage] = useState(1);
-  const [showSys, setShowSys] = useState(h0("sys", "") === "1");
-  const [byStop, setByStop] = useState(h0("bystop", "") === "1"); // תצוגה לפי תחנה: כל הקווים שמדלגים עליה יחד
-  const [fOp, setFOp] = useState(h0("op", ""));       // מפעיל
-  const [fMahoz, setFMahoz] = useState(h0("mahoz", "")); // מחוז (מהקובץ המצומצם)
-  const [fUniq, setFUniq] = useState(h0("uniq", "")); // ייחודיות הקו (סדיר/לילה/מזינים)
-  const [fType, setFType] = useState(h0("exp", "") === "1" ? "exp" : h0("type", "עירוני")); // סוג קו — עירוני כברירת מחדל ("exp" = קווים מהירים בצמתים)
-  const [fGap, setFGap] = useState(+h0("gap", 0) || 0);      // מרחק מזערי מהעצירה הקרובה
-  const [fSkips, setFSkips] = useState(+h0("skips", 0) || 0); // כמה תחנות הקו מדלג (לפחות)
+  const [showSys, setShowSys] = useState(h0("sys", TP.sys ? "1" : "") === "1");
+  const [byStop, setByStop] = useState(h0("bystop", TP.view === "stop" ? "1" : "") === "1"); // תצוגה לפי תחנה: כל הקווים שמדלגים עליה יחד
+  const [fOp, setFOp] = useState(h0("op", typeof TP.op === "string" ? TP.op : ""));       // מפעיל
+  const [fMahoz, setFMahoz] = useState(h0("mahoz", TP.mahoz || "")); // מחוז (מהקובץ המצומצם)
+  const [fUniq, setFUniq] = useState(h0("uniq", TP.uniq || "")); // ייחודיות הקו (סדיר/לילה/מזינים)
+  const [fType, setFType] = useState(h0("exp", "") === "1" ? "exp" : h0("type", TP.type || "עירוני")); // סוג קו — עירוני כברירת מחדל ("exp" = קווים מהירים בצמתים)
+  const [fGap, setFGap] = useState(+h0("gap", TP.gap || 0) || 0);      // מרחק מזערי מהעצירה הקרובה
+  const [fSkips, setFSkips] = useState(+h0("skips", TP.skips || 0) || 0); // כמה תחנות הקו מדלג (לפחות)
+  const [mineOnly, setMineOnly] = useState(!!TP.myl && MYL.length > 0); // רק הקווים שלי
   const [area, setArea] = useState(() => areaParse(h0("area", "")));   // אזור שסומן על המפה
   const [fOpen, setFOpen] = useState(false);
   // קו מהיר שחולף בצומת חשוב בלי לעצור (בלי עצירה 800 מ' לפני ואחרי) — רשימה נפרדת, מוצגת רק לפי בקשה
@@ -617,7 +625,15 @@ function App() {
   useEffect(() => {
     fetch("data.json", { cache: "no-cache" })
       .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(setData)
+      .then((d) => {
+        // "לבחור את העיר שלי" (האזור האישי): הראשונה מהערים שלי שיש בה ממצאים
+        if (TP.myc === "pick" && window.KBMyCities) {
+          const have = new Set((d.items || []).map((it) => it.city));
+          const c = KBMyCities("skip-stops").find((x) => have.has(x));
+          if (c) setCity(c);
+        }
+        setData(d);
+      })
       .catch((e) => setErr(e));
   }, []);
 
@@ -716,6 +732,7 @@ function App() {
       if (fOp && it.op !== fOp) return false;
       if (fMahoz && it.mahoz !== fMahoz) return false;
       if (fUniq && (it.uniq || "סדיר") !== fUniq) return false;
+      if (mineOnly && !isMyLine(it)) return false;
       if (fGap && Math.min(it.before, it.after) < fGap) return false;
       if (fSkips > 0 && it._lt >= fSkips) return false;
       if (needle && it.line !== needle && !it._q.includes(needle)) return false;
@@ -728,9 +745,9 @@ function App() {
       return inA;
     });
     return { filtered, sysHidden, pre };
-  }, [items, city, dq, showSys, byStop, fOp, fMahoz, fUniq, fGap, fSkips, fType, showOnlyNew, area]);
+  }, [items, city, dq, showSys, byStop, fOp, fMahoz, fUniq, fGap, fSkips, fType, showOnlyNew, area, mineOnly]);
 
-  useEffect(() => { setPage(1); }, [city, dq, showSys, byStop, fOp, fMahoz, fUniq, fGap, fSkips, fType, showOnlyNew, area]);
+  useEffect(() => { setPage(1); }, [city, dq, showSys, byStop, fOp, fMahoz, fUniq, fGap, fSkips, fType, showOnlyNew, area, mineOnly]);
 
   // הקיבוץ והספירות ב-useMemo: קודם הם נבנו מחדש בכל רינדור — כולל כל
   // הקלדה בחיפוש — על אלפי פריטים, מה שביטל את התועלת של useDeferredValue
@@ -796,6 +813,7 @@ function App() {
       if (fOp && it.op !== fOp) return;
       if (fMahoz && it.mahoz !== fMahoz) return;
       if (fUniq && (it.uniq || "סדיר") !== fUniq) return;
+      if (mineOnly && !isMyLine(it)) return;
       if (needle && it.line !== needle && !it._q.includes(needle)) return;
       if (area && !inArea(area, it.la, it.lo)) return;
       const k = it.line + "@" + (it.dest || "") + "@" + (it.ty || "");
@@ -803,19 +821,19 @@ function App() {
       gm.get(k).push(it);
     });
     return out;
-  }, [showExp, expAll, dq, city, fOp, fMahoz, fUniq, area]);
+  }, [showExp, expAll, dq, city, fOp, fMahoz, fUniq, area, mineOnly]);
   const expDb = expD;
   const expPre = useMemo(() => {
     if (!showExp) return [];
     const needle = dq.trim().toLowerCase();
     return expAll.filter((it) => (!city || it.city === city) && (!fOp || it.op === fOp) && (!fMahoz || it.mahoz === fMahoz)
-      && (!fUniq || (it.uniq || "סדיר") === fUniq) && (!needle || it.line === needle || it._q.includes(needle)));
-  }, [showExp, expAll, dq, city, fOp, fMahoz, fUniq]);
+      && (!fUniq || (it.uniq || "סדיר") === fUniq) && (!mineOnly || isMyLine(it)) && (!needle || it.line === needle || it._q.includes(needle)));
+  }, [showExp, expAll, dq, city, fOp, fMahoz, fUniq, mineOnly]);
 
   // כשאין תוצאות בגלל סינון — אומרים איזה, עם כפתור להסרה (אחרת נדמה שאין ממצאים בכלל)
-  const activeF = (main) => [area && "אזור שסומן על המפה", city && "עיר: " + city, fOp && "מפעיל: " + fOp, fMahoz && "מחוז: " + fMahoz, fUniq && "רישוי: " + fUniq,
+  const activeF = (main) => [area && "אזור שסומן על המפה", city && "עיר: " + city, fOp && "מפעיל: " + fOp, fMahoz && "מחוז: " + fMahoz, fUniq && "רישוי: " + fUniq, mineOnly && "רק הקווים שלי",
     main && fGap ? "מרחק מהעצירות לפחות " + fGap + " מ'" : "", main && fSkips ? "בלי קווים שמדלגים על " + fSkips + " תחנות או יותר" : ""].filter(Boolean);
-  const clearF = () => { setArea(null); setCity(""); setFOp(""); setFMahoz(""); setFUniq(""); setFGap(0); setFSkips(0); };
+  const clearF = () => { setArea(null); setCity(""); setFOp(""); setFMahoz(""); setFUniq(""); setFGap(0); setFSkips(0); setMineOnly(false); };
   const emptyMsg = (what, main) => {
     const f = activeF(main);
     return f.length
@@ -892,6 +910,10 @@ function App() {
           aria-label="חיפוש"
           value={q} onChange={(e) => setQ(e.target.value)}
         />
+        {MYL.length > 0 && <button className={"chipf bystop" + (mineOnly ? " on" : "")} onClick={() => setMineOnly(!mineOnly)} aria-pressed={mineOnly}
+          title="רק הקווים שבחרת באזור האישי">
+          ⭐ הקווים שלי
+        </button>}
         <button className={"chipf bystop" + (byStop ? " on" : "")} onClick={() => setByStop(!byStop)} aria-pressed={byStop}
           title="כרטיס אחד לכל תחנה שכמה קווים מדלגים עליה">
           לפי תחנה ({stopN})
@@ -954,7 +976,7 @@ function App() {
         );
       })()}
 
-      {!q && !area && !byStop && !showExp && !showOnlyNew && !nF && <TopPicks groups={groups} onPick={pick} />}
+      {!q && !area && !byStop && !showExp && !showOnlyNew && !nF && !mineOnly && <TopPicks groups={groups} onPick={pick} />}
 
       {interErr && fType !== "עירוני" && (
         <div className="count" style={{ color: "#b91c1c", fontWeight: 700 }}>

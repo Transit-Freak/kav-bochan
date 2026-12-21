@@ -344,9 +344,9 @@
 </div>
 
 <script src="moves.js?v=25"></script>
-<script src="../my-place.js?v=2"></script>
+<script src="../my-place.js?v=5"></script>
 <script>
-window.FLEET_BUILD='29';
+window.FLEET_BUILD='30';
 // ריפוי-עצמי של מטמון (בקשת שלמה — שלא יצטרך לנקות ידנית כל פעם):
 // GitHub Pages מחזיק את הדף במטמון עד ~10 דקות ובניידים לפעמים הרבה
 // יותר, ורענון רגיל לא תמיד מאמת מול השרת. לכן בכל טעינה הדף שואל את
@@ -427,6 +427,56 @@ const op=ref=>DATA.operators.find(o=>o.ref===ref);
 // מפה גלובלית לוחית ← כל רשומות השידור שלה
 let XPLATE={};
 function buildX(){XPLATE={};for(const o of DATA.operators)for(const v of o.vehicles){(XPLATE[v[0]]=XPLATE[v[0]]||[]).push([o,v]);}}
+/* האזור האישי (account/panels/fleet.js): מה מופיע ראשון, מצב פתיחה, סינונים קבועים, החברות שלי ורכבים במעקב.
+   ההגדרות קובעות את המצב ההתחלתי; כתובת עם # (קישור משותף) גוברת עליהן */
+const TP=window.KBToolPrefs?KBToolPrefs('fleet'):{};
+const TP_MODES=['op','city','type','line','plate','moves','cluster','suspect'];
+function tpOrder(){const o=(Array.isArray(TP.order)?TP.order:[]).filter(x=>TP_MODES.includes(x));TP_MODES.forEach(x=>{if(!o.includes(x))o.push(x);});return o;}
+const TP_OPS=(Array.isArray(TP.myops)?TP.myops:[]).map(Number).filter(Boolean);
+const TP_PLATES=(Array.isArray(TP.plates)?TP.plates:[]).map(x=>String(x).replace(/\D/g,'')).filter(Boolean);
+// הסינונים שנבחרו באזור האישי — בפתיחה, ושוב אחרי מעבר ללשונית, לחברה או לעיר (שם הסינונים מתאפסים)
+function tpFilters(){
+  if(TP.status==='active')STATF=1;else if(TP.status==='off')STATF=0;
+  if(typeof TP.vtype==='string'&&TP.vtype)TYPEF=TP.vtype;
+  if(typeof TP.armor==='string'&&TP.armor)ARF=TP.armor==='any'?1:TP.armor;
+  if(TP.elec==='1'||TP.elec==='0')ELF=+TP.elec;
+  if(+TP.year)YRF=CYF=+TP.year;
+  if(typeof TP.maker==='string'&&TP.maker&&(MODE!=='type'||VIEW.t==='op'))BRF=TP.maker;
+  if(TP.back===true)RTF=1;
+}
+function tpStart(){
+  // סדר הלשוניות
+  const nav=document.querySelector('.nav');
+  if(nav&&Array.isArray(TP.order))tpOrder().forEach(m=>{const a=nav.querySelector('.mode[data-m="'+m+'"]');if(a)nav.appendChild(a);});
+  if(TP.opsort==='age'||TP.opsort==='el')OPSORT=TP.opsort;
+  if(location.hash&&location.hash.length>1)return;
+  const m=TP.mode&&TP.mode!=='order'?TP.mode:(Array.isArray(TP.order)?tpOrder()[0]:'op');
+  if(TP_MODES.includes(m))MODE=m;
+  const mc=window.KBMyCity?KBMyCity('fleet'):'';
+  if(TP.mycity==='open'&&mc){MODE='city';CITYSEL=mc;}
+  tpFilters();
+}
+// רכבים במעקב — בראש המסך הראשון ובראש "כל הרכבים"
+function tpWatch(){
+  if(!TP_PLATES.length)return '';
+  const idx={};for(const p in XPLATE)idx[p.replace(/\D/g,'')]=p;
+  const got=[],miss=[];
+  for(const n of TP_PLATES){const k=idx[n]||idx[n.replace(/^0+/,'')];const x=k&&plateV(k);if(x)got.push(x);else miss.push(n);}
+  return `<div class="panel tpwatch"><p class="ptitle">⭐ הרכבים שלי במעקב · ${fmt(got.length)}</p>${got.length?table(got.map(x=>x[1]),got.map(x=>x[0])):''}
+    ${miss.length?`<p class="note">לא נמצאו בשידורים: ${miss.map(esc).join(', ')}</p>`:''}<p class="note">הרשימה נבחרת באזור האישי.</p></div>`;
+}
+// הקווים שלי (KBMyLines) בלשונית "לפי קו": שורות הקווים שלי מעל כולם
+function tpMyLines(L){
+  if(TP.mylines==='off'||!window.KBMyLines)return [];
+  const my=KBMyLines();if(!my.length)return [];
+  // אותו מספר ואותו מפעיל; שם מפעיל שונה מעט בין המקורות — רק כשאין התאמה מדויקת
+  const out=[];
+  for(const x of my){const same=L.filter(l=>String(l[1])===String(x.n));
+    let h=same.filter(l=>!x.o||opName(l[0])===x.o);
+    if(!h.length)h=same.filter(l=>opName(l[0]).includes(x.o)||String(x.o).includes(opName(l[0])));
+    h.forEach(l=>{if(!out.includes(l))out.push(l);});}
+  return out;
+}
 const movedTo=v=>{const l=XPLATE[v[0]]||[];const hit=l.find(([o2,v2])=>v2!==v&&isActive(v2)&&v2[2]>v[2]);return hit?hit[0]:null;};
 // לוחית אחת = רכב אחד (שלמה 18.11): רכב שעבר בין חברות רשום פעם בכל חברה. בספירת "רכבים" (דגמים, אמינות,
 // סיכומים) מאחדים את כל הרשומות שלו לרכב אחד: נצפה לראשונה/לאחרונה על פני כל החברות, פעיל לפי התקופה
@@ -553,7 +603,7 @@ function home(){
       const top=Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,8);
       return `<div class="panel"><p class="ptitle">שנתון ${YRF} · ${fmt(hits.length)} רכבים <button class="fchip" onclick="YRF=null;LIMIT=200;render()">כל השנתונים</button></p>
         ${top.length?`<p class="note" style="margin:0 0 6px">הדגמים הנפוצים</p><div class="types">${top.map(([k,n])=>`<a class="type" href="${nh({m:'type',model:mName(k),yr:YRF})}" onclick="if(nv(event))openModel(${JSON.stringify(mName(k)).replace(/"/g,'&quot;')},${YRF})"><b>${fmt(n)}</b><span>${esc(mName(k))}</span></a>`).join('')}</div>`:''}</div>`;})():'';
-    return kpis()+yrH+`<div class="panel"><p class="ptitle">${clean?`תוצאות למספר רכב "${esc(f)}" · ${fmt(hits.length)}`:YRF?`הרכבים משנתון ${YRF} · ${fmt(hits.length)}`:`כל הרכבים במעקב · ${fmt(hits.length)}`}</p>
+    return kpis()+(clean?'':tpWatch())+yrH+`<div class="panel"><p class="ptitle">${clean?`תוצאות למספר רכב "${esc(f)}" · ${fmt(hits.length)}`:YRF?`הרכבים משנתון ${YRF} · ${fmt(hits.length)}`:`כל הרכבים במעקב · ${fmt(hits.length)}`}${TYPEF?' · '+esc(TYPEF):''}${BRF?' · '+esc(BRF)+` <button class="fchip" onclick="BRF=null;LIMIT=200;render()">✕</button>`:''}</p>
       ${fbar(hits.length,()=>{const c=fcommon(allPlates().map(x=>x[1]).filter(v=>(!clean||v[0].replace(/-/g,'').includes(clean))&&(!YRF||gY(v)===YRF)),{kab:1,ar:1});
         return fgrp('מצב',c.st)+fgrp('רכבי קו או קבלן',c.kab)+fgrp('מיגון',c.ar)+fgrp('הנעה',c.el);})}${fhint(true)}
       ${hits.length?table(hits.map(h=>h[1]),hits.map(h=>h[0])):'<div class="empty">לא נמצא רכב מתאים</div>'}</div>`;
@@ -569,12 +619,13 @@ function home(){
   const os=OPSORT==='el'&&!OFCOK?'n':OPSORT;
   const sv=o=>os==='age'?ST[o.ref].age:os==='el'?ST[o.ref].el:null;
   const ops=DATA.operators.filter(o=>!f||o.name.includes(f)).slice().sort((a,b)=>{
+    const ma=TP_OPS.indexOf(a.ref),mb=TP_OPS.indexOf(b.ref);if(ma>=0||mb>=0)return (ma<0?99:ma)-(mb<0?99:mb);
     if(os==='n')return actN(b)-actN(a);
     const x=sv(a),y=sv(b);if(x==null||y==null)return (x==null)-(y==null)||actN(b)-actN(a);
     return (os==='age'?x-y:y-x)||actN(b)-actN(a);});
   const sch=(k,l)=>`<button class="fchip ${os===k?'on':''}" onclick="OPSORT='${k}';render()">${l}</button>`;
   const sortBar=`<div class="filters" style="align-items:center;margin-top:12px"><b style="font-size:13px;color:var(--mut)">מיון:</b>${sch('n','גודל')}${sch('age','גיל ממוצע')}${OFCOK?sch('el','אחוז חשמלי'):''}${os!=='n'?'<span style="font-size:12px;color:var(--mut)">לפי הרכבים הפעילים</span>':''}</div>`;
-  return kpis()+sortBar+`<div class="cards">${ops.map((o,i)=>{
+  return kpis()+(f?'':tpWatch())+sortBar+`<div class="cards">${ops.map((o,i)=>{
     const act=o.vehicles.filter(isActive).length;
     const kab=DATA.enriched?o.vehicles.filter(isKab).length:0;
     const kabA=kab?o.vehicles.filter(v=>isKab(v)&&isActive(v)).length:0;
@@ -582,7 +633,7 @@ function home(){
     const kabR=kab?o.vehicles.filter(v=>isKab(v)&&isGone(v)).length:0, retReg=o.vehicles.filter(isGone).length-kabR;
     const tot=o.vehicles.length||1, w=x=>`${(100*x/tot).toFixed(1)}%`;
     return `<a class="card op${isLight(opColor(o.ref,i))?' lt':''}${opColors(o.ref,i).length>1?' mc':''}" style="--c:${opColor(o.ref,i)};--bg:${opBg(o.ref,i)}" href="${nh({m:MODE!=='op'?MODE:null,op:o.ref})}" onclick="if(nv(event))go(${o.ref})">
-      <h2>${esc(o.name)}</h2>
+      <h2>${esc(o.name)}${TP_OPS.includes(o.ref)?'<span class="kb-mycity">⭐ החברה שלי</span>':''}</h2>
       ${act-kabA===0&&kabA?`<div class="body"><div class="n">${fmt(kabA)}</div>
       <div class="lbl" title="לחברה אין רכבים משלה בשידורים — כל הנסיעות ברכבי קבלן">רכבי קבלן פעילים</div>`
       :`<div class="body"><div class="n">${fmt(act-kabA)}</div>
@@ -763,7 +814,7 @@ function cityHome(f){
   const mc=window.KBMyCity?KBMyCity("fleet"):'';
   const hits=all.filter(([c])=>!f||c.includes(f)).sort((a,b)=>(b[0]===mc)-(a[0]===mc)||(b[1].act??b[1].total)-(a[1].act??a[1].total)).slice(0,30);
   return kpis()+`<div class="cards">${hits.map(([c,d])=>
-    `<a class="card" style="--c:#334155" href="${nh({m:'city',city:c})}" onclick="if(nv(event)){history.pushState({sub:1},'');CITYSEL=${JSON.stringify(c).replace(/"/g,'&quot;')};CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;LIMIT=200;render();window.scrollTo({top:0})}">
+    `<a class="card" style="--c:#334155" href="${nh({m:'city',city:c})}" onclick="if(nv(event)){history.pushState({sub:1},'');CITYSEL=${JSON.stringify(c).replace(/"/g,'&quot;')};CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;tpFilters();LIMIT=200;render();window.scrollTo({top:0})}">
       <h2>${esc(c)}${c===mc?KBMyCityTag():''}</h2><div class="n">${d.act!=null?fmt(d.act):fmt(d.total)}</div>
       <div class="lbl">${d.act!=null?'אוטובוסים פעילים עכשיו בעיר':'רכבים פועלים בעיר'}</div>
       ${d.act!=null?`<div class="pills"><span title='"פעיל" = שידר נסיעות בחודש האחרון'>נצפו בה אי-פעם: ${fmt(d.total)}</span></div>`:''}
@@ -874,6 +925,8 @@ function plateHits(f){
   if(ARF) hits=hits.filter(h=>h[1]._ar&&(ARF===1||h[1]._ar.includes(ARF)));
   if(ELF!==null) hits=hits.filter(h=>(h[1]._el?1:0)===ELF);
   if(YRF) hits=hits.filter(h=>gY(h[1])===YRF);
+  if(TYPEF) hits=hits.filter(h=>gT(h[1])===TYPEF);
+  if(BRF) hits=hits.filter(h=>gM(h[1])&&mBrand(gM(h[1]))===BRF);
   return hits;
 }
 // ign: מסננים שלא להחיל — כדי לספור כמה רכבים יש בכל סוג ובכל שנתון (שלמה 03.11: "כמה עירוניים", ולפי שנה)
@@ -1354,7 +1407,7 @@ function modelLines(tk){
     ${rows.slice(0,10).map(([l,v,tr])=>`<a class="lnrow" href="${nh({m:'line',ln:lnId(l)})}" onclick="if(nv(event))openLine(${JSON.stringify(lnId(l)).replace(/"/g,'&quot;')})"><span class="lnno" style="background:${opColor(l[0],0)}">${esc(l[1])}</span><span class="lnt"><b>${esc(opName(l[0]))}</b>${l[2]?' · '+esc(l[2]):''}</span><span class="lnc">${Math.round(100*tr/(l[4]||1))}% מהנסיעות</span></a>`).join('')}
     <p class="note" style="margin-bottom:0">הקווים עם הכי הרבה נסיעות בדגם${LINES.from?`, ${fd(LINES.from)}–${fd(LINES.to)}`:''}. האחוז — מכל הנסיעות בקו</p></div>`;
 }
-function openCity(c){setMode('city');history.pushState({sub:1},'');CITYSEL=c;CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;LIMIT=200;render();window.scrollTo({top:0});}
+function openCity(c){setMode('city');history.pushState({sub:1},'');CITYSEL=c;CITYMON='';CYF=null;TYPEF=null;STATF=null;KABF=null;RTF=null;SORTK=null;tpFilters();LIMIT=200;render();window.scrollTo({top:0});}
 function openLine(id){setMode('line');history.pushState({sub:1},'');LNSEL=id;LNDIR=0;LNT=null;LIMIT=200;render();window.scrollTo({top:0});}
 function openModel(t,yr){setMode('type');history.pushState({sub:1},'');TYPESEL=t;YRF=yr||null;STATF=null;SORTK=null;LIMIT=200;render();window.scrollTo({top:0});}
 
@@ -1431,6 +1484,7 @@ function opVehicles(o){
   if(ELF!==null) vs=vs.filter(v=>(v._el?1:0)===ELF);
   if(BRF) vs=vs.filter(v=>gM(v)&&mBrand(gM(v))===BRF);
   if(MDF) vs=vs.filter(v=>mKey(gM(v))===MDF);
+  if(YRF) vs=vs.filter(v=>gY(v)===YRF);
   return sortVs(vs);
 }
 function opView(ref){
@@ -1489,7 +1543,7 @@ function opView(ref){
         return `<div class="yrow yact"><span>${y}</span><div class="ybar"><b class="tot" style="width:${Math.max(4,years[y]/ymax*100)}%"><i style="width:${years[y]?Math.round(act/years[y]*100):0}%;background:${c}"></i></b></div><span class="c"><b style="color:var(--ok)">${fmt(act)} ${YEARF?`בשנת ${YEARF}`:'פעילים'}</b> · ${fmt(years[y])} סה"כ</span></div>`;}).join('')}
       <p class="note">${YEARF?`רכב נספר לשנת ${YEARF} אם שידר נסיעות במהלכה (לפי חלון הפעילות שנמדד בדאטאבוס). הנתונים מכסים מ-${minSeen} ואילך — ורק את התקופה שכבר נסרקה.`:'"פעיל" = שידר במהלך החודש האחרון. רכב שלא שידר חודש ומעלה נחשב כמי שלא נצפה מעל חודש.'}</p>
     </div>`:'<div class="panel"><p class="ptitle">כמה רכבים מכל שנתון</p><div class="empty">שנות הייצור יתווספו בהעשרה הקרובה מהמאגר הממשלתי</div></div>'}`;
-  const tblH=`  <div class="panel"><p class="ptitle">הרכבים${TYPEF?' · מסונן: '+esc(TYPEF):''}${ARF?' · '+(ARF==='y'?'ממוגני ירי':ARF==='s'?'ממוגני אבנים':'ממוגנים'):''}${BTF?' · '+esc(BTF):''}${BSF?' · '+esc(BSF):''}${ELF!==null?' · '+(ELF?'חשמליים':'לא חשמליים'):''}${MDF?' · '+esc(mName(MDF)):BRF?' · '+esc(BRF):''}</p>
+  const tblH=`  <div class="panel"><p class="ptitle">הרכבים${TYPEF?' · מסונן: '+esc(TYPEF):''}${ARF?' · '+(ARF==='y'?'ממוגני ירי':ARF==='s'?'ממוגני אבנים':'ממוגנים'):''}${BTF?' · '+esc(BTF):''}${BSF?' · '+esc(BSF):''}${ELF!==null?' · '+(ELF?'חשמליים':'לא חשמליים'):''}${MDF?' · '+esc(mName(MDF)):BRF?' · '+esc(BRF):''}${YRF?' · שנתון '+YRF:''}</p>
     ${fbar(vs.length,sheetBody,BRF||MDF?fchip(true,esc(MDF?mName(MDF):BRF)+' ✕','BRF=null;MDF=null'):'')}${fhint(enr&&kab)}
     ${table(vs,null)}
     <p class="note">לחיצה על כותרת ממיינת · לחיצה על רכב פותחת את כל פרטיו.</p>
@@ -1983,7 +2037,7 @@ async function XDL(){
   }
   if(D.length>1) dlCSV(name,D);
 }
-function go(ref){if(ref!==null)history.pushState({sub:1},'');VIEW=ref===null?{t:'home'}:{t:'op',ref};OPTAB='ov';FSHEET=false;TYPEF=null;KABF=null;RTF=null;STATF=null;YEARF=null;SORTK=null;ARF=null;BTF=null;BSF=null;ELF=null;CHKF=null;RGF=null;YRF=null;CYF=null;BRF=null;MDF=null;LIMIT=200;render();window.scrollTo({top:0});}
+function go(ref){if(ref!==null)history.pushState({sub:1},'');VIEW=ref===null?{t:'home'}:{t:'op',ref};OPTAB='ov';FSHEET=false;TYPEF=null;KABF=null;RTF=null;STATF=null;YEARF=null;SORTK=null;ARF=null;BTF=null;BSF=null;ELF=null;CHKF=null;RGF=null;YRF=null;CYF=null;BRF=null;MDF=null;tpFilters();LIMIT=200;render();window.scrollTo({top:0});}
 // חץ "אחורה" של הדפדפן מחזיר למסך הבית במקום לצאת מהאתר
 window.addEventListener('popstate',()=>{
   if(VBACK){VBACK=false;syncUrl();return;}   // הכרטיס נסגר ב-✕ והחזרנו את ההיסטוריה צעד אחד — הדף נשאר כמו שהוא
@@ -2074,11 +2128,11 @@ function lineHome(f){
   let hits;
   if(q){hits=L.filter(l=>l[1].startsWith(q)||l[2].includes(q)||opName(l[0]).includes(q));
     hits.sort((a,b)=>(a[1]===q?0:1)-(b[1]===q?0:1)||b[4]-a[4]);}
-  else hits=[...L].sort((a,b)=>b[4]-a[4]);
-  const rows=hits.slice(0,LIMIT);
-  return `<div class="panel"><p class="ptitle">${q?`${fmt(hits.length)} קווים`:'הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו'}</p>
+  else{const my=tpMyLines(L);hits=[...L].sort((a,b)=>(my.includes(b)-my.includes(a))||b[4]-a[4]);}
+  const rows=hits.slice(0,LIMIT), myl=q?[]:tpMyLines(L);
+  return `<div class="panel"><p class="ptitle">${q?`${fmt(hits.length)} קווים`:myl.length?'הקווים שלי, ואחריהם הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו':'הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו'}</p>
     ${rows.length?rows.map(l=>`<a class="lnrow" href="${nh({m:'line',lb:LNBY!=='t'?LNBY:null,ln:lnId(l)})}" onclick="if(nv(event)){history.pushState({sub:1},'');LNSEL=${JSON.stringify(lnId(l)).replace(/"/g,'&quot;')};LNDIR=0;LNT=null;render();window.scrollTo({top:0})}">
-        <span class="lnno" style="background:${opColor(l[0],0)}">${esc(l[1])}</span><span class="lnt"><b>${esc(opName(l[0]))}</b>${l[2]?' · '+esc(l[2]):''}</span><span class="lnc">${fmt(l[3])} רכבים</span></a>`).join(''):'<div class="empty">לא נמצא קו כזה</div>'}
+        <span class="lnno" style="background:${opColor(l[0],0)}">${esc(l[1])}</span><span class="lnt"><b>${esc(opName(l[0]))}</b>${myl.includes(l)?'<span class="kb-mycity">⭐ הקו שלי</span>':''}${l[2]?' · '+esc(l[2]):''}</span><span class="lnc">${fmt(l[3])} רכבים</span></a>`).join(''):'<div class="empty">לא נמצא קו כזה</div>'}
     ${hits.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,hits.length-LIMIT))} מתוך ${fmt(hits.length-LIMIT)} שנותרו</button>`:''}
     ${per?`<p class="note">לפי שידורי האוטובוסים, ${per}.</p>`:''}</div>`;
 }
@@ -2432,7 +2486,7 @@ function applyHash(){
 document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',e=>{
   if(!nv(e))return;
   MODE=b.dataset.m;closeSugg();if(Q){Q='';$('#q').value='';}
-  VIEW={t:'home'};CITYSEL=null;TYPESEL=null;LNSEL=null;CITYMON='';ARF=null;BTF=null;BSF=null;ELF=null;YRF=null;BRF=null;MDF=null;MVF=null;MVT=null;MVK=null;MVD=null;SORTK=null;SORTD=-1;LIMIT=200;render();   // מיון של לשונית אחרת לא עובר לכאן ("כל הרכבים" חוזר ל"החדשים קודם")
+  VIEW={t:'home'};CITYSEL=null;TYPESEL=null;LNSEL=null;CITYMON='';ARF=null;BTF=null;BSF=null;ELF=null;YRF=null;BRF=null;MDF=null;MVF=null;MVT=null;MVK=null;MVD=null;SORTK=null;SORTD=-1;tpFilters();LIMIT=200;render();   // מיון של לשונית אחרת לא עובר לכאן ("כל הרכבים" חוזר ל"החדשים קודם")
 }));
 $('#q').addEventListener('input',e=>{Q=e.target.value;VIEW={t:'home'};CITYSEL=null;TYPESEL=null;LNSEL=null;LIMIT=200;render();suggest();});
 
@@ -2441,7 +2495,7 @@ $('#q').addEventListener('input',e=>{Q=e.target.value;VIEW={t:'home'};CITYSEL=nu
 const OFCP=loadOfficial();
 fetch('data/fleet.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw {nd:r.status===404};return r.json();})
 .then(async d=>{d.operators=d.operators.filter(o=>![2,20,21].includes(o.ref)&&!/^מפעיל \d+$/.test(o.name));DATA=d;OFF=d.v===2?1:0;buildX();
-  await OFCP;buildOfficial();applyHash();render();
+  await OFCP;buildOfficial();tpStart();applyHash();render();
   Promise.all([loadKM(),loadArmor(),loadOfficial(),loadGaps(),loadPhotos(),loadBitul()]).then(()=>{buildKm();buildArmor();buildOfficial();buildGaps();buildBitul();render();});})
 .catch(e=>{
   // תקלת רשת אינה "אין נתונים" — ההודעה הקודמת הטעתה גולש בלי קליטה

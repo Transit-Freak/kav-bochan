@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"><script src="../nav-restore.js?v=20261120"></script><script src="../home-link.js"></script>
 <script src="../version.js" defer></script>
 <script src="../april.js" defer></script>
-<script src="../my-place.js?v=2"></script>
+<script src="../my-place.js?v=5"></script>
 <title>רציף כפול — הקו הבוחן</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="https://kavbochan.app/ratzif/icon-180.png">
@@ -205,6 +205,10 @@
     .hdr .wrap{padding-inline-end:154px}
     .hdr .wrap .brand,.hdr .wrap .kb-brand{flex:none}
   }
+.mycbtn[aria-pressed="true"]{background:#0369a1;color:#fff;border-color:#0369a1}
+.kbfoc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-8px 0 14px}.kbfoc:empty{display:none}
+.kbfoc .fc{display:inline-flex;align-items:center;gap:6px;font:700 13.5px/1.4 inherit;font-family:inherit;background:#ecfeff;color:#155e75;border:1.5px solid #67e8f9;border-radius:10px;padding:6px 10px}
+.kbfoc .fc button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0 2px}html.kb-dark .kbfoc .fc{background:#164e63;color:#cffafe;border-color:#0e7490}
 .mycbtn{font:700 14px inherit;font-family:inherit;border:1.5px solid #7dd3fc;background:#e0f2fe;color:#075985;border-radius:10px;padding:0 12px;min-height:40px;cursor:pointer;white-space:nowrap}html.kb-dark .mycbtn{background:#0c4a6e;color:#e0f2fe;border-color:#0369a1}
 </style>
 </head>
@@ -271,6 +275,7 @@
   <input id="q" type="search" placeholder="חיפוש תחנה או מספר קו…">
   <button class="csv" onclick="XDL()">ייצוא CSV ↓</button>
 </div>
+<div class="kbfoc" id="kbfoc"></div>
 <div class="hints">
   <div>כשיש מספר רציף — האוטובוסים בטוח יוצאים מאותו רציף. בלי מספר — אולי מרציפים צמודים.</div>
   <div>"יוצאים יחד" — כמה אוטובוסים יוצאים מאותו רציף באותה דקה.</div>
@@ -319,13 +324,47 @@ function fmtDays(s){
 }
 const isTerm=x=>x.plat||/מסוף|ת\.\s*מרכזית|תחנה מרכזית|מרכזית|רציף|מתחם/.test(x.name);
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+// מהאזור האישי (my-place.js · KBToolPrefs): תחנות מועדפות או הערים שלי (FOC), והקווים שלי (MYLF)
+const TP=window.KBToolPrefs?KBToolPrefs('ratzif'):{};
+const nn=s=>String(s??'').replace(/["׳״']/g,'').replace(/קריית/g,'קרית').replace(/\s*-\s*/g,' ').replace(/\s+/g,' ').trim();
+let FOC=null,MYLF=false;
+const MYLINES=(TP.myl!=='none'&&window.KBMyLines)?KBMyLines():[];
+// אותו מספר ומפעיל, ובעיר המוצא/היעד של הקו (התחנה בעיר, או היעד שלה)
+const isMyLine=(l,x)=>MYLINES.some(m=>String(m.n)===String(l.n)&&(!m.o||!l.op||nn(l.op)===nn(m.o))
+  &&(!m.f&&!m.t||[m.f,m.t].some(c=>c&&(nn(x.city)===nn(c)||nn(l.dest).includes(nn(c))))));
+function focOk(x){
+  if(!FOC)return true;
+  if(FOC.k==='st')return FOC.v.some(v=>/^\d+$/.test(v)?x.code===v:nn(x.name).includes(nn(v)));
+  return FOC.v.some(c=>nn(x.city)===nn(c));
+}
+function focUI(){
+  const el=$('#kbfoc');if(!el)return;
+  let h='';
+  if(FOC)h+=`<span class="fc">📌 ${FOC.k==='st'?'התחנות שלי':'הערים שלי'}: ${esc(FOC.v.join(' · '))}<button type="button" id="focx" aria-label="הצגת כל הארץ">✕</button></span>`;
+  else if(TP.focus==='stations'||TP.focus==='cities')h+=`<button type="button" class="mycbtn" id="focon">📌 ${TP.focus==='stations'?'התחנות שלי':'הערים שלי'}</button>`;
+  if(MYLINES.length)h+=`<button type="button" class="mycbtn" id="mylb" aria-pressed="${MYLF}">⭐ הקווים שלי (${MYLINES.length})</button>`;
+  el.innerHTML=h;
+  const x=$('#focx');if(x)x.onclick=()=>{FOC=null;LIMIT=100;focUI();render();};
+  const o=$('#focon');if(o)o.onclick=()=>{setFoc();LIMIT=100;focUI();render();};
+  const b=$('#mylb');if(b)b.onclick=()=>{MYLF=!MYLF;LIMIT=100;focUI();render();};
+}
+function setFoc(){
+  const sts=(Array.isArray(TP.stations)?TP.stations:[]).map(String).filter(Boolean);
+  const cs=window.KBMyCities?KBMyCities('ratzif'):[];
+  FOC=TP.focus==='stations'&&sts.length?{k:'st',v:sts}:TP.focus==='cities'&&cs.length?{k:'c',v:cs}:null;
+}
 function filt(){
   const q=$('#q').value.trim(),city=$('#fCity').value,op=$('#fOp').value,
         win=$('#fWin').value,scope=$('#fScope').value,
         sevOp=$('#fSevOp').value,sevN=+($('#fSevN').value||0);
   return D.conflicts.filter(x=>{
-    if(scope==='term'&&!isTerm(x))return false;
-    if(scope==='plat'&&!x.plat)return false;
+    if(!focOk(x))return false;
+    if(MYLF&&!x.lines.some(l=>isMyLine(l,x)))return false;
+    // התחנות המועדפות והקווים שלי מוצגים גם כשאינם במסוף
+    if(!(FOC&&FOC.k==='st')&&!MYLF){
+      if(scope==='term'&&!isTerm(x))return false;
+      if(scope==='plat'&&!x.plat)return false;
+    }
     if(city&&!(x.city||'').includes(city))return false;
     if(op&&!x.lines.some(l=>l.op===op))return false;
     if(win==='am'&&!(x.t>='06:00'&&x.t<'09:00'))return false;
@@ -514,7 +553,7 @@ fetch('data/conflicts.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw {nd:r.st
   // אכלוס המסננים מהנתונים
   const cc={};D.conflicts.forEach(x=>{if(x.city)cc[x.city]=(cc[x.city]||0)+1;});
   // העיר שלי (my-place.js): ראשונה ברשימה, וכפתור קצר ליד שדה העיר שמסנן אליה
-  const mc=window.KBMyCity?KBMyCity('ratzif'):'';
+  const mc=window.KBMyCity&&TP.mycity!=='none'?KBMyCity('ratzif'):'';
   $('#cities').innerHTML=Object.entries(cc).sort((a,b)=>(b[0]===mc)-(a[0]===mc)||b[1]-a[1])
     .map(([c,n])=>`<option value="${esc(c)}">${fmt(n)} התנגשויות</option>`).join('');
   if(mc&&cc[mc]){const mb=document.createElement('button');mb.type='button';mb.className='mycbtn';mb.textContent='📍 '+mc;mb.title='סינון לעיר שלי';
@@ -524,6 +563,17 @@ fetch('data/conflicts.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw {nd:r.st
   // שחזור הסינון מהביקור הקודם (אחרי אכלוס הרשימות, כדי שהערך ייתפס);
   // קישור שיתוף עם ‎#st=‎ גובר על מה שנשמר
   loadF();
+  // שינוי בהגדרות באזור האישי גובר פעם אחת על מה שנשמר בדפדפן (KBToolPrefsChanged); שינוי בתוך הכלי נשמר כמו קודם
+  const TPN=window.KBToolPrefsChanged?KBToolPrefsChanged('ratzif'):null;
+  if(TPN){
+    const MAP={scope:'fScope',op:'fOp',win:'fWin',sevOp:'fSevOp',sevN:'fSevN',view:'fView'};
+    for(const k in MAP){if(!(k in TPN))continue;const el=$('#'+MAP[k]),v=TPN[k]!=null?String(TPN[k]):FDEF[MAP[k]];
+      if(el.tagName!=='SELECT'||[...el.options].some(o=>o.value===v))el.value=v;}
+    saveF();
+  }
+  if(mc&&cc[mc]&&TP.mycity==='open'&&!location.hash)$('#fCity').value=mc;
+  if(!location.hash){setFoc();if(TP.myl==='open'&&MYLINES.length)MYLF=true;}
+  focUI();
   // קישור עם סינון בכתובת גובר על מה שנשמר במכשיר
   const hp=new URLSearchParams(location.hash.slice(1));
   if(FKEYS.some(k=>hp.has(k))||hp.has('s')){

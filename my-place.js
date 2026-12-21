@@ -44,6 +44,39 @@
     var o = (pin && l) || (m && m.myl) || l || [];
     return Array.isArray(o) ? o.filter(function (x) { return x && x.m; }) : [];
   };
+  /* הגדרות של כל כלי (שלמה 21.12) — נבחרות באזור האישי. user_metadata.tp[tool] ובדפדפן kb.tp (+ kb.tp.pin, כמו בערים).
+     KBToolPrefs("fleet") → { מפתח: ערך, …, at: זמן השמירה }. מפתח חסר = ברירת המחדל של הכלי. הכלי רק קורא. */
+  window.KBToolPrefs = function (tool) {
+    var m = meta(), l = null, pin = false;
+    try { l = JSON.parse(localStorage.getItem("kb.tp") || "null"); pin = !!localStorage.getItem("kb.tp.pin"); } catch (e) { }
+    var all = (pin && l) || (m && m.tp) || l || {}, o = all && all[tool];
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  };
+  /* לכלי ששומר גם הגדרות משלו בדפדפן: מחזיר את ההגדרות רק אם הן השתנו באזור האישי מאז הפעם הקודמת שהכלי
+     החיל אותן, אחרת null. כך שינוי באזור האישי גובר פעם אחת, ושינוי שנעשה אחר כך בתוך הכלי נשאר. */
+  window.KBToolPrefsNew = function (tool) {
+    var p = window.KBToolPrefs(tool), k = "kb.tp.seen." + tool, seen = 0;
+    try { seen = +localStorage.getItem(k) || 0; } catch (e) { }
+    if (!p.at || p.at <= seen) return null;
+    try { localStorage.setItem(k, String(p.at)); } catch (e) { }
+    return p;
+  };
+  /* לכלי ששומר הגדרות משלו: רק המפתחות שהשתנו באזור האישי מאז הפעם הקודמת שהכלי קרא, { מפתח: ערך חדש }.
+     מפתח שנמחק (חזר לברירת המחדל) מגיע עם null — הכלי מחזיר אותו לברירת המחדל שלו. שאר ההגדרות, גם אלה שהמשתמש
+     שינה בתוך הכלי, לא נוגעים בהן. אין שינוי → null. */
+  window.KBToolPrefsChanged = function (tool) {
+    var p = window.KBToolPrefs(tool), k = "kb.tp.applied." + tool, prev = null;
+    try { prev = JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { }
+    if (!p.at || (prev && prev.at >= p.at)) return null;
+    var cur = {}, old = (prev && prev.v) || {}, ch = {}, n = 0;
+    Object.keys(p).forEach(function (x) { if (x !== "at") cur[x] = p[x]; });
+    Object.keys(cur).concat(Object.keys(old)).forEach(function (x) {
+      if (x in ch) return;
+      if (JSON.stringify(cur[x]) !== JSON.stringify(old[x])) { ch[x] = x in cur ? cur[x] : null; n++; }
+    });
+    try { localStorage.setItem(k, JSON.stringify({ at: p.at, v: cur })); } catch (e) { }
+    return n ? ch : null;
+  };
   window.KBMyCity = function (tool) {
     var o = window.KBMyCityPref(), v = tool && o.t[tool];
     if (v === "-") return "";

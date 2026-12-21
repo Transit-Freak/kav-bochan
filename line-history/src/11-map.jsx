@@ -24,9 +24,11 @@ const LINE_KIND_SKIP = new Set(["baseline", "snapshot"]);
 function MapTab({ idx, openLine, cities }) {
   const [months, setMonths] = useState(null);
   const [city, setCity] = usePersistedQ("lh-map-city");
+  // האזור האישי: המפה נפתחת על העיר שלי (רק כשעוד לא נבחרה עיר בלשונית הזו), ובמצב שנבחר שם
+  useEffect(() => { if (!city && LH_P.mapcity) { const c = LH_MYCITY(); if (c) setCity(c); } }, []);
   const [yr, setYr] = useState("");
   const [mon, setMon] = useState("");
-  const [mode, setMode] = useState("stops");
+  const [mode, setMode] = useState(() => (LH_P.mapmode === "lines" ? "lines" : "stops"));
   const [kinds, setKinds] = useState(() => new Set());
   const [stopChs, setStopChs] = useState(null);
   const [lineChs, setLineChs] = useState(null);

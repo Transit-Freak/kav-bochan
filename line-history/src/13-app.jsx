@@ -3,7 +3,10 @@
    כך שכל השמות משותפים בין החלקים כמו בקובץ אחד. */
 function App() {
   // תצוגה חדשה (פחות מידע על המסך) או הקודמת — נשמר בדפדפן (שלמה 08.10: "להוסיף לחזור לגרסה הקודמת")
-  const [lite, setLite] = useState(() => { try { return localStorage.lhLite !== "0"; } catch (e) { return true; } });
+  const [lite, setLite] = useState(() => {
+    if (LH_PNEW && "lite" in LH_PNEW) return LH_PNEW.lite !== false;
+    try { return localStorage.lhLite !== "0"; } catch (e) { return true; }
+  });
   useEffect(() => { document.body.classList.toggle("lite", lite); try { localStorage.lhLite = lite ? "1" : "0"; } catch (e) {} }, [lite]);
   const [menu, setMenu] = useState(false);
   useEffect(() => { if (!menu) return; const h = (e) => { if (e.key === "Escape") setMenu(false); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [menu]);
@@ -19,11 +22,15 @@ function App() {
       if (t === "early") return "lines";
       if (t === "stops" || t === "map" || TABS.some((x) => x.k === t)) return t;
     }
+    // בלי כתובת — לשונית הפתיחה מהאזור האישי
+    const pt = !h && LH_P.tab;
+    if (pt === "stops" || pt === "map" || TABS.some((x) => x.k === pt)) return pt;
     return "lines";
   });
   const [q, setQ] = usePersistedQ("lh-q-main");
   const dq = useDeferredValue(q);   // הקלדה חלקה: הסינון רץ ברקע
-  const [kats, setKats] = useState(() => new Set());   // קטגוריות מסומנות (בחירה מרובה)
+  // קטגוריות מסומנות (בחירה מרובה). בפתיחה — סוגי השינוי מהאזור האישי
+  const [kats, setKats] = useState(() => new Set([].concat(...(Array.isArray(LH_P.kats) ? LH_P.kats : []).map((g) => LH_KGRP[g] || []))));
   const [katOpen, setKatOpen] = useState(false);
   // דף קו נכנס להיסטוריית הדפדפן (וגם לקישור, אחרי ה-#) — כפתור "אחורה"
   // בטלפון חוזר לרשימה במקום לצאת מהאתר, וקישור לקו נפתח ישירות עליו.
@@ -314,7 +321,8 @@ function App() {
                 </a>);
                 // בתצוגה החדשה בלי רשומות הארכיון (2012 ואתרי המידע 2003–2015) בחיפוש — הן נמצאות ב"לפי יום"
                 // (שלמה 09.10: "תמחק את המילה ארכיון, אפשר לחפש את זה בקלות לפי יום")
-                const G = groupSearch(lite ? list.filter((l) => /^\d/.test(String(l.rd))) : list, needle);
+                // אפשר להחזיר אותן מהאזור האישי ("גם צילומים מהארכיון")
+                const G = groupSearch(lite && !LH_P.arch ? list.filter((l) => /^\d/.test(String(l.rd))) : list, needle);
                 const isOpen = (g, i, first) => (first && i === 0) ? !gOpen.has(g.key) : gOpen.has(g.key);
                 const tog = (k) => setGOpen((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
                 return <>
@@ -336,7 +344,8 @@ function App() {
               <Res2012 needle={needle} onOpen={open12} />
             </div>
           ) : (
-            <RecentChanges idx={idx} openLine={openLine} onAll={() => setByDay(true)} lite={lite} />
+            <>{LH_P.mylines !== false && <MyLinesBox idx={idx} openLine={openLine} />}
+            <RecentChanges idx={idx} openLine={openLine} onAll={() => setByDay(true)} lite={lite} /></>
           )}
         </div>
       )}

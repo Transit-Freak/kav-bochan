@@ -4,33 +4,38 @@
 
 // ── GoldenApp — כלי "הקו המוזהב": קווים מצטיינים ─────────────────────────
 function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, liveGen, focusMakat, onClearFocus, hashTab }) {
-  const [goldenTab, setGoldenTab] = useState(() => (GOLD_TABS.includes(hashTab) ? hashTab : 'top'));
+  // האזור האישי: ההגדרות שנבחרו לקו המוזהב (KBToolPrefs) — מצב ההתחלה. קישור ישיר לקו גובר על העיר שלי
+  const [TP] = useState(() => kbTp('golden'));
+  const [tpCity] = useState(() => (TP.myCity === 'filter' && !focusMakat ? kbMyCity('golden') : ''));
+  const [myMkSet] = useState(() => new Set(TP.myLines === 'mark' ? kbMyMakats() : []));
+  const isMyLine = (l) => myMkSet.size > 0 && ((l.makats && l.makats.length) ? l.makats : [l.makat]).some(mk => myMkSet.has(String(mk || '').replace(/^0+/, '').trim()));
+  const [goldenTab, setGoldenTab] = useState(() => (GOLD_TABS.includes(hashTab) ? hashTab : tpPick(TP.tab, ['top', 'areas', 'expand', 'allTrips'], 'top')));
   useEffect(() => { if (GOLD_TABS.includes(hashTab)) setGoldenTab(hashTab); }, [hashTab]);
   useEffect(() => { syncTabHash('מוזהב', GOLD_TABS, goldenTab); }, [goldenTab]);
-  const [filterDistrict, setFilterDistrict] = useState('all');
-  const [filterCategory, setFilterCategory] = useState('all');
+  const [filterDistrict, setFilterDistrict] = useState(() => (typeof TP.district === 'string' && TP.district ? TP.district : 'all'));
   // הרשימה הראשית או קווי התלמידים (שלמה 21.12)
-  const [schoolList, setSchoolList] = useState(false);
-  const [submittedSearch, setSubmittedSearch] = useState('');
-  const [sortBy, setSortBy] = useState('score');
+  const [schoolList, setSchoolList] = useState(TP.list === 'school');
+  const [filterCategory, setFilterCategory] = useState(() => (TP.list === 'school' ? 'all' : tpPick(TP.category, CATEGORIES.filter(c => c !== 'תלמידים'), 'all')));
+  const [submittedSearch, setSubmittedSearch] = useState(tpCity);
+  const [sortBy, setSortBy] = useState(() => tpPick(TP.sort, ['score', 'riders', 'cost', 'km'], 'score'));
   const [visibleCount, setVisibleCount] = useState(60);
   const [selectedLine, setSelectedLine] = useState(null);
   const [expandSearch, setExpandSearch] = useState('');
-  const [expandCity, setExpandCity] = useState('');
+  const [expandCity, setExpandCity] = useState(tpCity);
   const [expandMatches, setExpandMatches] = useState([]);
   // "לא נמצא" הוצג כבר מההקשה הראשונה, לפני שחיפשו — הדגל נדלק רק בלחיצת חיפוש
   const [expandSearched, setExpandSearched] = useState(false);
   // ניתוח לפי כיוון נסיעה — ערבוב הלוך+חזור מיצע כיוון עמוס עם כיוון ריק
   const [expandDir, setExpandDir] = useState(null);
   useEffect(() => { setExpandDir(null); }, [selectedLine && selectedLine.groupKey]);
-  const [gTripsCity, setGTripsCity] = useState('');
-  const [gTripsCrowded, setGTripsCrowded] = useState(false);
+  const [gTripsCity, setGTripsCity] = useState(tpCity);
+  const [gTripsCrowded, setGTripsCrowded] = useState(TP.crowded === true);
   const [gTripsSort, setGTripsSort] = useState({ key: 'peakLoad', direction: 'desc' });
   const [gTripsVisible, setGTripsVisible] = useState(80);
   const [areaFilter, setAreaFilter] = useState(null);
   // הגדרות הניקוד של המשתמש (שלמה 07.09) + סינון מספרי על הרשימה
-  const [gset, updGset, resetGset, gsetDefault] = useStoredSettings('kb-golden-score-2', GOLD_DEFAULTS);
-  const [gFilt, setGFilt] = useState({ minRiders: null, minTrips: null, maxCost: null, minPeak: null });
+  const [gset, updGset, resetGset, gsetDefault] = useStoredSettings('kb-golden-score-2', GOLD_DEFAULTS, { tool: 'golden', prefix: 'score.' });
+  const [gFilt, setGFilt] = useState(() => ({ minRiders: tpNum(TP.minRiders), minTrips: tpNum(TP.minTrips), maxCost: tpNum(TP.maxCost), minPeak: tpNum(TP.minPeak) }));
   const gFiltOn = Object.values(gFilt).some(v => v != null);
 
   // ניקוד מוזהב (0-100, גבוה יותר = טוב יותר) — ברוח הפוכה לניקוד קו פח,
@@ -221,6 +226,18 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
     return r;
   }, [goldenLines, schoolList, filterDistrict, filterCategory, submittedSearch, sortBy, lineCitiesMap, focusMakat, gFilt]);
 
+  // המחוז של העיר שלי — הנפוץ בנסיעות שיוצאות ממנה או מגיעות אליה. בניתוח האזורי הוא ראשון
+  const myDistrict = useMemo(() => {
+    if (!tpCity || !trips || !trips.length) return '';
+    const c = tpCity.toLowerCase(), cnt = new Map();
+    trips.forEach(t => {
+      if (t.district && (String(t.origin || '').toLowerCase().includes(c) || String(t.dest || '').toLowerCase().includes(c))) cnt.set(t.district, (cnt.get(t.district) || 0) + 1);
+    });
+    let best = '', n = 0;
+    cnt.forEach((v, k) => { if (v > n) { best = k; n = v; } });
+    return best;
+  }, [tpCity, trips]);
+
   const areaStats = useMemo(() => {
     const map = new Map();
     goldenLines.forEach(line => {
@@ -237,8 +254,8 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
       ...s,
       avgScore: Math.round(s.totalScore / s.count),
       avgRiders: (s.totalRiders / s.count).toFixed(1),
-    })).sort((a, b) => b.count - a.count);
-  }, [goldenLines]);
+    })).sort((a, b) => (b.key === myDistrict) - (a.key === myDistrict) || b.count - a.count);
+  }, [goldenLines, myDistrict]);
 
   const isLoading = !trips || trips.length === 0;
 
@@ -368,7 +385,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                   </label>
                 </div>
               }
-              footnote='ספי הנוסעים לפי קיבולת הרכב: במיניבוס של 19 מקומות הם בערך 40% מהמספר. ההגדרות נשמרות בדפדפן הזה בלבד. הניתוח האזורי סופר את כל הקווים ברשימה הראשית.'
+              footnote='ספי הנוסעים לפי קיבולת הרכב: במיניבוס של 19 מקומות הם בערך 40% מהמספר. ההגדרות נשמרות בדפדפן הזה, ואפשר לקבוע אותן גם באזור האישי. הניתוח האזורי סופר את כל הקווים ברשימה הראשית.'
             />
             {/* סינון מספרי על הרשימה */}
             <div className="bg-white border-2 border-slate-100 rounded-[2rem] px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-3 text-[12px] font-bold text-slate-700">
@@ -401,6 +418,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                         <div className="px-3 py-1.5 rounded-full text-[11px] font-black bg-slate-100 text-slate-700 border border-slate-200">
                           {line.category}
                         </div>
+                        {isMyLine(line) && <span className="px-3 py-1.5 rounded-full text-[11px] font-black bg-yellow-100 text-yellow-800 border border-yellow-300">⭐ הקו שלי</span>}
                       </div>
                       <div className="text-[10px] font-bold text-slate-500">מק&quot;ט: {String(line.makat || '').replace(/^0+/, '') || '—'}</div>
                     </div>
@@ -545,6 +563,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                       </button>
                     </div>
                     <h3 className="text-2xl font-black text-slate-900 mb-4">{area.key}</h3>
+                    {area.key === myDistrict && <div className="-mt-2 mb-4 text-xs font-black text-sky-800">📍 המחוז של {tpCity}</div>}
                     <div className="space-y-3 pt-4 border-t border-slate-100 text-sm mb-5">
                       <div className="flex justify-between"><span className="text-slate-600 font-bold">קווים מצטיינים</span><span className="font-black text-slate-900">{area.count} קווים</span></div>
                       <div className="flex justify-between"><span className="text-slate-600 font-bold">ממוצע נוסעים</span><span className="font-black text-slate-900">{area.avgRiders}</span></div>
@@ -1017,7 +1036,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                       const occ = (t.capacity || 50) > 0 ? Math.round((t.peakLoad / (t.capacity || 50)) * 100) : 0;
                       return (
                         <tr key={`gt-${t.id || i}`} className="vrow border-t border-slate-100 hover:bg-amber-50/40 transition-colors">
-                          <td className="p-5 font-black"><span className="bg-amber-500 text-white px-3 py-1.5 rounded-xl">{t.lineNum}</span></td>
+                          <td className="p-5 font-black"><span className="bg-amber-500 text-white px-3 py-1.5 rounded-xl">{t.lineNum}</span>{isMyLine(t) && <span className="mr-1 text-sm" title="הקו שלי">⭐</span>}</td>
                           <td className="p-5">{t.origin}</td>
                           <td className="p-5">{t.dest}</td>
                           <td className="p-5 font-black">{t.time}</td>
