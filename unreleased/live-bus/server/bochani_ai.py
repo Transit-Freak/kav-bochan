@@ -166,7 +166,7 @@ How to work:
 · Averages over days or lines: weight by the measured counts (SUM(x*measured)/SUM(measured)), not a plain average of daily averages.
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…, dep_hourly (departures from the first stop by hour: early / on time / late); הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, kavpach_scores (score, flagged, cost per passenger), schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed, street_speed (by street in each town — use it for 'where / which streets are slowest', and join stops by distance + line_stops to find the lines on a slow street); הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
-· Fewer rounds: decide up front which queries you need. Send independent sql calls together in the same turn (several tool calls at once), and prefer one query with WITH / GROUP BY over many small ones. The example queries below are checked against the database: start from the closest one.
+· Fewer rounds: decide up front which queries you need. Send independent sql calls together in the same turn (up to 4 at once), and prefer one query with WITH / GROUP BY over many small ones. The example queries below are checked against the database: start from the closest one.
 · Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
 · The database is a summary. Every data file of the site is also open to you with read_site_file (find it in site_files: per-day files, per-line files, per-zone files, raw lists that the database does not keep). When the database lacks a detail the site shows or computes from its files, read the file instead of saying there is no data. Code files are not available.
 · The lines game (משחק הקווים, /game/) is a closed beta for testers: it opens only after signing in with a site account (Google or username and password) and accepting the privacy notice. Each Sunday 2 new tester places open; when the week's places are full the sign-in page says so, and the person should try again on Sunday with the same account. Cities: Kiryat Malachi, Kiryat Gat, Nof HaGalil. It is 3D and needs a computer or a strong phone with WebGL. If someone can't play, ask what they see (the sign-in page, 'places full', an error, a blank screen) and answer from this; for other errors send them to the 'כתבו לי' link.
@@ -226,7 +226,7 @@ EXAMPLES = """
 Example queries:
 -- electric share of active buses per operator
 SELECT operator, count(*) n, round(100.0*sum(electric)/count(electric)) pct_ev FROM vehicles
- WHERE last_seen >= date((SELECT updated FROM meta WHERE dataset='vehicles'), '-30 day') GROUP BY operator ORDER BY n DESC;
+ WHERE active = 1 GROUP BY operator ORDER BY n DESC;
 -- worst lines in a city by on-time departure, last 30 days
 SELECT r.line, r.operator, r.origin_city||' ↔ '||r.dest_city ends, sum(x.dep_on_time)*100/sum(x.dep_early+x.dep_on_time+x.dep_late_5_10+x.dep_late_10_20+x.dep_late_20) pct
  FROM route_reliability x JOIN routes r USING(route_id) WHERE x.period='30' AND (r.origin_city='בית שמש' OR r.dest_city='בית שמש')
@@ -237,7 +237,7 @@ SELECT quarter, weekly_riders FROM ridership WHERE makat=(SELECT makat FROM rout
 SELECT year, count(DISTINCT plate) n FROM vehicles WHERE cancel_date >= date((SELECT updated FROM meta WHERE dataset='vehicles'), '-3 month') GROUP BY year ORDER BY n DESC;
 -- average age and electric share of ACTIVE buses per operator (active = seen in the last 30 days of the data)
 SELECT operator, count(DISTINCT plate) n, round(strftime('%Y', (SELECT updated FROM meta WHERE dataset='vehicles')) - avg(year), 1) avg_age, round(100.0*avg(electric)) pct_ev
- FROM vehicles WHERE last_seen >= date((SELECT updated FROM meta WHERE dataset='vehicles'), '-30 day') GROUP BY operator ORDER BY n DESC;
+ FROM vehicles WHERE active = 1 GROUP BY operator ORDER BY n DESC;
 -- arrivals more than 5 minutes late per operator, last 30 days (compare to the national share in daily_reliability)
 SELECT operator, measured_arrivals, round(100.0*(arr_late_5_10+arr_late_10_20+arr_late_20)/measured_arrivals) pct_late FROM operator_reliability
  WHERE period='30' AND measured_arrivals > 1000 ORDER BY pct_late DESC;
@@ -247,9 +247,9 @@ WITH b AS (SELECT max(date) d FROM rail_line_daily), w AS (
  FROM rail_line_daily, b WHERE date > date(b.d,'-30 day') GROUP BY line, wk)
 SELECT f.line, round(100*f.ot/f.m) first_pct, round(100*l.ot/l.m) last_pct, round(100*(l.ot/l.m - f.ot/f.m)) gain FROM w f JOIN w l ON l.line=f.line AND f.wk='first' AND l.wk='last'
  WHERE f.m >= 20 AND l.m >= 20 ORDER BY gain DESC LIMIT 5;
--- alerts that touch a city today and how many lines each affects (the city is not a column: search title and stops)
+-- alerts that touch a city on a day and how many lines each affects (the city is not a column: search title and stops; put today's Israel date from the conversation)
 SELECT a.id, a.title, count(DISTINCT l.makat) lines FROM alerts a JOIN alert_periods p ON p.id=a.id LEFT JOIN alert_lines l ON l.id=a.id
- WHERE date(p.starts) <= date('now','localtime') AND date(p.ends) >= date('now','localtime')
+ WHERE date(p.starts) <= '2026-12-21' AND date(p.ends) >= '2026-12-21'
    AND (a.title LIKE '%תל אביב%' OR a.id IN (SELECT s.id FROM alert_stops s JOIN stops t USING(stop_code) WHERE t.city LIKE 'תל אביב%'))
  GROUP BY a.id ORDER BY lines DESC LIMIT 10;
 -- electric buses that ran in a city, by model and operator, from line_vehicles (cities is the line's 'A ↔ B' text)

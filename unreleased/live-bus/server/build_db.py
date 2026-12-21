@@ -361,8 +361,8 @@ CREATE TABLE stop_checks (stop_code TEXT, name TEXT, city TEXT, check_kind TEXT,
 -- 'stype' = stop type problem (military base gate, operational or terminal stop used by passengers). detail = the tool's explanation.
 -- Link: next-station/#stop=<stop_code>&chk=<check_kind>.
 
-CREATE VIEW active_vehicles AS SELECT * FROM vehicles WHERE last_seen >= date((SELECT updated FROM meta WHERE dataset='vehicles'), '-30 day');
--- ready-made: buses active now (seen in the last 30 days of the data), the site's definition. Still one row per plate per operator: count with COUNT(DISTINCT plate).
+CREATE VIEW active_vehicles AS SELECT * FROM vehicles WHERE active = 1;
+-- ready-made: buses active now (vehicles.active, the site's definition). Still one row per plate per operator: count with COUNT(DISTINCT plate).
 CREATE VIEW current_bus_lines AS SELECT * FROM lines_catalog WHERE coalesce(last_change, '') <> 'removed' AND mode IS NULL AND historical_only = 0;
 -- ready-made: bus line variants that run today (not removed, not archive-only), one row per rd.
 """
