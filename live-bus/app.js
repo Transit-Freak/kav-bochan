@@ -1310,11 +1310,46 @@ function renderPicker(groups, num, city) {
 /* ===== הרשימה שלי: כמה קווים יחד, לשעתיים הקרובות, להדפסה ===== */
 let LIST = [];
 try { LIST = JSON.parse(localStorage.getItem('lb-list') || '[]').filter(x => x && x.n && x.k); } catch (e) { LIST = []; }
-function listSave() { try { localStorage.setItem('lb-list', JSON.stringify(LIST)); } catch (e) { /* בלי שמירה */ } }
-// עוד רשימות בשם ("בוקר", "תחנה 23060") — בדפדפן, כמו הרשימה שלי
+function listSave() { try { localStorage.setItem('lb-list', JSON.stringify(LIST)); } catch (e) { /* בלי שמירה */ } accPush(); }
+// עוד רשימות בשם ("בוקר", "תחנה 23060")
+const okItems = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x.n === 'string' && x.n && typeof x.k === 'string' && x.k).map(x => ({ n: x.n, k: x.k, d: String(x.d || '') }));
+const okLists = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x.name === 'string' && x.name.trim()).map(x => ({ name: x.name.trim().slice(0, 40), items: okItems(x.items) }));
 let LISTS = [];
-try { LISTS = JSON.parse(localStorage.getItem('lb-lists') || '[]').filter(x => x && x.name && Array.isArray(x.items)); } catch (e) { LISTS = []; }
-function listsSave() { try { localStorage.setItem('lb-lists', JSON.stringify(LISTS)); } catch (e) { /* בלי שמירה */ } }
+try { LISTS = okLists(JSON.parse(localStorage.getItem('lb-lists') || '[]')); } catch (e) { LISTS = []; }
+function listsSave() { try { localStorage.setItem('lb-lists', JSON.stringify(LISTS)); } catch (e) { /* בלי שמירה */ } accPush(); }
+/* ההדפסה (נחמיה 20.12): רגילה או צפופה; אילו עמודות; כותרת משלי. ברירת המחדל מהאזור האישי, ושינוי בכלי נשמר */
+const PDEF = { d: TP.pdense === true, hide: Array.isArray(TP.phide) ? TP.phide.filter(x => x === 'to' || x === 'ag') : [], t: '' };
+let PR = PDEF;
+try { const v = JSON.parse(localStorage.getItem('lb-print') || 'null'); if (v && typeof v === 'object') PR = { d: v.d === true, hide: Array.isArray(v.hide) ? v.hide.filter(x => x === 'to' || x === 'ag') : PDEF.hide, t: typeof v.t === 'string' ? v.t.slice(0, 80) : '' }; } catch (e) { PR = PDEF; }
+function prSave() { try { localStorage.setItem('lb-print', JSON.stringify(PR)); } catch (e) { /* בלי שמירה */ } accPush(); }
+/* הרשימות וההדפסה נשמרות גם בחשבון (user_metadata.lbl), כדי שיופיעו בכל מכשיר ובאזור האישי. בלי חשבון — רק בדפדפן.
+   בכניסה הראשונה מהדפדפן הזה (lb-acc-<id>) מאחדים את מה שבדפדפן עם מה שבחשבון; אחר כך החשבון קובע */
+const accUser = () => (window.KBAccount && KBAccount.user()) || null;
+let accTimer = 0;
+function accPush() {
+  if (!accUser()) return;
+  clearTimeout(accTimer);
+  accTimer = setTimeout(() => { KBAccount.setMeta({ lbl: { list: LIST, lists: LISTS, print: PR } }).catch(() => {}); }, 300);
+}
+async function accSync() {
+  if (!window.KBAccount) return false;
+  const u = await KBAccount.ready().catch(() => null);
+  if (!u) return false;
+  const a = (u.user_metadata || {}).lbl, key = 'lb-acc-' + u.id;
+  let first = true; try { first = !localStorage.getItem(key); } catch (e) { /* בלי אחסון */ }
+  const before = JSON.stringify([LIST, LISTS, PR]);
+  if (a && typeof a === 'object') {
+    const al = okItems(a.list), als = okLists(a.lists);
+    if (first) {
+      if (!LIST.length) LIST = al;
+      LISTS = als.concat(LISTS.filter(x => !als.some(y => y.name === x.name)));
+    } else { LIST = al; LISTS = als; }
+    if (a.print && typeof a.print === 'object' && !first) PR = { d: a.print.d === true, hide: Array.isArray(a.print.hide) ? a.print.hide.filter(x => x === 'to' || x === 'ag') : [], t: typeof a.print.t === 'string' ? a.print.t.slice(0, 80) : '' };
+  }
+  try { localStorage.setItem('lb-list', JSON.stringify(LIST)); localStorage.setItem('lb-lists', JSON.stringify(LISTS)); localStorage.setItem('lb-print', JSON.stringify(PR)); localStorage.setItem(key, '1'); } catch (e) { /* בלי אחסון */ }
+  if (first || !a) accPush();
+  return JSON.stringify([LIST, LISTS, PR]) !== before;
+}
 // לכמה זמן קדימה הרשימה (האזור האישי): 2 או 4 שעות, או עד סוף היום. מספר הרישוי מגיע רק כשעתיים מראש
 function listMinutes() {
   if (TP.hours === 4) return 240;
@@ -1390,25 +1425,40 @@ async function loadList(tok) {
   const list = [...new Set(Object.values(rows))].filter(r => itOf[r.ref]).sort((a, b) => a.t - b.t || (a.ext ? 1 : 0) - (b.ext ? 1 : 0));
   renderList(parts, list, opOf, itOf, span);
 }
+let LASTL = null;
 function renderList(parts, list, opOf, itOf, span = 120) {
+  const list0 = list;
   const known = list.filter(r => r.plates.length).length;
   const chips = parts.map((x, i) => `<span class="lchipx"><span class="lchip">${esc(x.it.n)}</span>${x.G ? esc(toLabel(x.G.dmain[x.it.d] || x.G.routes[0])) + ' · ' + esc(x.G.agency) : 'לא פועל היום'}${VIEW.items === LIST || listHash(VIEW.items) === listHash(LIST) ? `<button class="lx" data-lx="${i}" aria-label="להוריד את קו ${esc(x.it.n)} מהרשימה">×</button>` : ''}</span>`).join('');
   const mine = listHash(VIEW.items) === listHash(LIST);
-  const plateTd = (r) => r.plates.length ? r.plates.map(p => `<span class="plate${isKab(p, opOf[r.ref]) ? ' kab' : ''}">${esc(p)}</span>${notInFleet(p) ? '<small class="nof">לא במאגר</small>' : ''}`).join(' ') + (r.plates.length > 1 ? '<small class="nof">שיבוץ כפול</small>' : '') : (CHK[r.ref] === 'fail' ? '<span class="unk">לא נטען</span>' : '<span class="unk">אין מידע</span>');
-  const trOf = r => `<tr><td class="tm">${hm(r.t)}</td><td><span class="lchip">${esc(itOf[r.ref].it.n)}</span>${r.ext ? ' ' + EXT_TAG : ''}</td><td class="to">${esc(toLabel(ROUTES[r.ref] || itOf[r.ref].G.dmain[itOf[r.ref].it.d]))}</td><td class="ag">${esc(itOf[r.ref].G.agency)}</td><td class="pl">${plateTd(r)}</td></tr>`;
-  const THEAD = '<thead><tr><th>יציאה</th><th>קו</th><th>יעד</th><th>חברה</th><th>מספר רישוי</th></tr></thead>';
+  const plateTd = (r) => r.plates.length ? r.plates.map(p => `<span class="plate${isKab(p, opOf[r.ref]) ? ' kab' : ''}">${esc(p)}</span>${notInFleet(p) ? '<small class="nof">לא במאגר</small>' : ''}`).join(' ') + (r.plates.length > (r.n || 1) ? '<small class="nof">שיבוץ כפול</small>' : '') : (CHK[r.ref] === 'fail' ? '<span class="unk">לא נטען</span>' : '<span class="unk">אין מידע</span>');
+  // צפופה: כל האוטובוסים של אותו קו באותה דקה (תגבור) בשורה אחת, ×N ליד הקו
+  if (PR.d) {
+    const m = new Map();
+    for (const r of list) { const k = r.ref + '|' + r.t, x = m.get(k); if (x) { x.n++; for (const p of r.plates) if (!x.plates.includes(p)) x.plates.push(p); } else m.set(k, { ref: r.ref, t: r.t, plates: r.plates.slice(), n: 1, dense: true }); }
+    list = [...m.values()];
+  }
+  const showTo = !PR.hide.includes('to'), showAg = !PR.hide.includes('ag');
+  const trOf = r => `<tr><td class="tm">${hm(r.t)}</td><td><span class="lchip">${esc(itOf[r.ref].it.n)}</span>${r.dense ? (r.n > 1 ? ` <b class="xn">×${r.n}</b>` : '') : (r.ext ? ' ' + EXT_TAG : '')}</td>${showTo ? `<td class="to">${esc(toLabel(ROUTES[r.ref] || itOf[r.ref].G.dmain[itOf[r.ref].it.d]))}</td>` : ''}${showAg ? `<td class="ag">${esc(itOf[r.ref].G.agency)}</td>` : ''}<td class="pl">${plateTd(r)}</td></tr>`;
+  const THEAD = `<thead><tr><th>יציאה</th><th>קו</th>${showTo ? '<th>יעד</th>' : ''}${showAg ? '<th>חברה</th>' : ''}<th>מספר רישוי</th></tr></thead>`;
   // תצוגה (האזור האישי): טבלה אחת לפי השעה, או טבלה לכל קו
   const tables = TP.playout === 'line'
-    ? parts.map(x => list.filter(r => itOf[r.ref] === x)).filter(rs => rs.length).map(rs => `<div class="ltw"><table class="ltab">${THEAD}<tbody>${rs.map(trOf).join('')}</tbody></table></div>`).join('')
-    : `<div class="ltw"><table class="ltab">${THEAD}<tbody>${list.map(trOf).join('')}</tbody></table></div>`;
+    ? parts.map(x => list.filter(r => itOf[r.ref] === x)).filter(rs => rs.length).map(rs => `<div class="ltw"><table class="ltab${PR.d ? ' dense' : ''}">${THEAD}<tbody>${rs.map(trOf).join('')}</tbody></table></div>`).join('')
+    : `<div class="ltw"><table class="ltab${PR.d ? ' dense' : ''}">${THEAD}<tbody>${list.map(trOf).join('')}</tbody></table></div>`;
   const named = LISTS.findIndex(x => listHash(x.items) === listHash(VIEW.items));
   const saved = LISTS.map((x, i) => `<span class="lchipx"><a href="${listHash(x.items)}">${esc(x.name)} (${x.items.length})</a><button class="lx" data-lsdel="${i}" aria-label="למחוק את הרשימה ${esc(x.name)}">×</button></span>`).join('');
-  $('#out').innerHTML = `<div class="rhead"><span><b>${named >= 0 && !mine ? esc(LISTS[named].name) : 'הרשימה שלי'} · ${parts.length} קווים</b><small>יציאות מתחנת המוצא ${spanText(span)} · רכב ידוע ל-${known} מתוך ${list.length} · עודכן ב-${hm(Date.now())}</small></span></div>
+  const pbar = `<div class="pbar noprint" role="group" aria-label="הגדרות ההדפסה"><small class="why">הדפסה:</small>
+      <span class="seg"><button type="button" data-pd="0" class="${PR.d ? '' : 'on'}" aria-pressed="${!PR.d}">רגילה</button><button type="button" data-pd="1" class="${PR.d ? 'on' : ''}" aria-pressed="${PR.d}">צפופה</button></span>
+      <label><input type="checkbox" data-ph="to"${showTo ? ' checked' : ''}> יעד</label><label><input type="checkbox" data-ph="ag"${showAg ? ' checked' : ''}> חברה</label>
+      <input type="text" id="ptitle" maxlength="80" placeholder="כותרת להדפסה (לא חובה)" value="${esc(PR.t)}" aria-label="כותרת להדפסה"></div>`;
+  $('#out').innerHTML = `${PR.t ? `<h2 class="ptitle">${esc(PR.t)}</h2>` : ''}<div class="rhead${PR.d ? ' dense' : ''}"><span><b>${named >= 0 && !mine ? esc(LISTS[named].name) : 'הרשימה שלי'} · ${parts.length} קווים</b><small>יציאות מתחנת המוצא ${spanText(span)} · רכב ידוע ל-${known} מתוך ${list.length} · עודכן ב-${hm(Date.now())}</small></span></div>
     <div class="lchips">${chips}</div>
     <div class="acts noprint"><button class="act" id="lprint">הדפסה</button>${mine ? '' : `<button class="act" id="lmine">לשמור כרשימה שלי</button>`}<button class="act" id="lname">${named >= 0 ? 'שמירה בשם אחר' : 'שמירה כרשימה בשם…'}</button><a class="act" href="#">+ להוסיף קו (חיפוש)</a></div>
+    ${pbar}
     ${saved ? `<div class="lchips noprint"><small class="why">הרשימות שלי:</small>${LIST.length ? `<span class="lchipx"><a href="${listHash(LIST)}">הרשימה שלי (${LIST.length})</a></span>` : ''}${saved}</div>` : ''}
     ${list.length ? tables : `<div class="msg">אין יציאות ${spanText(span)}.</div>`}
-    <div class="why">מספר הרישוי מגיע עד שעתיים לפני היציאה, רק אחרי שהחברה שיבצה רכב. "לא במאגר" — מספר שלא נמצא בצי הרכבים של משרד התחבורה.</div>`;
+    <div class="why${PR.d ? ' noprint' : ''}">מספר הרישוי מגיע עד שעתיים לפני היציאה, רק אחרי שהחברה שיבצה רכב. "לא במאגר" — מספר שלא נמצא בצי הרכבים של משרד התחבורה.</div>`;
+  LASTL = [parts, list0, opOf, itOf, span];
   dropMap();
   bindOut();
 }
@@ -1777,6 +1827,10 @@ function bindOut() {
     LIST = LIST.filter((x, i) => String(i) !== b.dataset.lx); listSave(); go(LIST.length ? listHash(LIST) : '#');
   }));
   const pr = out.querySelector('#lprint'); if (pr) pr.addEventListener('click', () => window.print());
+  const reList = () => { if (LASTL) renderList(...LASTL); };
+  out.querySelectorAll('[data-pd]').forEach(b => b.addEventListener('click', () => { PR = { ...PR, d: b.dataset.pd === '1' }; prSave(); reList(); }));
+  out.querySelectorAll('[data-ph]').forEach(c => c.addEventListener('change', () => { const h = PR.hide.filter(x => x !== c.dataset.ph); if (!c.checked) h.push(c.dataset.ph); PR = { ...PR, hide: h }; prSave(); reList(); }));
+  const pt = out.querySelector('#ptitle'); if (pt) pt.addEventListener('change', () => { PR = { ...PR, t: pt.value.trim().slice(0, 80) }; prSave(); reList(); });
   const sh = out.querySelector('#lmine'); if (sh) sh.addEventListener('click', () => { LIST = VIEW.items.slice(); listSave(); load(true); });
   const ln = out.querySelector('#lname'); if (ln) ln.addEventListener('click', () => {
     const name = (prompt('שם לרשימה (למשל: בוקר)') || '').trim(); if (!name) return;
@@ -1837,7 +1891,15 @@ loadFleet();
 loadLH();
 route();
 (async () => {
-  // הקווים שלי נכנסים לרשימה (אם ביקשו), ואז מצב הפתיחה מהאזור האישי — רק כשאין בכתובת מסך מסוים
+  // הרשימות מהחשבון (אם נכנסו), אחר כך הקווים שלי נכנסים לרשימה (אם ביקשו), ואז מצב הפתיחה מהאזור האישי — רק כשאין בכתובת מסך מסוים
+  let synced = await accSync().catch(() => false);
+  // שינוי בהגדרות ההדפסה באזור האישי גובר פעם אחת על מה שנבחר בכלי
+  const ch = window.KBToolPrefsChanged ? KBToolPrefsChanged('live-bus') : null;
+  if (ch && ('pdense' in ch || 'phide' in ch)) {
+    PR = { ...PR, d: 'pdense' in ch ? ch.pdense === true : PR.d, hide: 'phide' in ch ? PDEF.hide : PR.hide };
+    prSave(); synced = true;
+  }
+  if (synced && (!VIEW || VIEW.t === 'list')) route();
   const added = await mergeMyLines().catch(() => false);
   if (location.hash) return;
   if (TP.open === 'list' && LIST.length) { history.replaceState(null, '', location.pathname + location.search + listHash(LIST)); route(); }
