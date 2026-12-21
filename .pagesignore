@@ -39,9 +39,10 @@
 /line-history/data/*-skip.json
 /line-history/data/*-seen.json
 /line-history/data/early-seen.json
-# קובצי מצב (‎*-state.json‎), חוץ משניים שהמחירון קורא (fares/index.html)
+# קובצי מצב (‎*-state.json‎), חוץ משניים שהמחירון קורא (fares/index.html) ומצב הרישוי שבוחני קורא
 + /line-history/data/routes-daily-state.json
 + /line-history/data/routes-tt-2026-state.json
++ /line-history/data/rishui-state.json
 /line-history/data/*-state.json
 
 # נגישות אזורי תעשייה — קובצי מקור ובדיקות (הדוח עצמו, parks/report, נשאר)
