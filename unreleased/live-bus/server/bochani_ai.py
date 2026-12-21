@@ -118,7 +118,7 @@ try:
             usage['exam_usd'] = (_u.get('input_tokens', 0) * 4 + _u.get('output_tokens', 0) * 20 + _u.get('cache_read', 0) * 0.2 + _u.get('cache_write', 0) * 5) / 1e6
     elif _u.get('day') and _u.get('total'):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
         with open(USAGE_LOG, 'a', encoding='utf-8') as _f:
-            _f.write(json.dumps({k: _u.get(k, 0) for k in ('day', 'total', *TOKENS)}) + '\n')
+            _f.write(json.dumps({k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}) + '\n')
 except (OSError, ValueError):
     pass
 
@@ -1790,7 +1790,10 @@ def refund(ip):
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
 exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
 PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}   # דולר למיליון אסימונים
-DAY_USD = float(os.environ.get('BOCHANI_DAY_USD', '5'))   # תקרת דולרים ליום לשאלות של האתר (בלי שאלות הבדיקה)
+# תקרת דולרים לשאלות של האתר (בלי שאלות הבדיקה). מכסה לחודש, ותקרת ביטחון ליום (שלמה 21.12):
+# יום עמוס לא נחסם באמצע, ויום שקט משאיר תקציב לימים אחרים
+MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '150'))
+DAY_USD = float(os.environ.get('BOCHANI_DAY_USD', '12'))
 req_local = threading.local()   # האם הבקשה בתהליכון הזה היא שאלת בדיקה
 
 
@@ -1841,6 +1844,30 @@ def site_spent():
     return spent() - usage.get('exam_usd', 0)
 
 
+_month_past = {'key': None, 'usd': 0.0}
+
+
+def month_site_spent():
+    """מה שהאתר הוציא החודש: הימים הקודמים מהיומן (נקרא פעם ביום) ועוד היום."""
+    day = usage.get('day') or datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d')
+    if _month_past['key'] != day:
+        tot = 0.0
+        try:
+            with open(USAGE_LOG, encoding='utf-8') as f:
+                for ln in f:
+                    try:
+                        r = json.loads(ln)
+                    except ValueError:
+                        continue
+                    # שורה בלי exam_usd (מלפני 21.12) לא מפרידה את שאלות הבדיקה, ולכן לא נספרת
+                    if str(r.get('day', ''))[:7] == day[:7] and r.get('day') != day and 'exam_usd' in r:
+                        tot += sum(r.get(k, 0) * PRICE[k] for k in PRICE) / 1e6 - r.get('exam_usd', 0)
+        except OSError:
+            pass
+        _month_past.update(key=day, usd=max(0.0, tot))
+    return _month_past['usd'] + max(0.0, site_spent())
+
+
 def ip_key(ip):
     """כתובת IPv6 נספרת לפי /64 (אותו בית או אותו מכשיר), כדי שאי אפשר לעקוף את המכסה בכתובות שכנות."""
     try:
@@ -1875,7 +1902,7 @@ def allowed(ip):
             if usage['day'] and usage['total']:
                 try:
                     with open(USAGE_LOG, 'a', encoding='utf-8') as f:
-                        f.write(json.dumps({k: usage[k] for k in ('day', 'total', *TOKENS)}) + '\n')
+                        f.write(json.dumps({k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}) + '\n')
                 except OSError:
                     pass
             usage.update(day=today, total=0, ip={}, exam_usd=0, **{k: 0 for k in TOKENS})
@@ -1886,6 +1913,8 @@ def allowed(ip):
             return False
         if site_spent() >= DAY_USD:
             return 'budget'
+        if month_site_spent() >= MONTH_USD:
+            return 'month'
         if len(r) >= PER_IP_MINUTE:
             return 'minute'
         r.append(now)
@@ -1963,7 +1992,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
                 return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
-                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'tokens': {k: usage[k] for k in TOKENS},
+                                        'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'month_usd': MONTH_USD, 'site_usd_month': round(month_site_spent(), 2), 'tokens': {k: usage[k] for k in TOKENS},
                                         'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
         self.reply(404, {'error': 'not found'})
@@ -2014,6 +2043,8 @@ class Handler(BaseHTTPRequestHandler):
         tk = test_key()
         req_local.test = req_local.exam or bool(tk and hmac.compare_digest(self.headers.get('X-Bochani-Test', '').encode('utf-8', 'replace'), tk.encode()))
         save = req_local.test or not body.get('no_save')   # שאלת בדיקה נשמרת תמיד, אבל רק ברשימת הבדיקות
+        if ok == 'month':
+            return self.reply(429, {'error': 'budget', 'answer': 'בוחני השתמש החודש בכל התקציב שלו. הוא יחזור בתחילת החודש הבא, ועד אז אפשר לחפש ישירות בכלים.'})
         if ok == 'budget':
             return self.reply(429, {'error': 'budget', 'answer': 'בוחני ענה היום על הרבה שאלות והגיע לתקרה היומית. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
         if ok == 'minute':
