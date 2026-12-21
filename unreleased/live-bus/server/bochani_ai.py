@@ -576,6 +576,29 @@ def clip(text, n=20000):
     return text if len(text) <= n else text[:n - 200] + ' …[CUT: the result was ' + str(len(text)) + ' chars and the rest is missing. Use the saved x tables with sql, or ask for less.]'
 
 
+def compact(o):
+    """תוצאת כלי למודל: רשימה של מילונים דומים הופכת לכותרת אחת ושורות, ועמודה ששווה בכל השורות שמוצגות עוברת ל-same_in_every_row_shown. שום ערך לא נמחק."""
+    if isinstance(o, dict):
+        return {k: compact(v) for k, v in o.items()}
+    if not isinstance(o, list):
+        return o
+    o = [compact(v) for v in o]
+    if len(o) < 3 or not all(isinstance(v, dict) for v in o) or any(list(v) != list(o[0]) for v in o):
+        return o   # רק מילונים עם אותם מפתחות באותו סדר, כדי שלא ייווצרו null שלא היו
+    cols = list(o[0])
+    key = lambda v: (type(v).__name__, json.dumps(v, ensure_ascii=False, default=str, sort_keys=True))   # noqa: E731 — 1 ו-True לא שווים כאן
+    same = {k: o[0][k] for k in cols if all(key(r[k]) == key(o[0][k]) for r in o)}
+    cols = [k for k in cols if k not in same]
+    t = {'columns': cols, 'rows': [[r[k] for k in cols] for r in o]}
+    if same:
+        t['same_in_every_row_shown'] = same
+    return t
+
+
+def tool_json(o):
+    return json.dumps(compact(o), ensure_ascii=False, default=str, separators=(',', ':'))
+
+
 def tool_sql(query, upload=None, scratch=None):
     r = run_select(query, upload, scratch=scratch)
     return r if 'error' in r else fit(r)
@@ -1573,9 +1596,11 @@ def route_model(messages):
     if len(users) != 1 or client is None:   # שאלת המשך: תמיד המודל החזק
         return MODEL
     try:
-        r = client.messages.create(model=ROUTER_MODEL, max_tokens=5, system=ROUTER_PROMPT, thinking={'type': 'disabled'},
+        r = client.with_options(timeout=8, max_retries=0).messages.create(model=ROUTER_MODEL, max_tokens=5, system=ROUTER_PROMPT, thinking={'type': 'disabled'},
                                    output_config={'effort': 'low'}, messages=[{'role': 'user', 'content': users[-1][:1500]}])
         word = ''.join(b.text for b in r.content if getattr(b, 'type', '') == 'text').strip().upper()
+        with lock:
+            add_tokens(r.usage)   # נספר בתקציב הבדיקה (במחיר Opus, כלומר ביותר)
     except Exception:  # noqa: BLE001
         return MODEL
     return ROUTE_EASY if word.startswith('EASY') else MODEL
@@ -1793,7 +1818,7 @@ def _ask(history, upload, note, save, holder):
             except Exception as e:  # noqa: BLE001 — קלט שגוי מהמודל: הוא מקבל שגיאה ומתקן, והתשובה לא נופלת
                 out, err = {'error': f'bad input: {type(e).__name__}'}, True
             trail.append(b.name + (':' + str((b.input or {}).get('kind') or 'question') if b.name == 'record_request' else '') + ('!' if err else ''))
-            results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': clip(json.dumps(out, ensure_ascii=False, default=str)), 'is_error': err})
+            results.append({'type': 'tool_result', 'tool_use_id': b.id, 'content': clip(tool_json(out)), 'is_error': err})
         messages.append({'role': 'user', 'content': results})
     # כאן רק כשנגמרו הזמן או הסבבים בלי תשובה סופית
     why = 'timeout' if trail and trail[-1] == 'timeout' else 'rounds' if trail.count('|') >= MAX_ROUNDS else 'time'
