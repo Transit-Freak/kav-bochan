@@ -75,12 +75,30 @@ function scoreFor(struct, d, spd, f) {
 const STRUCT = {tunnel: 'מנהרה', cutting: 'חתך (מסילה שקועה)', covered: 'קטע מקורה', deep: 'תעלה עמוקה — המסילה 6–7 מ׳ מתחת לרחוב (תת"ל 33)'};
 let RENDERER = null;
 let ROUTE = null, routeLayer = null;   // המסלול שנבחר (מוצא→יעד) והדגשתו במפה
+// ההגדרות מהאזור האישי (my-place.js · KBToolPrefs): החברות שמוצגות (אחת או כמה), מה נפתח, דור, קרון, אנטנות, מהירות ומסלול שמור
+const TP = window.KBToolPrefs ? KBToolPrefs('reception') : {};
+let VOPS = [];   // החברות שמוצגות — כולן, או אלה שנבחרו באזור האישי
 let D = null, op = 'pel', map, layer, antLayer, cover = null, bySpeed = false, showAnt = true;
 
 function load(u) { return fetch(u + '?v=' + Date.now()).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); }
 
+function applyPrefs() {
+  const want = Array.isArray(TP.ops) ? TP.ops : [];
+  VOPS = D.ops.filter(o => want.includes(o.code));
+  if (!VOPS.length) VOPS = D.ops.slice();
+  if (TP.op === 'all' && VOPS.length > 1) op = 'all';
+  else if (!VOPS.some(o => o.code === op)) op = VOPS[0].code;
+  if (['all', '4', '5'].includes(TP.gen)) gen = TP.gen;
+  if (TRAINS.some(t => t.code === TP.train)) train = TP.train;
+  if (typeof TP.ant === 'boolean') showAnt = TP.ant;
+  if (typeof TP.spd === 'boolean') bySpeed = TP.spd;
+  $('#gen').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.gen === gen));
+  $('#showAnt').checked = showAnt; $('#showSpd').checked = bySpeed;
+}
+const allName = () => VOPS.length === D.ops.length ? 'כל החברות' : VOPS.map(o => o.name.split(' ')[0]).join(' מול ');
 function init() {
   $('#map').innerHTML = '';
+  applyPrefs();
   NPTS = 0; for (const s of Object.values(D.segs)) for (const p of s.pts) p[9] = NPTS++;
   map = L.map('map', {zoomControl: true, preferCanvas: true}); window.__recepMap = map;
   RENDERER = L.canvas({padding: 0.3});
@@ -90,7 +108,7 @@ function init() {
   antLayer = L.layerGroup().addTo(map);
   layer = L.layerGroup().addTo(map);
   const ops = $('#ops');
-  ops.innerHTML = D.ops.map(o => `<button data-op="${o.code}" style="--b:${BRAND[o.code]}" class="${o.code === op ? 'on' : ''}">${esc(o.name)}</button>`).join('') + `<button data-op="all" style="--b:#101418">כל החברות</button>`;
+  ops.innerHTML = VOPS.map(o => `<button data-op="${o.code}" style="--b:${BRAND[o.code]}" class="${o.code === op ? 'on' : ''}">${esc(o.name)}</button>`).join('') + (VOPS.length > 1 ? `<button data-op="all" style="--b:#101418" class="${op === 'all' ? 'on' : ''}">${esc(allName())}</button>` : '');
   ops.onclick = e => { const b = e.target.closest('button'); if (!b) return; op = b.dataset.op; ops.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
   buildIndex();
   const gsel = $('#gen');
@@ -115,7 +133,7 @@ function init() {
 // פסק זמן פנוי — כך כל לחיצה על קטגוריה מוצאת את המטמון מוכן ומציירת מיד
 function prewarm() {
   const todo = [];
-  for (const g of ['all', '4', '5']) for (const o of D.ops) todo.push([o.code, g]);
+  for (const g of ['all', '4', '5']) for (const o of VOPS) todo.push([o.code, g]);
   const idle = window.requestIdleCallback || (fn => setTimeout(fn, 60));
   const step = () => {
     const nx = todo.shift(); if (!nx) return;
@@ -131,9 +149,9 @@ function draw() {
   const all = op === 'all';
   const f = (TRAINS.find(t => t.code === train) || TRAINS[1]).f;
   let curSpd = null;
-  const DA = {}; for (const o of D.ops) if (all || o.code === op) DA[o.code] = distArr(o.code);
+  const DA = {}; for (const o of VOPS) if (all || o.code === op) DA[o.code] = distArr(o.code);
   const dOf = (p, code) => { const v = DA[code][p[9]]; return v < 0 ? null : v; };
-  const scoreOf = p => { if (!all) return scoreFor(p[2], dOf(p, op), curSpd, f); const v = D.ops.map(o => scoreFor(p[2], dOf(p, o.code), curSpd, f)).sort(); return v[1]; };
+  const scoreOf = p => { if (!all) return scoreFor(p[2], dOf(p, op), curSpd, f); const v = VOPS.map(o => scoreFor(p[2], dOf(p, o.code), curSpd, f)).sort(); return v[Math.floor((v.length - 1) / 2)]; };
   const tot = [0, 0, 0, 0];
   let km = 0;
   for (const [key, s] of Object.entries(D.segs)) {
@@ -150,7 +168,7 @@ function draw() {
       const inf = runInfo;
       pl.bindPopup(() => `<b>${esc(name)}</b><br>${inf.struct ? '🕳️ ' + STRUCT[inf.struct] + '<br>' : ''}` +
         `${bySpeed ? '' : 'קליטה משוערת: <b>' + GNAME[inf.sc] + '</b><br>'}` +
-        (all ? D.ops.map((o, k) => { const v = scoreFor(inf.p[2], dOf(inf.p, o.code), s.spd, f); return `${esc(o.name)}: <b style="color:${GCOL[v]}">${GNAME[v]}</b>`; }).join(' · ') + '<br>' : `אנטנה קרובה של ${esc(opName())}: ${inf.d == null ? 'מעל 8 ק"מ' : inf.d < 1000 ? inf.d + ' מ׳' : (inf.d / 1000).toFixed(1) + ' ק"מ'}<br>`) +
+        (all ? VOPS.map((o, k) => { const v = scoreFor(inf.p[2], dOf(inf.p, o.code), s.spd, f); return `${esc(o.name)}: <b style="color:${GCOL[v]}">${GNAME[v]}</b>`; }).join(' · ') + '<br>' : `אנטנה קרובה של ${esc(opName())}: ${inf.d == null ? 'מעל 8 ק"מ' : inf.d < 1000 ? inf.d + ' מ׳' : (inf.d / 1000).toFixed(1) + ' ק"מ'}<br>`) +
         `מהירות ממוצעת במקטע: ${s.spd == null ? '—' : s.spd + ' קמ"ש'} (${s.n} נסיעות)`);
       layer.addLayer(pl);
     };
@@ -168,8 +186,8 @@ function draw() {
   $('#legend').innerHTML = bySpeed
     ? '<span><b>מהירות הנסיעה · מעל 120 קמ״ש הקליטה יורדת דרגה:</b></span>' + [['#00A65A', 'עד 60 קמ"ש'], ['#F4B400', '60–100'], ['#F26B1D', '100–130'], ['#D7263D', 'מעל 130'], ['#8A94A3', 'אין נתון']].map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')
     : [3, 2, 1, 0].map(i => `<span><i style="background:${GCOL[i]}"></i>${GNAME[i]}</span>`).join('') + `<span>· סה"כ ${km.toFixed(0)} ק"מ מסילה בין תחנות</span>` +
-      (showAnt ? '<span class="sep"></span>' + (all ? D.ops : D.ops.filter(o => o.code === op)).map(o => `<span><i class="dot" style="background:${BRAND[o.code]}"></i>אנטנות ${esc(o.name)}</span>`).join('') : '') +
-      (all ? '<span>· המסילה ב"כל החברות": הציון האמצעי מבין השלוש</span>' : '');
+      (showAnt ? '<span class="sep"></span>' + (all ? VOPS : VOPS.filter(o => o.code === op)).map(o => `<span><i class="dot" style="background:${BRAND[o.code]}"></i>אנטנות ${esc(o.name)}</span>`).join('') : '') +
+      (all ? (VOPS.length > 2 ? '<span>· המסילה ב"' + esc(allName()) + '": הציון האמצעי מבין השלוש</span>' : '<span>· המסילה ב"' + esc(allName()) + '": הציון הנמוך מבין השתיים. לחיצה על המסילה מציגה כל חברה</span>') : '');
   drawAnt();
   if (ROUTE) routeRender();
 }
@@ -181,6 +199,13 @@ function routeInit() {
   $('#rFrom').insertAdjacentHTML('beforeend', opts); $('#rTo').insertAdjacentHTML('beforeend', opts);
   const on = () => routeFind();
   $('#rFrom').onchange = on; $('#rTo').onchange = on;
+  // מסלול שמור מהאזור האישי — שם תחנה כמו שנכתב (בלי גרשיים, "קריית"/"קרית" ו-ת"א)
+  const nn = s => String(s || '').replace(/ת["׳״']+א(?![א-ת])/g, 'תל אביב').replace(/["׳״']/g, '').replace(/קריית/g, 'קרית').replace(/\s+/g, ' ').trim();
+  const stOf = q => { q = nn(q); if (!q) return ''; const e = names.find(([, v]) => nn(v) === q) || names.find(([, v]) => nn(v).startsWith(q)) || names.find(([, v]) => nn(v).includes(q)); return e ? e[0] : ''; };
+  const f0 = stOf(TP.from), t0 = stOf(TP.to);
+  if (f0) $('#rFrom').value = f0;
+  if (t0) $('#rTo').value = t0;
+  if (f0 || t0) routeFind();
   $('#rClear').onclick = () => { $('#rFrom').value = ''; $('#rTo').value = ''; ROUTE = null; $('#rOut').innerHTML = ''; $('#rClear').hidden = true; if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; } };
 }
 function segKey(a, b) { return String(a) < String(b) ? `${a}-${b}` : `${b}-${a}`; }
@@ -230,11 +255,11 @@ function routeFind() {
 // כמה ק"מ בכל דרגה לכל חברה לאורך המסלול, לפי הדור וסוג הרכבת שנבחרו
 function routeScores(stops) {
   const f = (TRAINS.find(t => t.code === train) || TRAINS[1]).f;
-  const res = D.ops.map(o => ({code: o.code, name: o.name, km: [0, 0, 0, 0]}));
-  const DA = D.ops.map(o => distArr(o.code));
+  const res = VOPS.map(o => ({code: o.code, name: o.name, km: [0, 0, 0, 0]}));
+  const DA = VOPS.map(o => distArr(o.code));
   for (let k = 1; k < stops.length; k++) {
     const s = D.segs[segKey(stops[k - 1], stops[k])]; if (!s) continue;
-    for (const p of s.pts) D.ops.forEach((o, oi) => { const d = DA[oi][p[9]]; res[oi].km[scoreFor(p[2], d < 0 ? null : d, s.spd, f)] += D.step / 1000; });
+    for (const p of s.pts) VOPS.forEach((o, oi) => { const d = DA[oi][p[9]]; res[oi].km[scoreFor(p[2], d < 0 ? null : d, s.spd, f)] += D.step / 1000; });
   }
   for (const r of res) { const tot = r.km.reduce((a, b) => a + b, 0) || 1; r.pct = r.km.map(v => v / tot); r.mean = (3 * r.km[3] + 2 * r.km[2] + r.km[1]) / (3 * tot); }
   res.sort((a, b) => b.mean - a.mean);
@@ -269,7 +294,7 @@ function routeRender() {
   map.fitBounds(routeLayer.getBounds().pad(0.1));
 }
 
-function opName() { return op === 'all' ? 'כל החברות' : (D.ops.find(o => o.code === op) || {}).name || op; }
+function opName() { return op === 'all' ? allName() : (D.ops.find(o => o.code === op) || {}).name || op; }
 
 // רדיוס כיסוי משוער לפי סוג האתר (מטרים) — תורן קרקעי מכסה הרבה, אתר זעיר כמעט כלום
 const RADIUS = {'תורן קרקעי': 3000, 'תורן על הגג': 2000, 'אנטנת עוקץ': 1500, 'אנטנה משתפלת': 1500, 'אתר זעיר פנימי': 300, 'אתר זעיר חיצוני': 400, 'מתקן גישה אלחוטי': 300};
@@ -288,7 +313,7 @@ const CoverLayer = L.Layer.extend({
     const ctx = c.getContext('2d'); ctx.clearRect(0, 0, sz.x, sz.y);
     const b = m.getBounds().pad(0.1);
     const z = m.getZoom(), r = z >= 13 ? 4 : z >= 10 ? 3 : z >= 8 ? 2 : 1.2;   // מרוחק: נקודות זעירות, שלא יכסו את המסילה
-    const codes = op === 'all' ? D.ops.map(o => o.code) : [op];
+    const codes = op === 'all' ? VOPS.map(o => o.code) : [op];
     for (const code of codes) {
       ctx.fillStyle = BRAND[code]; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath();
       for (const a of D.antennas) {
