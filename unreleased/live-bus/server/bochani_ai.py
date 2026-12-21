@@ -53,8 +53,8 @@ MODEL = os.environ.get('BOCHANI_MODEL', 'claude-opus-5-5')
 EXAM_MODELS = ('claude-sonnet-5-5',)
 ROUTER_MODEL, ROUTE_EASY = 'claude-haiku-5-5', 'claude-sonnet-5-5'   # מודלים שאפשר לנסות בשאלות בדיקה (העלות נספרת לפי מחיר Opus, כלומר מוערכת ביותר)
 EFFORT = os.environ.get('BOCHANI_EFFORT', 'low')
-PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '20'))
-PER_DAY = int(os.environ.get('BOCHANI_DAY', '300'))
+PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '5'))
+PER_DAY = int(os.environ.get('BOCHANI_DAY', '100'))
 MAX_ROUNDS = 10
 try:
     from zoneinfo import ZoneInfo
@@ -1886,8 +1886,9 @@ exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
 PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}   # דולר למיליון אסימונים (add_tokens כבר מוריד את כתיבות השעה מ-cache_write)
 # תקרת דולרים לשאלות של האתר (בלי שאלות הבדיקה). מכסה לחודש, ותקרת ביטחון ליום (שלמה 21.12):
 # יום עמוס לא נחסם באמצע, ויום שקט משאיר תקציב לימים אחרים
-MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '150'))
-DAY_USD = float(os.environ.get('BOCHANI_DAY_USD', '12'))
+MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '180'))
+DAY_USD = float(os.environ.get('BOCHANI_DAY_USD', '6'))
+HOUR_SHARE = float(os.environ.get('BOCHANI_HOUR_SHARE', '0.15'))   # חלק מהתקציב היומי שאפשר להוציא בשעה אחת, כדי שיישאר גם לערב
 req_local = threading.local()   # האם הבקשה בתהליכון הזה היא שאלת בדיקה
 
 
@@ -2014,6 +2015,11 @@ def allowed(ip):
             return 'budget'
         if month_site_spent() >= MONTH_USD:
             return 'month'
+        hr = datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d %H')
+        if usage.get('hr') != hr:
+            usage['hr'], usage['hr_start'] = hr, site_spent()
+        if site_spent() - usage['hr_start'] >= HOUR_SHARE * DAY_USD:
+            return 'hour'
         if len(r) >= PER_IP_MINUTE:
             return 'minute'
         r.append(now)
@@ -2151,10 +2157,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(429, {'error': 'budget', 'answer': 'בוחני השתמש החודש בכל התקציב שלו. הוא יחזור בתחילת החודש הבא, ועד אז אפשר לחפש ישירות בכלים.'})
         if ok == 'budget':
             return self.reply(429, {'error': 'budget', 'answer': 'בוחני ענה היום על הרבה שאלות והגיע לתקרה היומית. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
+        if ok == 'hour':
+            return self.reply(429, {'error': 'hour', 'answer': 'בוחני ענה על הרבה שאלות בשעה האחרונה, והתקציב מתחלק לאורך היום. נסו שוב בשעה הבאה, או חפשו ישירות בכלים.'})
         if ok == 'minute':
             return self.reply(429, {'error': 'minute', 'answer': 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'})
         if not ok:
-            return self.reply(429, {'error': 'limit', 'answer': 'הגעתם למספר השאלות להיום. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
+            return self.reply(429, {'error': 'limit', 'answer': f'הגעתם ל-{PER_IP_DAY} השאלות של היום. אפשר להמשיך מחר, או לחפש ישירות בכלים.'})
         upload, note = None, ''
         try:
             fl = body.get('file')
