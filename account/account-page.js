@@ -279,15 +279,34 @@
   var kbIssues = null, kbLoading = null, kbMsg = '';
   var KB_CMP = { detour: 'עיקוף', spur: 'שלוחה', selfloop: 'סיבוב במקום', repeat: 'מקטע כפול' };
   function tp() { return (K.user() && K.meta().tp) || {}; }
-  function kbPref() { var o = tp().kavbug || {}, r = {}; Object.keys(KB_DEF).forEach(function (k) { r[k] = o[k] !== undefined ? o[k] : KB_DEF[k]; }); r.ty = Object.assign({}, KB_DEF.ty, o.ty || {}); return r; }
-  var kbQ = Promise.resolve();
+  function tprefs(tool) { var o = tpAll()[tool]; return o && typeof o === 'object' ? o : {}; }
+  function kbPref() { var o = tprefs('kavbug'), r = {}; Object.keys(KB_DEF).forEach(function (k) { r[k] = o[k] !== undefined ? o[k] : KB_DEF[k]; }); r.ty = Object.assign({}, KB_DEF.ty, o.ty || {}); return r; }
+  /* שמירת ההגדרות של כלי (שלמה 21.12): user_metadata.tp[tool], ובדפדפן kb.tp + kb.tp.pin עד שהשמירה בחשבון מצליחה
+     (my-place.js → KBToolPrefs). v = כל ההגדרות של הכלי, או null למחיקה */
+  var tpQ = Promise.resolve(), tpSeq = 0, tpMsg = {};
+  function tpLocal() {
+    try { var l = JSON.parse(localStorage.getItem('kb.tp') || 'null'); if (l && localStorage.getItem('kb.tp.pin')) return l; } catch (e) { }
+    return null;
+  }
+  function tpAll() { return tpLocal() || tp(); }
+  function setTp(tool, v, msg) {
+    var all = {}, cur = tpAll(); Object.keys(cur).forEach(function (k) { all[k] = cur[k]; });
+    if (v) { v.at = Date.now(); all[tool] = v; } else delete all[tool];
+    tpMsg[tool] = msg || '';
+    try { localStorage.setItem('kb.tp', JSON.stringify(all)); localStorage.setItem('kb.tp.pin', '1'); } catch (e) { }
+    var my = ++tpSeq;
+    tpQ = tpQ.then(function () {
+      if (my !== tpSeq) return;
+      return K.setMeta({ tp: all }).then(function () { if (my === tpSeq) { try { localStorage.removeItem('kb.tp.pin'); } catch (e) { } } },
+        function () { if (my === tpSeq) { tpMsg[tool] = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
+    });
+    later(draw);
+  }
   function setKb(ch, msg) {
-    var all = {}, cur = tp(); Object.keys(cur).forEach(function (k) { all[k] = cur[k]; });
     var v = kbPref(); Object.keys(ch).forEach(function (k) { v[k] = ch[k]; });
-    v.seen = (v.seen || []).slice(-400); all.kavbug = v; kbMsg = msg || '';
-    kbQ = kbQ.then(function () { return K.setMeta({ tp: all }); }).catch(function () { kbMsg = 'השמירה בחשבון לא הצליחה'; }).then(draw);
+    v.seen = (v.seen || []).slice(-400); kbMsg = msg || '';
+    setTp('kavbug', v, msg);
     if (v.on) loadKb();
-    draw();
   }
   function loadKb() {
     if (kbIssues || kbLoading) return kbLoading;
@@ -350,6 +369,68 @@
   /* האריחים: כל הכלים של דף הבית (בלי נגישות אזורי תעשייה), המשחק רק לבודקים, ו"כל האתר" */
   var sel = (location.hash.match(/^#t=([\w-]+)/) || [])[1] || (/^#(fav|hag|pw|name)$/.test(location.hash) ? 'site' : '') || 'line-changes', tester = null;
   var legacyHash = /^#(fav|hag|myc|myl|pw|name)$/.test(location.hash) ? location.hash.slice(1) : '';
+
+  /* פאנל שנבנה מרשימת אפשרויות (שלמה 21.12). כל כלי מגדיר את שלו ב-account/panels/<כלי>.js:
+     KBPanels[k] = { sections: [{ t: 'כותרת', note: 'הסבר', rows: [{ k: 'sort', l: 'מיון', type: 'seg'|'select'|'num'|'bool'|'chk'|'order'|'list'|'text',
+       o: [[ערך, 'תווית'], …], def: ברירת מחדל, hint: 'הסבר', min, max, step, unit, ph, max_items }] }] }
+     הערכים נשמרים ב-tp[k][row.k]. הכלי קורא אותם ב-KBToolPrefs(k) (my-place.js). */
+  window.KBPanels = window.KBPanels || {};
+  function tpVal(r, p) { return p[r.k] !== undefined ? p[r.k] : r.def; }
+  function tpRow(k, r, p) {
+    var v = tpVal(r, p), id = 'tp-' + k + '-' + r.k.replace(/[^\w-]/g, '_'), lab = E(r.l), h = '';
+    var att = ' data-tpk="' + E(k) + '" data-tpr="' + E(r.k) + '"';
+    var opts = r.o || [];
+    if (r.type === 'seg' || r.type === 'bool') {
+      if (r.type === 'bool') opts = r.o || [[true, 'כן'], [false, 'לא']];
+      h = '<span class="seg" role="group" aria-label="' + lab + '">' + opts.map(function (o) {
+        return '<button type="button" data-act="tpset"' + att + ' data-v="' + E(JSON.stringify(o[0])) + '" aria-pressed="' + (JSON.stringify(o[0]) === JSON.stringify(v)) + '">' + E(o[1]) + '</button>';
+      }).join('') + '</span>';
+    } else if (r.type === 'select') {
+      h = '<select id="' + id + '"' + att + ' data-tpin="sel">' + opts.map(function (o) {
+        return '<option value="' + E(JSON.stringify(o[0])) + '"' + (JSON.stringify(o[0]) === JSON.stringify(v) ? ' selected' : '') + '>' + E(o[1]) + '</option>';
+      }).join('') + '</select>';
+    } else if (r.type === 'num') {
+      h = '<span class="num"><input id="' + id + '" type="number" inputmode="decimal"' + att + ' data-tpin="num" value="' + (v == null ? '' : E(v)) + '"' +
+        (r.min != null ? ' min="' + r.min + '"' : '') + (r.max != null ? ' max="' + r.max + '"' : '') + ' step="' + (r.step || 1) + '" placeholder="' + E(r.ph || '') + '">' + (r.unit ? ' ' + E(r.unit) : '') + '</span>';
+    } else if (r.type === 'text') {
+      h = '<input id="' + id + '" type="text" dir="auto"' + att + ' data-tpin="text" value="' + E(v == null ? '' : v) + '" placeholder="' + E(r.ph || '') + '">';
+    } else if (r.type === 'chk') {
+      var arr = Array.isArray(v) ? v : [];
+      h = '<span class="chks">' + opts.map(function (o) {
+        return '<label><input type="checkbox"' + att + ' data-tpin="chk" data-v="' + E(JSON.stringify(o[0])) + '"' + (arr.some(function (x) { return JSON.stringify(x) === JSON.stringify(o[0]); }) ? ' checked' : '') + '> ' + E(o[1]) + '</label>';
+      }).join('') + '</span>';
+    } else if (r.type === 'order') {
+      var ord = (Array.isArray(v) ? v : []).filter(function (x) { return opts.some(function (o) { return o[0] === x; }); });
+      opts.forEach(function (o) { if (ord.indexOf(o[0]) < 0) ord.push(o[0]); });
+      var name = function (x) { return (opts.filter(function (o) { return o[0] === x; })[0] || [x, x])[1]; };
+      h = '<ol class="ord">' + ord.map(function (x, i) {
+        return '<li><span>' + E(name(x)) + '</span><button type="button" data-act="tpmv"' + att + ' data-i="' + i + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="להעלות את ' + E(name(x)) + '">▲</button>' +
+          '<button type="button" data-act="tpmv"' + att + ' data-i="' + i + '" data-d="1"' + (i < ord.length - 1 ? '' : ' disabled') + ' aria-label="להוריד את ' + E(name(x)) + '">▼</button></li>';
+      }).join('') + '</ol>';
+    } else if (r.type === 'list') {
+      var lst = Array.isArray(v) ? v : [];
+      h = '<div class="chips">' + lst.map(function (x, i) {
+        return '<span class="chip"><span dir="auto">' + E(x) + '</span><button type="button" data-act="tpdel"' + att + ' data-i="' + i + '" aria-label="להוריד את ' + E(x) + '">✕</button></span>';
+      }).join('') + '<span class="addin"><input id="' + id + '" type="text" dir="auto"' + att + ' data-tpin="list" placeholder="' + E(r.ph || '+ להוסיף') + '" aria-label="' + lab + '"></span></div>';
+    }
+    return '<div class="sr' + (r.type === 'order' || r.type === 'list' || r.type === 'chk' ? ' wide' : '') + '"><span>' + (r.type === 'num' || r.type === 'select' || r.type === 'text' ? '<label for="' + id + '">' + lab + '</label>' : lab) +
+      (r.hint ? '<small class="muted">' + E(r.hint) + '</small>' : '') + '</span>' + h + '</div>';
+  }
+  function genPanel(k) {
+    var spec = window.KBPanels[k], p = tprefs(k);
+    if (!spec) return '';
+    var changed = Object.keys(p).some(function (x) { return x !== 'at'; });
+    return (spec.intro ? '<p class="muted">' + E(spec.intro) + '</p>' : '') + '<div class="opts">' + spec.sections.map(function (s) {
+      return '<div class="o"><b>' + E(s.t) + '</b>' + (s.note ? '<p class="muted">' + E(s.note) + '</p>' : '') + s.rows.map(function (r) { return tpRow(k, r, p); }).join('') + '</div>';
+    }).join('') + '</div><div class="tpf"><p class="ok" role="status">' + E(tpMsg[k] || '') + '</p>' +
+      (changed ? '<button type="button" class="lnk" data-act="tpreset" data-tpk="' + E(k) + '">לחזור לברירת המחדל של הכלי</button>' : '') + '</div>';
+  }
+  function tpSet(k, key, val, msg) {
+    var v = {}, p = tprefs(k); Object.keys(p).forEach(function (x) { if (x !== 'at') v[x] = p[x]; });
+    if (val === undefined || val === null || val === '') delete v[key]; else v[key] = val;
+    setTp(k, Object.keys(v).length ? v : null, msg || 'נשמר');
+  }
+  function tpRowSpec(k, key) { var s = window.KBPanels[k]; return s && [].concat.apply([], s.sections.map(function (x) { return x.rows; })).filter(function (r) { return r.k === key; })[0]; }
   function tools() {
     var all = (H && H.ALL ? H.ALL : []).filter(function (t) { return t.k !== 'parks' && (t.k !== 'game' || tester); }).map(function (t) {
       var h = t.h && t.h.charAt(0) !== '#' ? t.h : (t.k === 'kavpach' ? '#פח' : t.k === 'golden' ? '#מוזהב' : '');
@@ -362,8 +443,9 @@
     if (k === 'site') return 'מראה, חשבון, מועדפים';
     if (k === 'game') return 'בודק בטא';
     if (k === 'kavbug') { var kp = kbPref(); if (!kp.on) return ''; if (!kbIssues) return '🔔 …'; var nn = kbNew().length; return nn ? '🔔 ' + nn + (nn === 1 ? ' חדשה' : ' חדשות') : '🔔 פעיל'; }
-    if (MYC.indexOf(k) >= 0) { var v = mycPref().t[k]; return v === '-' ? 'בלי עיר' : v ? '📍 ' + v : ''; }
-    return '';
+    var sv = Object.keys(tprefs(k)).some(function (x) { return x !== 'at'; }) ? 'הגדרות שמורות' : '';
+    if (MYC.indexOf(k) >= 0) { var v = mycPref().t[k]; v = v === '-' ? 'בלי עיר' : v ? '📍 ' + v : ''; return [v, sv].filter(Boolean).join(' · '); }
+    return sv;
   }
   // מה כל כלי כבר עושה עם הערים והקווים שלי — רק מה שקיים באתר היום
   var USES = {
@@ -381,10 +463,11 @@
       return h;
     }
     if (k === 'line-changes') return lcPanel();
-    if (k === 'kavbug') return kbPanel() + '<p class="muted soon">עוד הגדרות לקו באג (סוג הבדיקה, מיון ועיר) נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
+    if (k === 'kavbug') return kbPanel() + genPanel('kavbug');
     if (k === 'game') return '<div class="o"><b>משחק הקווים · בטא</b><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. השמירות שלך נשמרות במשחק עצמו.</p></div>';
-    if (MYC.indexOf(k) >= 0) h += '<div class="opts">' + cityRow(k) + '<div class="o"><b>מה הכלי עושה עם הערים שלי</b><p class="muted">' + E(USES[k]) + '</p></div></div>';
-    h += '<p class="muted soon">עוד הגדרות לכלי הזה (מסננים, תצוגה, סדר ורשימות שמורות) נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
+    if (MYC.indexOf(k) >= 0) h += '<div class="opts">' + cityRow(k) + '</div>';
+    if (window.KBPanels[k]) h += genPanel(k);
+    else h += '<p class="muted soon">עוד הגדרות לכלי הזה נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
     return h;
   }
   function namePw() {
@@ -452,6 +535,15 @@
       draw(); var tp = document.getElementById('tp'); if (tp && tp.getBoundingClientRect().top > innerHeight * .6) tp.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
+    if (a === 'tpset') { var tk = b.getAttribute('data-tpk'), tr = b.getAttribute('data-tpr'), tv; try { tv = JSON.parse(b.getAttribute('data-v')); } catch (e) { return; }
+      var rs = tpRowSpec(tk, tr); tpSet(tk, tr, rs && JSON.stringify(rs.def) === JSON.stringify(tv) ? undefined : tv); return; }
+    if (a === 'tpmv') { var mk = b.getAttribute('data-tpk'), mr = b.getAttribute('data-tpr'), ms = tpRowSpec(mk, mr); if (!ms) return;
+      var cur = tpVal(ms, tprefs(mk)), ord = (Array.isArray(cur) ? cur : []).filter(function (x) { return ms.o.some(function (o) { return o[0] === x; }); });
+      ms.o.forEach(function (o) { if (ord.indexOf(o[0]) < 0) ord.push(o[0]); });
+      var i = +b.getAttribute('data-i'), j = i + (+b.getAttribute('data-d')); if (j < 0 || j >= ord.length) return;
+      var t = ord[i]; ord[i] = ord[j]; ord[j] = t; tpSet(mk, mr, ord); return; }
+    if (a === 'tpdel') { var dk = b.getAttribute('data-tpk'), dr = b.getAttribute('data-tpr'), dl = (tprefs(dk)[dr] || []).slice(); dl.splice(+b.getAttribute('data-i'), 1); tpSet(dk, dr, dl.length ? dl : undefined, 'הוסר'); return; }
+    if (a === 'tpreset') { setTp(b.getAttribute('data-tpk'), null, 'חזרנו לברירת המחדל'); return; }
     if (a === 'kbon') { setKb({ on: b.getAttribute('data-v') === '1' }, b.getAttribute('data-v') === '1' ? 'ההתראות פעילות' : 'ההתראות כבויות'); return; }
     if (a === 'kbsc') { setKb({ sc: b.getAttribute('data-v') }, 'נשמר'); return; }
     if (a === 'kbreal') { setKb({ real: b.getAttribute('data-v') === '1' }, 'נשמר'); return; }
@@ -491,6 +583,20 @@
     window.addEventListener('pointerup', up, true); laterT = setTimeout(go, 400);
   }
   app.addEventListener('change', function (ev) {
+    var tin = ev.target.getAttribute && ev.target.getAttribute('data-tpin');
+    if (tin) {
+      var ck = ev.target.getAttribute('data-tpk'), cr = ev.target.getAttribute('data-tpr'), spec = tpRowSpec(ck, cr) || {}, val;
+      if (tin === 'sel') { try { val = JSON.parse(ev.target.value); } catch (e) { return; } if (JSON.stringify(val) === JSON.stringify(spec.def)) val = undefined; }
+      else if (tin === 'num') { val = ev.target.value === '' ? undefined : +ev.target.value; if (spec.min != null && val < spec.min) val = spec.min; if (spec.max != null && val > spec.max) val = spec.max; }
+      else if (tin === 'text') val = ev.target.value.trim() || undefined;
+      else if (tin === 'chk') { var cv; try { cv = JSON.parse(ev.target.getAttribute('data-v')); } catch (e) { return; }
+        var arr = (Array.isArray(tpVal(spec, tprefs(ck))) ? tpVal(spec, tprefs(ck)) : []).filter(function (x) { return JSON.stringify(x) !== JSON.stringify(cv); });
+        if (ev.target.checked) arr.push(cv); val = arr; }
+      else if (tin === 'list') { var lv = ev.target.value.trim(); if (!lv) return; var cur2 = (tprefs(ck)[cr] || []).slice();
+        if (spec.pat && !new RegExp(spec.pat).test(lv)) { tpMsg[ck] = 'לא נראה כמו ' + (spec.what || 'ערך תקין') + ': "' + lv + '"'; later(draw); return; }
+        if (cur2.indexOf(lv) < 0) cur2.push(lv); if (spec.max_items) cur2 = cur2.slice(-spec.max_items); ev.target.value = ''; val = cur2; }
+      tpSet(ck, cr, val); return;
+    }
     if (ev.target.hasAttribute('data-kbty')) { var ty = Object.assign({}, kbPref().ty); ty[ev.target.getAttribute('data-kbty')] = ev.target.checked ? 1 : 0; setKb({ ty: ty }, 'נשמר'); return; }
     if (ev.target.hasAttribute('data-kbn')) { var o2 = {}; o2[ev.target.getAttribute('data-kbn')] = Math.max(0, +ev.target.value || 0); setKb(o2, 'נשמר'); return; }
     var el = ev.target, p = mycPref(), o = { cs: p.cs.slice(), t: {} }; Object.keys(p.t).forEach(function (k) { o.t[k] = p.t[k]; });
