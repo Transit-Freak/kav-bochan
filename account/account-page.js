@@ -477,11 +477,12 @@
   };
   /* הרשימות של האוטובוס הבא (user_metadata.lbl — live-bus/app.js accSync): פתיחה ומחיקה */
   function lbListsHtml() {
-    var l = K.meta().lbl || {}, my = Array.isArray(l.list) ? l.list : [], ls = Array.isArray(l.lists) ? l.lists.filter(function (x) { return x && x.name && Array.isArray(x.items); }) : [];
+    var okI = function (a) { return (Array.isArray(a) ? a : []).filter(function (x) { return x && typeof x.n === 'string' && typeof x.k === 'string'; }); };
+    var l = K.meta().lbl || {}, my = okI(l.list), ls = (Array.isArray(l.lists) ? l.lists : []).filter(function (x) { return x && typeof x.name === 'string' && x.name; }).map(function (x) { return { name: x.name, items: okI(x.items) }; });
     var hash = function (items) { return '#m=' + items.map(function (x) { return [x.n, x.k, x.d].map(encodeURIComponent).join('~'); }).join(','); };
     var li = function (name, items, i) {
       return '<li><b dir="auto">' + E(name) + '</b> <span class="muted">· ' + items.map(function (x) { return E(x.n); }).join(', ') + '</span> ' +
-        '<a class="btn" href="../live-bus/' + E(hash(items)) + '">פתיחה</a>' + (i >= 0 ? ' <button type="button" class="lnk" data-act="lbdel" data-i="' + i + '">מחיקה</button>' : '') + '</li>';
+        '<a class="btn" href="../live-bus/' + E(hash(items)) + '">פתיחה</a>' + (i >= 0 ? ' <button type="button" class="lnk" data-act="lbdel" data-n="' + E(name) + '">מחיקה</button>' : '') + '</li>';
     };
     var rows = (my.length ? li('הרשימה שלי', my, -1) : '') + ls.map(function (x, i) { return li(x.name, x.items, i); }).join('');
     return '<div class="o"><b>הרשימות שלי</b>' + (rows ? '<ul class="kbl">' + rows + '</ul>' : '<p class="muted">עוד אין רשימות. ב"האוטובוס הבא" מחפשים קו, לוחצים "+ לרשימה שלי", ואז "שמירה כרשימה בשם…".</p>') +
@@ -806,10 +807,15 @@
       var t = ord[i]; ord[i] = ord[j]; ord[j] = t; tpSet(mk, mr, ord); return; }
     if (a === 'tpdel') { var dk = b.getAttribute('data-tpk'), dr = b.getAttribute('data-tpr'), dl = (tprefs(dk)[dr] || []).slice(); dl.splice(+b.getAttribute('data-i'), 1); tpSet(dk, dr, dl.length ? dl : undefined, 'הוסר'); return; }
     if (a === 'lbdel') {
-      var lb = K.meta().lbl || {}, lsx = Array.isArray(lb.lists) ? lb.lists.slice() : [], ix = +b.getAttribute('data-i'), gone = lsx[ix];
-      if (!gone || !confirm('למחוק את הרשימה "' + gone.name + '"?')) return;
-      lsx.splice(ix, 1);
-      K.setMeta({ lbl: { list: lb.list || [], lists: lsx, print: lb.print || null } }).then(draw, function () { alert('המחיקה לא הצליחה. נסו שוב'); });
+      var gn = b.getAttribute('data-n');
+      if (!gn || !confirm('למחוק את הרשימה "' + gn + '"?')) return;
+      // קריאה טרייה מהשרת (רשימה שנוספה עכשיו במכשיר אחר לא נמחקת), ומחיקה לפי השם; שאר השדות נשארים
+      K.client().then(function (c) { return c.auth.getUser(); }).then(function (r) {
+        var lb = (r && r.data && r.data.user && r.data.user.user_metadata && r.data.user.user_metadata.lbl) || {}, out = {};
+        Object.keys(lb).forEach(function (x) { out[x] = lb[x]; });
+        out.lists = (Array.isArray(lb.lists) ? lb.lists : []).filter(function (x) { return !(x && x.name === gn); });
+        return K.setMeta({ lbl: out });
+      }).then(draw, function () { alert('המחיקה לא הצליחה. נסו שוב'); });
       return;
     }
     if (a === 'tpreset') { tpReset(b.getAttribute('data-tpk')); return; }
