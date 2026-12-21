@@ -294,9 +294,10 @@
     } else w();
     sessSet();
   }
-  var urlLater = null;
+  var urlLater = null, PV = /[?&]pv=1(&|$)/.test(location.search);   // תצוגה מקדימה באזור האישי (account/) — הכתובת משתנה אחר כך
   function sessSet() {
     picksBy[mode] = picks;
+    if (PV) return;   // לא משנים את הבחירות של הלשונית
     var ids = function (a) { return a.map(function (p) { return p.id; }); };
     try { sessionStorage.setItem('lc-picks', JSON.stringify({ chg: ids(picksBy.chg), tt: ids(picksBy.tt) })); } catch (e) {}
   }
@@ -1305,6 +1306,7 @@
     wantBoard = null;
     enShards(pages);
     var form = formOf();
+    if (crEl) crEl.checked = creditOn();
     var base = LCDeck.build(nfPages(pages), deckCity(pages), edOpts(form));
     pastTense(base, pages);
     drawKinds(pages);
@@ -1431,11 +1433,12 @@
 
 
   // קרדיט לקו הבוחן בסוף המצגת — בחירה של מי שמכין אותה (נשמרת בדפדפן, ברירת המחדל: כן)
-  function creditOn() { try { return localStorage.getItem('lc-credit') !== '0'; } catch (e) { return true; } }
+  // edits.credit === false — מההגדרות הקבועות באזור האישי (account/): לוח חדש בלי קרדיט, עד שמסמנים שוב
+  function creditOn() { if (edits && edits.credit === false) return false; try { return localStorage.getItem('lc-credit') !== '0'; } catch (e) { return true; } }
   var crEl = $('credit');
   if (crEl) {
     crEl.checked = creditOn();
-    crEl.addEventListener('change', function () { try { localStorage.setItem('lc-credit', crEl.checked ? '1' : '0'); } catch (e) {} if (curPages) keepScroll(function () { render(curPages); }); });
+    crEl.addEventListener('change', function () { try { localStorage.setItem('lc-credit', crEl.checked ? '1' : '0'); } catch (e) {} if (edits) { delete edits.credit; saveEdits(); } if (curPages) keepScroll(function () { render(curPages); }); });
   }
   // מצב עריכה: מפת ההתמצאות, סרגל העריכה, בחירה בלוח זמני הנסיעות (שורה, קו, פס, תא), רוחב העמודות ושחזור — ב-app-edit.js
   var P_edit = LCAppParts["edit"](A);

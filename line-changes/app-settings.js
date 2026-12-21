@@ -553,8 +553,9 @@
   function loadEdits(sig) {
     try { return A.normEdits(JSON.parse(localStorage.getItem('lc-ed2:' + sig) || 'null')); } catch (x) { return A.normEdits(null); }
   }
-  var saveT = 0;
+  var saveT = 0, PV = /[?&]pv=1(&|$)/.test(location.search);
   function saveEdits() {
+    if (PV) return;   // תצוגה מקדימה באזור האישי (account/, ?pv=1) — לא שומרים בדפדפן את העריכות של הדוגמה
     clearTimeout(saveT);
     saveT = setTimeout(function () { try { localStorage.setItem('lc-ed2:' + A.edSig, JSON.stringify(A.edits)); } catch (x) {} }, 250);
   }
