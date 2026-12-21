@@ -596,7 +596,7 @@ def compact(o):
 
 
 def tool_json(o):
-    return json.dumps(compact(o), ensure_ascii=False, default=str, separators=(',', ':'))
+    return json.dumps(o, ensure_ascii=False, default=str, separators=(',', ':'))   # compact() נוסה ופגע בדיוק (21.12), לא בשימוש
 
 
 def tool_sql(query, upload=None, scratch=None):
