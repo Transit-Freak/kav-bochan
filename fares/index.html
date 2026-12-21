@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="../dark/fares.css?v=20261126">
 <meta name="viewport" content="width=device-width, initial-scale=1"><script src="../nav-restore.js?v=20261120"></script><script src="../home-link.js"></script>
 <script src="../version.js" defer></script>
-<script src="../my-place.js?v=2"></script>
+<script src="../my-place.js?v=4"></script>
 <script src="../april.js" defer></script>
 <!-- מונע מהדפדפן להגיש גרסה ישנה של הדף מה-cache (אותו דפוס כמו בדף הבית ובהקו בזמן) -->
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -74,6 +74,7 @@
             <!-- כפתור ההנחה אחרי בחירת אופן החיפוש (שלמה 28.10) -->
             <button type="button" class="dscbtn" id="dscBtn">🏷️ מגיעה לי הנחה?</button>
           </div>
+          <div class="kbmy" id="kbTrips" hidden></div>
         </div>
         <div class="calc-body">
 
@@ -83,6 +84,7 @@
               <input id="q" type="search" placeholder="הקלידו מספר קו… (למשל 351)" autocomplete="off">
               <div class="reslist" id="reslist" role="listbox" style="display:none"></div>
             </div>
+            <div class="kbmy" id="kbMyl" hidden></div>
             <div class="picked" id="picked" style="display:none">
               <div class="pline" id="pline"></div>
               <div class="selrow">
@@ -518,6 +520,11 @@ function onSearchLine(){
       || (b.ld||'').localeCompare(a.ld||''))   // מספר מדויק › סוג נדיר › עודכן לאחרונה
     .slice(0,40);
   if (!matches.length){ box.style.display='block'; box.innerHTML='<div class="msg">לא נמצא קו תואם</div>'; return; }
+  showLines(matches);
+}
+// רשימת הקווים לבחירה (מהחיפוש, או מהקיצור "הקווים שלי")
+function showLines(matches){
+  const box=$('reslist');
   box.style.display='block';
   box.innerHTML=matches.map(l=>{
     const k=kindOf(l.tt);
@@ -1194,7 +1201,11 @@ $('repsend').addEventListener('click', ev=>{
   // העיר שלי (my-place.js): כשהשדה ריק — ממלאים אותה, אם היא בקובץ, ועוברים לרחוב
   // שמות הערים בקובץ של משרד התחבורה כתובים אחרת לפעמים ("קריית מלאכי") — משווים בלי ההבדלים האלה
   function nc(x){return String(x||'').replace(/["'׳״]/g,'').replace(/\s*-\s*/g,' ').replace(/קריית/g,'קרית').replace(/ייה/g,'יה').replace(/\s+/g,' ').trim();}
-  function myCity(){var mc=window.KBMyCity?nc(KBMyCity('fares')):'';if(!mc||city.value||!DSC)return false;
+  // הכתובת שלי מהאזור האישי (KBToolPrefs) — גוברת על העיר שלי; "העיר שלי" אפשר לכבות שם
+  var TPD=window.KBToolPrefs?KBToolPrefs('fares'):{};
+  function myAddr(){if(!TPD.dcity||city.value||!DSC)return false;var k=Object.keys(DSC.c).filter(function(x){return nc(x)===nc(TPD.dcity);})[0];if(!k)return false;
+    city.value=k;check();if(TPD.dstreet){street.value=TPD.dstreet;check();if(TPD.dnum!=null){num.value=TPD.dnum;}}check();return true;}
+  function myCity(){if(myAddr())return false;var mc=window.KBMyCity&&TPD.mycity!==false?nc(KBMyCity('fares')):'';if(!mc||city.value||!DSC)return false;
     var k=Object.keys(DSC.c).filter(function(x){return nc(x)===mc;})[0];if(!k)return false;city.value=k;street.focus();return true;}
   function open(){ovl.hidden=false;city.focus();
     if(DSC){if(myCity())check();return;}
@@ -1243,6 +1254,63 @@ $('repsend').addEventListener('click', ev=>{
   city.addEventListener('input',function(){street.value='';num.value='';check();});
   street.addEventListener('input',function(){num.value='';check();});
   num.addEventListener('input',check);
+})();
+</script>
+<script>
+// ===== האזור האישי (KBToolPrefs('fares')): מצב פתיחה, קיצור לקווים שלי ונסיעות שמורות =====
+(function(){
+  var TP=window.KBToolPrefs?KBToolPrefs('fares'):{};
+  function h(t){var d=document.createElement('div');d.textContent=t==null?'':String(t);return d.innerHTML;}
+  function nn(x){return norm(String(x||'')).replace(/קריית/g,'קרית').replace(/\s*-\s*/g,' ').replace(/\s+/g,' ').trim();}
+  function parts(x){var p=String(x).split(/\s*(?:←|->|>|→)\s*|\s+[-–—]\s+/).map(function(s){return s.trim();}).filter(Boolean);return p.length===2?p:null;}
+  // הקווים שלי (my-place.js): כפתור לכל קו, ולחיצה מציגה את הכיוונים שלו לבחירה
+  var MY=TP.myl===false||!window.KBMyLines?[]:KBMyLines();
+  function drawMyl(){
+    var el=document.getElementById('kbMyl');
+    if(!MY.length||!LINES){el.hidden=true;return;}
+    el.hidden=false;
+    el.innerHTML='<span class="kbmy-t">⭐ הקווים שלי:</span>'+MY.map(function(l,i){return '<button type="button" data-i="'+i+'">'+h(l.n)+' <small>'+h(l.f===l.t?l.f:l.f+' ← '+l.t)+'</small></button>';}).join('');
+    el.querySelectorAll('button').forEach(function(b){b.onclick=function(){
+      var l=MY[+b.dataset.i],m=LINES.filter(function(x){return x.rd.indexOf(l.m+'-')===0&&isCurrent(x)&&kindOf(x.tt);});
+      if(!m.length){var box=document.getElementById('reslist');box.style.display='block';box.innerHTML='<div class="msg">הקו הזה לא נמצא במחירון היום</div>';return;}
+      showLines(m);
+    };});
+  }
+  if(MY.length){var t=setInterval(function(){if(LINES||LINES_ERR){clearInterval(t);drawMyl();}},200);}
+  // נסיעות שמורות: אוטובוס (עיר, תחנה או מק"ט) ורכבת (שתי תחנות רכבת)
+  var TR=(Array.isArray(TP.trips)?TP.trips:[]).map(function(x){return {k:'st',x:x,p:parts(x)};})
+    .concat((Array.isArray(TP.rtrips)?TP.rtrips:[]).map(function(x){return {k:'rail',x:x,p:parts(x)};})).filter(function(t){return t.p;});
+  function findStop(q){
+    var v=nn(q);if(/^\d+$/.test(q.trim()))return STOPS[q.trim()]?[q.trim(),null]:null;
+    var c=cityIndex().filter(function(e){return nn(e.c)===v;})[0];if(c){var sid=cityCenterStop(c.c);return sid?[sid,c.c]:null;}
+    for(var sid2 in STOPS){if(nn(STOPS[sid2][0])===v)return [sid2,null];}
+    return null;
+  }
+  function openTrip(t){
+    if(t.k==='rail'){
+      document.getElementById('modeRail').click();
+      loadRail().then(function(){
+        var f=function(q){var v=nn(q);var e=RST.filter(function(x){return nn(x[1])===v;})[0]||RST.filter(function(x){return nn(x[1]).indexOf(v)===0;})[0]||RST.filter(function(x){return nn(x[1]).indexOf(v)>=0;})[0];return e?e[0]:'';};
+        var a=f(t.p[0]),b=f(t.p[1]);
+        if(!a||!b){emptyResult('לא נמצאה תחנת רכבת בשם '+(!a?t.p[0]:t.p[1]));return;}
+        document.getElementById('rFrom').value=a;document.getElementById('rTo').value=b;computeRail();
+      });
+      return;
+    }
+    document.getElementById('modeStop').click();
+    loadStops().then(function(){
+      var a=findStop(t.p[0]),b=findStop(t.p[1]);
+      if(!a||!b){emptyResult('לא נמצאה תחנה או עיר בשם '+(!a?t.p[0]:t.p[1]));return;}
+      selectStop('from',a[0],a[1]||undefined);selectStop('to',b[0],b[1]||undefined);
+    });
+  }
+  if(TR.length){
+    var el=document.getElementById('kbTrips');el.hidden=false;
+    el.innerHTML='<span class="kbmy-t">⭐ נסיעות שמורות:</span>'+TR.map(function(t,i){return '<button type="button" data-i="'+i+'">'+(t.k==='rail'?'🚆 ':'')+h(t.p[0]+' ← '+t.p[1])+'</button>';}).join('');
+    el.querySelectorAll('button').forEach(function(b){b.onclick=function(){openTrip(TR[+b.dataset.i]);};});
+  }
+  // מצב פתיחה — רק כשהכתובת לא פותחת חישוב מסוים
+  if(!location.hash&&(TP.mode==='st'||TP.mode==='rail'))window.addEventListener('load',function(){document.getElementById(TP.mode==='st'?'modeStop':'modeRail').click();});
 })();
 </script>
 </body>
