@@ -86,14 +86,15 @@ const NumField = ({ value, onChange, placeholder, min, max, step, width, suffix,
 
 // ברירות המחדל — בדיוק הניקוד שהאתר עבד איתו עד עכשיו
 const GOLD_DEFAULTS = {
-  entryRiders: 30, minScore: 60,
+  // שערי כניסה (שלמה 21.12): לפחות 30 נסיעות בשבוע, וממוצע נוסעים ועומס שיא מעל 25 (לפי קיבולת הרכב)
+  entryRiders: 25, minTrips: 30, minScore: 60,
   c: {
     highTrips:   { on: true, max: 20 },
     efficientKm: { on: true, max: 15 },
     cost:        { on: true, max: 20, full: null },
-    avgRiders:   { on: true, max: 15, full: null, half: null },
-    peak:        { on: true, max: 10, full: null, half: null },
-    volume:      { on: true, max: 20, full: null, half: null },
+    avgRiders:   { on: true, max: 15, full: null, zero: null },
+    peak:        { on: true, max: 10, full: null, zero: null },
+    volume:      { on: true, max: 20, full: null, zero: null },
   },
 };
 const PACH_DEFAULTS = {

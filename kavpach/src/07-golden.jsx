@@ -9,6 +9,8 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
   useEffect(() => { syncTabHash('מוזהב', GOLD_TABS, goldenTab); }, [goldenTab]);
   const [filterDistrict, setFilterDistrict] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
+  // הרשימה הראשית או קווי התלמידים (שלמה 21.12)
+  const [schoolList, setSchoolList] = useState(false);
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [sortBy, setSortBy] = useState('score');
   const [visibleCount, setVisibleCount] = useState(60);
@@ -27,7 +29,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
   const [gTripsVisible, setGTripsVisible] = useState(80);
   const [areaFilter, setAreaFilter] = useState(null);
   // הגדרות הניקוד של המשתמש (שלמה 07.09) + סינון מספרי על הרשימה
-  const [gset, updGset, resetGset, gsetDefault] = useStoredSettings('kb-golden-score', GOLD_DEFAULTS);
+  const [gset, updGset, resetGset, gsetDefault] = useStoredSettings('kb-golden-score-2', GOLD_DEFAULTS);
   const [gFilt, setGFilt] = useState({ minRiders: null, minTrips: null, maxCost: null, minPeak: null });
   const gFiltOn = Object.values(gFilt).some(v => v != null);
 
@@ -61,7 +63,8 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
       const live = liveOf ? liveOf(data[0].makat) : null;
       if (live && live.rm) return null;
       const totalTrips = data.reduce((s, t) => s + t.tripCount, 0);
-      if (totalTrips < 3) return null;
+      // שער כניסה: קו של פעמיים ביום יכול להיות מלא ויעיל, אבל הוא לא "מצטיין" (שלמה 21.12)
+      if (totalTrips < Math.max(1, Number(gset.minTrips) || 0)) return null;
 
       const totalRiders = data.reduce((s, t) => s + (t.ridership * t.tripCount), 0);
       const avgRiders = totalTrips > 0 ? (totalRiders / totalTrips) : 0;
@@ -79,7 +82,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
       // אוטובוס מלא: 30 × (קיבולת/50).
       // סף הכניסה (30) ניתן לשינוי בהגדרות הניקוד של המשתמש
       const entryTh = (Number(gset.entryRiders) || 0) * scale;
-      if (avgRiders <= entryTh || avgPeak <= entryTh) return null;
+      if (avgRiders < entryTh || avgPeak < entryTh) return null;
 
       const category = classifyLine({
         opGroup: data[0].opGroup,
@@ -90,19 +93,9 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
         isNight: data[0].isNightLine,
         isFeeding: data[0].isFeedingLine,
       });
-      // בקו המוזהב: סף = ממוצע ארצי × 1.5 לפי קטגוריה; לילה נשאר 25 כפי שנקבע
-      const isUrban = category === 'עירוני תדירות גבוהה' || category === 'עירוני תדירות נמוכה';
-      const GOLDEN_RIDER_THRESHOLD = {
-        'עירוני תדירות גבוהה': 44,
-        'עירוני תדירות נמוכה': 21,
-        'בינעירוני ארוך':       26,
-        'בינעירוני קצר':        22,
-        'תלמידים':              23,
-        'אזורי':                12,
-        'קווים מזינים':         12,
-        'לילה':                 25,
-      };
-      const lowRiderTh = GOLDEN_RIDER_THRESHOLD[category] ?? (LOW_RIDER_THRESHOLD[category] || 10);
+      // נסיעה חלשה — אותו סף כמו בקו פח (שלמה 21.12): הסף המחמיר הקודם (פי 1.5) הוריד את כל הציונים,
+      // ועכשיו האיכות נמדדת בשערי הכניסה ובספים המוחלטים של הנוסעים והעומס
+      const lowRiderTh = LOW_RIDER_THRESHOLD[category] || 10;
       const costBenchmark = lookupCostBenchmark(costBenchmarkTable, category, data[0].district);
 
       const lowTrips = data.filter(t => t.ridership < lowRiderTh);
@@ -117,49 +110,29 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
       const avgCost = validCosts.length > 0 ? validCosts.reduce((s, t) => s + t.cost, 0) / validCosts.length : 0;
       const costRatio = costBenchmark > 0 && avgCost > 0 ? avgCost / costBenchmark : 0;
 
-      // ── ניקוד מוזהב ──
-      // כל רכיב מחושב כשבר (0–1) ומוכפל בנקודות שהמשתמש קבע לו (ברירת
-      // המחדל: 20/15/20/15/10/20). סף ריק = הסף האוטומטי לפי הקטגוריה;
-      // סף שהמשתמש הקליד הוא מספר נוסעים מוחלט (לא לפי קיבולת הרכב).
+      // ── ניקוד מוזהב (שלמה 21.12) ──
+      // קו מצטיין הוא קו תדיר, מלא ויעיל, לא רק מלא. כל רכיב הוא שבר 0–1 שעולה בקו ישר בין "אפס" ל"מלא",
+      // ומוכפל בנקודות שהמשתמש קבע לו (ברירת המחדל 20/15/20/15/10/20). הספים מוחלטים ולא יחסיים
+      // לקטגוריה, כי ספים יחסיים העלו לצמרת קווים של פעמיים ביום וקווי תלמידים. ספי הנוסעים מוכפלים
+      // בקיבולת חלקי 50, כדי שמיניבוס מלא יימדד כמו אוטובוס מלא.
       const G = gset.c;
-      // 1. נסיעות ברמה גבוהה — חלק הנסיעות שמעל סף הנוסעים של הקטגוריה
-      const fHighTrips = Math.max(0, Math.min(1, (100 - percentLow) / 100));
-
+      const clamp01 = (x) => Math.max(0, Math.min(1, x));
+      const ramp = (v, zero, full) => (full > zero ? clamp01((v - zero) / (full - zero)) : (v >= full ? 1 : 0));
+      // 1. ביקוש — מלא כשכמעט אין נסיעות חלשות, אפס כש-95% מהנסיעות חלשות
+      const fHighTrips = clamp01((95 - percentLow) / 90);
       // 2. יעילות ק"מ — חלק הק"מ שנסוע על נסיעות מאוכלסות
-      const fEfficientKm = Math.max(0, Math.min(1, 1 - wastedRatio));
-
-      // 3. עלות לנוסע — מתחת ל-90% (עירוני) / 80% (שאר) מהממוצע = מלוא הנקודות
-      const fullCostTh = G.cost.full != null ? G.cost.full / 100 : (isUrban ? 0.90 : 0.80);
-      let fCost = 0;
-      if (costRatio === 0) fCost = 0.5;
-      else if (costRatio <= fullCostTh) fCost = 1;
-      else if (costRatio <= 1.0) fCost = 0.6;
-      else if (costRatio <= 1.3) fCost = 0.3;
-      else fCost = 0;
-
-      // 4. עמוס נוסעים — ממוצע נוסעים לנסיעה: מלוא הנקודות מ-2×סף הקטגוריה,
-      //    חצי (בקירוב) מ-1.2×; המשתמש יכול לקבוע "כמה אנשים = מלוא הנקודות"
-      const rFull = G.avgRiders.full != null ? G.avgRiders.full : lowRiderTh * 2 * scale;
-      const rHalf = G.avgRiders.half != null ? G.avgRiders.half : (G.avgRiders.full != null ? G.avgRiders.full * 0.6 : lowRiderTh * 1.2 * scale);
-      let fAvgRiders = 0;
-      if (avgRiders >= rFull) fAvgRiders = 1;
-      else if (avgRiders >= rHalf) fAvgRiders = 8 / 15;
-
-      // 5. עמוס שיא — 30 נוסעים בקטע העמוס (לפי קיבולת) = מלוא הנקודות, 20 = חצי
-      const pFull = G.peak.full != null ? G.peak.full : 30 * scale;
-      const pHalf = G.peak.half != null ? G.peak.half : (G.peak.full != null ? G.peak.full * 2 / 3 : 20 * scale);
-      let fPeak = 0;
-      if (avgPeak >= pFull) fPeak = 1;
-      else if (avgPeak >= pHalf) fPeak = 0.5;
-
-      // 6. נפח שבועי = ממוצע נוסעים × נסיעות שבועיות — מתגמל קווים שגם
-      //    עמוסים וגם תדירים; קו פעם/יום לא יוכל להגיע ל-100
+      const fEfficientKm = clamp01(1 - wastedRatio);
+      // 3. עלות לנוסע מול ממוצע הקטגוריה — מלא מחצי מהממוצע, אפס מהממוצע ומעלה. עלות לא ידועה = חצי
+      const fullCost = G.cost.full != null ? G.cost.full / 100 : 0.5;
+      const fCost = costRatio === 0 ? 0.5 : ramp(1 - costRatio, 0, 1 - fullCost);
+      // 4. ממוצע נוסעים — אפס ב-25, מלא מ-100 (לפי קיבולת)
+      const fAvgRiders = ramp(avgRiders, G.avgRiders.zero != null ? G.avgRiders.zero : 25 * scale, G.avgRiders.full != null ? G.avgRiders.full : 100 * scale);
+      // 5. עומס שיא — אפס ב-25, מלא מ-55 (לפי קיבולת)
+      const fPeak = ramp(avgPeak, G.peak.zero != null ? G.peak.zero : 25 * scale, G.peak.full != null ? G.peak.full : 55 * scale);
+      // 6. נפח שבועי (ממוצע נוסעים × נסיעות) בסולם לוגריתמי מוחלט — אפס מתחת ל-2,000, מלא מ-60,000
       const weeklyVolume = avgRiders * totalTrips;
-      const volHalf = G.volume.half != null ? G.volume.half : (G.volume.full != null ? G.volume.full * 0.4 : lowRiderTh * 20);
-      const volFull = G.volume.full != null ? G.volume.full : lowRiderTh * 50;
-      let fVolume = 0;
-      if (weeklyVolume >= volFull) fVolume = 1;
-      else if (weeklyVolume >= volHalf) fVolume = 0.5;
+      const vZero = G.volume.zero != null ? G.volume.zero : 2000, vFull = G.volume.full != null ? G.volume.full : 60000;
+      const fVolume = ramp(Math.log10(Math.max(weeklyVolume, 1)), Math.log10(Math.max(vZero, 1)), Math.log10(Math.max(vFull, 1)));
 
       const pts = (k, f) => (G[k].on ? f * (Number(G[k].max) || 0) : 0);
       const highTripsScore = pts('highTrips', fHighTrips);
@@ -181,6 +154,8 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
         live,   // דלתא מהארכיון — לתג "הושבת וחזר" על הכרטיס
         score: rawScore,
         category,
+        // קווי תלמידים ברשימה נפרדת, עם אותו ניקוד (שלמה 21.12)
+        school: category === 'תלמידים',
         district: sortedData[0].district,
         origin: sortedData[0].origin,
         dest: sortedData[0].dest,
@@ -215,7 +190,8 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
   const allCategories = useMemo(() => [...CATEGORIES], []);
 
   const filtered = useMemo(() => {
-    let r = [...goldenLines];
+    // קישור עמוק לקו תלמידים פותח אותו גם כשהרשימה הראשית מוצגת
+    let r = focusMakat ? [...goldenLines] : goldenLines.filter(l => !!l.school === schoolList);
     // קישור עמוק לקו בודד — מסנן אליו בלבד עד שהמשתמש מנקה
     if (focusMakat) {
       const fm = String(focusMakat).replace(/^0+/, '').trim();
@@ -243,13 +219,12 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
     else if (sortBy === 'km') r.sort((a, b) => b.totalKm - a.totalKm);
     else r.sort((a, b) => b.score - a.score);
     return r;
-  }, [goldenLines, filterDistrict, filterCategory, submittedSearch, sortBy, lineCitiesMap, focusMakat, gFilt]);
+  }, [goldenLines, schoolList, filterDistrict, filterCategory, submittedSearch, sortBy, lineCitiesMap, focusMakat, gFilt]);
 
   const areaStats = useMemo(() => {
     const map = new Map();
     goldenLines.forEach(line => {
-      if (!line.district) return;
-      if (line.score < 80) return;
+      if (!line.district || line.school) return;
       if (!map.has(line.district)) map.set(line.district, { key: line.district, count: 0, totalScore: 0, totalRiders: 0, totalTrips: 0, totalKm: 0 });
       const s = map.get(line.district);
       s.count++;
@@ -271,7 +246,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
 
   const exportAreaToExcel = async (areaKey) => {
     await loadXLSX();
-    const lines = goldenLines.filter(l => l.district === areaKey && l.score >= 80);
+    const lines = goldenLines.filter(l => l.district === areaKey && !l.school);
     if (!lines.length) return;
     const data = lines.map(l => ({
       'מספר קו': l.lineNum,
@@ -333,7 +308,16 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
             <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col xl:flex-row justify-between items-center gap-4">
               <div>
                 <h2 className="text-2xl font-black text-slate-900">הקווים הכי מצטיינים</h2>
-                <p className="text-slate-500 font-bold">דירוג המציג את הקווים החזקים ביותר במערכת — ביקוש גבוה, יעילות גבוהה ועלות נמוכה</p>
+                <p className="text-slate-500 font-bold">קו מצטיין הוא קו תדיר, מלא ויעיל, לא רק מלא</p>
+                <div className="mt-3 inline-flex bg-slate-100 p-1 rounded-2xl border border-slate-200" role="group" aria-label="איזו רשימה">
+                  {[[false, 'הרשימה הראשית'], [true, 'קווי תלמידים']].map(([v, lbl]) => (
+                    <button key={lbl} type="button" aria-pressed={schoolList === v} onClick={() => { setSchoolList(v); setVisibleCount(60); if (v) setFilterCategory('all'); }}
+                      className={`px-4 py-2 rounded-xl text-sm font-black ${schoolList === v ? 'bg-white text-amber-700 shadow' : 'text-slate-600 hover:text-slate-900'}`}>
+                      {lbl} ({goldenLines.filter(l => !!l.school === v).length.toLocaleString()})
+                    </button>
+                  ))}
+                </div>
+                {schoolList && <p className="text-slate-500 text-xs font-bold mt-2">קווי תלמידים נוסעים בשעות קבועות ומלאים מטבעם, ולכן הם ברשימה נפרדת עם אותו ניקוד.</p>}
               </div>
               <div className="flex flex-col md:flex-row gap-3 relative w-full xl:w-auto">
                 <select aria-label="מיון הקווים המצטיינים" value={sortBy} onChange={e => { setSortBy(e.target.value); setVisibleCount(60); }} className={selectCls}>
@@ -348,7 +332,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                 </select>
                 <select aria-label="סינון לפי קטגוריה" value={filterCategory} onChange={e => { setFilterCategory(e.target.value); setVisibleCount(60); }} className={selectCls}>
                   <option value="all">כל הקטגוריות</option>
-                  {allCategories.map(c => <option key={c} value={c}>{c}</option>)}
+                  {allCategories.filter(c => c !== 'תלמידים').map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
                 <div className="relative w-full md:w-64">
                   <SearchInput value={submittedSearch} onSubmit={v => { setSubmittedSearch(v); setVisibleCount(60); }} placeholder="חיפוש עיר — Enter"
@@ -364,16 +348,19 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
               settings={gset} update={updGset} reset={resetGset} isDefault={gsetDefault}
               intro='קובעים כמה נקודות כל דבר שווה. בשדה ריק נשארת ברירת המחדל של האתר.'
               rows={[
-                { key: 'highTrips', label: 'נסיעות בביקוש גבוה', hint: 'איזה חלק מהנסיעות עובר את סף הנוסעים של הקטגוריה' },
+                { key: 'highTrips', label: 'נסיעות בביקוש גבוה', hint: 'מלא כשכמעט כל הנסיעות עוברות את סף הנוסעים של הקטגוריה, אפס כש-95% מהן חלשות' },
                 { key: 'efficientKm', label: 'יעילות ק"מ', hint: 'איזה חלק מהקילומטרים נסוע על נסיעות מאוכלסות' },
-                { key: 'cost', label: 'עלות לנוסע', hint: 'ביחס לממוצע הקטגוריה', params: [{ k: 'full', label: 'מלוא הנקודות עד', auto: '90/80', unit: '% מהממוצע', min: 10, max: 300, width: 'w-20', title: 'ברירת המחדל: עירוני 90%, שאר הקווים 80%' }] },
-                { key: 'avgRiders', label: 'ממוצע נוסעים לנסיעה', hint: 'כמה אנשים בממוצע בנסיעה', params: [{ k: 'full', label: 'מלוא הנקודות מ-', auto: 'אוטו', unit: 'נוסעים', min: 1, max: 500, title: 'ברירת המחדל: פי 2 מסף הקטגוריה, לפי קיבולת הרכב' }, { k: 'half', label: 'חצי מ-', auto: 'אוטו', unit: 'נוסעים', min: 1, max: 500 }] },
-                { key: 'peak', label: 'עומס שיא', hint: 'כמה אנשים בקטע העמוס ביותר', params: [{ k: 'full', label: 'מלוא הנקודות מ-', auto: '30', unit: 'נוסעים', min: 1, max: 300 }, { k: 'half', label: 'חצי מ-', auto: '20', unit: 'נוסעים', min: 1, max: 300 }] },
-                { key: 'volume', label: 'נפח שבועי', hint: 'ממוצע נוסעים × נסיעות בשבוע', params: [{ k: 'full', label: 'מלוא הנקודות מ-', auto: 'אוטו', unit: 'נוסעים בשבוע', min: 1, max: 999999, width: 'w-24' }, { k: 'half', label: 'חצי מ-', auto: 'אוטו', unit: 'נוסעים בשבוע', min: 1, max: 999999, width: 'w-24' }] },
+                { key: 'cost', label: 'עלות לנוסע', hint: 'ביחס לממוצע הקטגוריה', params: [{ k: 'full', label: 'מלוא הנקודות עד', auto: '50', unit: '% מהממוצע', min: 1, max: 99, width: 'w-20', title: 'מהממוצע ומעלה — אפס נקודות' }] },
+                { key: 'avgRiders', label: 'ממוצע נוסעים לנסיעה', hint: 'כמה אנשים בממוצע בנסיעה', params: [{ k: 'zero', label: 'אפס עד', auto: '25', unit: 'נוסעים', min: 0, max: 500 }, { k: 'full', label: 'מלוא הנקודות מ-', auto: '100', unit: 'נוסעים', min: 1, max: 500, title: 'בברירת המחדל לפי קיבולת הרכב: במיניבוס פחות' }] },
+                { key: 'peak', label: 'עומס שיא', hint: 'כמה אנשים בקטע העמוס ביותר', params: [{ k: 'zero', label: 'אפס עד', auto: '25', unit: 'נוסעים', min: 0, max: 300 }, { k: 'full', label: 'מלוא הנקודות מ-', auto: '55', unit: 'נוסעים', min: 1, max: 300, title: 'בברירת המחדל לפי קיבולת הרכב: במיניבוס פחות' }] },
+                { key: 'volume', label: 'נפח שבועי', hint: 'ממוצע נוסעים × נסיעות בשבוע, בסולם לוגריתמי', params: [{ k: 'zero', label: 'אפס עד', auto: '2,000', unit: 'נוסעים בשבוע', min: 1, max: 999999, width: 'w-24' }, { k: 'full', label: 'מלוא הנקודות מ-', auto: '60,000', unit: 'נוסעים בשבוע', min: 1, max: 9999999, width: 'w-24' }] },
               ]}
               extras={
                 <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12px] font-bold text-slate-700 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3">
-                  <label className="inline-flex items-center gap-2">סף כניסה: ממוצע נוסעים וגם עומס שיא מעל
+                  <label className="inline-flex items-center gap-2">סף כניסה: לפחות
+                    <NumField value={gset.minTrips} onChange={v => updGset(s => ({ ...s, minTrips: v == null ? 0 : Math.max(0, v) }))} min={0} max={5000} suffix="נסיעות בשבוע" title="קו עם פחות נסיעות לא נכנס לרשימה בכלל" />
+                  </label>
+                  <label className="inline-flex items-center gap-2">וממוצע נוסעים וגם עומס שיא של לפחות
                     <NumField value={gset.entryRiders} onChange={v => updGset(s => ({ ...s, entryRiders: v == null ? 0 : Math.max(0, v) }))} min={0} max={300} suffix="נוסעים (לפי קיבולת)" title="קו שלא עובר את שני הספים לא נכנס לרשימה בכלל" />
                   </label>
                   <label className="inline-flex items-center gap-2">קו מוזהב = ציון של לפחות
@@ -381,7 +368,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                   </label>
                 </div>
               }
-              footnote='ההגדרות נשמרות בדפדפן הזה בלבד. הניתוח האזורי ממשיך לספור קווים עם ציון 80 ומעלה לפי הניקוד שקבעתם.'
+              footnote='ספי הנוסעים לפי קיבולת הרכב: במיניבוס של 19 מקומות הם בערך 40% מהמספר. ההגדרות נשמרות בדפדפן הזה בלבד. הניתוח האזורי סופר את כל הקווים ברשימה הראשית.'
             />
             {/* סינון מספרי על הרשימה */}
             <div className="bg-white border-2 border-slate-100 rounded-[2rem] px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-3 text-[12px] font-bold text-slate-700">
@@ -543,6 +530,9 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
               )}
             </div>
 
+            {!areaFilter && !areaStats.length && !isLoading && (
+              <p className="bg-white border-2 border-slate-100 rounded-[2rem] p-8 text-center font-bold text-slate-500">אין כרגע קווים מצטיינים לפי ההגדרות. אפשר להוריד את הציון המינימלי בלשונית "הקווים המצטיינים".</p>
+            )}
             {!areaFilter && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {areaStats.map((area, idx) => (
@@ -573,7 +563,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
             {areaFilter && (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {goldenLines.filter(l => l.district === areaFilter && l.score >= 80).map(line => (
+                  {goldenLines.filter(l => l.district === areaFilter && !l.school).map(line => (
                     <div key={line.groupKey} className="bg-white border-2 border-slate-100 rounded-[2.5rem] p-7 shadow-sm hover:border-slate-900 transition-all text-right flex flex-col group">
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex flex-col gap-2 items-start">
@@ -1053,17 +1043,23 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
           <div className="space-y-8">
             <div className="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm">
               <h2 className="text-2xl font-black text-slate-900 mb-4">מה זה הקו המוזהב?</h2>
-              <p className="text-slate-600 leading-relaxed font-bold mb-6">ההפך מקו פח: קווים מלאים וזולים לנוסע.</p>
+              <p className="text-slate-600 leading-relaxed font-bold mb-4">ההפך מקו פח. קו מצטיין הוא קו תדיר, מלא ויעיל, לא רק מלא.</p>
+              <h3 className="font-black text-slate-900 text-lg mb-3">מי נכנס לרשימה</h3>
+              <ul className="text-slate-600 leading-relaxed font-bold mb-6 text-sm list-disc pr-5 space-y-1">
+                <li>לפחות {Number(gset.minTrips) || 0} נסיעות בשבוע. קו של פעמיים ביום יכול להיות מלא, אבל הוא לא מצטיין.</li>
+                <li>ממוצע נוסעים וגם עומס שיא של לפחות {Number(gset.entryRiders) || 0} באוטובוס רגיל. במיניבוס הסף קטן לפי מספר המקומות.</li>
+                <li>קווי תלמידים ברשימה נפרדת, עם אותו ניקוד.</li>
+              </ul>
               <h3 className="font-black text-slate-900 text-lg mb-4">ניקוד מוזהב (0–100)</h3>
               <p className="text-slate-600 leading-relaxed font-bold mb-4 text-sm">אפשר לשנות את הניקוד בלוח ⚙️ שבלשונית "הקווים המצטיינים"{gsetDefault ? '' : ' — כרגע פועלות ההגדרות שלכם'}.</p>
               <div className="space-y-3">
                 {[
-                  ['נסיעות בביקוש גבוה', `עד ${gset.c.highTrips.on ? gset.c.highTrips.max : 0} נקודות`, 'כמה מהנסיעות עוברות את סף הנוסעים לקטגוריה'],
+                  ['נסיעות בביקוש גבוה', `עד ${gset.c.highTrips.on ? gset.c.highTrips.max : 0} נקודות`, 'כמה מהנסיעות עוברות את סף הנוסעים של הקטגוריה. מלא כשכמעט כולן עוברות, אפס כש-95% חלשות'],
                   ['יעילות ק"מ', `עד ${gset.c.efficientKm.on ? gset.c.efficientKm.max : 0} נקודות`, 'כמה מהקילומטרים נסועים על נסיעות מאוכלסות'],
-                  ['עלות לנוסע', `עד ${gset.c.cost.on ? gset.c.cost.max : 0} נקודות`, 'עירוני: חייב להיות 10% מתחת לממוצע הקטגוריה — כל השאר: 20% מתחת'],
-                  ['עומס נוסעים ממוצע', `עד ${gset.c.avgRiders.on ? gset.c.avgRiders.max : 0} נקודות`, 'ממוצע הנוסעים לנסיעה ביחס לסף המחמיר של הקטגוריה'],
-                  ['עומס שיא', `עד ${gset.c.peak.on ? gset.c.peak.max : 0} נקודות`, 'כמה אנשים בקטע העמוס ביותר — מתחת ל-20 = לא עמוס, מקבל 0 נקודות'],
-                  ['נפח שבועי', `עד ${gset.c.volume.on ? gset.c.volume.max : 0} נקודות`, 'ממוצע נוסעים × נסיעות שבועיות — מונע מקווי תלמידים וקווי פעם ביום להגיע ל-100'],
+                  ['עלות לנוסע', `עד ${gset.c.cost.on ? gset.c.cost.max : 0} נקודות`, 'ביחס לממוצע הקטגוריה: מלא מחצי מהממוצע, אפס מהממוצע ומעלה'],
+                  ['עומס נוסעים ממוצע', `עד ${gset.c.avgRiders.on ? gset.c.avgRiders.max : 0} נקודות`, 'אפס ב-25 נוסעים, מלא מ-100 (באוטובוס רגיל)'],
+                  ['עומס שיא', `עד ${gset.c.peak.on ? gset.c.peak.max : 0} נקודות`, 'כמה אנשים בקטע העמוס ביותר: אפס ב-25, מלא מ-55 (באוטובוס רגיל)'],
+                  ['נפח שבועי', `עד ${gset.c.volume.on ? gset.c.volume.max : 0} נקודות`, 'ממוצע נוסעים × נסיעות בשבוע: אפס מתחת ל-2,000, מלא מ-60,000. כך קו תדיר מקבל יותר מקו של כמה נסיעות'],
                 ].map(([title, pts, desc]) => (
                   <div key={title} className="flex items-start justify-between p-5 rounded-2xl bg-slate-50 border border-slate-100">
                     <div>
@@ -1074,17 +1070,26 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                   </div>
                 ))}
               </div>
+              <HowCalc className="mt-5">
+                <p>כל רכיב מקבל ציון בין 0 ל-1 שעולה בקו ישר בין נקודת האפס לנקודה המלאה, ומוכפל בנקודות שלו. הסכום הוא הניקוד (עד 100).</p>
+                <p>ביקוש: (95 פחות אחוז הנסיעות החלשות) חלקי 90. קו בלי נסיעות חלשות כמעט מקבל את כל הנקודות.</p>
+                <p>יעילות ק"מ: הק"מ שנסועים על נסיעות שאינן חלשות, חלקי כל הק"מ.</p>
+                <p>עלות לנוסע: העלות חלקי הממוצע של הקטגוריה באותו מחוז. 50% מהממוצע ומטה = מלא, 100% ומעלה = אפס. כשהעלות לא ידועה, חצי מהנקודות.</p>
+                <p>ממוצע נוסעים: אפס ב-25, מלא מ-100. עומס שיא: אפס ב-25, מלא מ-55. במיניבוס הספים קטנים לפי מספר המקומות (קיבולת חלקי 50).</p>
+                <p>נפח שבועי: ממוצע נוסעים כפול נסיעות בשבוע, בסולם לוגריתמי. מתחת ל-2,000 = אפס, 60,000 ומעלה = מלא. בסולם הזה כל הכפלה של הנפח שווה אותו מספר נקודות.</p>
+                <p>הספים קבועים לכל הארץ ולא יחסיים לקטגוריה, כדי שקו של כמה נסיעות בשבוע לא יגיע לצמרת רק כי הוא מלא.</p>
+              </HowCalc>
               <div className="mt-6 pt-4 border-t border-slate-100">
-                <h4 className="font-black text-slate-700 text-sm mb-3">סף נוסעים מינימלי לקטגוריה (קו מוזהב)</h4>
+                <h4 className="font-black text-slate-700 text-sm mb-3">נסיעה חלשה: פחות נוסעים מהסף של הקטגוריה (כמו בקו פח)</h4>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                  {[['עירוני תדירות גבוהה','44'],['עירוני תדירות נמוכה','21'],['תלמידים','23'],['בינעירוני ארוך','26'],['בינעירוני קצר','22'],['קווים מזינים','12'],['אזורי','12'],['לילה','25']].map(([cat,th]) => (
+                  {Object.entries(LOW_RIDER_THRESHOLD).map(([cat,th]) => (
                     <div key={cat} className="bg-slate-50 rounded-xl p-2.5 text-right border border-slate-100">
                       <div className="text-slate-500 text-[10px] font-bold">{cat}</div>
                       <div className="font-black text-slate-900 text-sm">{th} נוסעים</div>
                     </div>
                   ))}
                 </div>
-                <p className="text-slate-500 text-xs font-bold mt-4">* מוצגים רק קווים עם ניקוד 60 ומעלה</p>
+                <p className="text-slate-500 text-xs font-bold mt-4">* מוצגים רק קווים עם ניקוד {Number(gset.minScore) || 0} ומעלה</p>
               </div>
             </div>
           </div>
