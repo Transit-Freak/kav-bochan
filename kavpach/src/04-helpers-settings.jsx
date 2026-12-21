@@ -58,10 +58,63 @@ const mergeSettings = (dflt, saved) => {
   });
   return out;
 };
-function useStoredSettings(key, defaults) {
+// ── האזור האישי (my-place.js, שלמה 21.12): ההגדרות של הכלי שנבחרו בחשבון ─────
+// kbTp — מצב ההתחלה של התצוגה (מיון, מסננים, לשונית). kbTpNew — רק אם השתנו באזור האישי מאז הפעם הקודמת
+// (נקרא פעם אחת לכל כלי, כי KBToolPrefsNew מסמן "נראה"). הניקוד נשמר בחשבון במפתחות שטוחים: 'score.c.lowTrips.max'
+const kbTp = (tool) => { try { return (window.KBToolPrefs && window.KBToolPrefs(tool)) || {}; } catch (e) { return {}; } };
+const KB_TP_NEW = {};
+const kbTpNew = (tool) => {
+  if (!(tool in KB_TP_NEW)) { try { KB_TP_NEW[tool] = window.KBToolPrefsNew ? window.KBToolPrefsNew(tool) : null; } catch (e) { KB_TP_NEW[tool] = null; } }
+  return KB_TP_NEW[tool];
+};
+const kbMyCity = (tool) => { try { return (window.KBMyCity && window.KBMyCity(tool)) || ''; } catch (e) { return ''; } };
+const kbMyMakats = () => {
+  try { return window.KBMyLines ? window.KBMyLines().map(l => String(l.m || '').replace(/^0+/, '').trim()).filter(Boolean) : []; } catch (e) { return []; }
+};
+const tpPick = (v, allowed, d) => (allowed.includes(v) ? v : d);
+const tpNum = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+// ברירות המחדל + הערכים מהחשבון שמתחילים ב-prefix (רק מפתחות שקיימים בברירות המחדל, ובסוג הנכון)
+const scoreFromAccount = (defaults, prefs, prefix) => {
+  const out = JSON.parse(JSON.stringify(defaults));
+  Object.keys(prefs).forEach(k => {
+    if (k.indexOf(prefix) !== 0) return;
+    const path = k.slice(prefix.length).split('.');
+    let o = out;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (!o || typeof o[path[i]] !== 'object' || o[path[i]] === null) return;
+      o = o[path[i]];
+    }
+    const last = path[path.length - 1], d = o && o[last], v = prefs[k];
+    if (!o || !(last in o)) return;
+    if (typeof d === 'boolean' ? typeof v === 'boolean' : tpNum(v) != null) o[last] = v;
+  });
+  return out;
+};
+const scoreSig = (prefs, prefix) => {
+  const sub = {};
+  Object.keys(prefs).sort().forEach(k => { if (k.indexOf(prefix) === 0) sub[k] = prefs[k]; });
+  return JSON.stringify(sub);
+};
+
+// acct = { tool, prefix }: כשהניקוד באזור האישי השתנה — הוא גובר פעם אחת על מה שנשמר בדפדפן; שינוי שנעשה אחר כך בכלי נשאר
+function useStoredSettings(key, defaults, acct) {
   const [s, setS] = useState(() => {
-    try { const raw = localStorage.getItem(key); if (raw) return mergeSettings(defaults, JSON.parse(raw)); } catch (e) { /* אין אחסון */ }
-    return defaults;
+    let cur = defaults;
+    try { const raw = localStorage.getItem(key); if (raw) cur = mergeSettings(defaults, JSON.parse(raw)); } catch (e) { /* אין אחסון */ }
+    const p = acct ? kbTpNew(acct.tool) : null;
+    if (p) {
+      const sig = scoreSig(p, acct.prefix);
+      let last = null;
+      try { last = localStorage.getItem(key + '.acct'); } catch (e) { /* אין אחסון */ }
+      if (sig !== last && !(last === null && sig === '{}')) {
+        cur = scoreFromAccount(defaults, p, acct.prefix);
+        try {
+          localStorage.setItem(key + '.acct', sig);
+          if (JSON.stringify(cur) === JSON.stringify(defaults)) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(cur));
+        } catch (e) { /* אין אחסון */ }
+      }
+    }
+    return cur;
   });
   const update = useCallback((fn) => setS(prev => {
     const next = fn(prev);
