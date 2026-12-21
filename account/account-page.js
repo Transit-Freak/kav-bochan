@@ -111,7 +111,7 @@
   // העיר שלי (שלמה 08.12) — my-place.js. עיר אחת לכל הכלים, ולכל כלי אפשר עיר אחרת או "בלי".
   // נשמרת בדפדפן (kb.myc) ובחשבון (user_metadata.myc). השמירות בחשבון בתור, ו-kb.myc.pin נמחק רק
   // כשהשמירה של הבחירה האחרונה הצליחה — כמו בכיבוי החגים
-  var MYC = ['fleet', 'bus', 'bus-speed', 'next-station', 'skip-stops', 'ratzif', 'fares', 'alerts'];
+  var MYC = ['kavpach', 'golden', 'kavbug', 'fleet', 'bus', 'bus-speed', 'next-station', 'skip-stops', 'line-history', 'live-bus', 'alerts', 'ratzif', 'fares', 'feeder'];
   var mycMsg = '', mycErr = '', mycForm = {}, mycSeq = 0, mycQ = Promise.resolve(), cities = null;
   function mycPref() {
     var p = window.KBMyCityPref ? KBMyCityPref() : { c: '', cs: [], t: {}, lc: '' }, set = function (m) { p.c = m.c || ''; p.cs = Array.isArray(m.cs) ? m.cs.filter(Boolean) : (m.c ? [m.c] : []); p.t = m.t || {}; };
@@ -140,7 +140,7 @@
   function cityBar() {
     var p = mycPref(), cs = p.cs;
     return '<section class="bar" id="myc"><div class="barh"><h2>📍 הערים שלי</h2>' +
-      '<p class="muted">' + (cs.length ? 'הכלים נפתחים עם העיר הראשונה ברשימה. שאר הערים משמשות כאן, למשל להתראות של קו באג' : 'עוד לא בחרת עיר. בלי עיר הכלים נפתחים על כל הארץ') + '</p></div>' +
+      '<p class="muted">' + (cs.length ? 'הראשונה ברשימה היא העיר הראשית של הכלים. חלק מהכלים משתמשים בכל הערים ברשימה. בכל כלי למטה קובעים מה לעשות איתן' : 'עוד לא בחרת עיר. בלי עיר הכלים נפתחים על כל הארץ') + '</p></div>' +
       '<div class="chips">' + cs.map(function (c, i) {
         return '<span class="chip"><span dir="auto">' + E(c) + '</span>' + (i === 0 && cs.length > 1 ? '<small>ראשית</small>' : '') +
           '<button type="button" data-act="cdel" data-i="' + i + '" aria-label="להוריד את ' + E(c) + '">✕</button></span>';
@@ -209,7 +209,7 @@
   function lineBar() {
     var l = myls(), open = lnQ !== null && lnOpen;
     var h = '<section class="bar" id="myl"><div class="barh"><h2>⭐ הקווים שלי</h2>' +
-      '<p class="muted">' + (l.length ? 'הקווים שלך שמורים בחשבון. כרגע הם משמשים להתראות של קו באג, ובהמשך גם בשאר הכלים' : 'עוד לא בחרת קווים') + '</p></div>' +
+      '<p class="muted">' + (l.length ? 'הכלים מסמנים את הקווים שלך או מסננים לפיהם. בכל כלי למטה קובעים מה לעשות איתם' : 'עוד לא בחרת קווים') + '</p></div>' +
       '<div class="chips">' + l.map(function (x, i) {
         return '<span class="chip ln"><b>' + E(x.n || x.m) + '</b><small dir="auto">' + E((x.o || '') + (x.f ? ' · ' + (x.f === x.t ? x.f : x.f + ' ← ' + x.t) : '')) + '</small>' +
           '<button type="button" data-act="ldel" data-i="' + i + '" aria-label="להוריד את קו ' + E(x.n) + '">✕</button></span>';
@@ -463,7 +463,7 @@
       return h;
     }
     if (k === 'line-changes') return lcPanel();
-    if (k === 'kavbug') return kbPanel() + genPanel('kavbug');
+    if (k === 'kavbug') return '<div class="opts">' + cityRow(k) + '</div>' + kbPanel() + genPanel('kavbug');
     if (k === 'game') return '<div class="o"><b>משחק הקווים · בטא</b><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. השמירות שלך נשמרות במשחק עצמו.</p></div>';
     if (MYC.indexOf(k) >= 0) h += '<div class="opts">' + cityRow(k) + '</div>';
     if (window.KBPanels[k]) h += genPanel(k);
