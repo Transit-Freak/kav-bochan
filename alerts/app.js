@@ -6,6 +6,18 @@
   var CAUSE_COLOR = { works: "#B45309", police: "#1E3A8A", protest: "#7C3AED", event: "#0E7490", accident: "#BE123C",
     stuck: "#9A3412", weather: "#0369A1", strike: "#4B5563", traffic: "#A16207", fault: "#57534E", relocate: "#0F766E", other: "#6B7280" };
   var ALL = [], CAUSES = {}, ALIAS = {}, GROUPS = {}, GRP = [], sel = null, when = "now", cause = null, map = null, layer = null, cur = null;
+  // ההגדרות מהאזור האישי (account/panels/alerts.js) — מצב הפתיחה בלבד
+  var TP = window.KBToolPrefs ? KBToolPrefs("alerts") : {};
+  if (TP.when === "today" || TP.when === "all") when = TP.when;
+  // "רק שלי": ההתראות של הערים שלי (myc: "filter") ו/או של הקווים שלי (myl), לפי המק"ט
+  var MY = { cs: TP.myc === "filter" && window.KBMyCities ? KBMyCities("alerts") : [], ms: {} }, mine = false;
+  if (TP.myl && window.KBMyLines) KBMyLines().forEach(function (l) { MY.ms[String(l.m)] = 1; });
+  MY.on = MY.cs.length > 0 || Object.keys(MY.ms).length > 0;
+  function isMine(a) {
+    if (!mine || !MY.on) return true;
+    if ((a.lines || []).some(function (l) { return MY.ms[String(l[1] || "").split("-")[0]]; })) return true;
+    return MY.cs.some(function (c) { return matches(a, c); });
+  }
   var TZ = "Asia/Jerusalem";
   var fmtD = function (t) { return new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "numeric", month: "numeric" }).format(new Date(t * 1000)); };
   var fmtT = function (t) { return new Intl.DateTimeFormat("he-IL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t * 1000)); };
@@ -90,15 +102,17 @@
       if (when === "today" && !isToday(a)) return false;
       if (cause && a.cause !== cause) return false;
       if (only && !a.map) return false;
+      if (!isMine(a)) return false;
       return matches(a, q);
     });
   }
   function drawChips() {
-    var base = ALL.filter(function (a) { return (when === "all" || (when === "now" ? isNow(a) : isToday(a))); });
+    var base = ALL.filter(function (a) { return (when === "all" || (when === "now" ? isNow(a) : isToday(a))) && isMine(a); });
     // הודעות מקובצות נספרות פעם אחת, כמו בכרטיסים
     var g = {}; base = base.filter(function (a) { var k = a.grp && GROUPS[a.grp] && GROUPS[a.grp].length > 1 ? "g" + a.grp : a.id; if (g[k]) return false; g[k] = 1; return true; });
     var cnt = {}; base.forEach(function (a) { cnt[a.cause] = (cnt[a.cause] || 0) + 1; });
     var keys = Object.keys(cnt).sort(function (x, y) { return cnt[y] - cnt[x]; });
+    if (cause && !cnt[cause]) { cnt[cause] = 0; keys.push(cause); }   // סיבה שנבחרה ואין לה כרגע התראות — נשארת גלויה, כדי שאפשר לבטל
     $("causes").innerHTML = '<button type="button" class="chip' + (cause ? "" : " on") + '" data-c="">הכול <b>' + base.length + "</b></button>" +
       keys.map(function (k) { return '<button type="button" class="chip' + (cause === k ? " on" : "") + '" data-c="' + k + '"><i style="background:' + (CAUSE_COLOR[k] || "#888") + '"></i>' + esc(CAUSES[k] || k) + " <b>" + cnt[k] + "</b></button>"; }).join("");
     Array.prototype.forEach.call($("causes").querySelectorAll("button"), function (b) {
@@ -466,7 +480,13 @@
     if (ALIAS[h]) h = ALIAS[h];
     if (h && ALL.some(function (a) { return a.id === h; })) {
       var a = ALL.filter(function (x) { return x.id === h; })[0];
-      if (!isNow(a)) { when = isToday(a) ? "today" : "all"; }
+      if (when === "now" && !isNow(a)) { when = isToday(a) ? "today" : "all"; }
+      else if (when === "today" && !isToday(a)) when = "all";
+    } else {
+      // בלי התראה בקישור — שאר ההגדרות מהאזור האישי (עם התראה בקישור היא חייבת להופיע ברשימה)
+      if (TP.map) $("onlyMap").checked = true;
+      if (TP.cause && CAUSES[TP.cause]) cause = TP.cause;
+      mine = MY.on;
     }
     Array.prototype.forEach.call($("when").querySelectorAll("button"), function (b) {
       b.classList.toggle("on", b.getAttribute("data-v") === when);
@@ -477,7 +497,16 @@
     Array.prototype.forEach.call($("when").querySelectorAll("button"), function (b) { b.addEventListener("click", hint); });
     $("q").oninput = drawList; $("onlyMap").onchange = drawList;
     // העיר שלי (my-place.js): כפתור ליד החיפוש שמחפש אותה (לחיצה שנייה מנקה)
-    var mc = window.KBMyCity ? KBMyCity("alerts") : "";
+    var mc = window.KBMyCity && TP.myc !== "none" && TP.myc !== "filter" ? KBMyCity("alerts") : "";
+    if (MY.on && !$("minebtn")) {
+      var nb = document.createElement("button"); nb.type = "button"; nb.id = "minebtn"; nb.className = "mycbtn";
+      nb.textContent = MY.cs.length && Object.keys(MY.ms).length ? "⭐ הערים והקווים שלי" : MY.cs.length ? "📍 " + (MY.cs.length === 1 ? MY.cs[0] : "הערים שלי") : "⭐ הקווים שלי";
+      nb.title = "רק ההתראות שלי (לחיצה מבטלת)";
+      var nbSync = function () { nb.setAttribute("aria-pressed", String(mine)); nb.classList.toggle("off", !mine); };
+      nb.onclick = function () { mine = !mine; nbSync(); drawChips(); drawList(); };
+      nbSync();
+      $("q").insertAdjacentElement("afterend", nb);
+    }
     if (mc && !$("mycbtn")) {
       var mb = document.createElement("button"); mb.type = "button"; mb.id = "mycbtn"; mb.className = "mycbtn"; mb.textContent = "📍 " + mc; mb.title = "חיפוש לפי העיר שלי";
       mb.onclick = function () { var q = $("q"); q.value = q.value.trim() === mc ? "" : mc; drawList(); };

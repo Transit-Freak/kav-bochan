@@ -32,6 +32,10 @@ const km = m => (m / 1000).toLocaleString('he-IL', { maximumFractionDigits: m < 
 
 class ApiErr extends Error {}
 
+// ההגדרות מהאזור האישי (account/panels/live-bus.js, דרך my-place.js) — מצב הפתיחה בלבד
+const TP = (() => { try { return window.KBToolPrefs ? KBToolPrefs('live-bus') : {}; } catch (e) { return {}; } })();
+const MYCS = (() => { try { return TP.myc !== 'none' && window.KBMyCities ? KBMyCities('live-bus') : []; } catch (e) { return []; } })();
+
 // רק דן בדרום (31) ודן באר שבע (32): רק הן משדרות מראש איזה רכב ייסע בכל נסיעה, וזה מה שהדף מוסיף על
 // כל אפליקציה אחרת (שלמה 23.11). קווים, תחנות ורכבים של חברות אחרות — הודעה קצרה במקום תוצאות
 // כל החברות (עד שהיה השרת — רק דן בדרום ודן באר שבע, שמשדרות את השיבוץ ל-Open Bus)
@@ -891,7 +895,7 @@ function route() {
   else if (h.get('l')) { setMode('ls', true); $('#q').value = h.get('l') + (h.get('c') ? ' ' + h.get('c') : ''); VIEW = { t: 'line', num: h.get('l').trim(), g: h.get('g') || null, d: h.get('d') || null, city: h.get('c') || null }; }
   else if (h.get('s')) { setMode('ls', true); VIEW = { t: 'stop', code: norm(h.get('s')) }; }
   else if (h.has('m')) { setMode('ls', true); VIEW = { t: 'list', items: listParse(h.get('m')) }; }
-  else { VIEW = null; $('#out').innerHTML = ''; dropMap(); return; }
+  else { VIEW = null; homeOut(); return; }
   load(false);
 }
 let QUIET = false, CUR_G = null;
@@ -1276,10 +1280,12 @@ async function loadLine(tok) {
 function renderPicker(groups, num, city) {
   const cards = [];
   for (const g of groups) for (const dr of g.dirs) cards.push({ g, dr, e: ends(g.dmain[dr]) });
+  // קווים מהערים שלי ראשונים (האזור האישי; sort יציב — שאר הסדר נשמר)
+  if (MYCS.length) { for (const c of cards) c.my = MYCS.some(x => hayHas(groupHay(c.g), x)); cards.sort((a, b) => (b.my ? 1 : 0) - (a.my ? 1 : 0)); }
   const per = matchMedia('(min-width:560px)').matches ? 3 : 2, lim = per * 3;
   const hid = cards.length > lim + 1 ? cards.length - lim : 0;
   const cardsHTML = cards.map((c, i) => `<button class="pick${hid && i >= lim ? ' x' : ''}" data-hay="${esc(groupHay(c.g))}" title="${esc(c.e.title || '')}" data-g="${esc(c.g.key)}" data-d="${esc(c.dr)}">
-      <span class="pop">${esc(c.g.agency)}${c.e.city ? ` · <b>${esc(c.e.city)}</b>` : ''}</span>${endsHTML(c.e)}</button>`).join('');
+      <span class="pop">${esc(c.g.agency)}${c.e.city ? ` · <b>${esc(c.e.city)}</b>` : ''}${c.my && window.KBMyCityTag ? KBMyCityTag() : ''}</span>${endsHTML(c.e)}</button>`).join('');
   $('#out').innerHTML = `<div class="rhead"><span class="lchip lg">${esc(num)}</span><span><b>${city ? `קו ${esc(num)} ב${esc(city)}` : `${groups.length} קווים בשם הזה`}</b><small>${city ? `${groups.length} קווים · ` : ''}בחרו לאן</small></span></div>
     ${cards.length > lim ? `<input id="pf" class="pf" type="search" placeholder="סינון לפי עיר, תחנה או חברה (למשל קרית גת)" aria-label="סינון הקווים">` : ''}
     <div class="picks">${cardsHTML}</div><div id="pnone" class="msg" hidden>אין קו כזה ברשימה.</div>${hid ? `<button class="pmore" id="pmore">עוד ${hid} ▾</button>` : ''}`;
@@ -1305,6 +1311,35 @@ function renderPicker(groups, num, city) {
 let LIST = [];
 try { LIST = JSON.parse(localStorage.getItem('lb-list') || '[]').filter(x => x && x.n && x.k); } catch (e) { LIST = []; }
 function listSave() { try { localStorage.setItem('lb-list', JSON.stringify(LIST)); } catch (e) { /* בלי שמירה */ } }
+// עוד רשימות בשם ("בוקר", "תחנה 23060") — בדפדפן, כמו הרשימה שלי
+let LISTS = [];
+try { LISTS = JSON.parse(localStorage.getItem('lb-lists') || '[]').filter(x => x && x.name && Array.isArray(x.items)); } catch (e) { LISTS = []; }
+function listsSave() { try { localStorage.setItem('lb-lists', JSON.stringify(LISTS)); } catch (e) { /* בלי שמירה */ } }
+// לכמה זמן קדימה הרשימה (האזור האישי): 2 או 4 שעות, או עד סוף היום. מספר הרישוי מגיע רק כשעתיים מראש
+function listMinutes() {
+  if (TP.hours === 4) return 240;
+  if (TP.hours === 'day') { const [h, m] = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Jerusalem', hour12: false }).split(':').map(Number); return Math.max(120, 24 * 60 - (h * 60 + m)); }
+  return 120;
+}
+const spanText = mins => mins === 120 ? 'בשעתיים הקרובות' : mins === 240 ? 'ב-4 השעות הקרובות' : 'עד סוף היום';
+/* הקווים שלי (האזור האישי) נכנסים לרשימה שלי, בשני הכיוונים. כל קו נכנס פעם אחת (lb-myl-seen),
+   כך שקו שהורד מהרשימה בתוך הכלי לא חוזר */
+async function mergeMyLines() {
+  const mine = window.KBMyLines ? KBMyLines() : [];
+  if (!TP.myl || !mine.length) return false;
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem('lb-myl-seen') || '[]'); } catch (e) { seen = []; }
+  let added = false;
+  for (const l of mine.filter(x => !seen.includes(String(x.m)))) {
+    const G = (await lineGroups(String(l.n)).catch(() => [])).find(g => String(g.mkt) === String(l.m));
+    if (!G) continue;   // לא פועל היום — ננסה בכניסה הבאה
+    for (const d of G.dirs) if (!inList(G.key, d)) { LIST.push({ n: String(l.n), k: G.key, d }); added = true; }
+    seen.push(String(l.m));
+  }
+  try { localStorage.setItem('lb-myl-seen', JSON.stringify(seen)); } catch (e) { /* בלי שמירה */ }
+  if (added) listSave();
+  return added;
+}
 const inList = (k, d) => LIST.some(x => x.k === k && x.d === d);
 const listHash = items => '#m=' + items.map(x => [x.n, x.k, x.d].map(encodeURIComponent).join('~')).join(',');
 function listParse(v) { return String(v || '').split(',').map(p => p.split('~').map(decodeURIComponent)).filter(a => a.length === 3 && a[0] && a[1]).map(([n, k, d]) => ({ n, k, d })); }
@@ -1321,11 +1356,11 @@ async function loadList(tok) {
   if (tok !== TOKEN) return;
   const refs = parts.flatMap(x => x.refs), opOf = {}, itOf = {};
   for (const x of parts) for (const r of x.refs) { opOf[r] = x.G.op; itOf[r] = x; }
-  const now = Date.now();
+  const now = Date.now(), span = listMinutes();
   stage(tok, 'טוען את הנסיעות והרכבים המשובצים…');
   const [planned, siri, gz] = await Promise.all([
-    refs.length ? Promise.all(chunks(refs, 30).map(c => api('/gtfs_rides/list', { gtfs_route__line_refs: c.join(','), gtfs_route__date_from: ilDate(-1), gtfs_route__date_to: ilDay(now + 125 * MIN), start_time_from: iso(now - 10 * MIN), start_time_to: iso(now + 120 * MIN), limit: 3000 }))).then(a => a.flat()) : [],
-    refs.length ? Promise.all(chunks(refs, 30).map(c => api('/siri_rides/list', { siri_route__line_refs: c.join(','), scheduled_start_time_from: iso(now - 10 * MIN), scheduled_start_time_to: iso(now + 120 * MIN), limit: 3000 }))).then(a => a.flat()) : [],
+    refs.length ? Promise.all(chunks(refs, 30).map(c => api('/gtfs_rides/list', { gtfs_route__line_refs: c.join(','), gtfs_route__date_from: ilDate(-1), gtfs_route__date_to: ilDay(now + (span + 5) * MIN), start_time_from: iso(now - 10 * MIN), start_time_to: iso(now + span * MIN), limit: 5000 }))).then(a => a.flat()) : [],
+    refs.length ? Promise.all(chunks(refs, 30).map(c => api('/siri_rides/list', { siri_route__line_refs: c.join(','), scheduled_start_time_from: iso(now - 10 * MIN), scheduled_start_time_to: iso(now + span * MIN), limit: 3000 }))).then(a => a.flat()) : [],
     plannedTrips(refs).catch(() => []),
     loadLH(), loadFleet(),
   ]);
@@ -1353,18 +1388,26 @@ async function loadList(tok) {
     row(s.siri_route__line_ref, t, zeroJ(s) ? '' : jid(s)).plates = [norm(s.vehicle_ref)];
   }
   const list = [...new Set(Object.values(rows))].filter(r => itOf[r.ref]).sort((a, b) => a.t - b.t || (a.ext ? 1 : 0) - (b.ext ? 1 : 0));
-  renderList(parts, list, opOf, itOf);
+  renderList(parts, list, opOf, itOf, span);
 }
-function renderList(parts, list, opOf, itOf) {
+function renderList(parts, list, opOf, itOf, span = 120) {
   const known = list.filter(r => r.plates.length).length;
   const chips = parts.map((x, i) => `<span class="lchipx"><span class="lchip">${esc(x.it.n)}</span>${x.G ? esc(toLabel(x.G.dmain[x.it.d] || x.G.routes[0])) + ' · ' + esc(x.G.agency) : 'לא פועל היום'}${VIEW.items === LIST || listHash(VIEW.items) === listHash(LIST) ? `<button class="lx" data-lx="${i}" aria-label="להוריד את קו ${esc(x.it.n)} מהרשימה">×</button>` : ''}</span>`).join('');
   const mine = listHash(VIEW.items) === listHash(LIST);
   const plateTd = (r) => r.plates.length ? r.plates.map(p => `<span class="plate${isKab(p, opOf[r.ref]) ? ' kab' : ''}">${esc(p)}</span>${notInFleet(p) ? '<small class="nof">לא במאגר</small>' : ''}`).join(' ') + (r.plates.length > 1 ? '<small class="nof">שיבוץ כפול</small>' : '') : (CHK[r.ref] === 'fail' ? '<span class="unk">לא נטען</span>' : '<span class="unk">אין מידע</span>');
-  const tr = list.map(r => `<tr><td class="tm">${hm(r.t)}</td><td><span class="lchip">${esc(itOf[r.ref].it.n)}</span>${r.ext ? ' ' + EXT_TAG : ''}</td><td class="to">${esc(toLabel(ROUTES[r.ref] || itOf[r.ref].G.dmain[itOf[r.ref].it.d]))}</td><td class="ag">${esc(itOf[r.ref].G.agency)}</td><td class="pl">${plateTd(r)}</td></tr>`).join('');
-  $('#out').innerHTML = `<div class="rhead"><span><b>הרשימה שלי · ${parts.length} קווים</b><small>יציאות מתחנת המוצא בשעתיים הקרובות · רכב ידוע ל-${known} מתוך ${list.length} · עודכן ב-${hm(Date.now())}</small></span></div>
+  const trOf = r => `<tr><td class="tm">${hm(r.t)}</td><td><span class="lchip">${esc(itOf[r.ref].it.n)}</span>${r.ext ? ' ' + EXT_TAG : ''}</td><td class="to">${esc(toLabel(ROUTES[r.ref] || itOf[r.ref].G.dmain[itOf[r.ref].it.d]))}</td><td class="ag">${esc(itOf[r.ref].G.agency)}</td><td class="pl">${plateTd(r)}</td></tr>`;
+  const THEAD = '<thead><tr><th>יציאה</th><th>קו</th><th>יעד</th><th>חברה</th><th>מספר רישוי</th></tr></thead>';
+  // תצוגה (האזור האישי): טבלה אחת לפי השעה, או טבלה לכל קו
+  const tables = TP.playout === 'line'
+    ? parts.map(x => list.filter(r => itOf[r.ref] === x)).filter(rs => rs.length).map(rs => `<div class="ltw"><table class="ltab">${THEAD}<tbody>${rs.map(trOf).join('')}</tbody></table></div>`).join('')
+    : `<div class="ltw"><table class="ltab">${THEAD}<tbody>${list.map(trOf).join('')}</tbody></table></div>`;
+  const named = LISTS.findIndex(x => listHash(x.items) === listHash(VIEW.items));
+  const saved = LISTS.map((x, i) => `<span class="lchipx"><a href="${listHash(x.items)}">${esc(x.name)} (${x.items.length})</a><button class="lx" data-lsdel="${i}" aria-label="למחוק את הרשימה ${esc(x.name)}">×</button></span>`).join('');
+  $('#out').innerHTML = `<div class="rhead"><span><b>${named >= 0 && !mine ? esc(LISTS[named].name) : 'הרשימה שלי'} · ${parts.length} קווים</b><small>יציאות מתחנת המוצא ${spanText(span)} · רכב ידוע ל-${known} מתוך ${list.length} · עודכן ב-${hm(Date.now())}</small></span></div>
     <div class="lchips">${chips}</div>
-    <div class="acts noprint"><button class="act" id="lprint">הדפסה</button>${mine ? '' : `<button class="act" id="lmine">לשמור כרשימה שלי</button>`}<a class="act" href="#">+ להוסיף קו (חיפוש)</a></div>
-    ${list.length ? `<div class="ltw"><table class="ltab"><thead><tr><th>יציאה</th><th>קו</th><th>יעד</th><th>חברה</th><th>מספר רישוי</th></tr></thead><tbody>${tr}</tbody></table></div>` : '<div class="msg">אין יציאות בשעתיים הקרובות.</div>'}
+    <div class="acts noprint"><button class="act" id="lprint">הדפסה</button>${mine ? '' : `<button class="act" id="lmine">לשמור כרשימה שלי</button>`}<button class="act" id="lname">${named >= 0 ? 'שמירה בשם אחר' : 'שמירה כרשימה בשם…'}</button><a class="act" href="#">+ להוסיף קו (חיפוש)</a></div>
+    ${saved ? `<div class="lchips noprint"><small class="why">הרשימות שלי:</small>${LIST.length ? `<span class="lchipx"><a href="${listHash(LIST)}">הרשימה שלי (${LIST.length})</a></span>` : ''}${saved}</div>` : ''}
+    ${list.length ? tables : `<div class="msg">אין יציאות ${spanText(span)}.</div>`}
     <div class="why">מספר הרישוי מגיע עד שעתיים לפני היציאה, רק אחרי שהחברה שיבצה רכב. "לא במאגר" — מספר שלא נמצא בצי הרכבים של משרד התחבורה.</div>`;
   dropMap();
   bindOut();
@@ -1735,6 +1778,14 @@ function bindOut() {
   }));
   const pr = out.querySelector('#lprint'); if (pr) pr.addEventListener('click', () => window.print());
   const sh = out.querySelector('#lmine'); if (sh) sh.addEventListener('click', () => { LIST = VIEW.items.slice(); listSave(); load(true); });
+  const ln = out.querySelector('#lname'); if (ln) ln.addEventListener('click', () => {
+    const name = (prompt('שם לרשימה (למשל: בוקר)') || '').trim(); if (!name) return;
+    LISTS = LISTS.filter(x => x.name !== name).concat([{ name, items: VIEW.items.slice() }]); listsSave(); load(true);
+  });
+  out.querySelectorAll('[data-lsdel]').forEach(b => b.addEventListener('click', () => {
+    const x = LISTS[+b.dataset.lsdel]; if (!x || !confirm('למחוק את הרשימה "' + x.name + '"?')) return;
+    LISTS = LISTS.filter(y => y !== x); listsSave(); if (VIEW && VIEW.t === 'list') load(true); else route();
+  }));
   out.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => go('#l=' + encodeURIComponent(VIEW.num))));
   out.querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => {
     if (d.open) OPEN.add(d.dataset.id); else OPEN.delete(d.dataset.id);
@@ -1746,11 +1797,23 @@ function bindOut() {
   drawCardMaps();
 }
 
+/* מסך הפתיחה: גישה מהירה לרשימות, לתחנות ולרכבים ששמרתי (התחנות והרכבים — מהאזור האישי) */
+function homeOut() {
+  const pat = (v, re) => (Array.isArray(v) ? v : []).map(String).filter(x => re.test(x));
+  const stops = pat(TP.stops, /^\d{3,6}$/), plates = pat(TP.plates, /^[\d-]{5,10}$/);
+  const lists = (LIST.length ? [`<a class="act" href="${listHash(LIST)}">הרשימה שלי (${LIST.length})</a>`] : [])
+    .concat(LISTS.map(x => `<a class="act" href="${listHash(x.items)}">${esc(x.name)} (${x.items.length})</a>`));
+  const row = (t, a) => a.length ? `<div class="quick"><small class="why">${t}</small><div class="acts">${a.join('')}</div></div>` : '';
+  $('#out').innerHTML = row('הרשימות שלי', lists) + row('התחנות שלי', stops.map(c => `<a class="act" href="#s=${esc(c)}">תחנה ${esc(c)}</a>`)) +
+    row('הרכבים שלי', plates.map(p => `<a class="act" href="#v=${esc(norm(p))}">רכב ${esc(p)}</a>`));
+  dropMap();
+}
+
 /* ---------- אתחול ---------- */
 document.querySelectorAll('.big').forEach(b => b.addEventListener('click', () => {
   setMode(b.dataset.m);
   if (location.hash) history.pushState(null, '', location.pathname + location.search);
-  VIEW = null; $('#out').innerHTML = ''; dropMap();
+  VIEW = null; homeOut();
   $('#q').focus();
 }));
 $('#f').addEventListener('submit', async e => {
@@ -1772,7 +1835,15 @@ window.addEventListener('hashchange', route);
 loadSnap();
 loadFleet();
 loadLH();
-route();
+(async () => {
+  // הקווים שלי נכנסים לרשימה (אם ביקשו), ואז מצב הפתיחה מהאזור האישי — רק כשאין בכתובת מסך מסוים
+  await mergeMyLines().catch(() => false);
+  if (!location.hash) {
+    if (TP.open === 'list' && LIST.length) history.replaceState(null, '', location.pathname + location.search + listHash(LIST));
+    else if (TP.mode === 'ls' || TP.mode === 'veh') setMode(TP.mode);
+  }
+  route();
+})();
 // רענון פעם בדקה, רק כשהלשונית גלויה
 setInterval(() => {
   if (document.visibilityState !== 'visible') return;
