@@ -158,3 +158,5 @@ ol.ord button:disabled{opacity:.35;cursor:default}
 .clrs input{width:44px;min-height:34px;height:34px;padding:2px;border-radius:8px}
 @media (max-width:900px){.setlay{grid-template-columns:1fr}.pvw{position:static;order:-1}}
 @media (max-width:520px){.opts2{grid-template-columns:1fr}}
+
+.lnal{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}.lnal .sr{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}.lnal ul.kbl{margin-top:8px}
