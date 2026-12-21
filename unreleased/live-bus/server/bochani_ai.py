@@ -1841,7 +1841,7 @@ def refund(ip):
 
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
 exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
-PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}   # דולר למיליון אסימונים
+PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 3.0}   # דולר למיליון. cache_write כולל כבר את כתיבות השעה במחיר 5, ולכן לכתיבת שעה מוסיפים רק את ההפרש עד 8
 # תקרת דולרים לשאלות של האתר (בלי שאלות הבדיקה). מכסה לחודש, ותקרת ביטחון ליום (שלמה 21.12):
 # יום עמוס לא נחסם באמצע, ויום שקט משאיר תקציב לימים אחרים
 MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '150'))
