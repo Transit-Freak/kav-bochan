@@ -7,6 +7,15 @@ const { useState, useEffect, useMemo, useRef, useDeferredValue } = React;
 // מספר הגרסה של קובצי הנתונים (?v=): כאן ולא ב-index.html, כי הקוד נטען תמיד טרי
 // (חותמת זמן בכתובת) ואילו index.html יושב במטמון ה-CDN עד 10 דקות (שלמה 22.09)
 const BUILD = "197-estimated-website-maps";
+// ההגדרות מהאזור האישי (account/panels/line-history.js, my-place.js) — המצב שהכלי נפתח בו. מפתח חסר = ברירת המחדל.
+// התצוגה (lite) נשמרת גם בדפדפן, ולכן היא נלקחת רק כשהשתנתה באזור האישי (KBToolPrefsNew)
+const LH_P = (() => { try { return window.KBToolPrefs ? KBToolPrefs("line-history") : {}; } catch (e) { return {}; } })();
+const LH_PNEW = (() => { try { return window.KBToolPrefsNew ? KBToolPrefsNew("line-history") : null; } catch (e) { return null; } })();
+const LH_MYCITY = () => { try { return window.KBMyCity ? KBMyCity("line-history") : ""; } catch (e) { return ""; } };
+const LH_MYLINES = () => { try { return window.KBMyLines ? KBMyLines() : []; } catch (e) { return []; } };
+// סוגי השינוי בפאנל — קבוצות של CAT_GROUPS (הפריטים עצמם — שם)
+const LH_KGRP = { removed: ["removed-year", "removed-now", "removed-past"], route: ["route", "endpoint"], stops: ["stops", "stops-add", "stops-del"],
+  freq: ["freq", "sched"], details: ["new", "operator", "dest", "renum", "mode", "platform", "vehicle", "ltype"], temp: ["temp"] };
 
 // כרום באנדרואיד: ההחלפה בין "אתר למחשב" ל"אתר לנייד" טוענת מחדש את הכתובת
 // שאיתה נכנסו לדף — לא את המצב הנוכחי (טאב, קו פתוח) שהאתר כתב בשורת הכתובת

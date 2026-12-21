@@ -457,3 +457,40 @@ function RecentChanges({ idx, openLine, onAll, lite }) {
     </div>
   );
 }
+
+// הקווים שלי (האזור האישי: KBMyLines, ועוד מק"טים ב"קווים במעקב") — בראש העמוד הראשי, עם השינוי האחרון בכל קו
+function MyLinesBox({ idx, openLine }) {
+  const mine = useMemo(() => {
+    const out = [], seen = new Set();
+    LH_MYLINES().forEach((x) => { const m = String(x.m); if (!seen.has(m)) { seen.add(m); out.push({ m, n: x.n, o: x.o, f: x.f, t: x.t }); } });
+    (Array.isArray(LH_P.watch) ? LH_P.watch : []).forEach((w) => { const m = String(w).trim(); if (/^\d+$/.test(m) && !seen.has(m)) { seen.add(m); out.push({ m }); } });
+    return out;
+  }, []);
+  const rows = useMemo(() => mine.map((x) => {
+    const vs = ((idx && idx.lines) || []).filter((l) => l.rd.split("-")[0] === x.m);
+    const act = vs.filter((l) => !lineGoneAt(l) && !l.historicalOnly);
+    const main = act[0] || vs[0] || null;
+    let last = null;
+    vs.forEach((l) => { if (l.ld && l.lk && !["baseline", "snapshot", "times"].includes(l.lk) && (!last || l.ld > last.ld)) last = { ld: l.ld, lk: l.lk, rd: l.rd }; });
+    return { ...x, main, last, gone: vs.length > 0 && !act.length };
+  }), [mine, idx]);
+  if (!mine.length) return null;
+  return (
+    <div className="recent mylines">
+      <div className="rechead"><b>⭐ הקווים שלי</b></div>
+      {rows.map((r) => {
+        const href = r.main ? lineHref(r.last ? r.last.rd : r.main.rd, r.last ? r.last.ld : undefined) : null;
+        const body = <>
+          <span className="badge sm">{r.n || (r.main && r.main.line) || "—"}</span>
+          <span className="ldest">{r.main ? routeTitle(r.main.dest, r.main) || r.main.dest : r.f && r.t ? r.f + " ← " + r.t : idx ? "מק״ט " + r.m + " לא נמצא" : "…"}<small className="lop" style={{ display: "block" }}>{r.o || (r.main && r.main.op) || ""}</small></span>
+          {r.gone ? <span className="k" style={{ background: "#dc2626" }}>הקו בוטל</span>
+            : r.last ? <span className="k" title={"השינוי האחרון: " + fmtD(r.last.ld)} style={{ background: (KINDS[r.last.lk] || {}).color || "#64748b" }}>{(KINDS[r.last.lk] || { label: r.last.lk }).label} · {fmtD(r.last.ld)}</span>
+            : idx && r.main ? <span className="lmeta">בלי שינויים מתועדים</span> : null}
+        </>;
+        return href
+          ? <a key={r.m} className="lrow" href={href} onClick={(e) => { if (!plainClick(e)) return; e.preventDefault(); openLine(r.last ? r.last.rd : r.main.rd, r.last ? r.last.ld : undefined); }}>{body}</a>
+          : <div key={r.m} className="lrow">{body}</div>;
+      })}
+    </div>
+  );
+}

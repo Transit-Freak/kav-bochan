@@ -266,8 +266,8 @@ function MyFollows({ bump, onChange }) {
 function LineFollow({ cities }) {
   const readN = () => { try { const n = JSON.parse(localStorage.kbNotify || "{}"); if (n.city && !n.cities) n.cities = [n.city]; return n; } catch (e) { return {}; } };
   const [openC, setOpenC] = useState(null);
-  const [gs, setGs] = useState(() => new Set(readN().gs || KIND_GROUPS_N.map((g) => g.tag)));
-  const [freq, setFreq] = useState(() => readN().freq || "1");
+  const [gs, setGs] = useState(() => new Set(readN().gs || notifyDefGs()));
+  const [freq, setFreq] = useState(() => readN().freq || notifyDefFreq());
   const [st, setSt] = useState("");
   const [, setBump] = useState(0);
   if (!PUSH_ON || !cities.length) return null;
@@ -315,13 +315,22 @@ function LineFollow({ cities }) {
     )}
   </>;
 }
+// מה שממולא מראש בטופס ההרשמה כשעוד אין הרשמה בדפדפן הזה — מהאזור האישי (ההרשמה עצמה נשארת בכלי, כי ההתראות מגיעות לדפדפן)
+const notifyDefGs = () => { const g = Array.isArray(LH_P.ngs) ? LH_P.ngs.filter((t) => KIND_GROUPS_N.some((x) => x.tag === t)) : []; return g.length ? g : KIND_GROUPS_N.map((x) => x.tag); };
+const notifyDefFreq = () => (["1", "3", "7"].includes(LH_P.nfreq) ? LH_P.nfreq : "1");
 function NotifyCenter({ cities: allCities }) {
   const st0 = (() => { try { const s = JSON.parse(localStorage.kbNotify || "{}"); if (s.city && !s.cities) s.cities = [s.city]; return s; } catch (e) { return {}; } })();
   const [open, setOpen] = useState(false);
   const [city, setCity] = useState("");
   const [cities, setCities] = useState(st0.cities || []);
-  const [freq, setFreq] = useState(st0.freq || "1");
-  const [gs, setGs] = useState(() => new Set(st0.gs || KIND_GROUPS_N.map((g) => g.tag)));
+  // הערים שלי — ממולאות בטופס כשאין עדיין הרשמה (רק שמות שקיימים ברשימת הערים של הקווים)
+  useEffect(() => {
+    if (!LH_P.ncity || (st0.cities || []).length || !(allCities || []).length) return;
+    const mine = (window.KBMyCities ? KBMyCities("line-history") : []).map((c) => canonCity(c, allCities)).filter(Boolean);
+    if (mine.length) setCities((cur) => (cur.length ? cur : [...new Set(mine)]));
+  }, [allCities]);
+  const [freq, setFreq] = useState(st0.freq || notifyDefFreq());
+  const [gs, setGs] = useState(() => new Set(st0.gs || notifyDefGs()));
   const [saved, setSaved] = useState(!!(st0.cities || []).length);
   const [msg, setMsg] = useState("");
   const [ps, setPs] = useState({ loading: true });

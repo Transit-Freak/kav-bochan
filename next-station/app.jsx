@@ -17,6 +17,9 @@ const TRANS_CAT = { label: "טעויות תרגום לאנגלית", color: "#4f
 // כתובות (שלמה 04.11 — פתיחה בלשונית חדשה): ‎#stop=<מספר>&cat=<קטגוריה>&chk=<סוג בדיקה>‎.
 // כל שורה, כרטיס-קטגוריה ובדיקה הם קישור אמיתי; לחיצה רגילה נשארת בתוך הדף
 const H0 = new URLSearchParams((window.location.hash || "").slice(1));
+// ההגדרות מהאזור האישי (account/panels/next-station.js, my-place.js) — חלות כשנכנסים בלי קישור לתחנה או לקטגוריה
+const NS_P = (() => { try { return window.KBToolPrefs ? KBToolPrefs("next-station") : {}; } catch (e) { return {}; } })();
+const NS_FRESH = !H0.get("stop") && !H0.get("cat");
 const validCat = (k) => !!k && (k === "all" || k === "translation" || !!CATS[k] || !!CHECK_CATS[k]);
 function nsHash(stop, cat, chk) {
   const p = new URLSearchParams();
@@ -326,10 +329,10 @@ function StopDetails({ s, inList, onRoute, routeBusy, times, onReport }) {
 
 function App() {
   const [data, setData] = useState(null);
-  const [cat, setCat] = useState(() => (validCat(H0.get("cat")) ? H0.get("cat") : "all"));
-  const [q, setQ] = useState("");
+  const [cat, setCat] = useState(() => (validCat(H0.get("cat")) ? H0.get("cat") : NS_FRESH && validCat(NS_P.cat) ? NS_P.cat : "all"));
+  const [q, setQ] = useState(() => (NS_FRESH && NS_P.mycity && window.KBMyCity ? KBMyCity("next-station") : ""));
   const [sel, setSel] = useState(null);
-  const [activeOnly, setActiveOnly] = useState(false);
+  const [activeOnly, setActiveOnly] = useState(() => NS_P.active === true);
   const [route, setRoute] = useState(null); // {loading|err|ok, to, d, min}
   const [poiTimes, setPoiTimes] = useState(null); // זמני הליכה אמיתיים לנקודות, מיושרים ל-sel.p
   const [reportStop, setReportStop] = useState(null); // תחנה שמדווחים עליה
@@ -339,7 +342,7 @@ function App() {
   const [trans, setTrans] = useState(null); // טעויות תרגום-לאנגלית (קטגוריה נפרדת)
   const [checks, setChecks] = useState(null); // בדיקות תחנות: תחנת יעד חסרה, סוג תחנה
   const [showCat, setShowCat] = useState(null); // איזה חץ-קטגוריה פתוח
-  const [showFixed, setShowFixed] = useState(false);
+  const [showFixed, setShowFixed] = useState(() => NS_P.fixed === true);
   const [letterCity, setLetterCity] = useState(null); // מחולל מכתב לרשות (null=סגור)
   // כמה שורות מציגים בפועל — מתחילים קטן (מהיר בטלפון) ומרחיבים בכפתור "הצגת עוד"
   const PAGE = 120;
