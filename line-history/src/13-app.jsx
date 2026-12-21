@@ -4,7 +4,7 @@
 function App() {
   // תצוגה חדשה (פחות מידע על המסך) או הקודמת — נשמר בדפדפן (שלמה 08.10: "להוסיף לחזור לגרסה הקודמת")
   const [lite, setLite] = useState(() => {
-    if (LH_PNEW) return LH_PNEW.lite !== false;
+    if (LH_PNEW && "lite" in LH_PNEW) return LH_PNEW.lite !== false;
     try { return localStorage.lhLite !== "0"; } catch (e) { return true; }
   });
   useEffect(() => { document.body.classList.toggle("lite", lite); try { localStorage.lhLite = lite ? "1" : "0"; } catch (e) {} }, [lite]);

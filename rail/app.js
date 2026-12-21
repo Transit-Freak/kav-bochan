@@ -742,7 +742,7 @@ Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch((
   const [h, t0, q0] = location.hash.replace('#', '').split('/');
   const u = new URLSearchParams(q0 || '');
   if (t0) tab = t0;
-  else if (TP.tab && TABS.some(([k]) => k === TP.tab)) tab = TP.tab;
+  else if (!h && TP.tab && TABS.some(([k]) => k === TP.tab)) tab = TP.tab;
   if (/^\d{4}-\d{2}-\d{2}$/.test(h) && DAYS.some(d => d.d === h)) { period = 'day'; dayD = h; }
   else if (['7', '30', '90', 'all'].includes(u.get('p'))) period = u.get('p');
   else if (!h && TP.period === 'day') { period = 'day'; dayD = HIST[HIST.length - 1].d; }

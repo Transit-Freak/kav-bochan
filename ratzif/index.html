@@ -563,11 +563,11 @@ fetch('data/conflicts.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw {nd:r.st
   // שחזור הסינון מהביקור הקודם (אחרי אכלוס הרשימות, כדי שהערך ייתפס);
   // קישור שיתוף עם ‎#st=‎ גובר על מה שנשמר
   loadF();
-  // שינוי בהגדרות באזור האישי גובר פעם אחת על מה שנשמר בדפדפן (KBToolPrefsNew); שינוי בתוך הכלי נשמר כמו קודם
-  const TPN=window.KBToolPrefsNew?KBToolPrefsNew('ratzif'):null;
+  // שינוי בהגדרות באזור האישי גובר פעם אחת על מה שנשמר בדפדפן (KBToolPrefsChanged); שינוי בתוך הכלי נשמר כמו קודם
+  const TPN=window.KBToolPrefsChanged?KBToolPrefsChanged('ratzif'):null;
   if(TPN){
     const MAP={scope:'fScope',op:'fOp',win:'fWin',sevOp:'fSevOp',sevN:'fSevN',view:'fView'};
-    for(const k in MAP){const el=$('#'+MAP[k]),v=TPN[k]!=null?String(TPN[k]):FDEF[MAP[k]];
+    for(const k in MAP){if(!(k in TPN))continue;const el=$('#'+MAP[k]),v=TPN[k]!=null?String(TPN[k]):FDEF[MAP[k]];
       if(el.tagName!=='SELECT'||[...el.options].some(o=>o.value===v))el.value=v;}
     saveF();
   }

@@ -8,9 +8,9 @@ const { useState, useEffect, useMemo, useRef, useDeferredValue } = React;
 // (חותמת זמן בכתובת) ואילו index.html יושב במטמון ה-CDN עד 10 דקות (שלמה 22.09)
 const BUILD = "197-estimated-website-maps";
 // ההגדרות מהאזור האישי (account/panels/line-history.js, my-place.js) — המצב שהכלי נפתח בו. מפתח חסר = ברירת המחדל.
-// התצוגה (lite) נשמרת גם בדפדפן, ולכן היא נלקחת רק כשהשתנתה באזור האישי (KBToolPrefsNew)
+// התצוגה (lite) נשמרת גם בדפדפן, ולכן היא נלקחת רק כשהשתנתה באזור האישי (KBToolPrefsChanged)
 const LH_P = (() => { try { return window.KBToolPrefs ? KBToolPrefs("line-history") : {}; } catch (e) { return {}; } })();
-const LH_PNEW = (() => { try { return window.KBToolPrefsNew ? KBToolPrefsNew("line-history") : null; } catch (e) { return null; } })();
+const LH_PNEW = (() => { try { return window.KBToolPrefsChanged ? KBToolPrefsChanged("line-history") : null; } catch (e) { return null; } })();
 const LH_MYCITY = () => { try { return window.KBMyCity ? KBMyCity("line-history") : ""; } catch (e) { return ""; } };
 const LH_MYLINES = () => { try { return window.KBMyLines ? KBMyLines() : []; } catch (e) { return []; } };
 // סוגי השינוי בפאנל — קבוצות של CAT_GROUPS (הפריטים עצמם — שם)

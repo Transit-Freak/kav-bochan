@@ -1835,14 +1835,14 @@ window.addEventListener('hashchange', route);
 loadSnap();
 loadFleet();
 loadLH();
+route();
 (async () => {
   // הקווים שלי נכנסים לרשימה (אם ביקשו), ואז מצב הפתיחה מהאזור האישי — רק כשאין בכתובת מסך מסוים
-  await mergeMyLines().catch(() => false);
-  if (!location.hash) {
-    if (TP.open === 'list' && LIST.length) history.replaceState(null, '', location.pathname + location.search + listHash(LIST));
-    else if (TP.mode === 'ls' || TP.mode === 'veh') setMode(TP.mode);
-  }
-  route();
+  const added = await mergeMyLines().catch(() => false);
+  if (location.hash) return;
+  if (TP.open === 'list' && LIST.length) { history.replaceState(null, '', location.pathname + location.search + listHash(LIST)); route(); }
+  else if (TP.mode === 'ls' || TP.mode === 'veh') setMode(TP.mode);
+  else if (added) route();
 })();
 // רענון פעם בדקה, רק כשהלשונית גלויה
 setInterval(() => {

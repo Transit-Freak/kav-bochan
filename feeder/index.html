@@ -289,11 +289,11 @@
   // dir: "ta" לכיוון ת"א (ברירת המחדל, שלמה 15.10) · "away" · "main" · "all" · "dk:<תחנה הבאה/קודמת>"
   // day: "wk" ימי חול · "fri" שישי · "sat" מוצ"ש — סיכום מוכן מראש; או תאריך
   // ההגדרות מהאזור האישי (my-place.js): KBToolPrefs למצב הפתיחה; הטווחים נשמרים גם בדפדפן, ולכן הם גוברים
-  // רק כשהשתנו באזור האישי מאז הפעם הקודמת (KBToolPrefsNew)
-  const TP = window.KBToolPrefs ? KBToolPrefs("feeder") : {}, TPN = window.KBToolPrefsNew ? KBToolPrefsNew("feeder") : null;
-  if (TPN && [0, 1, 2, 3].some((i) => TPN["th" + i] != null)) {
+  // רק כשהשתנו באזור האישי מאז הפעם הקודמת (KBToolPrefsChanged)
+  const TP = window.KBToolPrefs ? KBToolPrefs("feeder") : {}, TPN = window.KBToolPrefsChanged ? KBToolPrefsChanged("feeder") : null;
+  if (TPN && [0, 1, 2, 3].some((i) => "th" + i in TPN)) {
     const th = K.DEF_TH.slice();
-    for (let i = 0; i < 4; i++) if (TPN["th" + i] != null && +TPN["th" + i] >= 1) th[i] = Math.round(+TPN["th" + i]) + 1;
+    for (let i = 0; i < 4; i++) { const v = TP["th" + i]; if (typeof v === "number" && v >= 1 && v <= 240) th[i] = Math.round(v) + 1; }
     for (let i = 1; i < 4; i++) if (th[i] <= th[i - 1]) th[i] = th[i - 1] + 1;
     store.set("th", th);
   }

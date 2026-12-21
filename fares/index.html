@@ -393,7 +393,7 @@ function fixFor(codeA, codeB, km, rd, latA, latB){
 function emptyResult(msg){
   const wrap=$('resultWrap');
   wrap.classList.add('empty');
-  wrap.innerHTML=`<div class="big">🎟️</div><div>${msg}</div>`;
+  wrap.innerHTML='<div class="big">🎟️</div><div></div>';wrap.lastChild.textContent=msg;
 }
 
 /* ---------- מצב 1: לפי קו ---------- */

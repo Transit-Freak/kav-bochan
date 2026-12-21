@@ -283,7 +283,7 @@
   function kbPref() { var o = tprefs('kavbug'), r = {}; Object.keys(KB_DEF).forEach(function (k) { r[k] = o[k] !== undefined ? o[k] : KB_DEF[k]; }); r.ty = Object.assign({}, KB_DEF.ty, o.ty || {}); return r; }
   /* שמירת ההגדרות של כלי (שלמה 21.12): user_metadata.tp[tool], ובדפדפן kb.tp + kb.tp.pin עד שהשמירה בחשבון מצליחה
      (my-place.js → KBToolPrefs). v = כל ההגדרות של הכלי, או null למחיקה */
-  var tpQ = Promise.resolve(), tpSeq = 0, tpMsg = {};
+  var tpQ = Promise.resolve(), tpSeq = 0, tpMsg = {}, tpDirty = {};
   function tpLocal() {
     try { var l = JSON.parse(localStorage.getItem('kb.tp') || 'null'); if (l && localStorage.getItem('kb.tp.pin')) return l; } catch (e) { }
     return null;
@@ -291,14 +291,25 @@
   function tpAll() { return tpLocal() || tp(); }
   function setTp(tool, v, msg) {
     var all = {}, cur = tpAll(); Object.keys(cur).forEach(function (k) { all[k] = cur[k]; });
-    if (v) { v.at = Date.now(); all[tool] = v; } else delete all[tool];
+    v = v || {}; v.at = Date.now(); all[tool] = v;   // גם איפוס נשמר עם at חדש, כדי שהכלי יידע שהשתנה משהו
     tpMsg[tool] = msg || '';
     try { localStorage.setItem('kb.tp', JSON.stringify(all)); localStorage.setItem('kb.tp.pin', '1'); } catch (e) { }
-    var my = ++tpSeq;
+    var my = ++tpSeq; tpDirty[tool] = 1;
     tpQ = tpQ.then(function () {
       if (my !== tpSeq) return;
-      return K.setMeta({ tp: all }).then(function () { if (my === tpSeq) { try { localStorage.removeItem('kb.tp.pin'); } catch (e) { } } },
-        function () { if (my === tpSeq) { tpMsg[tool] = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
+      // קוראים את החשבון מהשרת ומעדכנים רק את הכלים ששונו כאן — שינוי ממכשיר אחר בכלי אחר לא נדרס
+      var dirty = Object.keys(tpDirty);
+      return K.client().then(function (c) { return c.auth.getUser(); }).then(function (r) {
+        var fresh = (r && r.data && r.data.user && r.data.user.user_metadata && r.data.user.user_metadata.tp) || {};
+        return fresh && typeof fresh === 'object' ? fresh : {};
+      }, function () { return null; }).then(function (fresh) {
+        var out = {}; Object.keys(fresh || all).forEach(function (k) { out[k] = (fresh || all)[k]; });
+        dirty.forEach(function (k) { out[k] = all[k]; });
+        return K.setMeta({ tp: out }).then(function () {
+          dirty.forEach(function (k) { delete tpDirty[k]; });
+          if (my === tpSeq) { try { localStorage.setItem('kb.tp', JSON.stringify(out)); localStorage.removeItem('kb.tp.pin'); } catch (e) { } }
+        });
+      }).catch(function () { if (my === tpSeq) { tpMsg[tool] = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
     });
     later(draw);
   }
@@ -419,16 +430,21 @@
   function genPanel(k) {
     var spec = window.KBPanels[k], p = tprefs(k);
     if (!spec) return '';
-    var changed = Object.keys(p).some(function (x) { return x !== 'at'; });
+    var keys = tpKeys(k), changed = Object.keys(p).some(function (x) { return keys.indexOf(x) >= 0; });
     return (spec.intro ? '<p class="muted">' + E(spec.intro) + '</p>' : '') + '<div class="opts">' + spec.sections.map(function (s) {
       return '<div class="o"><b>' + E(s.t) + '</b>' + (s.note ? '<p class="muted">' + E(s.note) + '</p>' : '') + s.rows.map(function (r) { return tpRow(k, r, p); }).join('') + '</div>';
     }).join('') + '</div><div class="tpf"><p class="ok" role="status">' + E(tpMsg[k] || '') + '</p>' +
       (changed ? '<button type="button" class="lnk" data-act="tpreset" data-tpk="' + E(k) + '">לחזור לברירת המחדל של הכלי</button>' : '') + '</div>';
   }
+  function tpKeys(k) { var s = window.KBPanels[k]; return s ? [].concat.apply([], s.sections.map(function (x) { return x.rows.map(function (r) { return r.k; }); })) : []; }
+  function tpReset(k) {   // רק המפתחות של הפאנל — בקו באג אותו tp שומר גם את ההתראות
+    var v = {}, p = tprefs(k), keys = tpKeys(k); Object.keys(p).forEach(function (x) { if (x !== 'at' && keys.indexOf(x) < 0) v[x] = p[x]; });
+    setTp(k, v, 'חזרנו לברירת המחדל');
+  }
   function tpSet(k, key, val, msg) {
     var v = {}, p = tprefs(k); Object.keys(p).forEach(function (x) { if (x !== 'at') v[x] = p[x]; });
     if (val === undefined || val === null || val === '') delete v[key]; else v[key] = val;
-    setTp(k, Object.keys(v).length ? v : null, msg || 'נשמר');
+    setTp(k, v, msg || 'נשמר');
   }
   function tpRowSpec(k, key) { var s = window.KBPanels[k]; return s && [].concat.apply([], s.sections.map(function (x) { return x.rows; })).filter(function (r) { return r.k === key; })[0]; }
   function tools() {
@@ -443,7 +459,7 @@
     if (k === 'site') return 'מראה, חשבון, מועדפים';
     if (k === 'game') return 'בודק בטא';
     if (k === 'kavbug') { var kp = kbPref(); if (!kp.on) return ''; if (!kbIssues) return '🔔 …'; var nn = kbNew().length; return nn ? '🔔 ' + nn + (nn === 1 ? ' חדשה' : ' חדשות') : '🔔 פעיל'; }
-    var sv = Object.keys(tprefs(k)).some(function (x) { return x !== 'at'; }) ? 'הגדרות שמורות' : '';
+    var sv = Object.keys(tprefs(k)).some(function (x) { return tpKeys(k).indexOf(x) >= 0; }) ? 'הגדרות שמורות' : '';
     if (MYC.indexOf(k) >= 0) { var v = mycPref().t[k]; v = v === '-' ? 'בלי עיר' : v ? '📍 ' + v : ''; return [v, sv].filter(Boolean).join(' · '); }
     return sv;
   }
@@ -543,7 +559,7 @@
       var i = +b.getAttribute('data-i'), j = i + (+b.getAttribute('data-d')); if (j < 0 || j >= ord.length) return;
       var t = ord[i]; ord[i] = ord[j]; ord[j] = t; tpSet(mk, mr, ord); return; }
     if (a === 'tpdel') { var dk = b.getAttribute('data-tpk'), dr = b.getAttribute('data-tpr'), dl = (tprefs(dk)[dr] || []).slice(); dl.splice(+b.getAttribute('data-i'), 1); tpSet(dk, dr, dl.length ? dl : undefined, 'הוסר'); return; }
-    if (a === 'tpreset') { setTp(b.getAttribute('data-tpk'), null, 'חזרנו לברירת המחדל'); return; }
+    if (a === 'tpreset') { tpReset(b.getAttribute('data-tpk')); return; }
     if (a === 'kbon') { setKb({ on: b.getAttribute('data-v') === '1' }, b.getAttribute('data-v') === '1' ? 'ההתראות פעילות' : 'ההתראות כבויות'); return; }
     if (a === 'kbsc') { setKb({ sc: b.getAttribute('data-v') }, 'נשמר'); return; }
     if (a === 'kbreal') { setKb({ real: b.getAttribute('data-v') === '1' }, 'נשמר'); return; }
@@ -571,7 +587,7 @@
         });
       }, function () { ok = a === 'plclr' ? 'המקום נמחק' : 'העדפות הלוח נמחקו'; });
     }
-    if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; });
+    if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; try { localStorage.removeItem('kb.tp'); localStorage.removeItem('kb.tp.pin'); } catch (e) { } });
   });
   /* אירוע change נורה כשהשדה מאבד פוקוס, כלומר באמצע לחיצה על כפתור. ציור מיידי מחליף את הכפתור לפני ה-click
      ו"בולע" אותו, אז מציירים רק אחרי שהלחיצה הסתיימה */
@@ -587,7 +603,9 @@
     if (tin) {
       var ck = ev.target.getAttribute('data-tpk'), cr = ev.target.getAttribute('data-tpr'), spec = tpRowSpec(ck, cr) || {}, val;
       if (tin === 'sel') { try { val = JSON.parse(ev.target.value); } catch (e) { return; } if (JSON.stringify(val) === JSON.stringify(spec.def)) val = undefined; }
-      else if (tin === 'num') { val = ev.target.value === '' ? undefined : +ev.target.value; if (spec.min != null && val < spec.min) val = spec.min; if (spec.max != null && val > spec.max) val = spec.max; }
+      else if (tin === 'num') { val = ev.target.value === '' || isNaN(+ev.target.value) ? undefined : +ev.target.value;
+        if (val !== undefined) { var st = +spec.step || 1; val = Math.round(val / st) * st; val = +val.toFixed(4);
+          if (spec.min != null && val < spec.min) val = spec.min; if (spec.max != null && val > spec.max) val = spec.max; if (val === spec.def) val = undefined; } }
       else if (tin === 'text') val = ev.target.value.trim() || undefined;
       else if (tin === 'chk') { var cv; try { cv = JSON.parse(ev.target.getAttribute('data-v')); } catch (e) { return; }
         var arr = (Array.isArray(tpVal(spec, tprefs(ck))) ? tpVal(spec, tprefs(ck)) : []).filter(function (x) { return JSON.stringify(x) !== JSON.stringify(cv); });
@@ -660,7 +678,11 @@
     return K.client().then(function (c) { return c.from('beta_testers').select('user_id').eq('user_id', u.id).maybeSingle(); })
       .then(function (r) { tester = !!(r && r.data); }, function () { tester = false; });
   }
-  K.on(function (u) { if (u && boards === null) Promise.all([loadBoards(), loadTester()]).then(draw, draw); else draw(); if (u && kbPref().on) loadKb(); });
+  var tpRetried = false;
+  K.on(function (u) {
+    // שמירה שנכשלה בפעם הקודמת (kb.tp.pin) — מנסים שוב פעם אחת כשנכנסים
+    if (u && !tpRetried) { tpRetried = true; var loc = tpLocal(); if (loc) tpQ = tpQ.then(function () { return K.setMeta({ tp: loc }).then(function () { try { localStorage.removeItem('kb.tp.pin'); } catch (e) { } }, function () { }); }); }
+    if (u && boards === null) Promise.all([loadBoards(), loadTester()]).then(draw, draw); else draw(); if (u && kbPref().on) loadKb(); });
   fetch('../line-changes/data/places.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.cities) { cities = j.cities.slice().sort(function (a, b) { return a.localeCompare(b, 'he'); }); draw(); } }).catch(function () {});
   fetch('../line-changes/data/index.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { idx = j; if (K.user()) draw(); }).catch(function () {});
   K.ready().then(function (u) {

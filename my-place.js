@@ -61,6 +61,22 @@
     try { localStorage.setItem(k, String(p.at)); } catch (e) { }
     return p;
   };
+  /* לכלי ששומר הגדרות משלו: רק המפתחות שהשתנו באזור האישי מאז הפעם הקודמת שהכלי קרא, { מפתח: ערך חדש }.
+     מפתח שנמחק (חזר לברירת המחדל) מגיע עם null — הכלי מחזיר אותו לברירת המחדל שלו. שאר ההגדרות, גם אלה שהמשתמש
+     שינה בתוך הכלי, לא נוגעים בהן. אין שינוי → null. */
+  window.KBToolPrefsChanged = function (tool) {
+    var p = window.KBToolPrefs(tool), k = "kb.tp.applied." + tool, prev = null;
+    try { prev = JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { }
+    if (!p.at || (prev && prev.at >= p.at)) return null;
+    var cur = {}, old = (prev && prev.v) || {}, ch = {}, n = 0;
+    Object.keys(p).forEach(function (x) { if (x !== "at") cur[x] = p[x]; });
+    Object.keys(cur).concat(Object.keys(old)).forEach(function (x) {
+      if (x in ch) return;
+      if (JSON.stringify(cur[x]) !== JSON.stringify(old[x])) { ch[x] = x in cur ? cur[x] : null; n++; }
+    });
+    try { localStorage.setItem(k, JSON.stringify({ at: p.at, v: cur })); } catch (e) { }
+    return n ? ch : null;
+  };
   window.KBMyCity = function (tool) {
     var o = window.KBMyCityPref(), v = tool && o.t[tool];
     if (v === "-") return "";

@@ -437,12 +437,12 @@ const TP_PLATES=(Array.isArray(TP.plates)?TP.plates:[]).map(x=>String(x).replace
 // הסינונים שנבחרו באזור האישי — בפתיחה, ושוב אחרי מעבר ללשונית, לחברה או לעיר (שם הסינונים מתאפסים)
 function tpFilters(){
   if(TP.status==='active')STATF=1;else if(TP.status==='off')STATF=0;
-  if(TP.vtype)TYPEF=TP.vtype;
-  if(TP.armor)ARF=TP.armor==='any'?1:TP.armor;
+  if(typeof TP.vtype==='string'&&TP.vtype)TYPEF=TP.vtype;
+  if(typeof TP.armor==='string'&&TP.armor)ARF=TP.armor==='any'?1:TP.armor;
   if(TP.elec==='1'||TP.elec==='0')ELF=+TP.elec;
   if(+TP.year)YRF=CYF=+TP.year;
-  if(TP.maker&&(MODE!=='type'||VIEW.t==='op'))BRF=TP.maker;
-  if(TP.back)RTF=1;
+  if(typeof TP.maker==='string'&&TP.maker&&(MODE!=='type'||VIEW.t==='op'))BRF=TP.maker;
+  if(TP.back===true)RTF=1;
 }
 function tpStart(){
   // סדר הלשוניות

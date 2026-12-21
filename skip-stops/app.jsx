@@ -572,7 +572,7 @@ function App() {
   const [page, setPage] = useState(1);
   const [showSys, setShowSys] = useState(h0("sys", TP.sys ? "1" : "") === "1");
   const [byStop, setByStop] = useState(h0("bystop", TP.view === "stop" ? "1" : "") === "1"); // תצוגה לפי תחנה: כל הקווים שמדלגים עליה יחד
-  const [fOp, setFOp] = useState(h0("op", TP.op || ""));       // מפעיל
+  const [fOp, setFOp] = useState(h0("op", typeof TP.op === "string" ? TP.op : ""));       // מפעיל
   const [fMahoz, setFMahoz] = useState(h0("mahoz", TP.mahoz || "")); // מחוז (מהקובץ המצומצם)
   const [fUniq, setFUniq] = useState(h0("uniq", TP.uniq || "")); // ייחודיות הקו (סדיר/לילה/מזינים)
   const [fType, setFType] = useState(h0("exp", "") === "1" ? "exp" : h0("type", TP.type || "עירוני")); // סוג קו — עירוני כברירת מחדל ("exp" = קווים מהירים בצמתים)
