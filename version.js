@@ -132,7 +132,7 @@
   function bochani() {
     if (!/(^|\.)kavbochan\.app$|^localhost$|^127\.0\.0\.1$/.test(location.hostname)) return;
     if (/\/game\//.test(location.pathname) || (me && me.getAttribute("data-tool") === "kavbug") || document.querySelector(".kbb")) return;
-    var s = document.createElement("script"); s.src = base + "bochani/bot.js?v=20261220b"; s.defer = true; s.setAttribute("data-root", base);
+    var s = document.createElement("script"); s.src = base + "bochani/bot.js?v=20261221"; s.defer = true; s.setAttribute("data-root", base);
     document.body.appendChild(s);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { start(); bochani(); }); else { start(); bochani(); }

@@ -310,6 +310,13 @@
   let upFile = null;
   // "לא לשמור": בקשות ורעיונות לא נרשמים לצוות האתר (נשמר בדפדפן הזה בלבד)
   let noSave = false; try { noSave = localStorage.getItem('kbbNoSave') === '1'; } catch (e) {}
+  // התקציב של בוחני קטן: הודעה בפתיחה על המגבלה, עם פנייה למי שרוצה לעזור במימון
+  function limitNote() {
+    const d = document.createElement('div'); d.className = 'kbb-m b kbb-limit';
+    d.append('בגלל תקציב מוגבל, אפשר לשאול את בוחני עד 5 שאלות ביום. מי שרוצה לתרום או לעזור במימון, כדי שבוחני יוכל לענות ליותר אנשים, מוזמן לכתוב לי ל-');
+    const a = document.createElement('a'); a.href = 'mailto:shlomihartman@gmail.com'; a.textContent = 'shlomihartman@gmail.com'; a.dir = 'ltr';
+    d.append(a, '.'); log.appendChild(d);
+  }
   function privacyNote(top) {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
@@ -361,7 +368,7 @@
     }
     log.appendChild(d); log.scrollTop = 1e9;
   }
-  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); readyChips(); privacyNote(); } inp.focus(); } }
+  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); limitNote(); readyChips(); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
   // מספר הגרסה של בוחני (versions.json, דרך version.js): "בטא 0.4", ולחיצה פותחת את מה שהשתנה
   const verBtn = host.querySelector('.kbb-ver');
@@ -492,7 +499,7 @@
       if (r.status === 429) {
         const j = await r.json().catch(() => ({}));
         hist.pop();
-        if (j.error === 'minute') { msg(j.answer || 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'); return { skip: true }; }   // רק לחכות דקה: לא מכבים את ה-AI
+        if (j.error === 'minute' || j.error === 'hour') { msg(j.answer || 'הרבה שאלות בבת אחת. חכו דקה ונסו שוב.'); return { skip: true }; }   // רק לחכות דקה: לא מכבים את ה-AI
         aiOff = true; msg(j.answer || 'הגענו למספר השאלות ל-AI להיום. אמשיך לענות עם התשובות הקבועות.'); return null;
       }
       const j = await r.json().catch(() => ({}));
