@@ -166,6 +166,7 @@ How to work:
 · Averages over days or lines: weight by the measured counts (SUM(x*measured)/SUM(measured)), not a plain average of daily averages.
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…, dep_hourly (departures from the first stop by hour: early / on time / late); הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, kavpach_scores (score, flagged, cost per passenger), schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed, street_speed (by street in each town — use it for 'where / which streets are slowest', and join stops by distance + line_stops to find the lines on a slow street); הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
+· Fewer rounds: decide up front which queries you need. Send independent sql calls together in the same turn (several tool calls at once), and prefer one query with WITH / GROUP BY over many small ones. The example queries below are checked against the database: start from the closest one.
 · Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
 · The database is a summary. Every data file of the site is also open to you with read_site_file (find it in site_files: per-day files, per-line files, per-zone files, raw lists that the database does not keep). When the database lacks a detail the site shows or computes from its files, read the file instead of saying there is no data. Code files are not available.
 · The lines game (משחק הקווים, /game/) is a closed beta for testers: it opens only after signing in with a site account (Google or username and password) and accepting the privacy notice. Each Sunday 2 new tester places open; when the week's places are full the sign-in page says so, and the person should try again on Sunday with the same account. Cities: Kiryat Malachi, Kiryat Gat, Nof HaGalil. It is 3D and needs a computer or a strong phone with WebGL. If someone can't play, ask what they see (the sign-in page, 'places full', an error, a blank screen) and answer from this; for other errors send them to the 'כתבו לי' link.
@@ -232,6 +233,43 @@ SELECT r.line, r.operator, r.origin_city||' ↔ '||r.dest_city ends, sum(x.dep_o
  GROUP BY r.makat HAVING sum(x.scheduled_trips) > 100 ORDER BY pct LIMIT 10;
 -- ridership change of a line between the first and last quarter
 SELECT quarter, weekly_riders FROM ridership WHERE makat=(SELECT makat FROM routes WHERE line='1' AND origin_city='נתיבות' LIMIT 1) ORDER BY quarter;
+-- buses taken off the road (licence cancelled) in the last 3 months, by model year; one row per plate
+SELECT year, count(DISTINCT plate) n FROM vehicles WHERE cancel_date >= date((SELECT updated FROM meta WHERE dataset='vehicles'), '-3 month') GROUP BY year ORDER BY n DESC;
+-- average age and electric share of ACTIVE buses per operator (active = seen in the last 30 days of the data)
+SELECT operator, count(DISTINCT plate) n, round(strftime('%Y', (SELECT updated FROM meta WHERE dataset='vehicles')) - avg(year), 1) avg_age, round(100.0*avg(electric)) pct_ev
+ FROM vehicles WHERE last_seen >= date((SELECT updated FROM meta WHERE dataset='vehicles'), '-30 day') GROUP BY operator ORDER BY n DESC;
+-- arrivals more than 5 minutes late per operator, last 30 days (compare to the national share in daily_reliability)
+SELECT operator, measured_arrivals, round(100.0*(arr_late_5_10+arr_late_10_20+arr_late_20)/measured_arrivals) pct_late FROM operator_reliability
+ WHERE period='30' AND measured_arrivals > 1000 ORDER BY pct_late DESC;
+-- rail line that improved most between the first and the last 7 days of the last 30 days (weighted by measured trains)
+WITH b AS (SELECT max(date) d FROM rail_line_daily), w AS (
+ SELECT line, CASE WHEN date > date(b.d,'-7 day') THEN 'last' WHEN date <= date(b.d,'-23 day') THEN 'first' END wk, sum(measured) m, sum(on_time_share*measured) ot
+ FROM rail_line_daily, b WHERE date > date(b.d,'-30 day') GROUP BY line, wk)
+SELECT f.line, round(100*f.ot/f.m) first_pct, round(100*l.ot/l.m) last_pct, round(100*(l.ot/l.m - f.ot/f.m)) gain FROM w f JOIN w l ON l.line=f.line AND f.wk='first' AND l.wk='last'
+ WHERE f.m >= 20 AND l.m >= 20 ORDER BY gain DESC LIMIT 5;
+-- alerts that touch a city today and how many lines each affects (the city is not a column: search title and stops)
+SELECT a.id, a.title, count(DISTINCT l.makat) lines FROM alerts a JOIN alert_periods p ON p.id=a.id LEFT JOIN alert_lines l ON l.id=a.id
+ WHERE date(p.starts) <= date('now','localtime') AND date(p.ends) >= date('now','localtime')
+   AND (a.title LIKE '%תל אביב%' OR a.id IN (SELECT s.id FROM alert_stops s JOIN stops t USING(stop_code) WHERE t.city LIKE 'תל אביב%'))
+ GROUP BY a.id ORDER BY lines DESC LIMIT 10;
+-- electric buses that ran in a city, by model and operator, from line_vehicles (cities is the line's 'A ↔ B' text)
+SELECT v.model, lv.operator, count(DISTINCT lv.plate) buses, sum(lv.trips) trips FROM line_vehicles lv JOIN vehicles v ON v.plate=lv.plate AND v.operator=lv.operator
+ WHERE v.electric=1 AND (lv.origin_city='באר שבע' OR lv.dest_city='באר שבע') GROUP BY v.model, lv.operator ORDER BY buses DESC;
+-- lines flagged as inefficient in kavpach that are also later than the national average (one makat can hold several lines: say so)
+WITH nat AS (SELECT 1.0*sum(arr_late_5_10+arr_late_10_20+arr_late_20)/sum(measured_arrivals) p FROM route_reliability WHERE period='30'),
+ late AS (SELECT r.makat, 1.0*sum(x.arr_late_5_10+x.arr_late_10_20+x.arr_late_20)/sum(x.measured_arrivals) p, sum(x.measured_arrivals) m
+  FROM route_reliability x JOIN routes r USING(route_id) WHERE x.period='30' GROUP BY r.makat HAVING m >= 100)
+SELECT k.makat, k.line, k.origin_city, k.dest_city, k.score, round(100*late.p) pct_late FROM kavpach_scores k JOIN late USING(makat), nat
+ WHERE k.flagged=1 AND k.removed=0 AND late.p > nat.p ORDER BY k.score DESC LIMIT 20;
+-- current urban lines marked not accessible, with their licensed vehicle (two sources side by side)
+SELECT c.rd, c.line, c.operator, c.endpoints, c.wheelchair, r.line_type, r.vehicle_size, r.since FROM lines_catalog c JOIN line_rishui r ON r.makat=c.makat
+ WHERE c.wheelchair='not accessible' AND r.line_type='עירוני' AND coalesce(c.last_change,'') <> 'removed' AND c.mode IS NULL ORDER BY c.operator, c.line;
+-- slowest streets in a city (weekday average, enough samples)
+SELECT street, weekday_kmh, friday_kmh, slowest_hour, slowest_kmh, samples FROM street_speed WHERE city='תל אביב יפו' AND samples >= 200 ORDER BY weekday_kmh LIMIT 10;
+-- upcoming line changes in a city
+SELECT eff, line, operator, origin_city, dest_city, kind, summary FROM upcoming_changes WHERE cities LIKE '%קרית מלאכי%' ORDER BY eff;
+-- monthly counts of line changes over a long period: line_changes keeps only the last days (see meta); read the monthly files
+-- line-history/data/changes/YYYY-MM.json with read_site_file (find them in site_files) and count per month there.
 """
 
 
@@ -1609,11 +1647,14 @@ def route_model(messages):
 def ask(history, upload=None, note='', save=True):
     holder = {'path': None, 'n': 0}
     t0 = time.monotonic()
+    req_local.qt = {}
     try:
         return _ask(history, upload, note, save, holder)
     finally:
         try:
-            append(TIMINGS, {'t': now_il(), 'secs': round(time.monotonic() - t0, 1), 'file': bool(upload)})
+            qt = getattr(req_local, 'qt', None) or {}
+            append(TIMINGS, {'t': now_il(), 'secs': round(time.monotonic() - t0, 1), 'file': bool(upload), 'model': getattr(req_local, 'model', MODEL),
+                             'calls': qt.get('calls', 0), 'usd': round(sum(qt.get(k, 0) * PRICE[k] for k in PRICE) / 1e6, 4), 'tok': {k: qt.get(k, 0) for k in PRICE}})
         except OSError:
             pass
         if holder['path']:
@@ -1841,7 +1882,7 @@ def refund(ip):
 
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
 exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
-PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 3.0}   # דולר למיליון. cache_write כולל כבר את כתיבות השעה במחיר 5, ולכן לכתיבת שעה מוסיפים רק את ההפרש עד 8
+PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}   # דולר למיליון אסימונים (add_tokens כבר מוריד את כתיבות השעה מ-cache_write)
 # תקרת דולרים לשאלות של האתר (בלי שאלות הבדיקה). מכסה לחודש, ותקרת ביטחון ליום (שלמה 21.12):
 # יום עמוס לא נחסם באמצע, ויום שקט משאיר תקציב לימים אחרים
 MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '150'))
@@ -1859,6 +1900,11 @@ def add_tokens(u):
     got['cache_write'] -= got['cache_write_1h']
     for k, v in got.items():
         usage[k] += v
+    qt = getattr(req_local, 'qt', None)   # אסימונים של השאלה הנוכחית, ליומן הזמנים
+    if qt is not None:
+        for k, v in got.items():
+            qt[k] = qt.get(k, 0) + v
+        qt['calls'] = qt.get('calls', 0) + 1
     if getattr(req_local, 'exam', False):
         usage['exam_usd'] = usage.get('exam_usd', 0) + sum(v * PRICE[k] for k, v in got.items()) / 1e6
 
