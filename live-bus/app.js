@@ -1308,13 +1308,75 @@ function renderPicker(groups, num, city) {
   });
 }
 /* ===== הרשימה שלי: כמה קווים יחד, לשעתיים הקרובות, להדפסה ===== */
-let LIST = [];
-try { LIST = JSON.parse(localStorage.getItem('lb-list') || '[]').filter(x => x && x.n && x.k); } catch (e) { LIST = []; }
-function listSave() { try { localStorage.setItem('lb-list', JSON.stringify(LIST)); } catch (e) { /* בלי שמירה */ } }
-// עוד רשימות בשם ("בוקר", "תחנה 23060") — בדפדפן, כמו הרשימה שלי
-let LISTS = [];
-try { LISTS = JSON.parse(localStorage.getItem('lb-lists') || '[]').filter(x => x && x.name && Array.isArray(x.items)); } catch (e) { LISTS = []; }
-function listsSave() { try { localStorage.setItem('lb-lists', JSON.stringify(LISTS)); } catch (e) { /* בלי שמירה */ } }
+const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* בלי שמירה */ } } };
+const okItems = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x.n === 'string' && x.n && typeof x.k === 'string' && x.k).slice(0, 40).map(x => ({ n: x.n, k: x.k, d: String(x.d || '') }));
+// עוד רשימות בשם ("בוקר", "תחנה 23060") — עד 20 רשימות של עד 40 קווים
+const okLists = a => (Array.isArray(a) ? a : []).filter(x => x && typeof x.name === 'string' && x.name.trim()).slice(0, 20).map(x => ({ name: x.name.trim().slice(0, 40), items: okItems(x.items) }));
+/* ההדפסה (נחמיה 20.12): רגילה או צפופה; אילו עמודות; כותרת משלי. ברירת המחדל מהאזור האישי; tpat — מתי הוחלה הגדרה משם */
+const okHide = h => (Array.isArray(h) ? h : []).filter(x => x === 'to' || x === 'ag');
+const okPrint = v => (v && typeof v === 'object' ? { d: v.d === true, hide: okHide(v.hide), t: typeof v.t === 'string' ? v.t.slice(0, 80) : '', tpat: +v.tpat || 0 } : null);
+const okSeen = a => (Array.isArray(a) ? a.map(String).slice(-200) : []);
+let LIST = okItems(LS.get('lb-list', []));
+let LISTS = okLists(LS.get('lb-lists', []));
+let PR = okPrint(LS.get('lb-print', null)) || { d: TP.pdense === true, hide: okHide(TP.phide), t: '', tpat: 0 };
+/* הרשימות, ההדפסה והקווים שכבר נכנסו (seen) נשמרים גם בחשבון (user_metadata.lbl), כדי שיופיעו בכל מכשיר ובאזור האישי.
+   בלי חשבון — רק בדפדפן. lb-owner: של איזה חשבון מה שבדפדפן (משתמש אחר — לא מאחדים). lb-dirty: שדות ששונו כאן ועוד
+   לא נשמרו בחשבון — רק הם נשלחים, אחרי קריאה טרייה מהשרת, ושאר השדות נשארים כמו בחשבון. בלי שינוי מקומי — החשבון קובע */
+const FIELDS = { list: () => LIST, lists: () => LISTS, print: () => PR, seen: () => okSeen(LS.get('lb-myl-seen', [])) };
+let accTimer = 0, accBusy = Promise.resolve();
+const accUser = () => (window.KBAccount && KBAccount.user()) || null;
+const freshMeta = () => KBAccount.client().then(c => c.auth.getUser()).then(r => (r && r.data && r.data.user) || null);
+function markDirty(f) {
+  const u = accUser(), d = LS.get('lb-dirty', {});
+  d[f] = 1; LS.set('lb-dirty', d);
+  if (u && !LS.get('lb-owner', '')) LS.set('lb-owner', u.id);
+  accPush();
+}
+function listSave() { LS.set('lb-list', LIST); markDirty('list'); }
+function listsSave() { LS.set('lb-lists', LISTS); markDirty('lists'); }
+function prSave() { LS.set('lb-print', PR); markDirty('print'); }
+function accPush() {
+  if (!accUser()) return;
+  clearTimeout(accTimer);
+  accTimer = setTimeout(() => { accBusy = accBusy.then(pushNow, pushNow); }, 300);
+}
+async function pushNow() {
+  const u0 = accUser(); if (!u0) return;
+  const owner = LS.get('lb-owner', '');
+  if (owner && owner !== u0.id) return;   // מה שבדפדפן שייך לחשבון אחר
+  const dirty = LS.get('lb-dirty', {}), fs = Object.keys(dirty).filter(f => FIELDS[f]);
+  if (!fs.length) return;
+  try {
+    const u = await freshMeta(); if (!u || u.id !== u0.id) return;
+    const cur = (u.user_metadata || {}).lbl, out = cur && typeof cur === 'object' ? { ...cur } : {};
+    for (const f of fs) out[f] = f === 'seen' ? [...new Set(okSeen(out.seen).concat(FIELDS.seen()))].slice(-200) : FIELDS[f]();
+    await KBAccount.setMeta({ lbl: out });
+    const now = LS.get('lb-dirty', {}); for (const f of fs) if (JSON.stringify(FIELDS[f]()) === JSON.stringify(out[f]) || f === 'seen') delete now[f];
+    LS.set('lb-dirty', now); LS.set('lb-owner', u.id);
+  } catch (e) { /* נשאר מסומן, וננסה שוב בפעם הבאה */ }
+}
+/* קריאה מהחשבון: בטעינה, וכשחוזרים ללשונית. שדה ששונה כאן ועוד לא נשמר (dirty) — מאחדים ושולחים; אחר — מהחשבון */
+async function accSync() {
+  if (!window.KBAccount) return false;
+  const u0 = await KBAccount.ready().catch(() => null);
+  if (!u0) return false;
+  const u = await freshMeta().catch(() => u0) || u0;
+  const owner = LS.get('lb-owner', ''), mine = !owner || owner === u.id;
+  const a = (u.user_metadata || {}).lbl || {}, dirty = mine ? LS.get('lb-dirty', {}) : {};
+  // דפדפן שעוד לא חובר לחשבון: מה שכבר נשמר בו נחשב שינוי מקומי, כדי שיתאחד עם החשבון ולא יימחק
+  if (!owner) { if (LIST.length) dirty.list = 1; if (LISTS.length) dirty.lists = 1; if (LS.get('lb-print', null)) dirty.print = 1; LS.set('lb-dirty', dirty); }
+  const before = JSON.stringify([LIST, LISTS, PR]);
+  const al = okItems(a.list), als = okLists(a.lists), ap = okPrint(a.print);
+  if (dirty.list) LIST = LIST.concat(al.filter(x => !LIST.some(y => y.k === x.k && y.d === x.d))).slice(0, 40); else LIST = al;
+  if (dirty.lists) LISTS = LISTS.concat(als.filter(x => !LISTS.some(y => y.name === x.name))).slice(0, 20); else LISTS = als;
+  if (!dirty.print && ap) PR = ap;
+  const seen = [...new Set(okSeen(a.seen).concat(mine ? FIELDS.seen() : []))].slice(-200);
+  LS.set('lb-list', LIST); LS.set('lb-lists', LISTS); LS.set('lb-print', PR); LS.set('lb-myl-seen', seen);
+  if (!mine) LS.set('lb-dirty', {});
+  LS.set('lb-owner', u.id);
+  if (Object.keys(dirty).length || okSeen(a.seen).length !== seen.length) { const d = LS.get('lb-dirty', {}); if (okSeen(a.seen).length !== seen.length) d.seen = 1; LS.set('lb-dirty', d); accPush(); }
+  return JSON.stringify([LIST, LISTS, PR]) !== before;
+}
 // לכמה זמן קדימה הרשימה (האזור האישי): 2 או 4 שעות, או עד סוף היום. מספר הרישוי מגיע רק כשעתיים מראש
 function listMinutes() {
   if (TP.hours === 4) return 240;
@@ -1327,8 +1389,7 @@ const spanText = mins => mins === 120 ? 'בשעתיים הקרובות' : mins =
 async function mergeMyLines() {
   const mine = window.KBMyLines ? KBMyLines() : [];
   if (!TP.myl || !mine.length) return false;
-  let seen = [];
-  try { seen = JSON.parse(localStorage.getItem('lb-myl-seen') || '[]'); } catch (e) { seen = []; }
+  const seen = okSeen(LS.get('lb-myl-seen', [])), n0 = seen.length;
   let added = false;
   for (const l of mine.filter(x => !seen.includes(String(x.m)))) {
     const G = (await lineGroups(String(l.n)).catch(() => [])).find(g => String(g.mkt) === String(l.m));
@@ -1336,7 +1397,7 @@ async function mergeMyLines() {
     for (const d of G.dirs) if (!inList(G.key, d)) { LIST.push({ n: String(l.n), k: G.key, d }); added = true; }
     seen.push(String(l.m));
   }
-  try { localStorage.setItem('lb-myl-seen', JSON.stringify(seen)); } catch (e) { /* בלי שמירה */ }
+  if (seen.length !== n0) { LS.set('lb-myl-seen', seen); markDirty('seen'); }
   if (added) listSave();
   return added;
 }
@@ -1390,25 +1451,44 @@ async function loadList(tok) {
   const list = [...new Set(Object.values(rows))].filter(r => itOf[r.ref]).sort((a, b) => a.t - b.t || (a.ext ? 1 : 0) - (b.ext ? 1 : 0));
   renderList(parts, list, opOf, itOf, span);
 }
-function renderList(parts, list, opOf, itOf, span = 120) {
-  const known = list.filter(r => r.plates.length).length;
+let LASTL = null;
+function renderList(parts, list, opOf, itOf, span = 120, at = Date.now()) {
+  const list0 = list;
   const chips = parts.map((x, i) => `<span class="lchipx"><span class="lchip">${esc(x.it.n)}</span>${x.G ? esc(toLabel(x.G.dmain[x.it.d] || x.G.routes[0])) + ' · ' + esc(x.G.agency) : 'לא פועל היום'}${VIEW.items === LIST || listHash(VIEW.items) === listHash(LIST) ? `<button class="lx" data-lx="${i}" aria-label="להוריד את קו ${esc(x.it.n)} מהרשימה">×</button>` : ''}</span>`).join('');
   const mine = listHash(VIEW.items) === listHash(LIST);
-  const plateTd = (r) => r.plates.length ? r.plates.map(p => `<span class="plate${isKab(p, opOf[r.ref]) ? ' kab' : ''}">${esc(p)}</span>${notInFleet(p) ? '<small class="nof">לא במאגר</small>' : ''}`).join(' ') + (r.plates.length > 1 ? '<small class="nof">שיבוץ כפול</small>' : '') : (CHK[r.ref] === 'fail' ? '<span class="unk">לא נטען</span>' : '<span class="unk">אין מידע</span>');
-  const trOf = r => `<tr><td class="tm">${hm(r.t)}</td><td><span class="lchip">${esc(itOf[r.ref].it.n)}</span>${r.ext ? ' ' + EXT_TAG : ''}</td><td class="to">${esc(toLabel(ROUTES[r.ref] || itOf[r.ref].G.dmain[itOf[r.ref].it.d]))}</td><td class="ag">${esc(itOf[r.ref].G.agency)}</td><td class="pl">${plateTd(r)}</td></tr>`;
-  const THEAD = '<thead><tr><th>יציאה</th><th>קו</th><th>יעד</th><th>חברה</th><th>מספר רישוי</th></tr></thead>';
+  const plateTd = (r) => r.plates.length ? r.plates.map(p => `<span class="plate${isKab(p, opOf[r.ref]) ? ' kab' : ''}">${esc(p)}</span>${notInFleet(p) ? '<small class="nof">לא במאגר</small>' : ''}`).join(' ') + ((r.dense ? r.dbl : r.plates.length > 1) ? '<small class="nof">שיבוץ כפול</small>' : '') + (r.dense && r.miss ? `<small class="unk"> + ${r.miss} בלי רכב ידוע</small>` : '') : (CHK[r.ref] === 'fail' ? '<span class="unk">לא נטען</span>' : '<span class="unk">אין מידע</span>');
+  // צפופה: כל האוטובוסים של אותו קו באותה דקה (תגבור) בשורה אחת, ×N ליד הקו
+  if (PR.d) {
+    const m = new Map();
+    for (const r of list) {
+      const k = r.ref + '|' + r.t, x = m.get(k) || m.set(k, { ref: r.ref, t: r.t, plates: [], n: 0, miss: 0, dbl: false, dense: true }).get(k);
+      x.n++; if (!r.plates.length) x.miss++; if (r.plates.length > 1) x.dbl = true;
+      for (const p of r.plates) if (!x.plates.includes(p)) x.plates.push(p);
+    }
+    list = [...m.values()];
+  }
+  const known = PR.d ? list0.filter(r => r.plates.length).length : list.filter(r => r.plates.length).length, total = list0.length;
+  const showTo = !PR.hide.includes('to'), showAg = !PR.hide.includes('ag');
+  const trOf = r => `<tr><td class="tm">${hm(r.t)}</td><td><span class="lchip">${esc(itOf[r.ref].it.n)}</span>${r.dense ? (r.n > 1 ? ` <b class="xn">×${r.n}</b>` : '') : (r.ext ? ' ' + EXT_TAG : '')}</td>${showTo ? `<td class="to">${esc(toLabel(ROUTES[r.ref] || itOf[r.ref].G.dmain[itOf[r.ref].it.d]))}</td>` : ''}${showAg ? `<td class="ag">${esc(itOf[r.ref].G.agency)}</td>` : ''}<td class="pl">${plateTd(r)}</td></tr>`;
+  const THEAD = `<thead><tr><th>יציאה</th><th>קו</th>${showTo ? '<th>יעד</th>' : ''}${showAg ? '<th>חברה</th>' : ''}<th>מספר רישוי</th></tr></thead>`;
   // תצוגה (האזור האישי): טבלה אחת לפי השעה, או טבלה לכל קו
   const tables = TP.playout === 'line'
-    ? parts.map(x => list.filter(r => itOf[r.ref] === x)).filter(rs => rs.length).map(rs => `<div class="ltw"><table class="ltab">${THEAD}<tbody>${rs.map(trOf).join('')}</tbody></table></div>`).join('')
-    : `<div class="ltw"><table class="ltab">${THEAD}<tbody>${list.map(trOf).join('')}</tbody></table></div>`;
+    ? parts.map(x => list.filter(r => itOf[r.ref] === x)).filter(rs => rs.length).map(rs => `<div class="ltw"><table class="ltab${PR.d ? ' dense' : ''}">${THEAD}<tbody>${rs.map(trOf).join('')}</tbody></table></div>`).join('')
+    : `<div class="ltw"><table class="ltab${PR.d ? ' dense' : ''}">${THEAD}<tbody>${list.map(trOf).join('')}</tbody></table></div>`;
   const named = LISTS.findIndex(x => listHash(x.items) === listHash(VIEW.items));
   const saved = LISTS.map((x, i) => `<span class="lchipx"><a href="${listHash(x.items)}">${esc(x.name)} (${x.items.length})</a><button class="lx" data-lsdel="${i}" aria-label="למחוק את הרשימה ${esc(x.name)}">×</button></span>`).join('');
-  $('#out').innerHTML = `<div class="rhead"><span><b>${named >= 0 && !mine ? esc(LISTS[named].name) : 'הרשימה שלי'} · ${parts.length} קווים</b><small>יציאות מתחנת המוצא ${spanText(span)} · רכב ידוע ל-${known} מתוך ${list.length} · עודכן ב-${hm(Date.now())}</small></span></div>
+  const pbar = `<div class="pbar noprint" role="group" aria-label="הגדרות ההדפסה"><small class="why">הדפסה:</small>
+      <span class="seg"><button type="button" data-pd="0" class="${PR.d ? '' : 'on'}" aria-pressed="${!PR.d}">רגילה</button><button type="button" data-pd="1" class="${PR.d ? 'on' : ''}" aria-pressed="${PR.d}">צפופה</button></span>
+      <label><input type="checkbox" data-ph="to"${showTo ? ' checked' : ''}> יעד</label><label><input type="checkbox" data-ph="ag"${showAg ? ' checked' : ''}> חברה</label>
+      <input type="text" id="ptitle" maxlength="80" placeholder="כותרת להדפסה (לא חובה)" value="${esc(PR.t)}" aria-label="כותרת להדפסה"></div>`;
+  $('#out').innerHTML = `${PR.t ? `<h2 class="ptitle">${esc(PR.t)}</h2>` : ''}<div class="rhead${PR.d ? ' dense' : ''}"><span><b>${named >= 0 && !mine ? esc(LISTS[named].name) : 'הרשימה שלי'} · ${parts.length} קווים</b><small>יציאות מתחנת המוצא ${spanText(span)} · רכב ידוע ל-${known} מתוך ${total} · עודכן ב-${hm(at)}</small></span></div>
     <div class="lchips">${chips}</div>
     <div class="acts noprint"><button class="act" id="lprint">הדפסה</button>${mine ? '' : `<button class="act" id="lmine">לשמור כרשימה שלי</button>`}<button class="act" id="lname">${named >= 0 ? 'שמירה בשם אחר' : 'שמירה כרשימה בשם…'}</button><a class="act" href="#">+ להוסיף קו (חיפוש)</a></div>
+    ${pbar}
     ${saved ? `<div class="lchips noprint"><small class="why">הרשימות שלי:</small>${LIST.length ? `<span class="lchipx"><a href="${listHash(LIST)}">הרשימה שלי (${LIST.length})</a></span>` : ''}${saved}</div>` : ''}
     ${list.length ? tables : `<div class="msg">אין יציאות ${spanText(span)}.</div>`}
-    <div class="why">מספר הרישוי מגיע עד שעתיים לפני היציאה, רק אחרי שהחברה שיבצה רכב. "לא במאגר" — מספר שלא נמצא בצי הרכבים של משרד התחבורה.</div>`;
+    <div class="why${PR.d ? ' noprint' : ''}">מספר הרישוי מגיע עד שעתיים לפני היציאה, רק אחרי שהחברה שיבצה רכב. "לא במאגר" — מספר שלא נמצא בצי הרכבים של משרד התחבורה.</div>`;
+  LASTL = [parts, list0, opOf, itOf, span, at];
   dropMap();
   bindOut();
 }
@@ -1777,6 +1857,16 @@ function bindOut() {
     LIST = LIST.filter((x, i) => String(i) !== b.dataset.lx); listSave(); go(LIST.length ? listHash(LIST) : '#');
   }));
   const pr = out.querySelector('#lprint'); if (pr) pr.addEventListener('click', () => window.print());
+  const reList = () => { if (LASTL) renderList(...LASTL); };
+  out.querySelectorAll('[data-pd]').forEach(b => b.addEventListener('click', () => { PR = { ...PR, d: b.dataset.pd === '1' }; prSave(); reList(); }));
+  out.querySelectorAll('[data-ph]').forEach(c => c.addEventListener('change', () => { const h = PR.hide.filter(x => x !== c.dataset.ph); if (!c.checked) h.push(c.dataset.ph); PR = { ...PR, hide: h }; prSave(); reList(); }));
+  // הכותרת: נשמרת תוך כדי הקלדה ומתעדכנת במקום, בלי לבנות מחדש את הדף (כך לחיצה על "הדפסה" אחרי ההקלדה עובדת)
+  const pt = out.querySelector('#ptitle'); if (pt) pt.addEventListener('input', () => {
+    PR = { ...PR, t: pt.value.trim().slice(0, 80) }; LS.set('lb-print', PR); markDirty('print');
+    let h = out.querySelector('.ptitle');
+    if (PR.t && !h) { h = document.createElement('h2'); h.className = 'ptitle'; out.prepend(h); }
+    if (h) { if (PR.t) h.textContent = PR.t; else h.remove(); }
+  });
   const sh = out.querySelector('#lmine'); if (sh) sh.addEventListener('click', () => { LIST = VIEW.items.slice(); listSave(); load(true); });
   const ln = out.querySelector('#lname'); if (ln) ln.addEventListener('click', () => {
     const name = (prompt('שם לרשימה (למשל: בוקר)') || '').trim(); if (!name) return;
@@ -1837,13 +1927,25 @@ loadFleet();
 loadLH();
 route();
 (async () => {
-  // הקווים שלי נכנסים לרשימה (אם ביקשו), ואז מצב הפתיחה מהאזור האישי — רק כשאין בכתובת מסך מסוים
+  // הרשימות מהחשבון (אם נכנסו), אחר כך הקווים שלי נכנסים לרשימה (אם ביקשו), ואז מצב הפתיחה מהאזור האישי — רק כשאין בכתובת מסך מסוים
+  let synced = await accSync().catch(() => false);
+  // שינוי בהגדרות ההדפסה באזור האישי (TP.at חדש ממה שכבר הוחל) גובר פעם אחת על מה שנבחר בכלי
+  if (TP.at && TP.at > (PR.tpat || 0) && ('pdense' in TP || 'phide' in TP || PR.tpat)) {
+    PR = { ...PR, d: TP.pdense === true, hide: okHide(TP.phide), tpat: TP.at };
+    prSave(); synced = true;
+  }
+  if (synced && (!VIEW || VIEW.t === 'list')) route();
   const added = await mergeMyLines().catch(() => false);
   if (location.hash) return;
   if (TP.open === 'list' && LIST.length) { history.replaceState(null, '', location.pathname + location.search + listHash(LIST)); route(); }
   else if (TP.mode === 'ls' || TP.mode === 'veh') setMode(TP.mode);
   else if (added) route();
 })();
+// חוזרים ללשונית: הרשימות מהחשבון (אולי השתנו במכשיר אחר או באזור האישי)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !accUser()) return;
+  accSync().then(ch => { if (ch && (!VIEW || VIEW.t === 'list')) route(); }).catch(() => {});
+});
 // רענון פעם בדקה, רק כשהלשונית גלויה
 setInterval(() => {
   if (document.visibilityState !== 'visible') return;
