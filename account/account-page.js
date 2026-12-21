@@ -132,7 +132,7 @@
         }, function () { if (my === mycSeq) { mycMsg = 'נשמר רק בדפדפן הזה — השמירה בחשבון לא הצליחה'; draw(); } });
       });
     }
-    draw();
+    later(draw);
   }
   function cityOk(c) { return !c || !cities || cities.indexOf(c) >= 0; }
   function toolName(k) { var t = H && H.ALL && H.ALL.filter(function (x) { return x.k === k; })[0]; return t ? t.n.replace(/^🔒\s*/, '') : k; }
@@ -140,7 +140,7 @@
   function cityBar() {
     var p = mycPref(), cs = p.cs;
     return '<section class="bar" id="myc"><div class="barh"><h2>📍 הערים שלי</h2>' +
-      '<p class="muted">' + (cs.length ? 'הכלים נפתחים עם הערים האלה ראשונות. הראשונה ברשימה היא העיר הראשית' : 'עוד לא בחרת עיר. בלי עיר הכלים נפתחים על כל הארץ') + '</p></div>' +
+      '<p class="muted">' + (cs.length ? 'הכלים נפתחים עם העיר הראשונה ברשימה. שאר הערים משמשות כאן, למשל להתראות של קו באג' : 'עוד לא בחרת עיר. בלי עיר הכלים נפתחים על כל הארץ') + '</p></div>' +
       '<div class="chips">' + cs.map(function (c, i) {
         return '<span class="chip"><span dir="auto">' + E(c) + '</span>' + (i === 0 && cs.length > 1 ? '<small>ראשית</small>' : '') +
           '<button type="button" data-act="cdel" data-i="' + i + '" aria-label="להוריד את ' + E(c) + '">✕</button></span>';
@@ -209,9 +209,9 @@
   function lineBar() {
     var l = myls(), open = lnQ !== null && lnOpen;
     var h = '<section class="bar" id="myl"><div class="barh"><h2>⭐ הקווים שלי</h2>' +
-      '<p class="muted">' + (l.length ? 'הקווים מופיעים ראשונים בכלים, ובמצגת לוח חדש מתחיל מהם' : 'עוד לא בחרת קווים. בלי קווים הכלים נפתחים כרגיל, עם כל הקווים') + '</p></div>' +
+      '<p class="muted">' + (l.length ? 'הקווים שלך שמורים בחשבון. כרגע הם משמשים להתראות של קו באג, ובהמשך גם בשאר הכלים' : 'עוד לא בחרת קווים') + '</p></div>' +
       '<div class="chips">' + l.map(function (x, i) {
-        return '<span class="chip ln"><b>' + E(x.n) + '</b><small dir="auto">' + E(x.o + (x.f ? ' · ' + (x.f === x.t ? x.f : x.f + ' ← ' + x.t) : '')) + '</small>' +
+        return '<span class="chip ln"><b>' + E(x.n || x.m) + '</b><small dir="auto">' + E((x.o || '') + (x.f ? ' · ' + (x.f === x.t ? x.f : x.f + ' ← ' + x.t) : '')) + '</small>' +
           '<button type="button" data-act="ldel" data-i="' + i + '" aria-label="להוריד את קו ' + E(x.n) + '">✕</button></span>';
       }).join('') + '<button type="button" class="addb" data-act="ladd" aria-expanded="' + !!open + '">+ קו</button></div>';
     if (open) {
@@ -267,11 +267,89 @@
     var f = document.getElementById(u ? 'lnq' : 'u');
     if (f && (u ? lnOpen && focusLn : !document.activeElement.closest('#app'))) { f.focus({ preventScroll: true }); if (u) { var v = f.value; f.value = ''; f.value = v; } }
     focusLn = false;
+    if (legacyHash && u) { var lh = document.getElementById(legacyHash); if (lh) { lh.scrollIntoView({ block: 'start' }); legacyHash = ''; } }
   }
   var focusLn = false;
 
+
+  /* קו באג — התראות על תקלות חדשות (שלמה 21.12): בקווים שלי ו/או בערים שלי, לפי סוג ובסף. "חדשה" = תקלה שעוד לא
+     סומנה כנקראה. ההגדרות בחשבון: user_metadata.tp.kavbug = { on, sc: lines|cities|both, ty: {cmp, nav, gps}, real, km, day, seen: [] }.
+     הנתונים — הסריקה של קו באג (country-scan-lite.json, gps-scan.json), נטענים רק כשההתראות פעילות */
+  var KB_DATA = 'https://transit-freak.github.io/kav-bug/', KB_DEF = { on: false, sc: 'both', ty: { cmp: 1, nav: 1, gps: 0 }, real: true, km: 1, day: 20, seen: [] };
+  var kbIssues = null, kbLoading = null, kbMsg = '';
+  var KB_CMP = { detour: 'עיקוף', spur: 'שלוחה', selfloop: 'סיבוב במקום', repeat: 'מקטע כפול' };
+  function tp() { return (K.user() && K.meta().tp) || {}; }
+  function kbPref() { var o = tp().kavbug || {}, r = {}; Object.keys(KB_DEF).forEach(function (k) { r[k] = o[k] !== undefined ? o[k] : KB_DEF[k]; }); r.ty = Object.assign({}, KB_DEF.ty, o.ty || {}); return r; }
+  var kbQ = Promise.resolve();
+  function setKb(ch, msg) {
+    var all = {}, cur = tp(); Object.keys(cur).forEach(function (k) { all[k] = cur[k]; });
+    var v = kbPref(); Object.keys(ch).forEach(function (k) { v[k] = ch[k]; });
+    v.seen = (v.seen || []).slice(-400); all.kavbug = v; kbMsg = msg || '';
+    kbQ = kbQ.then(function () { return K.setMeta({ tp: all }); }).catch(function () { kbMsg = 'השמירה בחשבון לא הצליחה'; }).then(draw);
+    if (v.on) loadKb();
+    draw();
+  }
+  function loadKb() {
+    if (kbIssues || kbLoading) return kbLoading;
+    var get = function (f) { return fetch(KB_DATA + f).then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function () { return { issues: [] }; }); };
+    kbLoading = Promise.all([get('country-scan-lite.json'), get('gps-scan.json')]).then(function (r) {
+      kbIssues = (r[0].issues || []).map(function (x) {
+        return { k: x._k || (x.rd + '@' + x.lat + ',' + x.lng), ty: x.type === 'ניווט' ? 'nav' : 'cmp', kind: x.type === 'ניווט' ? 'ניווט ברכב' : (KB_CMP[x.type] || 'השוואה לקווים'), v: x.verdict,
+          n: x.line, o: x.operator, mk: String(x.rd || '').split('-')[0], city: x.city || '', from: x.from, to: x.to, km: +x.excessKm || 0, day: +x.wasteDayKm || 0 };
+      }).concat((r[1].issues || []).map(function (x) {
+        return { k: 'gps:' + x.rd + '@' + (x.firstDate || x.lat), ty: 'gps', kind: 'GPS בפועל', v: x.verdict, n: x.line, o: x.operator, mk: String(x.rd || '').split('-')[0],
+          city: x.city || '', from: x.from, to: x.to, km: +x.excessKm || 0, day: +x.wasteDayKm || 0 };
+      }));
+      draw(); return kbIssues;
+    });
+    return kbLoading;
+  }
+  function kbMatches() {
+    if (!kbIssues) return [];
+    var p = kbPref(), mks = {}, cs = mycPref().cs;
+    myls().forEach(function (l) { mks[l.m] = 1; });
+    return kbIssues.filter(function (x) {
+      if (!p.ty[x.ty]) return false;
+      if (x.ty !== 'gps' && x.v !== 'אמיתי' && !(x.v === 'ספק' && !p.real)) return false;
+      if (x.km < (+p.km || 0) || x.day < (+p.day || 0)) return false;
+      var inL = !!mks[x.mk], inC = cs.some(function (c) { return x.city.split(' ↔ ').indexOf(c) >= 0; });
+      return p.sc === 'lines' ? inL : p.sc === 'cities' ? inC : inL || inC;
+    }).sort(function (a, b) { return b.day - a.day; });
+  }
+  function kbNew() { var seen = {}; kbPref().seen.forEach(function (k) { seen[k] = 1; }); return kbMatches().filter(function (x) { return !seen[x.k]; }); }
+  function segBtns(act, cur, opts) {
+    return '<span class="seg" role="group">' + opts.map(function (o) { return '<button type="button" data-act="' + act + '" data-v="' + o[0] + '" aria-pressed="' + (String(cur) === String(o[0])) + '">' + o[1] + '</button>'; }).join('') + '</span>';
+  }
+  function kbPanel() {
+    var p = kbPref(), h = '<div class="opts"><div class="o"><b>🔔 התראות על תקלות חדשות</b>' +
+      '<div class="sr"><span>התראות</span>' + segBtns('kbon', p.on ? 1 : 0, [[1, 'פעיל'], [0, 'כבוי']]) + '</div>';
+    if (p.on) {
+      h += '<div class="sr"><span>על מה</span>' + segBtns('kbsc', p.sc, [['lines', 'הקווים שלי'], ['cities', 'הערים שלי'], ['both', 'שניהם']]) + '</div>' +
+        '<div class="sr"><span>איזה סוג</span><span class="chks">' + [['cmp', 'השוואה לקווים'], ['nav', 'ניווט ברכב'], ['gps', 'GPS בפועל']].map(function (t) {
+          return '<label><input type="checkbox" data-kbty="' + t[0] + '"' + (p.ty[t[0]] ? ' checked' : '') + '> ' + t[1] + '</label>';
+        }).join('') + '</span></div>' +
+        '<div class="sr"><span>רק תקלות אמיתיות</span>' + segBtns('kbreal', p.real ? 1 : 0, [[1, 'כן'], [0, 'גם ספק']]) + '</div>' +
+        '<div class="sr"><span>סף: עיקוף של לפחות</span><span class="num"><input type="number" min="0" step="0.5" data-kbn="km" value="' + E(p.km) + '" aria-label="עיקוף מינימלי בק&quot;מ"> ק"מ</span></div>' +
+        '<div class="sr"><span>סף: בזבוז של לפחות</span><span class="num"><input type="number" min="0" step="5" data-kbn="day" value="' + E(p.day) + '" aria-label="בזבוז מינימלי בק&quot;מ ליום"> ק"מ ביום</span></div>' +
+        (p.sc !== 'cities' && !myls().length ? '<p class="muted">עוד לא בחרת קווים — בוחרים למעלה ב"הקווים שלי".</p>' : '') +
+        (p.sc !== 'lines' && !mycPref().cs.length ? '<p class="muted">עוד לא בחרת עיר — בוחרים למעלה ב"הערים שלי".</p>' : '');
+    } else h += '<p class="muted">כשמפעילים, מופיע כאן פעמון על כל תקלה חדשה שקו באג מוצא בקווים או בערים שלך.</p>';
+    h += '<p class="ok" role="status">' + E(kbMsg) + '</p></div>';
+    if (p.on) {
+      var all = kbMatches(), nw = kbNew(), nk = {}; nw.forEach(function (x) { nk[x.k] = 1; });
+      h += '<div class="o"><b>התקלות שמתאימות להגדרות' + (kbIssues ? ' (' + all.length + ')' : '') + '</b>' +
+        (!kbIssues ? '<p class="muted">טוען את הסריקה של קו באג…</p>' : !all.length ? '<p class="muted">אין כרגע תקלות שמתאימות להגדרות.</p>' :
+          (nw.length ? '<div class="sr"><span class="news">🔔 ' + nw.length + (nw.length === 1 ? ' תקלה חדשה' : ' תקלות חדשות') + '</span><button type="button" class="lnk" data-act="kbseen">סימון הכל כנקרא</button></div>' : '<p class="muted">אין תקלות חדשות מאז הביקור האחרון.</p>') +
+          '<ul class="kbl">' + all.slice(0, 30).map(function (x) {
+            return '<li' + (nk[x.k] ? ' class="nw"' : '') + '><a href="../kavbug/' + (x.ty === 'nav' ? '#nav' : x.ty === 'gps' ? '#gps' : '') + '"><b>קו ' + E(x.n) + '</b></a> <span dir="auto">' + E(x.o + ' · ' + x.city) + '</span>' +
+              '<small>' + E(x.kind + ' · ' + (x.v || '') + ' · עיקוף ' + x.km.toFixed(1) + ' ק"מ · ' + Math.round(x.day) + ' ק"מ ביום') + (nk[x.k] ? ' · <em>חדש</em>' : '') + '</small></li>';
+          }).join('') + '</ul>' + (all.length > 30 ? '<p class="muted">ועוד ' + (all.length - 30) + '. הרשימה המלאה בקו באג.</p>' : '')) + '</div>';
+    }
+    return h + '</div>';
+  }
   /* האריחים: כל הכלים של דף הבית (בלי נגישות אזורי תעשייה), המשחק רק לבודקים, ו"כל האתר" */
-  var sel = (location.hash.match(/^#t=([\w-]+)/) || [])[1] || 'line-changes', tester = null;
+  var sel = (location.hash.match(/^#t=([\w-]+)/) || [])[1] || (/^#(fav|hag|pw|name)$/.test(location.hash) ? 'site' : '') || 'line-changes', tester = null;
+  var legacyHash = /^#(fav|hag|myc|myl|pw|name)$/.test(location.hash) ? location.hash.slice(1) : '';
   function tools() {
     var all = (H && H.ALL ? H.ALL : []).filter(function (t) { return t.k !== 'parks' && (t.k !== 'game' || tester); }).map(function (t) {
       var h = t.h && t.h.charAt(0) !== '#' ? t.h : (t.k === 'kavpach' ? '#פח' : t.k === 'golden' ? '#מוזהב' : '');
@@ -283,6 +361,7 @@
     if (k === 'line-changes') return boards ? (boards.length ? boards.length + (boards.length === 1 ? ' לוח' : ' לוחות') : 'אין לוחות') : '';
     if (k === 'site') return 'מראה, חשבון, מועדפים';
     if (k === 'game') return 'בודק בטא';
+    if (k === 'kavbug') { var kp = kbPref(); if (!kp.on) return ''; if (!kbIssues) return '🔔 …'; var nn = kbNew().length; return nn ? '🔔 ' + nn + (nn === 1 ? ' חדשה' : ' חדשות') : '🔔 פעיל'; }
     if (MYC.indexOf(k) >= 0) { var v = mycPref().t[k]; return v === '-' ? 'בלי עיר' : v ? '📍 ' + v : ''; }
     return '';
   }
@@ -302,6 +381,7 @@
       return h;
     }
     if (k === 'line-changes') return lcPanel();
+    if (k === 'kavbug') return kbPanel() + '<p class="muted soon">עוד הגדרות לקו באג (סוג הבדיקה, מיון ועיר) נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
     if (k === 'game') return '<div class="o"><b>משחק הקווים · בטא</b><p class="muted">אותו חשבון: נכנסים ישר, בלי שם משתמש וסיסמה נוספים. השמירות שלך נשמרות במשחק עצמו.</p></div>';
     if (MYC.indexOf(k) >= 0) h += '<div class="opts">' + cityRow(k) + '<div class="o"><b>מה הכלי עושה עם הערים שלי</b><p class="muted">' + E(USES[k]) + '</p></div></div>';
     h += '<p class="muted soon">עוד הגדרות לכלי הזה (מסננים, תצוגה, סדר ורשימות שמורות) נכנסות לכאן בעדכונים הבאים של האזור האישי.</p>';
@@ -372,6 +452,10 @@
       draw(); var tp = document.getElementById('tp'); if (tp && tp.getBoundingClientRect().top > innerHeight * .6) tp.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
+    if (a === 'kbon') { setKb({ on: b.getAttribute('data-v') === '1' }, b.getAttribute('data-v') === '1' ? 'ההתראות פעילות' : 'ההתראות כבויות'); return; }
+    if (a === 'kbsc') { setKb({ sc: b.getAttribute('data-v') }, 'נשמר'); return; }
+    if (a === 'kbreal') { setKb({ real: b.getAttribute('data-v') === '1' }, 'נשמר'); return; }
+    if (a === 'kbseen') { var sn = kbPref().seen.concat(kbNew().map(function (x) { return x.k; })); setKb({ seen: sn }, 'סומן כנקרא'); return; }
     if (a === 'theme') { if (window.kbTheme) kbTheme.set(b.getAttribute('data-v')); draw(); return; }
     if (a === 'cdel') { var pd = mycPref(), cs = pd.cs.slice(), gone = cs.splice(+b.getAttribute('data-i'), 1)[0]; setMyc({ cs: cs, t: pd.t }, gone + ' הוסרה'); return; }
     if (a === 'ladd') { lnOpen = !lnOpen; focusLn = lnOpen; draw(); if (lnOpen) loadLines().then(function () { focusLn = true; draw(); }); return; }
@@ -383,7 +467,6 @@
     }
     if (a === 'fav') { var f = favs(), k = b.getAttribute('data-k'), i = f.indexOf(k); if (i >= 0) f.splice(i, 1); else f.push(k); setFavs(f); return; }
     if (a === 'favclr') { setFavs([]); return; }
-    if (a === 'mycclr') { var pc = mycPref(); setMyc({ c: '', t: pc.t }, 'נוקה'); return; }
     if (a === 'hag') { setHag(!hagOn()); return; }
     if (a === 'google') run(function () { return K.google(); });
     if (a === 'plclr' || a === 'edclr') {
@@ -398,13 +481,25 @@
     }
     if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; });
   });
+  /* אירוע change נורה כשהשדה מאבד פוקוס, כלומר באמצע לחיצה על כפתור. ציור מיידי מחליף את הכפתור לפני ה-click
+     ו"בולע" אותו, אז מציירים רק אחרי שהלחיצה הסתיימה */
+  var laterT = 0;
+  function later(f) {
+    clearTimeout(laterT);
+    var go = function () { window.removeEventListener('pointerup', up, true); clearTimeout(laterT); f(); };
+    var up = function () { setTimeout(go, 0); };
+    window.addEventListener('pointerup', up, true); laterT = setTimeout(go, 400);
+  }
   app.addEventListener('change', function (ev) {
+    if (ev.target.hasAttribute('data-kbty')) { var ty = Object.assign({}, kbPref().ty); ty[ev.target.getAttribute('data-kbty')] = ev.target.checked ? 1 : 0; setKb({ ty: ty }, 'נשמר'); return; }
+    if (ev.target.hasAttribute('data-kbn')) { var o2 = {}; o2[ev.target.getAttribute('data-kbn')] = Math.max(0, +ev.target.value || 0); setKb(o2, 'נשמר'); return; }
     var el = ev.target, p = mycPref(), o = { cs: p.cs.slice(), t: {} }; Object.keys(p.t).forEach(function (k) { o.t[k] = p.t[k]; });
     if (el.hasAttribute('data-mycc')) {
       var c = el.value.trim();
-      if (!cityOk(c)) { mycErr = 'לא מצאתי עיר בשם "' + c + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; draw(); return; }
+      if (!cityOk(c)) { mycErr = 'לא מצאתי עיר בשם "' + c + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; later(draw); return; }
       if (!c) return;
-      o.cs = p.cs.filter(function (x) { return x !== c; }).concat([c]); el.value = '';
+      if (p.cs.indexOf(c) >= 0) { el.value = ''; mycErr = ''; mycMsg = c + ' כבר ברשימה'; later(draw); return; }
+      o.cs = p.cs.concat([c]); el.value = '';
       setMyc(o, o.cs.length === 1 ? 'נשמר. ' + c + ' תופיע ראשונה בכלים' : c + ' נוספה לערים שלי');
     } else if (el.hasAttribute('data-myc')) {
       var k = el.getAttribute('data-myc');
@@ -413,7 +508,7 @@
       delete mycForm[k]; setMyc(o, el.value === 'none' ? 'ב' + toolName(k) + ' לא תופיע עיר' : 'ב' + toolName(k) + ' — כמו העיר שלי');
     } else if (el.hasAttribute('data-myci')) {
       var k2 = el.getAttribute('data-myci'), c2 = el.value.trim();
-      if (!cityOk(c2)) { mycErr = 'לא מצאתי עיר בשם "' + c2 + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; draw(); return; }
+      if (!cityOk(c2)) { mycErr = 'לא מצאתי עיר בשם "' + c2 + '". בוחרים מהרשימה שנפתחת כשמקלידים'; mycMsg = ''; later(draw); return; }
       if (c2) o.t[k2] = c2; else delete o.t[k2];
       delete mycForm[k2]; setMyc(o, c2 ? 'ב' + toolName(k2) + ' תופיע ראשונה ' + c2 : 'ב' + toolName(k2) + ' — כמו העיר שלי');
     }
@@ -459,12 +554,13 @@
     return K.client().then(function (c) { return c.from('beta_testers').select('user_id').eq('user_id', u.id).maybeSingle(); })
       .then(function (r) { tester = !!(r && r.data); }, function () { tester = false; });
   }
-  K.on(function (u) { if (u && boards === null) Promise.all([loadBoards(), loadTester()]).then(draw, draw); else draw(); });
+  K.on(function (u) { if (u && boards === null) Promise.all([loadBoards(), loadTester()]).then(draw, draw); else draw(); if (u && kbPref().on) loadKb(); });
   fetch('../line-changes/data/places.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.cities) { cities = j.cities.slice().sort(function (a, b) { return a.localeCompare(b, 'he'); }); draw(); } }).catch(function () {});
   fetch('../line-changes/data/index.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { idx = j; if (K.user()) draw(); }).catch(function () {});
   K.ready().then(function (u) {
     var e = K.takeError && K.takeError(); if (e) msg = 'הכניסה עם Google לא הושלמה: ' + e;
     if (!u) return K.client().then(draw, draw);   // בלי חיבור שמור — טוענים את הספרייה כדי שהכניסה תהיה מיידית
+    if (kbPref().on) loadKb();
     return Promise.all([loadBoards(), loadTester()]).then(draw, draw);
   });
 })();

@@ -1002,9 +1002,13 @@ const DAYS_FILTER = [
 
   // סיכום הרשימה המסוננת: ק"מ שבועי וק"מ מבוזבז (רק קווים עם נתוני ק"מ)
   const redSummary = useMemo(() => {
-    let km = 0, wasted = 0;
-    filteredRedundant.forEach(l => { if (l.totalKm > 0) { km += l.totalKm; wasted += l.wastedKm || 0; } });
-    return { lines: filteredRedundant.length, km, wasted, pct: km > 0 ? wasted / km * 100 : null };
+    let km = 0, wasted = 0, excess = 0;
+    filteredRedundant.forEach(l => {
+      if (l.totalKm > 0) { km += l.totalKm; wasted += l.wastedKm || 0; }
+      // העלות העודפת של כל קו — אותו מספר כמו בכרטיס הקו (בלי קווים שבוטלו), רק מחוברת (שלמה 21.12)
+      if (l.annualExcess > 0 && !(l.live && l.live.rm)) excess += l.annualExcess;
+    });
+    return { lines: filteredRedundant.length, km, wasted, pct: km > 0 ? wasted / km * 100 : null, excess };
   }, [filteredRedundant]);
   // כותרת הסיכום ושם הקובץ — לפי הסינון שנבחר
   const redFilterParts = () => [
@@ -1808,15 +1812,16 @@ const DAYS_FILTER = [
                       {(() => { const p = redFilterParts(); return p.length ? p.join(' · ') : 'כל הקווים ברשימה'; })()}
                       {redShowAll && <span className="block text-xs font-bold text-slate-500 mt-0.5">כולל קווים יעילים</span>}
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 flex-1">
                       {[
                         { v: redSummary.lines.toLocaleString(), l: redSummary.lines === 1 ? 'קו' : 'קווים' },
                         { v: redSummary.km > 0 ? Math.round(redSummary.km).toLocaleString() : '—', l: 'ק"מ בשבוע' },
                         { v: redSummary.km > 0 ? Math.round(redSummary.wasted).toLocaleString() : '—', l: 'ק"מ מבוזבזים בשבוע' },
                         { v: redSummary.pct != null ? `${redSummary.pct.toFixed(1)}%` : '—', l: 'מהק"מ מבוזבז' },
+                        { v: redSummary.excess > 0 ? `כ־${fmtShekels(redSummary.excess)}` : '—', l: 'עלות עודפת בשנה (אומדן)', rtl: true },
                       ].map(c => (
                         <div key={c.l} className="text-center">
-                          <div className="text-xl font-black text-rose-700 tabular-nums" dir="ltr">{c.v}</div>
+                          <div className={`${c.rtl ? 'text-lg whitespace-nowrap' : 'text-xl'} font-black text-rose-700 tabular-nums`} dir={c.rtl ? 'rtl' : 'ltr'}>{c.v}</div>
                           <div className="text-xs font-bold text-slate-500">{c.l}</div>
                         </div>
                       ))}
@@ -1826,6 +1831,12 @@ const DAYS_FILTER = [
                       ייצוא לאקסל
                     </button>
                   </div>
+                  {redSummary.excess > 0 && (
+                    <div className="text-xs font-bold text-slate-500 mt-2">
+                      העלות העודפת: הסכום של "עלות עודפת באומדן" מכל הקווים ברשימה, כלומר כמה יותר עולה להסיע נוסע בקו לעומת ממוצע הקטגוריה. זה לא חיסכון: הנוסעים עדיין צריכים שירות.{' '}
+                      <button type="button" onClick={() => setTab("about")} className="underline text-rose-700">איך זה מחושב?</button>
+                    </div>
+                  )}
                   {filteredRedundant.length === 0 && <div className="text-sm font-bold text-slate-500 mt-2">אין קווים ברמה הזו לפי הסינון הנוכחי.</div>}
                   </div>
                 )}
