@@ -447,7 +447,8 @@
     d.querySelector("a").addEventListener("click", done);
     document.body.appendChild(d);
   }
-  function start() { build(); copyright(); var here = wasHere(); setTimeout(function () { termsNote(here); }, 1200); setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(ranks, { timeout: 3000 }); else ranks(); }, 800); }
+  function start() { build(); copyright(); if (window.top !== window.self && /[?&]pv=1(&|$)/.test(location.search)) return;   // תצוגה מקדימה באזור האישי: בלי נקודות ובלי הודעות
+    var here = wasHere(); setTimeout(function () { termsNote(here); }, 1200); setTimeout(function () { if (window.requestIdleCallback) window.requestIdleCallback(ranks, { timeout: 3000 }); else ranks(); }, 800); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
 })();
