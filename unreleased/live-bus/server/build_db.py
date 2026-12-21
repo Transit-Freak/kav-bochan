@@ -229,6 +229,15 @@ CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoint
 -- So "since when / first recorded / what ran before" needs ALL rd with that line number whose endpoints mention the city:
 -- the earliest date is the minimum over line_history first events and the archive/website last_change_date.
 
+CREATE TABLE line_rishui (makat TEXT PRIMARY KEY, line_type TEXT, vehicle_size TEXT, since TEXT);
+-- רישוי מערך האוטובוסים (data.gov.il, the licensing of each line by the Ministry of Transport), current state per makat, scanned daily by הקו בזמן.
+-- line_type: the licensed type of the line: 'עירוני', 'בינעירוני', 'בינעירוני ממוגן אבן', 'בינעירוני ממוגן ירי' (armoured intercity), rarely 'לא ידוע קוד -1'. For all intercity use LIKE 'בינעירוני%'. vehicle_size: the licensed vehicle ('אוטובוס', 'מיניבוס', 'מפרקי', 'מידיבוס',
+-- 'לא מוגדר' = the licence names no vehicle type). since: the date this state was first seen. 2022-01-01 / 2022-01-02 = the start of tracking, not a change date; a later date is when it changed.
+-- Per makat, so it covers every direction and alternative of the makat. Join: lines_catalog.makat = line_rishui.makat, or routes.makat = line_rishui.makat.
+-- Cross-checks it enables: lines marked 'not accessible' in lines_catalog.wheelchair against their licensed vehicle (e.g. urban lines with vehicle 'לא מוגדר'),
+-- licensed size against the vehicles that actually ran (line_vehicles / vehicle_lines + vehicles). A mismatch is a data inconsistency to report, not a proven fact
+-- about the buses; say which source says what.
+
 CREATE TABLE line_changes (date TEXT, rd TEXT, makat TEXT, line TEXT, change TEXT, cities TEXT);
 -- הקו בזמן: changes in the last 14 days. change in Hebrew ('שינוי מסלול', 'תחנות נוספו', 'הקו ירד', 'וריאנט חדש'...).
 
@@ -389,7 +398,7 @@ def ends(long):
 
 TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
-          'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
+          'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'rishui': ['line_rishui'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'street_speed': ['street_speed'], 'dep_hourly': ['dep_hourly'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
@@ -1170,6 +1179,16 @@ def _build(path, tmp):
         db.executemany('INSERT INTO industrial_zones VALUES (' + ','.join('?' * 25) + ')', rows)
         meta('industrial_zones', 'נגישות אזורי תעשייה', None, None, None, None)
 
+    def rishui():
+        try:
+            d = get('line-history/data/rishui-state.json')
+        except Exception:  # noqa: BLE001
+            d = get('https://raw.githubusercontent.com/Transit-Freak/kav-bochan/main/line-history/data/rishui-state.json')
+        db.executemany('INSERT OR REPLACE INTO line_rishui VALUES (?,?,?,?)',
+                       [(k, (v[0] if len(v) > 0 else None) or None, (v[1] if len(v) > 1 else None) or None, (v[2] if len(v) > 2 else None) or None)
+                        for k, v in d['m'].items()])
+        meta('line_rishui', 'הקו בזמן', None, d.get('d'), d.get('d'), 'רישוי מערך האוטובוסים, data.gov.il')
+
     def keep_old(name):
         """מקור שנכשל הלילה: משאירים את הטבלאות שלו מהבנייה הקודמת, ולא מאבדים אותן בגלל תקלה רגעית."""
         if not os.path.exists(path):
@@ -1200,7 +1219,7 @@ def _build(path, tmp):
             except sqlite3.Error:
                 pass
 
-    for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history),
+    for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history), ('rishui', rishui),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('street_speed', street_speed), ('dep_hourly', dep_hourly), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
