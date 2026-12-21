@@ -222,7 +222,25 @@
             return '<button type="button" data-act="lpick" data-m="' + E(x.m) + '"><b>' + E(x.n) + '</b><small dir="auto">' + E(x.o + ' · ' + lineLabel(x)) + '</small></button>';
           }).join('') + '</div>') + '</div>';
     }
-    return h + '<p class="ok" role="status">' + E(mylMsg) + '</p></section>';
+    return h + lnAlertsHtml(l) + '<p class="ok" role="status">' + E(mylMsg) + '</p></section>';
+  }
+  /* התראות על הקווים שלי (שלמה 21.12): שינוי קרוב בקו (line-changes/data/index.json) מופיע כאן, עם קישור למצגת של השינוי.
+     באתר בלבד. כבוי/פעיל — בחשבון (user_metadata.lcal) ובדפדפן (kb.lcal) */
+  function lcalOn() { var m = K.meta(); if (typeof m.lcal === 'boolean') return m.lcal; try { return localStorage.getItem('kb.lcal') !== '0'; } catch (e) { return true; } }
+  function lnAlertsHtml(l) {
+    if (!l.length) return '';
+    var on = lcalOn(), h = '<div class="lnal"><span class="sr"><span>🔔 התראות על שינויים בקווים שלי</span>' + segBtns('lcal', on, [[true, 'פעיל'], [false, 'כבוי']]) + '</span>';
+    if (!on) return h + '</div>';
+    if (!idx) return h + '<p class="muted">טוען את רשימת השינויים…</p></div>';
+    var mk = {}; l.forEach(function (x) { mk[String(x.m).replace(/^0+/, '')] = 1; });
+    var ch = idx.changes.filter(function (c) { var d = c.formal || c.eff; return mk[String(c.makat).replace(/^0+/, '')] && d && d >= idx.gen; })
+      .sort(function (a, b) { return (a.formal || a.eff) < (b.formal || b.eff) ? -1 : 1; });
+    if (!ch.length) return h + '<p class="muted">אין כרגע שינויים קרובים בקווים שלך.</p></div>';
+    return h + '<ul class="kbl">' + ch.map(function (c) {
+      var p = (c.formal || c.eff).split('-');
+      return '<li class="nw"><b>קו ' + E(c.line) + '</b> <span>' + E(KT[c.kind || 'route'] || 'שינוי') + ' מ-' + (+p[2]) + '.' + (+p[1]) + '</span> ' +
+        '<a href="../line-changes/?c=' + encodeURIComponent(c.id) + '">למצגת של השינוי</a></li>';
+    }).join('') + '</ul></div>';
   }
   var lnOpen = false;
 
@@ -269,7 +287,7 @@
     focusLn = false;
     var pq = focusPl && document.getElementById('lcplq'); if (pq) { pq.focus({ preventScroll: true }); var pv0 = pq.value; pq.value = ''; pq.value = pv0; }
     focusPl = false;
-    var pc = u && sel === 'line-changes' && lcTab === 'set' && pvCur();
+    var pc = u && sel === 'line-changes' && (lcTab === 'set' || !(boards && boards.length)) && pvCur();
     if (pc && pc.id + '|' + pc.q !== pvKey) pvLoad(); else pvPlace();
     if (legacyHash && u) { var lh = document.getElementById(legacyHash); if (lh) { lh.scrollIntoView({ block: 'start' }); legacyHash = ''; } }
   }
@@ -461,7 +479,7 @@
     return all.concat([{ k: 'site', n: 'כל האתר', a: '#0ea5e9', h: '', glyph: '⚙', icon: '-' }]);
   }
   function sub(k) {
-    if (k === 'line-changes') return boards ? (boards.length ? boards.length + (boards.length === 1 ? ' לוח' : ' לוחות') : 'אין לוחות') : '';
+    if (k === 'line-changes') return boards && boards.length ? (boards.length === 1 ? 'מצגת שמורה אחת' : boards.length + ' מצגות שמורות') : '';
     if (k === 'site') return 'מראה, חשבון, מועדפים';
     if (k === 'game') return 'בודק בטא';
     if (k === 'kavbug') { var kp = kbPref(); if (!kp.on) return ''; if (!kbIssues) return '🔔 …'; var nn = kbNew().length; return nn ? '🔔 ' + nn + (nn === 1 ? ' חדשה' : ' חדשות') : '🔔 פעיל'; }
@@ -529,7 +547,7 @@
      (line-changes/app-account.js, A.prefsOf). נכתבים רק המפתחות שמשתנים; טקסטים, תמונות ושאר מה שנשמר מהמצגת — נשארים.
      המקום שלי — user_metadata.lc.place, כמו ☆ במצגת ({k: c/h/s, n: שם, c: עיר}) */
   var LCK = 'line-changes', lcTab = (location.hash.match(/^#t=line-changes:(\w+)/) || [])[1], prefEd = null, lcMsg = '', lcErr = '', lcQ = Promise.resolve();
-  if (['boards', 'set', 'alerts'].indexOf(lcTab) < 0) lcTab = 'boards';
+  if (['boards', 'set'].indexOf(lcTab) < 0) lcTab = null;   // בלי בחירה: המצגות ששמרתי אם יש, אחרת ההגדרות
   // lcConf — מה שידוע שנשמר בשרת; lcPend — שינויים שעוד לא אושרו. prefEd = lcConf + lcPend (מה שהפאנל מציג)
   var lcConf = null, lcPend = [];
   var PLJ = null, plQ = '', focusPl = false;
@@ -698,7 +716,7 @@
       pvPlace();
       // "צבעים משלי" עם ערכה מוכנה — צבעי הטקסט מהמצגת (LCDeck.boardInk). לא מציירים מחדש באמצע הקלדה
       var bc = lcVals().bclr, ae = document.activeElement;
-      if (lcTab === 'set' && bc && (bc.h && !bc.hf || bc.c && !bc.cf) && !(ae && app.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) draw();
+      if ((lcTab === 'set' || !(boards && boards.length)) && bc && (bc.h && !bc.hf || bc.c && !bc.cf) && !(ae && app.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) draw();
     })();
   }
   function pvSoon() { clearTimeout(pvT); pvT = setTimeout(pvLoad, 700); }
@@ -707,7 +725,7 @@
     if (!pvHost) return;
     var ph = document.getElementById('lcpvf');
     // בלי מקום בפאנל — מחוץ למסך, אבל לא display:none, כדי שטעינה שעוד רצה תצייר את הלוח
-    if (!ph) { pvHost.hidden = false; pvHost.style.cssText = 'top:0;left:-12000px;width:400px;height:120px;visibility:hidden'; return; }
+    if (!ph) { pvHost.hidden = false; pvHost.style.cssText = 'position:fixed;top:0;left:0;width:400px;height:120px;visibility:hidden;clip-path:inset(50%)'; return; }
     // בזמן טעינה מחדש — התצוגה הקודמת נשארת, מעומעמת (busy)
     var w = ph.clientWidth, k = w / PVW, on = pvH > 0 && pvState !== 'err', h = on ? Math.round(pvH * k) : 0;
     ph.style.height = (h || 120) + 'px'; ph.classList.toggle('on', on);
@@ -757,21 +775,20 @@
         !w.length ? '<p class="muted">אין כרגע שינויים קרובים בקווים של הלוחות שלך.</p>' :
           '<ul class="boards">' + w.map(function (b) { return '<li><span class="nm"><b dir="auto">' + E(b.name) + '</b>' + newsHtml(b.q, b.id) + '</span></li>'; }).join('') + '</ul>') + '</div></div>';
   }
+  /* המצגות ששמרתי — לשונית רק כשיש כאלה (שלמה 21.12: "שזה ידלק רק כאשר שומרים"); אחרת ישר ההגדרות הקבועות */
   function lcPanel() {
-    var tabs = [['boards', 'הלוחות שלי' + (boards && boards.length ? ' · ' + boards.length : '')], ['set', 'ההגדרות הקבועות שלי'], ['alerts', 'התראות']];
+    var has = !!(boards && boards.length), tab = has ? (lcTab || 'boards') : 'set';
+    if (!has) return lcSetHtml();
+    var tabs = [['boards', 'המצגות ששמרתי · ' + boards.length], ['set', 'ההגדרות הקבועות שלי']];
     var h = '<div class="tabs2" role="tablist" aria-label="מצגת לשינוי בקו">' + tabs.map(function (t) {
-      return '<button type="button" role="tab" data-act="lctab" data-v="' + t[0] + '" aria-selected="' + (lcTab === t[0]) + '">' + E(t[1]) + '</button>';
+      return '<button type="button" role="tab" data-act="lctab" data-v="' + t[0] + '" aria-selected="' + (tab === t[0]) + '">' + E(t[1]) + '</button>';
     }).join('') + '</div>';
-    if (lcTab === 'set') return h + lcSetHtml();
-    if (lcTab === 'alerts') return h + lcAlertsHtml();
-    h += '<div class="o"><p class="muted">לוח שמור = הקווים שבחרת וכל העיצוב. לוחצים "פתיחה" ומקבלים את המצגת עם הלו״ז העדכני של היום.</p>';
-    if (boards === null) h += '<p class="muted">טוען…</p>';
-    else if (!boards.length) h += '<p class="muted">עוד אין לוחות שמורים. בונים לוח ב"מצגת לשינוי בקו" ושומרים אותו בכפתור "הלוחות שלי".</p>';
-    else h += '<ul class="boards">' + boards.map(function (b) {
+    if (tab === 'set') return h + lcSetHtml();
+    h += '<div class="o"><p class="muted">מצגת שמורה = הקווים שבחרת וכל העיצוב. "פתיחה" פותחת אותה עם הלו״ז העדכני של היום.</p>';
+    h += '<ul class="boards">' + boards.map(function (b) {
       return '<li><span class="nm"><b dir="auto">' + E(b.name) + '</b><small>עודכן ' + E(when(b.updated_at)) + '</small>' + newsHtml(b.q, b.id) + '</span>' +
         '<a class="btn" href="../line-changes/?board=' + encodeURIComponent(b.id) + '">פתיחה</a></li>';
-    }).join('') + '</ul>';
-    h += '<a class="btn2" href="../line-changes/">+ לוח חדש</a></div>';
+    }).join('') + '</ul></div>';
     return h;
   }
   function run(f, after) {
@@ -829,6 +846,12 @@
       return;
     }
     if (a === 'kbon') { setKb({ on: b.getAttribute('data-v') === '1' }, b.getAttribute('data-v') === '1' ? 'ההתראות פעילות' : 'ההתראות כבויות'); return; }
+    if (a === 'lcal') {
+      var v = b.getAttribute('data-v') === 'true';
+      try { localStorage.setItem('kb.lcal', v ? '1' : '0'); } catch (e) { }
+      if (K.user()) K.setMeta({ lcal: v }).then(draw, draw); else draw();
+      return;
+    }
     if (a === 'kbsc') { setKb({ sc: b.getAttribute('data-v') }, 'נשמר'); return; }
     if (a === 'kbreal') { setKb({ real: b.getAttribute('data-v') === '1' }, 'נשמר'); return; }
     if (a === 'kbseen') { var sn = kbPref().seen.concat(kbNew().map(function (x) { return x.k; })); setKb({ seen: sn }, 'סומן כנקרא'); return; }
