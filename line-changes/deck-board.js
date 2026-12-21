@@ -1345,7 +1345,7 @@
     (offs['^'] || []).forEach(function (x) { cur.push(x); used += offH; });
     // כמה צריך כדי להתחיל כאן: כל הכיוונים של הקו (שלא ייחתך באמצע), ופס — יחד עם הקו הראשון אחריו
     // שורה עם חלופות — גם השורה שלה במקרא החלופות בתחתית העמוד (והריווח של המקרא, בשורה הראשונה כזו בעמוד)
-    var alOn = false;
+    var alOn = false, over = false;   // over — שורה אחת גבוהה מהעמוד (לא נחתכת): הטבלה עולה על השורות שבתחתית
     // מעבר עמוד ידני (ED.bbrk, שמואל 22.11): פס, קו או שורה שהמשתמש ביקש שיתחילו בעמוד חדש
     var brk = {}; (D.ED.bbrk || []).forEach(function (k) { brk[k] = 1; });
     var brkAt = function (it, i) {
@@ -1372,11 +1372,14 @@
         if (!it.band && !it.sec && !it.b.flat) { var bi = items.indexOf(items.filter(function (x) { return x.band === it.b; })[0]); cur.push({ cont: it.b }); used += ms.hs[bi]; }
       }
       cur.push(it); used += h + ab;
+      if (used > H + 1) over = true;
       if (ab || (it.r && ms.al.h[it.r.key])) alOn = true;
       (offs[i] || []).forEach(function (x) { cur.push(x); used += offH; });
     });
     if (cur.length) pgs.push(cur);
-    return pgs.length ? pgs : [[]];
+    if (!pgs.length) pgs.push([]);
+    pgs.over = over;
+    return pgs;
   }
   function bdPageHtml(M, its) {
     var vs = bdVSpans(its.map(function (it) { return it.r && !it.cont && !it.off ? it.r : null; }));
@@ -1402,15 +1405,21 @@
       for (var sc0 = 1; ; sc0 = Math.max(BD_MIN, Math.round((sc0 - 0.04) * 100) / 100)) {
         var pg0 = bdPaginate(M, form, sc0);
         if (!best || pg0.length < best.pg.length || pg0.length <= want) best = { sc: sc0, pg: pg0 };
-        if (pg0.length <= want || sc0 <= BD_MIN) break;
+        if (pg0.length <= want && !pg0.over || sc0 <= BD_MIN) break;
       }
       BOARD_FIT = { want: want, pages: best.pg.length, need: best.pg.length > want ? best.pg.length : 0, sc: best.sc };
     } else
     // הגופן: הגדול ביותר שלא מוסיף עמודים (עד 3 ניסיונות קטנים יותר)
     BD_SC[form].forEach(function (sc) {
       var pg = bdPaginate(M, form, sc);
-      if (!best || pg.length < best.pg.length) best = { sc: sc, pg: pg };
+      if (!best || pg.length < best.pg.length || best.pg.over && !pg.over) best = { sc: sc, pg: pg };
     });
+    // שורה (קו וכיוון) עם הרבה שעות שגבוהה מהעמוד גם בגופן הקטן — מקטינים עוד, עד BD_MIN, כדי שלא תעלה על השורות שבתחתית
+    for (var sc1 = BD_SC[form][BD_SC[form].length - 1]; best.pg.over && sc1 > BD_MIN; ) {
+      sc1 = Math.max(BD_MIN, Math.round((sc1 - 0.04) * 100) / 100);
+      var pg1 = bdPaginate(M, form, sc1);
+      if (!pg1.over || pg1.length <= best.pg.length) best = { sc: sc1, pg: pg1 };
+    }
     var n = best.pg.length;
     BD_GEO = { form: form, sc: best.sc };
     // לאקסל — הרוחב שיצא (חלק מהרוחב שאחרי עמודת הקו)
