@@ -50,6 +50,7 @@ SITE = os.environ.get('BOCHANI_SITE', 'https://kavbochan.app/')
 LIVE = os.environ.get('BOCHANI_LIVE', 'http://127.0.0.1:8787')   # kav_live.py (האוטובוס הבא)
 # ברירת המחדל היא המודל המומלץ. מודל זול יותר (למשל claude-haiku-5-5) — רק בהחלטה של שלמה, דרך המשתנה הזה.
 MODEL = os.environ.get('BOCHANI_MODEL', 'claude-opus-5-5')
+EXAM_MODELS = ('claude-sonnet-5-5',)   # מודלים שאפשר לנסות בשאלות בדיקה (העלות נספרת לפי מחיר Opus, כלומר מוערכת ביותר)
 EFFORT = os.environ.get('BOCHANI_EFFORT', 'low')
 PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '20'))
 PER_DAY = int(os.environ.get('BOCHANI_DAY', '300'))
@@ -1691,7 +1692,7 @@ def _ask(history, upload, note, save, holder):
             return ''
         try:
             r = client.with_options(timeout=left, max_retries=0).beta.messages.create(
-                model=MODEL, max_tokens=3000, system=system, tools=TOOLS, tool_choice={'type': 'none'},
+                model=getattr(req_local, 'model', MODEL), max_tokens=3000, system=system, tools=TOOLS, tool_choice={'type': 'none'},
                 messages=messages + extra, output_config={'effort': 'low'}, cache_control={'type': 'ephemeral'},
                 betas=['server-side-fallback-2026-07-01'], fallbacks='default')
         except anthropic.APIError:
@@ -1715,7 +1716,7 @@ def _ask(history, upload, note, save, holder):
             break   # משאירים זמן לסיכום (wrap_up) במקום הודעת שגיאה
         try:
             resp = client.with_options(timeout=left, max_retries=0).beta.messages.create(
-                model=MODEL, max_tokens=8000, system=system, tools=TOOLS, messages=messages,
+                model=getattr(req_local, 'model', MODEL), max_tokens=8000, system=system, tools=TOOLS, messages=messages,
                 output_config={'effort': EFFORT},
                 cache_control={'type': 'ephemeral'},
                 betas=['server-side-fallback-2026-07-01'], fallbacks='default',
@@ -2020,6 +2021,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {'error': 'bad request'})
         ip = ip_key((self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip())   # Caddy מוסיף את הכתובת האמיתית בסוף
         req_local.exam = req_local.test = False
+        req_local.model = MODEL
         rid = str(body.get('rid') or '')
         req_local.rid = rid if re.fullmatch(r'[A-Za-z0-9]{12,40}', rid) else ''
         m = maintenance()
@@ -2038,6 +2040,8 @@ class Handler(BaseHTTPRequestHandler):
                 exam_used['n'] += 1
                 usage['total'] += 1   # נספר בשימוש של היום, בלי המגבלות לכתובת
             req_local.exam = True
+            if body.get('model') in EXAM_MODELS:   # השוואת מודלים, רק בשאלות בדיקה
+                req_local.model = body['model']
             ok = True
         else:
             ok = allowed(ip)
@@ -2102,7 +2106,7 @@ class Handler(BaseHTTPRequestHandler):
         if req_local.test:
             lastq = next((m.get('content') for m in reversed(history) if isinstance(m, dict) and m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
             try:
-                append(TESTS, {'t': now_il(), 'src': 'qa', 'exam': req_local.exam, 'q': str(lastq)[:500], 'a': answer[:4000], 'follow': follow, 'found': found_kind(answer)})
+                append(TESTS, {'t': now_il(), 'src': 'qa', 'exam': req_local.exam, 'model': getattr(req_local, 'model', MODEL), 'q': str(lastq)[:500], 'a': answer[:4000], 'follow': follow, 'found': found_kind(answer)})
             except OSError:
                 pass
         self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui, 'follow': follow, 'found': found_kind(answer)})
