@@ -269,7 +269,8 @@
     focusLn = false;
     var pq = focusPl && document.getElementById('lcplq'); if (pq) { pq.focus({ preventScroll: true }); var pv0 = pq.value; pq.value = ''; pq.value = pv0; }
     focusPl = false;
-    if (u && sel === 'line-changes' && lcTab === 'set' && pvCur() && !pvHost) pvLoad(); else pvPlace();
+    var pc = u && sel === 'line-changes' && lcTab === 'set' && pvCur();
+    if (pc && pc.id + '|' + pc.q !== pvKey) pvLoad(); else pvPlace();
     if (legacyHash && u) { var lh = document.getElementById(legacyHash); if (lh) { lh.scrollIntoView({ block: 'start' }); legacyHash = ''; } }
   }
   var focusLn = false;
@@ -513,7 +514,10 @@
      ההגדרות הקבועות נכתבות לשורה '__prefs__' בטבלת הלוחות (lc_boards.edits) — המקום שממנו המצגת לוקחת אותן לכל לוח חדש
      (line-changes/app-account.js, A.prefsOf). נכתבים רק המפתחות שמשתנים; טקסטים, תמונות ושאר מה שנשמר מהמצגת — נשארים.
      המקום שלי — user_metadata.lc.place, כמו ☆ במצגת ({k: c/h/s, n: שם, c: עיר}) */
-  var LCK = 'line-changes', lcTab = (location.hash.match(/^#t=line-changes:(\w+)/) || [])[1] || 'boards', prefEd = null, lcMsg = '', lcErr = '', lcQ = Promise.resolve();
+  var LCK = 'line-changes', lcTab = (location.hash.match(/^#t=line-changes:(\w+)/) || [])[1], prefEd = null, lcMsg = '', lcErr = '', lcQ = Promise.resolve();
+  if (['boards', 'set', 'alerts'].indexOf(lcTab) < 0) lcTab = 'boards';
+  // lcConf — מה שידוע שנשמר בשרת; lcPend — שינויים שעוד לא אושרו. prefEd = lcConf + lcPend (מה שהפאנל מציג)
+  var lcConf = null, lcPend = [];
   var PLJ = null, plQ = '', focusPl = false;
   function lcLegacy() { var p = K.meta().lc || {}; return p.ed || (p.form || p.look || p.blang ? { form: p.form, look: p.look, blang: p.blang } : null); }
   function lcBase() { return JSON.parse(JSON.stringify(prefEd || lcLegacy() || {})); }
@@ -538,33 +542,53 @@
     if (key === 'bthide' && !none) { var o = {}; val.forEach(function (t) { o[t] = 1; }); val = o; }
     if (key === 'tv') { delete ed.tt; delete ed.ttc; delete ed.ttper; }   // נגזרים מ-tv במצגת (syncTv)
     if (key === 'bord') delete ed.bk;
+    // כותרת והערות שנערכו בתוך הלוח (bd.t) גוברות על bnote במצגת (deck-board.js, bdT) — כמו בשדה במצגת, מוחקים אותן
+    if ((key === 'bnote' || key === 'bnoteEn') && ed.bd && ed.bd.t) { ed.bd = Object.assign({}, ed.bd); ed.bd.t = Object.assign({}, ed.bd.t); delete ed.bd.t[key === 'bnote' ? 'note' : 'en|note']; }
     if (none) delete ed[key]; else ed[key] = JSON.parse(JSON.stringify(val));
   }
-  // ch = [[מפתח, ערך], …]. השורה נקראת מהשרת לפני הכתיבה, כדי ששמירה מהמצגת במכשיר אחר לא תידרס
+  // ch = [[מפתח, ערך], …]. השמירות בתור, אחת אחרי השנייה; כל אחת קוראת את השורה מהשרת ומשנה בה רק את המפתחות שלה,
+  // כדי ששמירה מהמצגת (או ממכשיר אחר) לא תידרס, ושלחיצות מהירות לא יאבדו ערך
+  function lcRecalc() {
+    var ed = lcConf ? JSON.parse(JSON.stringify(lcConf)) : lcPend.length ? JSON.parse(JSON.stringify(lcLegacy() || {})) : null;
+    lcPend.forEach(function (ch) { ch.forEach(function (x) { lcApply(ed, x[0], x[1]); }); });
+    prefEd = ed;
+  }
+  function lcPrefSel(c, cols) { return c.from('lc_boards').select(cols).eq('name', '__prefs__').order('updated_at', { ascending: false }).limit(1); }
   function lcSet(ch, msgTxt) {
-    var ed = lcBase(); ch.forEach(function (x) { lcApply(ed, x[0], x[1]); });
-    prefEd = ed; lcMsg = msgTxt || 'נשמר. כל לוח חדש ייפתח כך'; lcErr = '';
+    lcPend.push(ch); lcRecalc();
+    lcMsg = msgTxt || 'נשמר. כל לוח חדש ייפתח כך'; lcErr = '';
     pvSoon(); later(draw);
-    var base = lcLegacy();
     lcQ = lcQ.then(function () {
       return K.client().then(function (c) {
-        return c.from('lc_boards').select('id,edits').eq('name', '__prefs__').then(function (r) {
+        return lcPrefSel(c, 'id,edits').then(function (r) {
           if (r.error) throw r.error;
-          var row = (r.data || [])[0], fresh = JSON.parse(JSON.stringify(row ? row.edits || {} : base || {}));
+          var row = (r.data || [])[0], fresh = JSON.parse(JSON.stringify(row ? row.edits || {} : lcLegacy() || {}));
           ch.forEach(function (x) { lcApply(fresh, x[0], x[1]); });
           return (row ? c.from('lc_boards').update({ edits: fresh }).eq('id', row.id) : c.from('lc_boards').insert({ name: '__prefs__', q: '', edits: fresh, imgs: [] }))
-            .then(function (w) { if (w.error) throw w.error; prefEd = fresh; if (!row) return loadPref(); });
+            .then(function (w) {
+              if (w.error) throw w.error;
+              lcConf = fresh; lcPend.splice(lcPend.indexOf(ch), 1);
+              return row ? (prefRow = { id: row.id }) : loadPref();
+            });
         });
       });
-    }).catch(function (e) {
+    }).then(function () { lcRecalc(); draw(); pvSoon(); }, function (e) {
       var m = String(e && e.message || e || '');
+      var i = lcPend.indexOf(ch); if (i >= 0) lcPend.splice(i, 1);
+      lcRecalc();
       lcMsg = ''; lcErr = /too many boards/.test(m) ? 'אפשר לשמור עד 50 לוחות, וההגדרות נשמרות כמו לוח. מחקו לוח ישן ונסו שוב' : 'השמירה בחשבון לא הצליחה. נסו שוב';
-      draw();
+      draw(); pvSoon();
     });
   }
   function loadPref() {
-    return K.client().then(function (c) { return c.from('lc_boards').select('id,edits').eq('name', '__prefs__'); })
-      .then(function (r) { var row = !r.error && (r.data || [])[0]; prefRow = row ? { id: row.id } : null; prefEd = row ? row.edits || {} : null; }, function () { });
+    return K.client().then(function (c) { return lcPrefSel(c, 'id,edits'); })
+      .then(function (r) { if (r.error) return; var row = (r.data || [])[0]; prefRow = row ? { id: row.id } : null; lcConf = row ? row.edits || {} : null; lcRecalc(); }, function () { });
+  }
+  // יציאה מהחשבון: בלי ההגדרות ובלי התצוגה המקדימה של החשבון הקודם
+  function lcSignedOut() {
+    prefRow = null; prefEd = null; lcConf = null; lcPend = []; lcMsg = ''; lcErr = ''; plQ = '';
+    pvSel = ''; pvKey = ''; pvState = ''; pvH = 0; pvGen++; clearTimeout(pvT);
+    if (pvHost) { pvHost.remove(); pvHost = null; pvFrame = null; }
   }
   function lcKeys() { var s = window.KBPanels[LCK]; return s ? [].concat.apply([], s.sections.map(function (x) { return x.rows.map(function (r) { return r.k; }); })) : []; }
 
@@ -598,10 +622,12 @@
         }).join('') + '</div>') + '</div>';
   }
 
-  /* תצוגה מקדימה: המצגת עצמה (../line-changes/?pv=1) בתוך iframe, עם ההגדרות הקבועות כעריכות של לוח שנפתח
-     (sessionStorage lc-board-ed — כמו פתיחת לוח שמור). ה-iframe נשאר מחוץ ל-#app כדי שציור מחדש לא יטען אותו שוב,
+  /* תצוגה מקדימה: המצגת עצמה (../line-changes/?pv=1) בתוך iframe, עם ההגדרות הקבועות כעריכות של הלוח. ה-iframe לוקח
+     אותן מהדף הזה (window.parent.KBLcPreview — line-changes/app-account.js, רק כשהוא בתוך מסגרת עם pv=1), בלי אחסון משותף
+     שהמצגת האמיתית הייתה יכולה לקרוא. ה-iframe נשאר מחוץ ל-#app כדי שציור מחדש לא יטען אותו שוב,
      ומונח מעל המקום שלו בפאנל (pvPlace) */
-  var pvSel = '', pvHost = null, pvFrame = null, pvT = 0, pvState = '', pvH = 0, PVW = 1000;
+  var pvSel = '', pvHost = null, pvFrame = null, pvT = 0, pvState = '', pvH = 0, PVW = 1000, pvGen = 0, pvKey = '', pvEd = null, pvRetry = 0;
+  window.KBLcPreview = function () { return pvEd ? JSON.parse(JSON.stringify(pvEd)) : {}; };
   function pvSrcs() {
     var l = myls().slice(0, 4).map(function (x) { return { id: 'l' + x.m, t: 'קו ' + (x.n || x.m), q: '?m=tt&c=' + encodeURIComponent(x.m) }; });
     if (l.length) return l;
@@ -630,27 +656,35 @@
       pvFrame.addEventListener('load', pvReady);
     }
     var ed = lcBase(); ['bdays', 'pord', 'bplace', 'bpl', 'fname'].forEach(function (k) { delete ed[k]; });
-    try { sessionStorage.setItem('lc-board-ed', JSON.stringify({ edits: ed })); } catch (e) { }
+    pvEd = ed; pvGen++; pvKey = cur.id + '|' + cur.q;
     pvState = 'load'; pvHost.classList.add('busy'); pvPlace();
     pvFrame.src = '../line-changes/' + cur.q + (cur.q.indexOf('?') >= 0 ? '&' : '?') + 'pv=1';
   }
   function pvReady() {
-    var d; try { d = pvFrame.contentDocument; } catch (e) { d = null; }
-    if (!d || !d.head) return;
+    var d, gen = pvGen; try { d = pvFrame.contentDocument; } catch (e) { d = null; }
+    if (!d || !d.head || !/[?&]pv=1/.test(pvFrame.src)) return;
     var st = d.createElement('style'); st.textContent = PV_CSS; d.head.appendChild(st);
-    // מחכים שהלוח יתייצב: הלו"ז נטען אחרי השקף, אז השקף נחשב מוכן כשהתוכן שלו לא משתנה שלוש בדיקות ברצף
-    var tries = 0, src = pvFrame.src, last = '', same = 0;
+    // מחכים שהלוח יתייצב: הלו"ז נטען אחרי השקף, אז השקף נחשב מוכן כשהתוכן שלו לא משתנה שלוש בדיקות ברצף.
+    // gen — טעינה חדשה יותר עוצרת את הבדיקה הישנה (גם כשהכתובת זהה)
+    var tries = 0, last = '', same = 0;
     (function wait() {
-      if (pvFrame.src !== src) return;
-      var it = d.querySelector('#deck > .sitem'), sl = it && it.querySelector('.slide'), sig = sl ? sl.innerHTML.length + ':' + Math.round(it.getBoundingClientRect().height) : '';
+      if (gen !== pvGen || !pvFrame) return;
+      var it = d.querySelector('#deck > .sitem'), sl = it && it.querySelector('.slide'), hh = it ? Math.round(it.getBoundingClientRect().height) : 0;
+      var sig = sl && hh ? sl.innerHTML.length + ':' + hh : '';
       same = sig && sig === last ? same + 1 : 0; last = sig;
-      if (!sl || !sl.getBoundingClientRect().height || same < 3) {
+      if (!sig || same < 3) {
         if (++tries < 100) return setTimeout(wait, 300);
-        if (!sl) { pvState = 'err'; pvH = 0; pvHost.classList.remove('busy'); try { sessionStorage.removeItem('lc-board-ed'); } catch (e) { } draw(); return; }
+        if (!sig) {   // אין שקף, או שגובהו אפס — עוד ניסיון אחד, ואז הודעה
+          if (pvRetry++ < 1) { pvLoad(); return; }
+          pvRetry = 0; pvState = 'err'; pvH = 0; pvHost.classList.remove('busy'); draw(); return;
+        }
       }
-      pvH = Math.ceil(it.getBoundingClientRect().height); pvFrame.style.height = pvH + 'px';
-      pvState = 'ok'; pvHost.classList.remove('busy'); try { sessionStorage.removeItem('lc-board-ed'); } catch (e) { }
+      pvRetry = 0; pvH = hh; pvFrame.style.height = pvH + 'px';
+      pvState = 'ok'; pvHost.classList.remove('busy');
       pvPlace();
+      // "צבעים משלי" עם ערכה מוכנה — צבעי הטקסט מהמצגת (LCDeck.boardInk). לא מציירים מחדש באמצע הקלדה
+      var bc = lcVals().bclr, ae = document.activeElement;
+      if (lcTab === 'set' && bc && (bc.h && !bc.hf || bc.c && !bc.cf) && !(ae && app.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) draw();
     })();
   }
   function pvSoon() { clearTimeout(pvT); pvT = setTimeout(pvLoad, 700); }
@@ -658,7 +692,8 @@
   function pvPlace() {
     if (!pvHost) return;
     var ph = document.getElementById('lcpvf');
-    if (!ph) { pvHost.hidden = true; return; }
+    // בלי מקום בפאנל — מחוץ למסך, אבל לא display:none, כדי שטעינה שעוד רצה תצייר את הלוח
+    if (!ph) { pvHost.hidden = false; pvHost.style.cssText = 'top:0;left:-12000px;width:400px;height:120px;visibility:hidden'; return; }
     // בזמן טעינה מחדש — התצוגה הקודמת נשארת, מעומעמת (busy)
     var w = ph.clientWidth, k = w / PVW, on = pvH > 0 && pvState !== 'err', h = on ? Math.round(pvH * k) : 0;
     ph.style.height = (h || 120) + 'px'; ph.classList.toggle('on', on);
@@ -687,11 +722,17 @@
       (more ? '<p class="muted">נשמרו גם טקסטים, תמונות או עריכות מהמצגת ("שמירת הלוח הזה כהעדפה"). הם נכנסים לכל לוח חדש. <button type="button" class="lnk" data-act="edclr">למחוק הכל</button></p>' : '');
   }
   // ארבעה צבעים לבחירה חופשית — כמו במצגת (bclr: h, hf, c, cf)
+  // צבע הטקסט שלא נבחר — כמו במצגת: על רקע שנבחר LCDeck.boardInk (מהמצגת שבתצוגה המקדימה); כשאין — לא מציגים אותו
+  function inkOf(bg) {
+    var f = null; try { f = (window.LCDeck && LCDeck.boardInk) || (pvFrame && pvFrame.contentWindow.LCDeck && pvFrame.contentWindow.LCDeck.boardInk); } catch (e) { }
+    return f ? f(bg) : null;
+  }
   function clrRow(r, bc) {
     bc = bc || {};
-    var dflt = { hf: bc.h ? null : '#ffffff', cf: bc.c ? null : '#111111' };
+    var dflt = { hf: bc.h ? inkOf(bc.h) : '#ffffff', cf: bc.c ? inkOf(bc.c) : '#111111' };
     return '<div class="sr"><span>' + E(r.l) + '</span><span class="clrs">' + r.o.map(function (x) {
-      var val = bc[x[0]] || dflt[x[0]] || x[2];
+      var val = bc[x[0]] || (x[0] in dflt ? dflt[x[0]] : x[2]);
+      if (!val) return '';
       return '<label title="' + E(x[1]) + '"><input type="color" data-lcclr="' + x[0] + '" value="' + E(val) + '" aria-label="' + E(x[1]) + '"><small>' + E(x[1]) + '</small></label>';
     }).join('') + '</span></div>';
   }
@@ -753,7 +794,7 @@
     if (a === 'tpdel') { var dk = b.getAttribute('data-tpk'), dr = b.getAttribute('data-tpr'), dl = (tprefs(dk)[dr] || []).slice(); dl.splice(+b.getAttribute('data-i'), 1); tpSet(dk, dr, dl.length ? dl : undefined, 'הוסר'); return; }
     if (a === 'tpreset') { tpReset(b.getAttribute('data-tpk')); return; }
     if (a === 'lctab') { lcTab = b.getAttribute('data-v'); try { history.replaceState(history.state, '', location.pathname + location.search + '#t=line-changes' + (lcTab === 'boards' ? '' : ':' + lcTab)); } catch (e) { } draw(); return; }
-    if (a === 'lcpv') { pvSel = b.getAttribute('data-v'); draw(); pvLoad(); return; }
+    if (a === 'lcpv') { pvSel = b.getAttribute('data-v'); draw(); return; }
     if (a === 'lcreset') { lcSet(lcKeys().map(function (k) { return [k, undefined]; }), 'חזרנו לברירת המחדל של המצגת'); return; }
     if (a === 'lcpl') {
       var pp = plRes[+b.getAttribute('data-i')]; if (!pp) return;
@@ -783,13 +824,13 @@
       if (a === 'plclr') { o.place = undefined; o.city = undefined; } else { o.ed = o.look = o.form = o.blang = undefined; }
       run(function () {
         return K.setMeta({ lc: o }).then(function () {
-              if (a === 'edclr' && !prefRow) { prefEd = null; pvSoon(); }
-          if (a !== 'edclr' || !prefRow) return;
-          return K.client().then(function (c) { return c.from('lc_boards').delete().eq('id', prefRow.id); }).then(function () { prefRow = null; prefEd = null; pvSoon(); });
+          if (a !== 'edclr') return;
+          // כל שורות '__prefs__' (גם כפולות, אם נוצרו בשתי לשוניות)
+          return K.client().then(function (c) { return c.from('lc_boards').delete().eq('name', '__prefs__'); }).then(function (d) { if (d && d.error) throw d.error; prefRow = null; lcConf = null; lcPend = []; lcRecalc(); pvSoon(); });
         });
       }, function () { lcMsg = a === 'plclr' ? 'המקום נמחק' : 'ההגדרות הקבועות נמחקו'; lcErr = ''; });
     }
-    if (a === 'out') run(function () { return K.signOut(); }, function () { boards = null; mode = 'in'; try { localStorage.removeItem('kb.tp'); localStorage.removeItem('kb.tp.pin'); } catch (e) { } });
+    if (a === 'out') run(function () { return K.signOut(); }, function () { lcSignedOut(); boards = null; mode = 'in'; try { localStorage.removeItem('kb.tp'); localStorage.removeItem('kb.tp.pin'); } catch (e) { } });
   });
   /* אירוע change נורה כשהשדה מאבד פוקוס, כלומר באמצע לחיצה על כפתור. ציור מיידי מחליף את הכפתור לפני ה-click
      ו"בולע" אותו, אז מציירים רק אחרי שהלחיצה הסתיימה */
@@ -887,6 +928,7 @@
   }
   var tpRetried = false;
   K.on(function (u) {
+    if (!u && (prefRow || prefEd || pvHost)) lcSignedOut();
     // שמירה שנכשלה בפעם הקודמת (kb.tp.pin) — מנסים שוב פעם אחת כשנכנסים
     if (u && !tpRetried) { tpRetried = true; var loc = tpLocal(); if (loc) tpQ = tpQ.then(function () { return K.setMeta({ tp: loc }).then(function () { try { localStorage.removeItem('kb.tp.pin'); } catch (e) { } }, function () { }); }); }
     if (u && boards === null) Promise.all([loadBoards(), loadTester()]).then(draw, draw); else draw(); if (u && kbPref().on) loadKb(); });

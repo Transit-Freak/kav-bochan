@@ -294,7 +294,7 @@
     } else w();
     sessSet();
   }
-  var urlLater = null, PV = /[?&]pv=1(&|$)/.test(location.search);   // תצוגה מקדימה באזור האישי (account/) — הכתובת משתנה אחר כך
+  var urlLater = null, PV = /[?&]pv=1(&|$)/.test(location.search) && window.top !== window.self;   // תצוגה מקדימה באזור האישי (account/) — הכתובת משתנה אחר כך
   function sessSet() {
     picksBy[mode] = picks;
     if (PV) return;   // לא משנים את הבחירות של הלשונית

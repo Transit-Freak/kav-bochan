@@ -6,13 +6,18 @@
    העריכות שבדפדפן. חלק מ-app.js: נטען לפני app.js, ו-app.js מריץ אותו (LCAppParts.account) ומעביר את A. */
 (window.LCAppParts = window.LCAppParts || {})["account"] = function (A) {
   var K = window.KBAccount, BUCKET = 'lc-images', PEND = 'lc-board-ed';
+  /* תצוגה מקדימה באזור האישי (account/): המצגת בתוך מסגרת עם pv=1 לוקחת את העריכות מהדף שמעליה (KBLcPreview),
+     ולא מ-sessionStorage — כך שום דבר מהתצוגה לא נכנס ללוח אמיתי */
+  var PV = /[?&]pv=1(&|$)/.test(location.search) && window.top !== window.self;
+  function pvPending() { var e = null; try { e = window.parent.KBLcPreview && window.parent.KBLcPreview(); } catch (x) { /* לא מאותו אתר */ } return { edits: e || {} }; }
   var btn = document.getElementById('acctbtn');
-  if (!K || !btn) return { pending: function () { return null; } };
+  if (!K || !btn) return { pending: function () { return PV ? pvPending() : null; } };
   var E = function (s) { return A.E(s); };
   var dlg = null, body = null, list = null, msg = '', busy = false, ask = null;
 
   /* העריכות של לוח שנפתח — פעם אחת, בציור הראשון אחרי הטעינה */
   function pending() {
+    if (PV) return pvPending();
     var p = null;
     try { p = JSON.parse(sessionStorage.getItem(PEND) || 'null'); sessionStorage.removeItem(PEND); } catch (e) { /* בלי אחסון */ }
     return p && p.edits ? p : null;
@@ -135,14 +140,19 @@
   function loadPrefs() {
     var u = K.user(); if (!u) { prefRow = null; return Promise.resolve(); }
     return K.client().then(function (c) {
-      return c.from('lc_boards').select('id,edits,imgs').eq('name', PREF_ROW).then(function (r) {
+      // החדשה ביותר — אם נוצרו שתי שורות (שתי לשוניות שמרו בבת אחת)
+      return c.from('lc_boards').select('id,edits,imgs').eq('name', PREF_ROW).order('updated_at', { ascending: false }).limit(1).then(function (r) {
         prefRow = r.data && r.data[0] || null;
         A.prefs = A.prefsOf();
         return prefRow ? dlImgs(c, u.id, prefRow.imgs) : null;
       });
     }).catch(function () { prefRow = null; });
   }
-  function savePrefs() { return save(prefRow && prefRow.id, PREF_ROW).then(loadPrefs); }
+  // לפני השמירה — שוב מהשרת: אולי השורה כבר נוצרה בלשונית אחרת או באזור האישי, ואז מעדכנים אותה ולא יוצרים עוד אחת
+  function savePrefs() {
+    return K.client().then(function (c) { return c.from('lc_boards').select('id').eq('name', PREF_ROW).order('updated_at', { ascending: false }).limit(1); })
+      .then(function (r) { if (r.error) throw r.error; var row = (r.data || [])[0]; return save(row && row.id, PREF_ROW); }).then(loadPrefs);
+  }
   function clearPrefs() {
     var p = prefs(), o = {}; Object.keys(p).forEach(function (x) { if (x === 'city' || x === 'place') o[x] = p[x]; });
     return (prefRow ? del(prefRow.id) : Promise.resolve()).then(function () { prefRow = null; return setPrefs(o); });
