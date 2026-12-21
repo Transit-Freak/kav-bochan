@@ -50,7 +50,8 @@ SITE = os.environ.get('BOCHANI_SITE', 'https://kavbochan.app/')
 LIVE = os.environ.get('BOCHANI_LIVE', 'http://127.0.0.1:8787')   # kav_live.py (האוטובוס הבא)
 # ברירת המחדל היא המודל המומלץ. מודל זול יותר (למשל claude-haiku-5-5) — רק בהחלטה של שלמה, דרך המשתנה הזה.
 MODEL = os.environ.get('BOCHANI_MODEL', 'claude-opus-5-5')
-EXAM_MODELS = ('claude-sonnet-5-5',)   # מודלים שאפשר לנסות בשאלות בדיקה (העלות נספרת לפי מחיר Opus, כלומר מוערכת ביותר)
+EXAM_MODELS = ('claude-sonnet-5-5',)
+ROUTER_MODEL, ROUTE_EASY = 'claude-haiku-5-5', 'claude-sonnet-5-5'   # מודלים שאפשר לנסות בשאלות בדיקה (העלות נספרת לפי מחיר Opus, כלומר מוערכת ביותר)
 EFFORT = os.environ.get('BOCHANI_EFFORT', 'low')
 PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '20'))
 PER_DAY = int(os.environ.get('BOCHANI_DAY', '300'))
@@ -1556,6 +1557,30 @@ def apply_inline(answer, links):
     return INLINE.sub(lambda m: f'[{m.group(1)}]({refs[m.group(2)]})' if m.group(2) in refs else m.group(1), answer)
 
 
+
+ROUTER_PROMPT = (
+    'You route questions for a public-transport data assistant (Israel). Reply with one word.\n'
+    'EASY: one direct lookup that a single table or tool answers (next bus at a stop, one line\'s route or schedule, '
+    'one vehicle, one fare, how to use a tool, a count from one list).\n'
+    'HARD: anything that needs combining sources, grouping or ranking over many lines/operators/months, comparing periods, '
+    'defining a measure, a follow-up that refers back, or that you are unsure about.\n'
+    'When in doubt answer HARD.')
+
+
+def route_model(messages):
+    """שאלת בדיקה עם model=auto: מודל קטן מחליט אם שאלה פשוטה (Sonnet) או צריכה הצלבה (Opus)."""
+    users = [m.get('content') for m in messages if isinstance(m, dict) and m.get('role') == 'user' and isinstance(m.get('content'), str)]
+    if len(users) != 1 or client is None:   # שאלת המשך: תמיד המודל החזק
+        return MODEL
+    try:
+        r = client.messages.create(model=ROUTER_MODEL, max_tokens=5, system=ROUTER_PROMPT, thinking={'type': 'disabled'},
+                                   output_config={'effort': 'low'}, messages=[{'role': 'user', 'content': users[-1][:1500]}])
+        word = ''.join(b.text for b in r.content if getattr(b, 'type', '') == 'text').strip().upper()
+    except Exception:  # noqa: BLE001
+        return MODEL
+    return ROUTE_EASY if word.startswith('EASY') else MODEL
+
+
 def ask(history, upload=None, note='', save=True):
     holder = {'path': None, 'n': 0}
     t0 = time.monotonic()
@@ -2042,6 +2067,8 @@ class Handler(BaseHTTPRequestHandler):
             req_local.exam = True
             if body.get('model') in EXAM_MODELS:   # השוואת מודלים, רק בשאלות בדיקה
                 req_local.model = body['model']
+            elif body.get('model') == 'auto':
+                req_local.model = route_model(body.get('messages') or [])
             ok = True
         else:
             ok = allowed(ip)
@@ -2109,7 +2136,7 @@ class Handler(BaseHTTPRequestHandler):
                 append(TESTS, {'t': now_il(), 'src': 'qa', 'exam': req_local.exam, 'model': getattr(req_local, 'model', MODEL), 'q': str(lastq)[:500], 'a': answer[:4000], 'follow': follow, 'found': found_kind(answer)})
             except OSError:
                 pass
-        self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui, 'follow': follow, 'found': found_kind(answer)})
+        self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui, 'follow': follow, 'found': found_kind(answer), **({'model': req_local.model} if req_local.exam else {})})
 
     def log_message(self, fmt, *args):
         pass
