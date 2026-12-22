@@ -12,6 +12,9 @@ const GRID = C.grid, AXIS = C.axis, BG = C.bg;
 const DAYNAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const DATA = 'data/';
 const MIN_RIDES = 10;   // דירוג קווים: לפחות כך וכך נסיעות שנצפו, אחרת קו של נסיעה אחת מוביל
+// טווח לבחירה (שלמה 22.12): period = 'range', מ-rangeA עד rangeB (כולל), עד RANGE_MAX ימים
+const RANGE_MAX = 31;
+let rangeA = null, rangeB = null;
 let IDX = null, DAYS = [], CAT = {}, NAMES = null, period = 'day', dayD = null, dayCache = {}, stopCache = {}, periodCache = {};
 let sortA = {k: 'meas', dir: -1}, sortC = {k: 'meas', dir: -1}, sortL = {k: 'meas', dir: -1}, lq = '', agency = '', rank = '', openLine = null, showAllL = false;
 // אשכול (ClusterToLine של המשרד) ועיר עם פירוט קווים — משוב 07.09: "אין נתונים לפי עיר או אשכול", "לפי עיר זה כללי מדי"
@@ -216,20 +219,32 @@ document.addEventListener('click', e => { if (calOpen && !e.target.closest('.dwr
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && calOpen) { calOpen = false; renderCal(); } });
 function renderPeriods() {
   const el = $('#periods');
-  const chips = [...(TODAY ? [['today', `היום (עד ${TODAY.until})`]] : []), ['day', 'יום'], ['7', '7 ימים'], ['30', '30 ימים']].filter(([k]) => k === 'today' || k === 'day' || DAYS.length >= 3 && (k === '7' || DAYS.length > 7));
+  const chips = [...(TODAY ? [['today', `היום (עד ${TODAY.until})`]] : []), ['day', 'יום'], ['7', '7 ימים'], ['30', '30 ימים'], ['range', 'טווח']].filter(([k]) => k === 'today' || k === 'day' || DAYS.length >= 3 && (k === '7' || DAYS.length > 7));
   const curD = dayD || DAYS[DAYS.length - 1].d;
   const pOn = k => k === 'today' ? period === 'day' && isTodayD(curD) : k === 'day' ? period === 'day' && !isTodayD(curD) : period === k;
   if (!calYM) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1];
   el.innerHTML = `<div class="seg">${chips.map(([k, t]) => `<button class="pchip${pOn(k) ? ' on' : ''}" data-p="${k}"${k === 'today' ? ' title="רק נסיעות שהסתיימו לפי הלו״ז — מתעדכן כל כמה דקות"' : ''}>${t}</button>`).join('')}</div>` +
     `<div class="daynav${period === 'day' ? ' on' : ''}"><button id="dprev" title="יום קודם">‹</button><div class="dwrap"><button id="dpick" class="dbtn" title="בחירת יום">${period === 'day' ? heDate(curD) : 'בחירת יום ▾'}</button><div id="cal" class="cal" hidden></div></div><button id="dnext" title="יום הבא">›</button></div>` +
     (period !== 'day' ? `<div class="seg dtseg" role="group" aria-label="סוג יום">${DTYPES.map(([k, t]) => `<button class="pchip${dtype === k ? ' on' : ''}" data-dt="${k}" title="${k ? 'רק ' + DTNAME[k] + ' מתוך התקופה' : 'כל הימים בתקופה'}">${t}</button>`).join('')}</div>` : '') +
-    `<div class="phint">${period === 'day' ? 'אפשר לבחור יום אחד, או את 7 או 30 הימים האחרונים יחד.' : `${period} הימים האחרונים יחד. אפשר לבחור רק ימי חול, רק שישי או רק מוצאי שבת.`}</div>`;
+    (period === 'range' ? `<div class="rngf"><label>מ־<input type="date" id="rgA" min="${DAYS[0].d}" max="${DAYS[DAYS.length - 1].d}" value="${rangeA}"></label><label>עד <input type="date" id="rgB" min="${DAYS[0].d}" max="${DAYS[DAYS.length - 1].d}" value="${rangeB}"></label></div>` : '') +
+    `<div class="phint">${period === 'day' ? 'אפשר לבחור יום אחד, את 7 או 30 הימים האחרונים יחד, או טווח תאריכים.' : period === 'range' ? `כל הימים בטווח יחד, עד ${RANGE_MAX} ימים, מ-${heDate(DAYS[0].d)} ואילך. אפשר לבחור רק ימי חול, רק שישי או רק מוצאי שבת.` : `${period} הימים האחרונים יחד. אפשר לבחור רק ימי חול, רק שישי או רק מוצאי שבת.`}</div>`;
   el.querySelectorAll('.pchip[data-p]').forEach(b => b.onclick = () => {
     const k = b.dataset.p;
     if (k === 'today') { dayD = TODAY.d; period = 'day'; }
     else { period = k; if (k === 'day' && isTodayD(dayD)) dayD = DAYS[DAYS.length - 1].d; }
+    if (k === 'range' && !rangeA) { rangeB = DAYS[DAYS.length - 1].d; rangeA = DAYS[Math.max(0, DAYS.length - 7)].d; }
     render();
   });
+  const setRange = () => {
+    let a = $('#rgA').value, b = $('#rgB').value;
+    if (!a || !b) return;
+    if (a > b) [a, b] = [b, a];
+    // יותר מ-RANGE_MAX ימים: מקצרים מההתחלה (כל יום הוא קובץ נפרד לטעינה)
+    const inR = DAYS.filter(d => d.d >= a && d.d <= b);
+    if (inR.length > RANGE_MAX) a = inR[inR.length - RANGE_MAX].d;
+    rangeA = a; rangeB = b; render();
+  };
+  if (period === 'range') { $('#rgA').onchange = setRange; $('#rgB').onchange = setRange; }
   el.querySelectorAll('.pchip[data-dt]').forEach(b => b.onclick = () => { dtype = b.dataset.dt; render(); });
   const setDay = d => { if (!DAYS.some(x => x.d === d) && !isTodayD(d)) return; dayD = d; period = 'day'; render(); };
   $('#dpick').onclick = e => { e.stopPropagation(); calOpen = !calOpen; if (calOpen) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1]; renderCal(); };
@@ -240,7 +255,8 @@ function renderPeriods() {
 }
 function windowDays() {
   if (period === 'day') return isTodayD(dayD) ? [TODAY.day] : DAYS.filter(d => d.d === dayD);
-  return DAYS.slice(-Number(period)).filter(d => !partial(d) && (!dtype || dtypeOf(d.d) === dtype));
+  const src = period === 'range' ? DAYS.filter(d => d.d >= rangeA && d.d <= rangeB) : DAYS.slice(-Number(period));
+  return src.filter(d => !partial(d) && (!dtype || dtypeOf(d.d) === dtype));
 }
 
 // ---------------------------------------------------------------- תצוגה
@@ -584,7 +600,7 @@ function tabQ(k) {
 function tabHash(k, q) {
   const qs = Object.entries(q).filter(([, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(encodeURIComponent(v))).join('&');
   // התקופה בכתובת: יום (2026-11-22), או 30 / 30-wk (30 ימים, רק ימי חול)
-  const head = period === 'day' ? dayD || '' : period + (dtype ? '-' + dtype : '');
+  const head = period === 'day' ? dayD || '' : (period === 'range' ? `${rangeA}~${rangeB}` : period) + (dtype ? '-' + dtype : '');
   return head + (k !== 'overview' || qs ? '/' + k : '') + (qs ? '/' + qs : '');
 }
 function tabHref(k, q) { const h = tabHash(k, q); return esc(h ? '#' + h : location.pathname + location.search); }
@@ -609,13 +625,13 @@ function render() {
   const want = days.map(d => d.d).join(',');
   // סוג יום: ימי חול מחוברים מראש (periods/30-wk.json); שישי ומוצ"ש הם מעט ימים — מקבצי הימים עצמם
   const pkey = period + (dtype ? '-' + dtype : '');
-  if (period !== 'day' && days.length > 1 && (!dtype || dtype === 'wk') && periodCache[pkey] === undefined) {
+  if (period !== 'day' && period !== 'range' && days.length > 1 && (!dtype || dtype === 'wk') && periodCache[pkey] === undefined) {
     app.innerHTML = '<div class="msg">טוען את נתוני התקופה…</div>';
     fetch(DATA + 'periods/' + pkey + '.json?v=' + encodeURIComponent(IDX.updated || '')).then(r => r.ok ? r.json() : null)
       .then(j => { periodCache[pkey] = j; }, () => { periodCache[pkey] = null; }).then(render);
     return;
   }
-  const P = period !== 'day' && periodCache[pkey] && periodCache[pkey].days.join(',') === want ? periodCache[pkey] : null;
+  const P = period !== 'day' && period !== 'range' && periodCache[pkey] && periodCache[pkey].days.join(',') === want ? periodCache[pkey] : null;
   if (P) {
     M = mergeDays([P]);
     return renderMain(days);
@@ -1672,6 +1688,8 @@ function init() {
     const pm = /^(7|30)(?:-(wk|fri|sat))?$/.exec(h || '');
     period = pm && DAYS.length >= 3 && (pm[1] === '7' || DAYS.length > 7) ? pm[1] : 'day';
     if (pm && period !== 'day') dtype = pm[2] || '';
+    const rm = /^(\d{4}-\d\d-\d\d)~(\d{4}-\d\d-\d\d)(?:-(wk|fri|sat))?$/.exec(h || '');
+    if (rm && rm[1] <= rm[2]) { period = 'range'; rangeA = rm[1]; rangeB = rm[2]; dtype = rm[3] || ''; }
     if (!h && !t && !q) {
       tab = tpTab();
       const pp = TP.period;

@@ -418,3 +418,7 @@ th[data-k] .sa{opacity:.35;font-size:.85em;font-weight:400}
 @media(max-width:760px){.lscl{display:block;font-size:10.5px;font-weight:600;opacity:.9;line-height:1.1}}
 .bmore>.pdesc{margin-top:8px}
 .method .bmore{margin-top:6px}
+/* טווח תאריכים (שלמה 22.12) */
+.rngf{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.rngf label{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;color:var(--mut)}
+.rngf input{font:inherit;font-size:14px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface,#fff);color:var(--ink);min-height:36px}
