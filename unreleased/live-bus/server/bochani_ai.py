@@ -53,7 +53,7 @@ MODEL = os.environ.get('BOCHANI_MODEL', 'claude-opus-5-5')
 EXAM_MODELS = ('claude-sonnet-5-5',)
 ROUTER_MODEL, ROUTE_EASY = 'claude-haiku-5-5', 'claude-sonnet-5-5'   # מודלים שאפשר לנסות בשאלות בדיקה (העלות נספרת לפי מחיר Opus, כלומר מוערכת ביותר)
 EFFORT = os.environ.get('BOCHANI_EFFORT', 'low')
-PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '5'))
+PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '10'))
 PER_DAY = int(os.environ.get('BOCHANI_DAY', '100'))
 MAX_ROUNDS = 10
 try:
