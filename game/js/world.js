@@ -111,7 +111,28 @@ export function buildWorld(scene, city, opts = {}) {
   const pilot = city.meta.city === 'קריית מלאכי' && opts.streetDetail !== false;
   group.add(...buildingMeshes(city, pilot));
   if (pilot) group.add(lineOneDetails(city, opts.trees !== false));
-  if (city.solar.length) group.add(solarMesh(city));
+  if (city.solar.length) {
+    if (!pilot) group.add(solarMesh(city.solar));
+    else {
+      const local = [], rest = [], S = city.solar;
+      for (let i = 0; i < S.length; i += 4) {
+        const dst = Math.hypot(S[i]/10-cx, S[i+1]/10-cy) <= radius ? local : rest;
+        dst.push(S[i], S[i+1], S[i+2], S[i+3]);
+      }
+      if (rest.length) group.add(solarMesh(rest));
+      if (local.length) {
+        const roofs = new THREE.LOD();
+        roofs.name = 'line1-rooftops';
+        roofs.position.set(cx,0,-cy);
+        for (const detailed of [true,false]) {
+          const mesh = solarMesh(local,detailed);
+          mesh.position.set(-cx,0,cy);
+          roofs.addLevel(mesh,detailed ? 0 : 215,.1);
+        }
+        group.add(roofs);
+      }
+    }
+  }
   if (opts.trees !== false) group.add(trees(city));
   if (city.platforms.length) group.add(platformMesh(city));
   for (const st of city.railStations) group.add(stationSign(st));
@@ -380,19 +401,47 @@ function stationSign(st) {
 }
 
 // ---------- דודי שמש: מכל לבן על רגליים וקולט כחול נטוי לדרום, על הגג עצמו
-function solarMesh(city) {
+function solarMesh(S, detailed = false) {
   const parts = [], add = (geo, hex) => {
     geo = geo.index ? geo.toNonIndexed() : geo; geo.deleteAttribute('uv');
     const n = geo.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(hex);
     for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
     geo.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(geo);
   };
-  add(new THREE.CylinderGeometry(0.55, 0.55, 1.8, 6).rotateZ(Math.PI / 2).translate(0, 1.2, -0.45), 0xf7f7f4);
-  add(new THREE.BoxGeometry(1.9, 0.1, 1.6).rotateX(0.55).translate(0, 0.48, 0.7), 0x5d6f88);
-  add(new THREE.BoxGeometry(1.5, 0.68, 0.06).translate(0, 0.34, -0.45), 0x8f9296);     // מעמד המכל
-  add(new THREE.BoxGeometry(1.8, 0.9, 0.05).translate(0, 0.45, 0.05), 0x8f9296);      // מעמד הקולט (הצד הגבוה)
+  if (detailed) {
+    const steel = 0x596571, silver = 0xbdc4c7;
+    const bar = (x,y,z,w,h,d,c) => add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),c);
+    const drum = (x,r,len,c) => add(new THREE.CylinderGeometry(r,r,len,24)
+      .rotateZ(Math.PI/2).translate(x,1.26,-.56),c);
+    drum(0,.455,1.76,0xfaf8ef);
+    for (const side of [-1,1]) {
+      drum(.88*side,.46,.052,silver);
+      drum(.91*side,.412,.025,0xe7e6dd);
+      drum(.61*side,.466,.042,steel);
+      bar(.61*side,.44,-.56,.07,.88,.075,steel);
+      bar(.61*side,.05,-.56,.14,.1,.79,steel);
+      bar(.82*side,.49,.12,.06,.98,.06,steel);
+      bar(.82*side,.11,1.46,.06,.22,.06,steel);
+      bar(.95*side,1.26,-.56,.1,.07,.07,0xa85d39);
+      bar(.99*side,.7,-.56,.04,1.1,.04,0xaf693e);
+      bar(.99*side,.15,-.18,.04,.04,.79,0xaf693e);
+    }
+    // Two glazed absorber panels in a single inclined aluminium frame.
+    const panel = (x,y,z,w,h,d,c) => add(new THREE.BoxGeometry(w,h,d)
+      .translate(x,y,z).rotateX(.55).translate(0,.57,.8),c);
+    panel(0,0,0,2,.09,1.64,silver);
+    for (const side of [-1,1]) {
+      panel(side*.49,.055,0,.91,.025,1.54,0x183544);
+      for (let j=-3;j<=3;j++) panel(side*.49+j*.11,.073,0,.018,.012,1.48,0x416576);
+    }
+  } else {
+    add(new THREE.CylinderGeometry(0.55, 0.55, 1.8, 6).rotateZ(Math.PI / 2).translate(0, 1.2, -0.45), 0xf7f7f4);
+    add(new THREE.BoxGeometry(1.9, 0.1, 1.6).rotateX(0.55).translate(0, 0.48, 0.7), 0x5d6f88);
+    add(new THREE.BoxGeometry(1.5, 0.68, 0.06).translate(0, 0.34, -0.45), 0x8f9296);     // מעמד המכל
+    add(new THREE.BoxGeometry(1.8, 0.9, 0.05).translate(0, 0.45, 0.05), 0x8f9296);      // מעמד הקולט (הצד הגבוה)
+  }
   const geo = mergeAll(parts);
-  const S = city.solar, n = S.length / 4;
+  const n = S.length / 4;
   const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), n);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
@@ -496,12 +545,15 @@ function lineOneDetails(city, withTrees) {
           const h=door?2.21:1.33, mid=base+2.32-h/2;
           const w=door?1.94:1.57;
           box(s,mid,.075,w+.18,h+.17,.16,frame);
-          box(s,mid,.17,w,h,.045,seed<.38?0x526a76:0x73909a);
+          box(s,mid,.17,w,h,.045,seed<.38?0x354853:0x557483);
+          box(s,mid+h*.32,.195,w-.06,h*.33,.012,seed<.38?0x617882:0x8ca7ad);
+          box(s,mid-h/2-.055,.17,w+.24,.085,.39,stone);
           box(s,mid,.21,.06,h,.045,frame);
           box(s,base+2.42,.19,w+.28,.14,.4,tint);
           if (!door && seed>.48) {
             const drop=.25+seed*.68;
             box(s,base+2.32-drop/2,.245,w,drop,.075,0xdad8cc);
+            for (let k=.12;k<drop;k+=.12) box(s,base+2.32-k,.286,w,.019,.014,0x968f83);
           }
           if (balcony && f>0) {
             box(s,base,.56,2.96,.19,1.26,stone);
