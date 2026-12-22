@@ -1,4 +1,5 @@
 // משחק הקווים — קריית מלאכי (אב-טיפוס): חיבור העולם, הסימולציה, התצוגה והממשק
+import { installRide } from './ride.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -116,6 +117,7 @@ controls.target.set(0, 0, 0);
 const G = window.__game = { scene, camera, controls, renderer, lighting: look, fps: 0, frames: 0 };
 const PRESET_WARM = 1500 * 0.5;           // שנ' — הרשת המוכנה רצה קצת לפני שמתחילים, כדי שהאוטובוסים כבר בדרך
 let worldView;
+let ride;
 let dispUI = null, residents, drive, shift, fp, cloud, career, coverage, covLayer, night, city, graph, sim, bank, buses, people, stopsById, lineDefs, lines = [], cams, demand, dlayer;
 // מוזיקת רקע (music.js): כפתור השתקה בפס העליון; הקטע לפי המצב במשחק — musicState
 const music = G.music = new Music();
@@ -289,6 +291,7 @@ async function init() {
   useTraffic.onchange=()=>{sim.traffic.enabled=useTraffic.checked;};
   displayPrefs.append(trafficLabel);
   document.querySelector('[data-pane="help"]').prepend(displayPrefs);
+  ride=installRide(displayPrefs,sim,cams,worldView,bank);
   G.ready = true;
 }
 // השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
@@ -696,12 +699,21 @@ function formCost() {
   const c = fleetChange(d && { type: typeOf(d), n: d.fleet || 0, lease: isLease(d) }, { type: form.type, n: form.n, lease: form.lease });
   // קריירה: תחנה שעוד לא שירתה אף קו — ₪500 בפעם הראשונה
   const sf = form.line ? { n: 0, fee: 0, ids: [] } : career.stopFee(form.tmp.stops.map(s => s.id));
+  if(form.used && !form.lease) c.buy=Math.round(c.buy*.8);
   c.fee = sf.fee; c.feeN = sf.n; c.feeIds = sf.ids;
   return c;
 }
 // ליסינג: אין תשלום מראש, אבל חברה בחובות לא מקבלת רכבים חדשים. במצב יצירתי — אין הגבלה
 const formBlocked = ({ buy, sell, added, fee = 0 }) => career.creative ? false : buy + fee > 0 ? bank.money - buy - fee + sell < 0 : added > 0 && bank.money + sell < 0;
 function renderForm() {
+  if(!$('#usedFleet')){
+    const label=document.createElement('label');
+    label.innerHTML='<input type="checkbox" id="usedFleet"> קנייה מיד שנייה בהנחה של 20%';
+    $('#fTypes').after(label);
+    $('#usedFleet').onchange=e=>{form.used=e.target.checked;form.touched=true;renderFormCost();};
+  }
+  $('#usedFleet').checked=!!form.used && !form.lease;
+  $('#usedFleet').disabled=form.lease;
   const box = $('#fTypes'); box.innerHTML = '';
   for (const id of TYPE_ORDER) {
     const T = TYPES[id];
@@ -828,6 +840,7 @@ function saveLineFromForm(o = {}) {
   if (sell) bank.refund(sell);
   if (form.line) {
     const L = form.line, d = L.def, hw = formHeadway();
+    if(typeOf(d)!==form.type) delete L.battery;
     if (typeOf(d) !== form.type || isLease(d) !== form.lease) L.returning = [];      // הרכבים הישנים נמכרו / הוחזרו
     d.number = number; d.name = name; d.vtype = form.type; d.fleet = form.n; d.hours = hours;
     if (form.lease) d.lease = true; else delete d.lease;
@@ -2570,6 +2583,7 @@ function tick(dt) {
   }
   farLabels();
   updateLook(look, camera, controls.target, sim?.time);
+  ride?.(dt,cams?.current==="driver"?driverBus:null);
   worldView?.updateStreetDetail?.(camera, controls.target,look.darkness);
   if (!viewHold) {
     sim?.traffic?.update(sim,camera,controls.target,dt);

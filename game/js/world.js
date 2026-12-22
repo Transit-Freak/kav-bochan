@@ -159,7 +159,7 @@ function groundMesh(city) {
     ribbon(base.pos,outline,.64);
   }
   const track = layer(TRACK), foot = layer(FOOT), casM = layer(CASING_M), cas = layer(CASING), kerb = layer(KERB);
-  const asph = ASPH.map(c => layer(c)), mark = layer(MARK);
+  const asph = ASPH.map(c => layer(c)), repair = layer(0x515456), seam = layer(0x414448), mark = layer(MARK);
   const drive = city.roads.filter(r => r.cls !== 'f');
   for (const r of city.roads) if (r.cls === 'f') ribbon((r.kind === 5 ? track : foot).pos, r.pts, r.w);
   for (const r of drive) {
@@ -172,6 +172,17 @@ function groundMesh(city) {
   for (const r of drive) ribbon(asph[Math.min(3, r.kind)].pos, r.pts, r.w);
   for (const r of drive) if (r.kind === 3 || r.w >= 9) dashes(mark.pos, r.pts, 0.15);
 
+  // Keep repairs inside the carriageway and away from segment ends.
+  for(const r of drive) for(let i=1;i<r.pts.length;i++){
+    const [x,y]=r.pts[i-1], [X,Y]=r.pts[i], len=Math.hypot(X-x,Y-y);
+    const seed=hash(x-y*3);
+    if(len<29 || seed>.32 || r.w<5) continue;
+    const u=(X-x)/len,v=(Y-y)/len;
+    const pt=(a,d)=>[x+u*a-v*d,y+v*a+u*d];
+    const p=len*.46,d=r.w*(seed>.16?.24:-.24);
+    ribbon(repair.pos,[pt(p,d),pt(p+2+seed*9,d)],1.14);
+    ribbon(seam.pos,[pt(p-3,d),pt(p-2,d+.28),pt(p-1,d-.17),pt(p,d)],.055);
+  }
   const m = flatMesh(layers);
   m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; m.frustumCulled = false;
   return m;
@@ -616,7 +627,7 @@ function streetBlock(city,mobile,clear) {
           if (b.res===0 && !f && bays>=2) {
             const width=len/bays;
             box(s,1.28,.1,width-.1,2.5,.18,metal);
-            box(s,1.32,.21,width-.29,2.14,.06,0x435f6c);
+            box(s,1.32,.21,width-.29,2.14,.06,0x435f6c,seed>.44?lit:boxes);
             box(s,1.8,.27,width-.29,.065,.04,frame);
             box(s,1.32,.27,.07,2.14,.04,metal);
             box(s,2.56,.34,width-.04,.16,.81,[0x347779,0x97513e,0x324868][b.st%3]);
@@ -645,7 +656,19 @@ function streetBlock(city,mobile,clear) {
               box(s+side*1.43,base+.51,.59,.09,.95,1.14,stone);
               box(s+side*1.43,base+.99,.59,.11,.075,1.2,metal);
             }
-            if(seed>.4) box(s-.7,base+1.08,1.1,.77,.17,.24,0x55734a);
+            if(seed>.4) {
+              box(s-.7,base+1.08,1.1,.77,.17,.24,0xb36a49);
+              box(s-.7,base+1.24,1.1,.84,.21,.32,0x578348,leaves);
+              if(!mobile) box(s-.58,base+1.36,1.1,.28,.09,.12,0xce5279,leaves);
+            } else if(seed<.18) {
+              box(s,base+1.74,.93,2.83,.02,.02,metal);
+              for(let n=0;n<4;n++) box(s-.99+n*.63,base+1.43,.93,.51,.62,.035,
+                [0xeee9db,0x6882a4,0xbb665d,0xd8c4ae][(n+f)%4]);
+            }
+            if(!mobile && f===floors-1 && seed>.62) {
+              for(let k=-3;k<=3;k++) box(s+.44*k,base+2.52,.69,.14,.1,1.34,0x89634b);
+              box(s,base+2.43,1.24,2.96,.12,.1,0x75513e);
+            }
           } else if (!door && seed<.31) {
             box(s+.43,base+.55,.25,.85,.49,.39,0xe1ded3);
             for(let k=0;k<4;k++) box(s+.43,base+.42+k*.085,.46,.62,.035,.04,0x839092);
@@ -811,7 +834,15 @@ function dressStreet(lots,clear,boxes,leaves,lit,lamps,mobile) {
       part(-2.5,-3,6.59,.35,.86,.06,ivory,lit);
       lamps.push([x-2.5*u+3.1*v,y-2.5*v-3.1*u]);
     }
-    if(seed<.46) {
+    if(seed<.09) {
+      part(0,0,.06,6.4,2.36,.12,0xc4bdab);
+      for(const k of [-1,0,1]){
+        part(k*1.32,0,.66,1.11,.94,1.08,[0x30745c,0x3976a2,0xd38132][k+1]);
+        part(k*1.32,0,1.24,1.18,1.02,.12,steel);
+        part(k*1.32,-.48,.96,.68,.03,.14,0x232829);
+        part(k*1.32,-.48,.61,.34,.03,.25,ivory);
+      }
+    } else if(seed<.46) {
       // Parallel off-road parking pad with a static compact saloon.
       part(0,0,.025,6.65,2.66,.05,0x999895);
       for(const s of [-3,3]) part(s,0,.06,.1,2.52,.024,ivory);

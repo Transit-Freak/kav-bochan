@@ -59,9 +59,24 @@ export class Strollers {
     if(way.length<2) return false;
     const w=this.people.walk(id,way,'stroll',null);
     if(w) {
-      w.speed=.86+hash(id+4.6)*.56; w.pause=0; w.lastSeg=0;
+      const vi=this.people.variantOf(id);
+      w.speed=((vi===3||vi===4) ? .73 : .86)+hash(id+4.6)*.46; w.pause=0; w.lastSeg=0;
       w.strollRate=w.speed/1.32;
       if(w.mixer) w.mixer.timeScale=w.strollRate;
+      // Pair a child with an adult on broad paths, within the same walker budget.
+      if(!r.off && vi!==6 && hash(id+16)<.24 && this.count()<MAX-1){
+        let child=id+100000;
+        while(child<id+100100 && this.people.variantOf(child)!==6) child++;
+        if(child<id+100100){
+          const dir=way.at(-1).clone().sub(way[0]).normalize();
+          const path=way.map(p=>p.clone().add(new THREE.Vector3(-dir.z*.76,0,dir.x*.76)));
+          const kid=this.people.walk(child,path,'stroll',null);
+          if(kid){
+            kid.speed=w.speed; kid.pause=0; kid.lastSeg=0; kid.strollRate=w.strollRate*1.16;
+            if(kid.mixer) kid.mixer.timeScale=kid.strollRate;
+          }
+        }
+      }
     }
     return !!w;
   }

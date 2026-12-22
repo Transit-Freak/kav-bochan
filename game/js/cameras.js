@@ -105,7 +105,7 @@ function driverMode(cm) {
       o.updateMatrixWorld(true);
       // קצת מעל העיניים ומעט קדימה — כך רואים את השעונים מעל ההגה
       // העיניים צמודות לתא (בלי נדנוד): כל תזוזה של הראש הזיזה את מסגרת השמשה הלבנה מול ההגה, ונראתה כמו רעידה
-      P.set(e.x, e.y + 0.08, e.z + 0.07);
+      P.set(e.x, e.y + 0.08 + (cm.roadMotion ? bob : 0), e.z + 0.07);
       T.set(e.x, e.y + 0.08 - (cm.camera.aspect > 1 ? 2.1 : 1.4), e.z + 9);
       o.localToWorld(P); o.localToWorld(T);
       cm.camera.position.copy(P); cm.camera.lookAt(T);

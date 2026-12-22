@@ -269,6 +269,7 @@ export class Sim {
     const tab = this.net.table(this.time), R = this.residents;
     // עם תושבים קבועים (residents.js): אקראי — רק קניות ושונות; עבודה, לימודים ומבקרים — לפי לוח הנסיעות של היום
     let x = (R ? D.rateAtOther(this.time) : D.rateAt(this.time)) / 3600 * h;
+    if(this.eventUntil>this.time) x*=this.eventFactor;
     for (; x > 0; x -= 1) {
       if (this.rand() >= Math.min(1, x)) continue;
       this.trip(tab, R ? D.sampleOther(this.time, this.rand) : D.sample(this.time, this.rand), null);
@@ -372,7 +373,8 @@ export class Sim {
       let target = L.stopS[b.next];
       // עוצרים רק כשצריך: מישהו יורד, או מישהו מחכה לקו ויש מקום. ההחלטה נקבעת כשמגיעים למרחק בלימה
       // (מי שמגיע לתחנה אחרי זה — מפספס). התחנה הראשונה והאחרונה — תמיד.
-      if (b.decided !== b.next && (target - b.s <= b.v * b.v / (2 * DECEL) + 30)) {
+      const grip=this.rain ? .78 : 1;
+      if (b.decided !== b.next && (target - b.s <= b.v * b.v / (2 * DECEL * grip) + 30)) {
         b.decided = b.next;
         b.stopHere = this.needStop(L, b, b.next);
       } else if (b.decided === b.next && !b.stopHere && target - b.s > b.v * b.v / (2 * 2.2) + 1 && ((b.recheck = (b.recheck || 0) + h) >= 1)) {
@@ -392,12 +394,12 @@ export class Sim {
       // תקלה או נהג מאחר: האוטובוס עומד
       if (this.ops.stalled(b)) { b.v = 0; return; }
       const v0 = b.v;
-      let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
-      if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * Math.max(0, target - b.s)) + 0.25);
+      let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b) * (this.rain ? .85 : 1);
+      if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * grip * Math.max(0, target - b.s)) + 0.25);
       if (ahead && ahead.state !== 'done' && ahead.s - b.s < BUS.gap + 4) v = Math.min(v, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
       const signalGap=this.traffic?.gap(L.poly,b.s,this.time) ?? Infinity;
-      v = Math.min(v, this.clearAhead(b, false),Math.sqrt(2*DECEL*signalGap),signalGap/h);
-      b.v += Math.max(-2.5 * h, Math.min(1.2 * h, v - b.v));
+      v = Math.min(v, this.clearAhead(b, false),Math.sqrt(2*DECEL * grip*signalGap),signalGap/h);
+      b.v += Math.max(-2.5 * grip * h, Math.min(1.2 * h, v - b.v));
       b.v = Math.max(0, Math.min(v, b.v + 0.0001));
       b.s += b.v * h;
       this.charge(L, b.type, b.v * h, 0);
@@ -869,13 +871,13 @@ export class Sim {
     if (this.ops.stalled(b)) { b.v = 0; b.a = 0; return; }
     const gas = c.gas || 0, brake = c.brake || 0;
     let want;
-    if (brake > 0.01) want = -DRIVE.brake * brake;
+    if (brake > 0.01) want = -DRIVE.brake * brake * (this.rain ? .78 : 1);
     else if (gas > 0.01) want = DRIVE.acc * gas * Math.min(1, DRIVE.accV / Math.max(b.v, 0.1));   // בגז מלא: מעל ~18 קמ"ש התאוצה יורדת (הספק המנוע)
     else if (b.v < 0.05) want = 0;                                   // עומד: נשאר במקום
     else if (b.v < DRIVE.creep) want = Math.min(0.5, (DRIVE.creep - b.v) * 0.6);   // זחילה
     else want = -DRIVE.coast;
     // מגביל: מהירות הדרך (עם תנועה), מרחק מהאוטובוס שלפנים, ועצירה בסוף הקו
-    let vmax = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
+    let vmax = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b) * (this.rain ? .85 : 1);
     const signalGap=this.traffic?.gap(L.poly,b.s,this.time) ?? Infinity;
     vmax=Math.min(vmax,Math.sqrt(2*DRIVE.auto*signalGap));
     if (last) vmax = Math.min(vmax, Math.sqrt(2 * DRIVE.auto * Math.max(0, target - b.s)));
@@ -994,6 +996,10 @@ export class Sim {
   // עלות: מטרים ושניות של רכב מסוג type. dead — חזרה ריקה למסוף (בלי סבסוד)
   charge(L, type, m, sec, dead = false) {
     const T = TYPES[type];
+    if(m && (type==='elec'||type==='emini')){
+      const range=type==='elec'?250000:180000;
+      L.battery=Math.max(0,(L.battery??1)-m/(range*Math.max(1,L.def.fleet||1)));
+    }
     L.stats.km += m / 1000; L.stats.hours += sec / 3600;
     if (!this.bank || L.def.fleet == null) return;
     if (m) this.bank.spend('km', m / 1000 * T.km, L.id);

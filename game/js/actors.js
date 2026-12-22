@@ -711,7 +711,21 @@ function gameMaterial(m, kind) {
   if (!card && out.map) out.alphaTest = 0.35;
   out.userData.kind = kind;
   // כיפת השיער (hair_cap, בלי טקסטורה) — בצבע של השיער של אותו דגם (כמו בקובץ): מבעד לקווצות רואים את אותו צבע, לא נקודות כהות
-  if (kind === 'hair') out.normalMap = null;   // מפת הבליטות על קווצות דקות נתנה נקודות בהירות ("מנומר") — שיער חלק
+  if (kind === 'hair') {
+    out.normalMap=null;
+    // The cap and strand cards share a base colour. Keep the opacity cutout
+    // and attenuate only RGB contrast so card edges do not form dark stripes.
+    if(out.map) {
+      out.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+          vec3 hairBase = diffuseColor.rgb;
+          #include <map_fragment>
+          diffuseColor.rgb = mix(hairBase, diffuseColor.rgb, 0.18);
+        `);
+      };
+      out.customProgramCacheKey=()=> 'hair-soft-v1';
+    }
+  }   // מפת הבליטות על קווצות דקות נתנה נקודות בהירות ("מנומר") — שיער חלק
   if (kind === 'eyes') out.color.multiply(new THREE.Color(0.5, 0.62, 0.66));   // הקשתית יצאה אדמדמה — חום ניטרלי
   if (kind === 'cloth') vestShader(out);
   return out;
@@ -881,11 +895,11 @@ function markInsp(gltf) {
     const half=measured?span*.5:.083;
     const rise=THREE.MathUtils.clamp(Hf.top-centre.y,.098,.182);
     put('audio','Head',new THREE.Matrix4().compose(centre,new THREE.Quaternion(),
-      new THREE.Vector3(half+.002,rise,.096)));
+      new THREE.Vector3(Math.max(half+.002,Math.min(half+.017,Hf.rad*.84)),rise,.096)));
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
     put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.012, Hf.cz - 0.04), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
-    { const cy = Hf.top - 0.112; put('scarf', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, cy, Hf.cz - 0.008), new THREE.Quaternion(), new THREE.Vector3(Hf.rad * 0.98, Hf.top + 0.012 - cy, Hf.rad * 1.06))); }
+    { const cy = Hf.top - 0.112; put('scarf', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, cy, Hf.cz + 0.001), new THREE.Quaternion(), new THREE.Vector3(Hf.rad * 0.98, Hf.top + 0.012 - cy, Math.max(.126,Hf.rad * 1.09)))); }
   }
   // תיקי גב: על הגב העליון, צמודים (לפי הקודקודים של הגב בגובה השכמות)
   let zBack = 0; for (const [A, i, z] of torso) { const v = A[i * 3 + 2]; if (v > top * 0.35 && v < top * 0.8) zBack = Math.min(zBack, z); }
@@ -916,7 +930,15 @@ function scarfGeo() {
   // גובה השפה (sin של הזווית) לפי הכיוון: מלפנים (z=1) 0.42, בצדדים -0.25, מאחור -0.55
   const rim = (x, z) => { const a = Math.atan2(x, z), c = Math.cos(a); return c > 0 ? -0.25 + 0.67 * c * c : -0.25 - 0.3 * c * c; };
   for (let i = 0; i < I.count; i += 3) { const ids = [I.getX(i), I.getX(i + 1), I.getX(i + 2)];
-    if (ids.every(k => P.getY(k) > rim(P.getX(k), P.getZ(k)) - 0.04)) keep.push(...ids); }
+    if (ids.some(k => P.getY(k) >= rim(P.getX(k), P.getZ(k)))) keep.push(...ids); }
+  // Project the cut row onto the border instead of exposing stepped triangles.
+  for (const k of new Set(keep)) {
+    const x=P.getX(k), z=P.getZ(k), y=rim(x,z);
+    if(P.getY(k)<y) {
+      const scale=Math.sqrt(1-y*y)/(Math.hypot(x,z)||1);
+      P.setXYZ(k,x*scale,y,z*scale);
+    }
+  }
   g.setIndex(keep);
   const knot = new THREE.SphereGeometry(0.34, 12, 8).scale(1.1, 0.8, 0.75).translate(0, -0.42, -0.95).toNonIndexed();
   const tail = new THREE.SphereGeometry(0.22, 10, 6).scale(0.8, 1.4, 0.6).translate(0.05, -0.78, -0.92).toNonIndexed();
