@@ -2100,7 +2100,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {'step': got[0] if got else ''})
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
-                return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'today': usage['total'],
+                return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'],
                                         'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'month_usd': MONTH_USD, 'site_usd_month': round(month_site_spent(), 2), 'tokens': {k: usage[k] for k in TOKENS},
                                         'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})

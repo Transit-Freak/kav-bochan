@@ -121,10 +121,16 @@ def summary():
         by_reason[f.get('reason', '?')] = by_reason.get(f.get('reason', '?'), 0) + 1
     days = rows('usage.jsonl', 60)
     b = health(8788) or {}
-    today = {'day': datetime.datetime.now(IL).strftime('%Y-%m-%d'), 'total': b.get('today', 0), **(b.get('tokens') or {})}
+    today = {'day': b.get('day') or datetime.datetime.now(IL).strftime('%Y-%m-%d'), 'total': b.get('today', 0), 'exam_usd': b.get('exam_usd_today', 0), **(b.get('tokens') or {})}
     days = [d for d in days if d.get('day') != today['day']] + [today]
+    exam_n = {}
+    for x in rows('tests.jsonl', 100000):
+        if x.get('exam'):
+            exam_n[(x.get('t') or '')[:10]] = exam_n.get((x.get('t') or '')[:10], 0) + 1
     for d in days:
         d['cost'] = cost(d)
+        d['exam_n'] = exam_n.get(d.get('day'), 0)
+        d['exam_cost'] = round(d.get('exam_usd') or 0, 2)
     secs = {}
     for x in rows('timings.jsonl', 100000):
         secs.setdefault((x.get('t') or '')[:10], []).append(float(x.get('secs') or 0))
@@ -239,7 +245,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   m.innerHTML=`<p class="mut">שאלות ששאלו את בוחני בבדיקה (במצב בדיקה, או עם מפתח הבדיקה). הן לא נכנסות לרעיונות, לשאלות בלי תשובה, לכשלים ולטעויות.</p><div class="card">${num(qa.length)} שאלות · 😊 ${qa.filter(x=>x.found==='yes').length} · 😐 ${qa.filter(x=>x.found==='partly').length} · 😟 ${qa.filter(x=>x.found==='no').length}</div>`
   +list(qa,x=>`<div class="card"><b>${esc(x.q)}</b><div class="mut">${t(x.t)} · ${esc(F[x.found]||x.found)}${x.exam?' · מצב בדיקה':''}</div><details><summary class="mut">התשובה</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details></div>`)
   +(oth.length?'<h2>מה נרשם בזמן הבדיקות</h2>'+oth.map(x=>`<div class="card"><b>${esc(S[x.src]||x.src)}</b> ${esc(x.request||x.q||x.wrong||'')}${x.reason?` · ${esc(R.reason[x.reason]||x.reason)}`:''}${x.why?`<div class="mut">${esc(x.why)}</div>`:''}<div class="mut">${t(x.t)}</div></div>`).join(''):'');}
- if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>עלות משוערת</th><th>לשאלה</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>$${d.cost}</td><td>${d.total?Math.round(d.cost/d.total*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
+ if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>מתוכן בדיקות</th><th>עלות משוערת</th><th>מתוכה בדיקות</th><th>לשאלה באתר</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>${d.exam_n?num(d.exam_n):''}</td><td>$${d.cost}</td><td>${d.exam_cost?'$'+d.exam_cost:''}</td><td>${d.total-d.exam_n>0?Math.round((d.cost-d.exam_cost)/(d.total-d.exam_n)*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
   m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="log_bochani">יומן בוחני</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div>
