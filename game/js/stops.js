@@ -185,6 +185,7 @@ function shelterParts() {
   quad(R.paint, LEN + 0.16, RD1 - RD0 - 0.05, AC, H - 0.004, (RD0 + RD1) / 2, '-y', 0xe6eefc, 1.9);   // מוארת רק מלמטה (אור הקרקע העמום) — מבהירים
   for (const d of [2.15, 2.6, 3.05]) box(R.steel, LEN + 0.12, 0.03, 0.035, AC, H - 0.02, d);
   box(R.steel, LEN + 0.22, 0.055, 0.03, AC, H - 0.02, RD0 + 0.015);
+  box(R.paint,LEN+.18,.052,.025,AC,H+.03,RD0-.008,0xf2b836);
   // קיר הרפפות: מסגרת, שתי חלוקות אנכיות ופסים אופקיים מוטים
   const wa0 = A0 + 0.15, wa1 = A1 - 0.15, wl = wa1 - wa0, wc = (wa0 + wa1) / 2;
   box(steel, wl, 0.05, 0.06, wc, 0.24, DB); box(steel, wl, 0.05, 0.06, wc, 2.3, DB);
@@ -200,6 +201,11 @@ function shelterParts() {
     box(steel, 0.055, 0.055, span, a, 0.1, dc);
     bevelBox(steel, 0.1, 0.3, span + 0.055, a, 2.32, dc - 0.027, 0.01);
     box(glass, 0.014, 2.0, span - 0.02, a, 1.15, dc);
+    // High-contrast safety markings on both side panes.
+    for (const level of [.95,1.48]) {
+      box(paint,.022,.045,span-.08,a,level,dc,0xf2eee1);
+      box(paint,.024,.024,span-.08,a,level-.043,dc,0xf8ba39);
+    }
   }
   // ספסל נירוסטה מחורר, תלוי על הקיר, עם מסגרות צד משופעות. המושב 0.43 מ' מעל המרצפות (PAD.y)
   const b0 = AC - 1.0, b1 = AC + 1.0, sd0 = BENCH.d0, sd1 = BENCH.d1, sy = BENCH.y - 0.009;
@@ -485,7 +491,7 @@ export class StopLayer {
     const mats = {
       steel: new THREE.MeshStandardMaterial({ name: 'stop-steel', color: 0x2b2e32, metalness: 0.5, roughness: 0.55, envMap: env, envMapIntensity: 0.4 }),
       paint: new THREE.MeshStandardMaterial({ name: 'stop-paint', vertexColors: true, metalness: 0, roughness: 0.75, envMap: env, envMapIntensity: 0.25, emissive: 0x111111 }),
-      glass: new THREE.MeshStandardMaterial({ name: 'stop-glass', color: 0x0b0e12, metalness: 0.1, roughness: 0.06, envMap: env, envMapIntensity: 0.9, transparent: true, opacity: 0.92 }),
+      glass: new THREE.MeshStandardMaterial({ name: 'stop-glass', color: 0x355261, metalness: 0.1, roughness: 0.06, envMap: env, envMapIntensity: 0.9, transparent: true, opacity: 0.63 }),
       bench: new THREE.MeshStandardMaterial({ name: 'stop-bench', color: 0xe4e8ec, map: perforatedTexture(), metalness: 0.75, roughness: 0.38, envMap: env, envMapIntensity: 0.9 }),
     };
     mats.bench.map.repeat.set(6, 6);
