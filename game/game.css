@@ -698,3 +698,28 @@ body:has(#dutyAsk:not([hidden])) #panel{visibility:hidden}
 #planBuild.on{background:var(--accent,#0ea5e9);color:#fff;border-color:transparent}
 #stopAsk .row{display:flex;gap:10px;margin-top:14px}
 #stopAsk p{line-height:1.5}
+
+/* Transit controls • keep the existing compact and landscape layouts */
+:root{--brand:#086b72;--brand-ink:#065960;--glass:rgba(251,253,253,.96);--muted:#485f70;--shadow:0 5px 24px #10263b26}
+.bar,.panel{border-color:#203e5326;box-shadow:var(--shadow)}
+.brand .dot{background:radial-gradient(circle at 50% 50%,#fff 0 14%,#0e354b 16% 29%,transparent 31%),linear-gradient(135deg,#0c7779 41%,#ffd25d 42% 57%,#0c7779 58%)}
+.bar .time,.money,.bigmoney b{font-variant-numeric:tabular-nums}
+.bar .speeds{background:#e4ecee}
+.bar .speeds button.on,.cams button.on,.tabs button.on{background:#12374a;color:white;border-color:#12374a}
+.bar #play{background:#ffd260;color:#143043;border-color:#dbad3c}
+.bar-city,.brand em{background:#d8f1ea;color:#07574e}
+.panel .tabs{background:#f5f9fa;overflow-x:auto;scrollbar-width:thin}
+.tabs button{white-space:nowrap}
+button.primary:hover{background:#07565c}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #e1990b;outline-offset:2px}
+@media(pointer:coarse) and (min-height:560px){
+  .panel .tabs button,.panel button.wide{min-height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+  .panel,.bar,.panel button{transition:none}
+}
+.network-totals:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);margin:10px 0;border-radius:14px;background:#12374a;color:#e8f4fa;text-align:center;padding:10px 0;font-size:13px}
+.network-totals span+span{border-inline-start:1px solid #ffffff36}
+.network-totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:white}
+.network-totals span:last-child b{color:#ffda83}
+[data-pane="help"] input[type="checkbox"]{accent-color:var(--brand);vertical-align:middle;width:18px;height:18px}
