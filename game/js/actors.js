@@ -1,5 +1,6 @@
 // התצוגה של האוטובוסים והאנשים. נכסים מ-assets/*.glb (ייצוא מ-Blender); אם חסרים — דגמים פשוטים (placeholder)
 import * as THREE from 'three';
+import {preparePortrait,updatePortrait} from './portraits.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -29,6 +30,7 @@ export const kneelDrop = (k, x) => k * KNEEL.th * (KNEEL.far - x);
 const HEIGHT = { person_0: [1.808, 1.76], person_1: [1.595, 1.62], person_2: [1.966, 1.80], person_3: [1.548, 1.58], person_4: [1.731, 1.74], person_5: [1.505, 1.58], person_6: [1.505, 1.57], person_7: [1.705, 1.65], person_8: [1.708, 1.72] };
 const NO_PRESETS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopresets');   // ?nopresets — לחשב את תנוחות הישיבה מחדש (לעדכון sitpresets.js)
 function fitHeight(g) {
+  preparePortrait(g.scene);
   // Adjust the bind pose once, so animated walkers also have relaxed brows.
   g.scene.traverse(o=>{
     if(!o.isSkinnedMesh || !/brow/i.test(o.material.name))return;
@@ -2090,8 +2092,20 @@ reachPreview(pid, hasCard = true) {
       }
     }
     // הולכים: רחוק — בלי השלד והאנימציה (הגוף מוסתר; הדמות הפשוטה מצוירת במקומו, למטה)
+    this.faceClock=(this.faceClock||0)+(sim.speed?Math.min(.1,simDt/sim.speed):0);
+    const closest=this._portraits||(this._portraits=[]);
+    closest.length=0;
+    if(cw)for(const w of this.walkers){
+      if(w.portrait?.length && w.lodD<(w.closeFace?9:7) && (!full||full.has(w.key)))closest.push(w);
+    }
+    if(closest.length>5){
+      closest.sort((a,b)=>a.lodD-b.lodD);
+      closest.length=5;
+    }
     for (const w of this.walkers) {
       const far = !!full && !full.has(w.key);
+      const near=closest.includes(w);
+      updatePortrait(w,near,this.faceClock);
       if (far === !!w.lodFar) continue;
       w.lodFar = far; w.body.visible = !far;
       if (!far && w.mixer && !w.rise) { w.mixer.update(0); this.centre(w); }
@@ -2503,7 +2517,7 @@ reachPreview(pid, hasCard = true) {
     return w;
   }
   makeWalker(vi) {
-    const V = this.variants[vi], mats = [];
+    const V = this.variants[vi], mats = [], portrait=[];
     const obj = new THREE.Group(), body = new THREE.Group(); obj.add(body);
     let mixer = null, inner = null, hips = null, clip = null;
     if (V.gltf) {
@@ -2517,6 +2531,7 @@ reachPreview(pid, hasCard = true) {
         let m = cache.get(o.material);
         if (!m) { m = gameMaterial(o.material, kind); cache.set(o.material, m); mats.push([m, kind, false, m.color.clone()]); }
         o.material = m; o.frustumCulled = false;
+        if(o.geometry.userData.portrait && o.geometry.index && !o.material.name.endsWith(".lips")) portrait.push({mesh:o,base:o.geometry});
       });
       clip = V.gltf.animations.find(a => /walk/i.test(a.name));
       if (clip) { mixer = new THREE.AnimationMixer(inner); var walkAct = mixer.clipAction(clip); walkAct.play(); }
@@ -2531,7 +2546,7 @@ reachPreview(pid, hasCard = true) {
     const legs = inner && ['Left', 'Right'].map(sd => ({ up: inner.getObjectByName(sd + 'UpLeg'), knee: inner.getObjectByName(sd + 'Leg'),
       foot: inner.getObjectByName(sd + 'Foot'), toe: inner.getObjectByName(sd + 'ToeBase') }));
     const bones = inner && new Map(); if (inner) inner.traverse(o => { if (o.isBone) bones.set(o.name, o); });
-    const w = { obj, body, mixer, mats, inner, hips, blob, vi, bones, legs: legs && legs.every(l => l.up && l.knee && l.foot && l.toe) ? legs : null,
+    const w = { portrait, obj, body, mixer, mats, inner, hips, blob, vi, bones, legs: legs && legs.every(l => l.up && l.knee && l.foot && l.toe) ? legs : null,
       walkAct: walkAct || null, idleClip: V.gltf?.animations.find(a => /idle/i.test(a.name)) || null };
     // פקח: כובע על עצם הראש ומכשיר ביד ימין (מוסתרים, ומופיעים רק לפקח); וצבע העור לאמה
     for (const [m] of mats) { const U = m.userData.insp; if (!U) continue; if (V.skin) U.skinC.value.copy(V.skin); if (V.insp) U.vTop.value = V.insp.vTop; }
