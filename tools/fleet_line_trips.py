@@ -174,8 +174,36 @@ def direction(name):
     return (out + ['', '', '', ''])[:4]
 
 
+def service_kind(t):
+    """סוג השירות ברישוי או ברכב: 'בינעירוני ממוגן ...' נחשב בינעירוני."""
+    t = (t or '').strip()
+    return 'בינעירוני' if t.startswith('בינעירוני') else ('עירוני' if t == 'עירוני' else None)
+
+
+def service_types():
+    """(מק"ט → סוג השירות ברישוי, לוחית → סוג הרכב במאגר ציי הרכב): עירוני או בינעירוני."""
+    lic, veh = {}, {}
+    try:
+        for mk, v in json.load(open('line-history/data/rishui-state.json', encoding='utf-8')).get('m', {}).items():
+            k = service_kind(v[0] if v else None)
+            if k:
+                lic[str(mk)] = k
+    except Exception as e:  # noqa: BLE001
+        print(f'::warning::rishui-state.json לא נטען ({e}) — בלי סוג השירות', flush=True)
+    try:
+        for p, o in (json.load(open(f'{OUTDIR}/fleet-official.json', encoding='utf-8')).get('of') or {}).items():
+            k = service_kind(o[4] if o and len(o) > 4 else None)
+            if k:
+                veh[p] = k
+    except Exception as e:  # noqa: BLE001
+        print(f'::warning::fleet-official.json לא נטען ({e})', flush=True)
+    return lic, veh
+
+
 def build(st):
     fleet, info, elec = vehicle_info()
+    lic, veh = service_types()
+    svc = {}   # קבוצה → {סוג ברישוי: נסיעות}, [נסיעות ברכב עירוני, ברכב בינעירוני]
     names = {o['ref']: o['name'] for o in fleet['operators']}
     newy = TODAY.year - 1
     # קיבוץ: מפעיל + מספר קו + תווית (שני הכיוונים והחלופות של אותו קו — יחד)
@@ -194,6 +222,13 @@ def build(st):
                 rkey[line] = key
                 g = groups.setdefault(key, {})
                 g[k] = g.get(k, 0) + n
+                sv = svc.setdefault(key, [{}, [0, 0]])
+                lk = lic.get(str(rt[4])) if len(rt) > 4 else None
+                if lk:
+                    sv[0][lk] = sv[0].get(lk, 0) + n
+                vk = veh.get(k.split(':', 1)[1])
+                if vk:
+                    sv[1][vk == 'בינעירוני'] += n
                 lb = labs.setdefault(key, {})
                 lb[rt[2]] = lb.get(rt[2], 0) + n
     lines, shown = [], {}
@@ -217,7 +252,10 @@ def build(st):
                 nw[0] += 1
                 nw[1] += n
         ms = sorted(([mi.setdefault(m, len(mi)), a, b] for m, (a, b) in mods.items()), key=lambda x: -x[2])
-        lines.append([op, no, lab, tv, tt, ms, el, nw])
+        sv = svc.get(key)
+        # [סוג השירות ברישוי, נסיעות ברכב עירוני, נסיעות ברכב בינעירוני] — או null בלי רישוי
+        st8 = [max(sv[0].items(), key=lambda x: x[1])[0], sv[1][0], sv[1][1]] if sv and sv[0] else None
+        lines.append([op, no, lab, tv, tt, ms, el, nw, st8])
         shown[key] = f'{op}|{no}|{lab}'
     lines.sort(key=lambda x: (x[0], int(re.sub(r'\D', '', x[1]) or 0), x[1], x[2]))
     days = sorted(st['days'])

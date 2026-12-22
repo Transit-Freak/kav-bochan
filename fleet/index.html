@@ -2119,6 +2119,11 @@ function lnBrand(m){
   return w.length?w.join(' '):(m||'לא ידוע');
 }
 const lnModel=m=>String(m||'').split(/\s+/).filter(x=>!LN_CTRY.has(x)).join(' ');
+// סוג השירות (שלמה 22.12): קו עירוני ברישוי שנוסע ברכב בינעירוני (בלי רצפה נמוכה) או להפך.
+// l[8] = [סוג ברישוי, נסיעות ברכב עירוני, נסיעות ברכב בינעירוני] (tools/fleet_line_trips.py)
+let LNMIS=false;
+function lnSvc(l){const s=l[8];if(!s)return null;const n=s[1]+s[2];if(n<50)return null;
+  const other=s[0]==='עירוני'?s[2]:s[1];return {lic:s[0],other:s[0]==='עירוני'?'בינעירוני':'עירוני',n,share:other/n};}
 function lineHome(f){
   if(LINES===null){loadLines();return '<div class="msg">⏳ טוען את הקווים…</div>';}
   const L=LINES.lines||[];
@@ -2129,11 +2134,15 @@ function lineHome(f){
   if(q){hits=L.filter(l=>l[1].startsWith(q)||l[2].includes(q)||opName(l[0]).includes(q));
     hits.sort((a,b)=>(a[1]===q?0:1)-(b[1]===q?0:1)||b[4]-a[4]);}
   else{const my=tpMyLines(L);hits=[...L].sort((a,b)=>(my.includes(b)-my.includes(a))||b[4]-a[4]);}
-  const rows=hits.slice(0,LIMIT), myl=q?[]:tpMyLines(L);
-  return `<div class="panel"><p class="ptitle">${q?`${fmt(hits.length)} קווים`:myl.length?'הקווים שלי, ואחריהם הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו':'הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו'}</p>
+  if(LNMIS){hits=hits.filter(l=>{const v=lnSvc(l);return v&&v.share>=0.2;});if(!q)hits.sort((a,b)=>lnSvc(b).share-lnSvc(a).share||b[4]-a[4]);}
+  const rows=hits.slice(0,LIMIT), myl=q||LNMIS?[]:tpMyLines(L);
+  const misN=L.filter(l=>{const v=lnSvc(l);return v&&v.share>=0.2;}).length;
+  const misChip=`<button class="fchip${LNMIS?' on':''}" aria-pressed="${LNMIS}" onclick="LNMIS=!LNMIS;LIMIT=200;render()" style="margin:0 0 10px">רכב שלא מתאים לסוג הקו ברישוי · ${fmt(misN)}</button>`;
+  return `<div class="panel">${misChip}<p class="ptitle">${LNMIS?`${fmt(hits.length)} קווים שלפחות חמישית מהנסיעות בהם ברכב מסוג שירות אחר מזה שנקבע ברישוי`:q?`${fmt(hits.length)} קווים`:myl.length?'הקווים שלי, ואחריהם הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו':'הקווים העמוסים ביותר — חיפוש למעלה מוצא כל קו'}</p>
     ${rows.length?rows.map(l=>`<a class="lnrow" href="${nh({m:'line',lb:LNBY!=='t'?LNBY:null,ln:lnId(l)})}" onclick="if(nv(event)){history.pushState({sub:1},'');LNSEL=${JSON.stringify(lnId(l)).replace(/"/g,'&quot;')};LNDIR=0;LNT=null;render();window.scrollTo({top:0})}">
-        <span class="lnno" style="background:${opColor(l[0],0)}">${esc(l[1])}</span><span class="lnt"><b>${esc(opName(l[0]))}</b>${myl.includes(l)?'<span class="kb-mycity">⭐ הקו שלי</span>':''}${l[2]?' · '+esc(l[2]):''}</span><span class="lnc">${fmt(l[3])} רכבים</span></a>`).join(''):'<div class="empty">לא נמצא קו כזה</div>'}
+        <span class="lnno" style="background:${opColor(l[0],0)}">${esc(l[1])}</span><span class="lnt"><b>${esc(opName(l[0]))}</b>${myl.includes(l)?'<span class="kb-mycity">⭐ הקו שלי</span>':''}${l[2]?' · '+esc(l[2]):''}</span><span class="lnc">${LNMIS?`${Math.round(lnSvc(l).share*100)}% ברכב ${lnSvc(l).other}`:fmt(l[3])+' רכבים'}</span></a>`).join(''):'<div class="empty">לא נמצא קו כזה</div>'}
     ${hits.length>LIMIT?`<button class="more" onclick="LIMIT+=400;render()">הצגת עוד ${fmt(Math.min(400,hits.length-LIMIT))} מתוך ${fmt(hits.length-LIMIT)} שנותרו</button>`:''}
+    ${LNMIS?'<p class="note">רכב עירוני ובינעירוני לפי מאגר ציי הרכב של משרד התחבורה, וסוג הקו לפי רישוי מערך האוטובוסים. ברכב בינעירוני אין רצפה נמוכה, ולכן קו עירוני שנוסע בו פחות נגיש.</p>':''}
     ${per?`<p class="note">לפי שידורי האוטובוסים, ${per}.</p>`:''}</div>`;
 }
 // נסיעה מסוימת (שלמה 25.10: "לבחור נסיעה לבדוק"): כיוון ← שעת יציאה ← באילו דגמים היא נעשתה.
@@ -2220,7 +2229,7 @@ function lineView(l){
   const mrows=Object.values(mg).sort((a,b)=>b[ix]-a[ix]);const mmx=mrows.length?mrows[0][ix]:1;
   const seg=(k,t)=>`<button onclick="LNBY='${k}';render()" style="flex:1;border:0;border-radius:10px;padding:7px;font:inherit;font-weight:800;font-size:12.5px;cursor:pointer;background:${LNBY===k?'var(--ink)':'transparent'};color:${LNBY===k?'#fff':'var(--mut)'}">${t}</button>`;
   const box=(n,t,sub,col)=>`<div style="flex:1;min-width:110px;background:var(--chipbg);border-radius:12px;padding:10px 12px"><b style="font-size:22px${col?';color:'+col:''}">${n}</b><div style="font-size:12.5px;font-weight:700">${t}</div>${sub?`<div style="font-size:11px;color:var(--dim)">${sub}</div>`:''}</div>`;
-  const per=LINES.from?`מ-${fd(LINES.from)} עד ${fd(LINES.to)}`:'';
+  const per=LINES.from?`מ-${fd(LINES.from)} עד ${fd(LINES.to)}`:'', sv=lnSvc(l);
   const openM=m=>`history.pushState({sub:1},'');MODE='type';TYPESEL=${JSON.stringify(m).replace(/"/g,'&quot;')};LNSEL=null;VIEW={t:'home'};STATF=null;SORTK=null;YRF=null;LIMIT=200;render();window.scrollTo({top:0})`;
   return `<div class="ophead" style="background:${c}">
     <div><h2>קו ${esc(no)} · ${esc(opName(ref))}</h2><div class="sub2">${lab?esc(lab)+' · ':''}${fmt(tt)} נסיעות של ${fmt(tv)} אוטובוסים שונים${per?' · '+per:''}</div></div>
@@ -2228,7 +2237,7 @@ function lineView(l){
   <div class="panel"><p class="ptitle">על איזה אוטובוס תעלה?</p>
     <div style="display:flex;gap:4px;background:var(--chipbg);border-radius:12px;padding:4px;margin-bottom:10px">${seg('t','לפי נסיעות')}${seg('v','לפי רכבים')}</div>
     ${brs.map(([b,n])=>`<div class="yrow lbl2"><span style="font-weight:700">${esc(b)}</span><div class="ybar"><i style="width:${Math.max(3,n/bmx*100)}%;background:${c}"></i></div><span class="c">${pc(n)}</span></div>`).join('')}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${box(pc(el[T?1:0]),'חשמליים',fmt(el[0])+' רכבים','var(--ok)')}${box(pc(nw[T?1:0]),'חדשים','שנתון '+LINES.newy+' ואילך')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${box(pc(el[T?1:0]),'חשמליים',fmt(el[0])+' רכבים','var(--ok)')}${box(pc(nw[T?1:0]),'חדשים','שנתון '+LINES.newy+' ואילך')}${sv?box(Math.round(sv.share*100)+'%','נסיעות ברכב '+sv.other,'הקו '+sv.lic+' ברישוי',sv.share>=0.2?'var(--bad,#dc2626)':''):''}</div>
     <p class="note">${T?'מתוך כל הנסיעות בקו — כמה מהן נעשו בכל סוג.':'כמה אוטובוסים שונים מכל סוג נראו בקו (גם רכב שנסע בו פעם אחת נספר).'}</p></div>
   ${lineDep(l,c)}
   <div class="panel"><p class="ptitle">הדגמים בקו — לחיצה פותחת את הדגם</p>
