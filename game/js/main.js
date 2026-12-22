@@ -114,6 +114,7 @@ controls.target.set(0, 0, 0);
 // ---------- מצב המשחק
 const G = window.__game = { scene, camera, controls, renderer, lighting: look, fps: 0, frames: 0 };
 const PRESET_WARM = 1500 * 0.5;           // שנ' — הרשת המוכנה רצה קצת לפני שמתחילים, כדי שהאוטובוסים כבר בדרך
+let worldView;
 let dispUI = null, residents, drive, shift, fp, cloud, career, coverage, covLayer, night, city, graph, sim, bank, buses, people, stopsById, lineDefs, lines = [], cams, demand, dlayer;
 // מוזיקת רקע (music.js): כפתור השתקה בפס העליון; הקטע לפי המצב במשחק — musicState
 const music = G.music = new Music();
@@ -161,7 +162,7 @@ async function init() {
   controls.maxDistance = 2600 * Math.max(1, Math.max(...city.meta.half) / 2300);   // עיר גדולה יותר: אפשר להתרחק עד שרואים את כולה
   msg.textContent = 'בונה רחובות ובניינים…';
   await new Promise(r => setTimeout(r, 20));
-  buildWorld(scene, city);
+  worldView = buildWorld(scene, city, {touch:isTouch, streetDetail:!params.has("lowdetail")});
   graph = new RoadGraph(city);
   assignRoadWidths(city, graph);
   try { scene.add(zebraMesh(graph.crossings())); } catch (e) { console.warn('crossings', e); }
@@ -270,6 +271,14 @@ async function init() {
     night, demand, dlayer, net: sim.net, editRoute, routeAction, saveRoute: () => finishPlanning(), cancelPlanning, setDemandView, renderDemand, showTab, planning: () => planning });
   msg.textContent = 'מכין את הגרפיקה…'; await warmShaders();
   $('#loading').classList.add('gone');
+  const displayPrefs=document.createElement('div');
+  displayPrefs.className='game-box';
+  displayPrefs.innerHTML='<h4>תצוגת העיר</h4><label><input type="checkbox" checked> פרטי רחוב מקרוב</label><p class="hint">אפשר לכבות מרפסות, תריסים וצמחייה נוספת כדי להקל על המכשיר.</p>';
+  const toggle=displayPrefs.querySelector('input');
+  toggle.disabled=!worldView.updateStreetDetail;
+  toggle.checked=!toggle.disabled;
+  toggle.onchange=()=>{worldView.simplify=!toggle.checked;};
+  document.querySelector('[data-pane="help"]').prepend(displayPrefs);
   G.ready = true;
 }
 // השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
@@ -1095,7 +1104,31 @@ function renderLines() {
   }
   updateStats();
 }
+// Update totals on the existing UI tick, independently of the render speed.
+let networkTotals;
+function showNetworkTotals() {
+  if (!networkTotals) {
+    networkTotals=document.createElement('div');
+    networkTotals.className='network-totals';
+    networkTotals.innerHTML='<span><b></b>בשירות</span><span><b></b>באוטובוסים</span><span><b></b>ממתינים</span>';
+    $('#lineList').before(networkTotals);
+  }
+  networkTotals.hidden=!lines.length;
+  if(!lines.length) return;
+  let service=0, onboard=0, waiting=0;
+  for (const line of lines) {
+    for (const b of line.buses) if (b.state==='drive'||b.state==='dwell') service++;
+    onboard+=line.onboard;
+    waiting+=line.waiting;
+  }
+  const values=[service,onboard,waiting];
+  networkTotals.querySelectorAll('b').forEach((b,i)=>{
+    const label=String(num(values[i]));
+    if(b.textContent!==label) b.textContent=label;
+  });
+}
 function updateStats() {
+  showNetworkTotals();
   // גם כשהמשחק עצור: קו חדש או שינוי ברכבים ובנהגים — הסידור נבנה מחדש לפני שמציגים ביטולים
   if (sim.roster.plan && sim.roster.signature() !== sim.roster.sig) { sim.roster.dirty = true; sim.roster.ensure(); }
   for (const L of lines) {
@@ -2526,7 +2559,8 @@ function tick(dt) {
     controls.update();
   }
   farLabels();
-  updateLook(look, camera, controls.target);
+  updateLook(look, camera, controls.target, sim?.time);
+  worldView?.updateStreetDetail?.(camera, controls.target,look.darkness);
   if (!viewHold) renderer.render(scene, camera);
   if (dview.on && dlayer) dlayer.draw(camera);
   fcount++; acc += dt; G.frames++;
