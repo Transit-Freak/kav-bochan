@@ -1,6 +1,6 @@
 // התצוגה של האוטובוסים והאנשים. נכסים מ-assets/*.glb (ייצוא מ-Blender); אם חסרים — דגמים פשוטים (placeholder)
 import * as THREE from 'three';
-import {preparePortrait,updatePortrait} from './portraits.js';
+import {preparePortrait,updatePortrait,faceUV} from './portraits.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -31,6 +31,9 @@ const HEIGHT = { person_0: [1.808, 1.76], person_1: [1.595, 1.62], person_2: [1.
 const NO_PRESETS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopresets');   // ?nopresets — לחשב את תנוחות הישיבה מחדש (לעדכון sitpresets.js)
 function fitHeight(g) {
   preparePortrait(g.scene);
+  if(/person_[0-8]$/.test(g.userData.file||''))g.scene.traverse(o=>{
+    if(o.isMesh && /brow/i.test(o.material.name))o.material.userData.atlasBrow=true;
+  });
   // Adjust the bind pose once, so animated walkers also have relaxed brows.
   g.scene.traverse(o=>{
     if(!o.isSkinnedMesh || !/brow/i.test(o.material.name))return;
@@ -720,6 +723,21 @@ function partKind(name) {
 }
 // חומר למשחק: Lambert עם הטקסטורה המקורית. שקיפות "חתוכה" (alphaTest) במקום שקיפות אמיתית —
 // כך שיער וגבות נראים נכון גם בלי למיין את כל הדמויות
+const complexion={value:null}, skinReady={value:0};
+function loadComplexion(){
+  if(complexion.value || typeof window==='undefined')return;
+  const t=new THREE.TextureLoader().load(new URL('../assets/people/complexions.webp',import.meta.url).href,
+    ()=>{skinReady.value=1;},undefined,()=>{skinReady.value=0;});
+  t.flipY=false;t.colorSpace=THREE.SRGBColorSpace;
+  complexion.value=t;
+}
+function addPortraitCoord(shader){
+  shader.vertexShader='attribute vec3 vest; varying vec3 vDetail;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    #include <begin_vertex>
+    vDetail=vest;
+  `);
+  shader.fragmentShader='varying vec3 vDetail;\n'+shader.fragmentShader;
+}
 function gameMaterial(m, kind) {
   const card = kind === 'hair' || kind === 'brow';   // שיער, גבות וריסים — שקיפות חתוכה של 0.5
   const Surface = kind==='eyes' ? THREE.MeshPhongMaterial : THREE.MeshLambertMaterial;
@@ -733,40 +751,79 @@ function gameMaterial(m, kind) {
   // כיפת השיער (hair_cap, בלי טקסטורה) — בצבע של השיער של אותו דגם (כמו בקובץ): מבעד לקווצות רואים את אותו צבע, לא נקודות כהות
   if (kind === 'hair') {
     out.normalMap=null;
-    // The cap and strand cards share a base colour. Keep the opacity cutout
-    // and attenuate only RGB contrast so card edges do not form dark stripes.
-    if(out.map) {
-      out.onBeforeCompile=shader=>{
-        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-          vec3 hairBase = diffuseColor.rgb;
-          #include <map_fragment>
-          diffuseColor.rgb = mix(hairBase, diffuseColor.rgb, 0.18);
-        `);
-      };
-      out.customProgramCacheKey=()=> 'hair-soft-v1';
-    }
-  }   // מפת הבליטות על קווצות דקות נתנה נקודות בהירות ("מנומר") — שיער חלק
+    // Bind-space coordinates keep fibre patterns attached to moving heads.
+    out.onBeforeCompile=shader=>{
+      addPortraitCoord(shader);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+        vec3 hairBase=diffuseColor.rgb;
+        #include <map_fragment>
+        float strand=(vDetail.x + .36*vDetail.z + .009*sin(vDetail.y*43.+vDetail.x*12.))*1550.;
+        float detailFade=1.-smoothstep(.8,3.2,fwidth(strand));
+        strand+=1.3*sin(strand*.16+vDetail.z*141.);
+        float fibers=sin(strand)+.55*sin(1.78*strand+.7)+.46*sin(.47*strand);
+        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.16)*(1.+.09*fibers*detailFade);
+      `);
+    };
+    out.customProgramCacheKey=()=> 'hair-fibres-v1';
+  }
   if(kind==='eyes'){
-    out.color.multiply(new THREE.Color(.77,.87,.92));
-    out.specular.setHex(0x545759);
-    out.shininess=54;
+    out.specular.setHex(0x707276);
+    out.shininess=66;
+    out.onBeforeCompile=shader=>{
+      addPortraitCoord(shader);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        if(vDetail.z>0.){
+          vec2 xy=vDetail.xy;
+          float r=length(xy);
+          float blur=clamp(fwidth(r)*.45,.04,.44);
+          float rays=sin(atan(xy.y,xy.x+.00001)*34.+r*3.);
+          vec3 iris=mix(vec3(.063,.031,.015),vec3(.24,.138,.068),vDetail.z);
+          iris*=.84-.34*xy.y+.13*rays*(1.-smoothstep(.04,.21,blur));
+          iris=mix(vec3(.005,.004,.003),iris,smoothstep(.39-blur,.39+blur,r));
+          iris*=1.-.68*smoothstep(.76,.97,r);
+          vec3 sclera=vec3(.52,.46,.40)*(1.-.38*smoothstep(.05,.82,xy.y));
+          vec3 eye=mix(iris,sclera,smoothstep(1.-blur,1.+blur,r));
+          float spark=1.-smoothstep(.04,.19+blur*.35,length(xy-vec2(-.24,.30)));
+          diffuseColor.rgb=mix(eye,vec3(.85),spark*(1.-smoothstep(.1,.42,blur)));
+        }
+      `);
+    };
+    out.customProgramCacheKey=()=> 'passenger-iris-v1';
   }
   if(kind==='brow'){
+    if(/brow/i.test(m.name) && m.userData?.atlasBrow){
+      out.onBeforeCompile=shader=>{
+        shader.uniforms.atlasBrows=skinReady;
+        shader.fragmentShader='uniform float atlasBrows;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>','#include <alphatest_fragment>\n if(atlasBrows>0.5)discard;');
+      };
+      out.customProgramCacheKey=()=> 'atlas-brows';
+    }
     out.normalMap=null;
     out.alphaTest=.29;
     out.alphaToCoverage=true;
     out.color.setRGB(.55,.42,.34);
   }
   if(kind==='skin' && out.map){
-    // Compress harsh shadows baked into the face without emitting light at night.
+    loadComplexion();
     out.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
+      shader.uniforms.complexion=complexion;
+      shader.uniforms.skinReady=skinReady;
+      shader.vertexShader='attribute vec3 vest; varying vec3 faceCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        faceCoord=vest;
+      `);
+      shader.fragmentShader='uniform sampler2D complexion; uniform float skinReady; varying vec3 faceCoord;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
         #include <map_fragment>
         vec3 skinTone=diffuseColor.rgb;
+        if(faceCoord.z>0.001 && skinReady>0.5){
+          vec3 detail=texture2D(complexion,faceCoord.xy).rgb;
+          skinTone=mix(skinTone,detail,faceCoord.z);
+        }
         diffuseColor.rgb=mix(skinTone,sqrt(max(skinTone,vec3(0.0))),vec3(.085,.074,.066));
       `);
     };
-    out.customProgramCacheKey=()=> 'skin-soft-v1';
+    out.customProgramCacheKey=()=> 'skin-atlas-v2';
   }
   if (kind === 'cloth') vestShader(out);
   return out;
@@ -862,6 +919,13 @@ function markInsp(gltf) {
         hd.pts.push(P[i * 3], y, P[i * 3 + 2]); }
     }
     const g = srcs[k].geometry, n = g.attributes.position.count, A = new Float32Array(n * 3);
+    if(kind==='skin'||kind==='eyes')faceUV(g,gltf.userData.file,A);
+    if(kind==='hair'){
+      const p=g.attributes.position;
+      for(let i=0;i<n;i++){
+        A[i*3]=p.getX(i);A[i*3+1]=p.getY(i);A[i*3+2]=p.getZ(i);
+      }
+    }
     g.setAttribute('vest', new THREE.BufferAttribute(A, 3));
     if (kind !== 'cloth' || !o.isSkinnedMesh) return;
     const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = o.skeleton.bones;

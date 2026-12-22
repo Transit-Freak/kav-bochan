@@ -21,11 +21,26 @@ export function preparePortrait(root){
   const lip=mouth.getCenter(new THREE.Vector3()), eye=eyes.getCenter(new THREE.Vector3());
   const width=mouth.max.x-lip.x, height=eye.y-lip.y;
   if(width<.018 || width>.04 || height<.04 || height>.11)return;
+  // Ease the raised shoulder silhouette. Taper before reaching the collar,
+  // elbows and chin, applying the same offset to skin and clothing.
+  root.traverse(o=>{
+    if(!o.isSkinnedMesh || o.geometry.userData.relaxedShoulders)return;
+    const g=o.geometry,p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=Math.abs(p.getX(i)),d=eye.y-p.getY(i);
+      if(x<.075||x>.34||d<.1||d>.4)continue;
+      const pull=smooth(x,.075,.197)*(1-smooth(x,.215,.34))*
+        smooth(d,.1,.162)*(1-smooth(d,.23,.4));
+      p.setY(i,p.getY(i)-.03*pull);
+    }
+    p.needsUpdate=true;g.computeBoundingBox();g.computeBoundingSphere();
+    g.userData.relaxedShoulders=true;
+  });
   for(const o of parts){
     const geo=o.geometry;
     if(geo.userData.portrait)continue;
     const globe=o.material.name.endsWith('low-poly');
-    geo.userData.portrait={eyeY:eye.y,eyeZ:eyes.max.z,eyeX:eyes.max.x-.014,globe};
+    geo.userData.portrait={mouthY:lip.y,mouthX:lip.x,half:width,eyeY:eye.y,eyeZ:eyes.max.z,eyeX:eyes.max.x-.014,globe};
     if(globe)continue;
     // Move the lip seam and adjacent cheek together, fading out before the nose.
     const p=geo.attributes.position;
@@ -104,7 +119,7 @@ function closeGeometry(src){
       blink.setXYZ(i,0,-.56*y,-.004);
       gaze.setXYZ(i,.11*(z+.013),0,-.11*dx*Math.sign(x));
     }else if(Math.abs(y)<.02 && Math.abs(dx)<.021 && z>-.014){
-      const w=(1-smooth(Math.abs(dx),.009,.021))*(1-smooth(Math.abs(y),.006,.019))*smooth(z,-.014,-.005);
+      const w=(1-smooth(Math.abs(dx),.009,.021))*(1-smooth(Math.abs(y),.005,.012))*smooth(z,-.014,-.005);
       blink.setXYZ(i,0,-(y+.001)*w,.001*w);
     }
   }
@@ -157,5 +172,56 @@ export function updatePortrait(w,near,time){
   for(const {mesh} of w.portrait){
     mesh.morphTargetInfluences[0]=blink;
     mesh.morphTargetInfluences[1]=gaze;
+  }
+}
+// Front-facing skin atlas landmarks in 900-unit source coordinates.
+// Per-character eye midpoint, eye separation, lip centre, mouth width.
+const marks=[
+ [155,124,60,192,48],[153,125,62,191,49],[153,123,63,190,52],
+ [156,121,62,189,51],[154,120,61,190,54],[158,121,61,187,48],
+ [156,126,60,194,48],[154,128,61,195,51],[156,124,61,193,50]
+];
+export function faceUV(g,file,out){
+  const index=Number(/person_(\d+)$/.exec(file)?.[1]);
+  const m=marks[index],fit=g.userData.portrait;
+  if(!m||!fit)return;
+  if(fit.globe){
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i);
+      out[3*i]=(x-Math.sign(x)*(fit.eyeX-.001))/.00635;
+      out[3*i+1]=(p.getY(i)-fit.eyeY+.0017)/.00635;
+      out[3*i+2]=[.36,.46,.15,.49,.55,.31,.42,.19,.37][index];
+    }
+    return;
+  }
+  const [cx,cy,sep,lipY,lipWidth]=m;
+  const {eyeX,eyeY,eyeZ,mouthY,mouthX,half}=fit;
+  const p=g.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+    const t=(eyeY-y)/(eyeY-mouthY);
+    if(t< -2.4||t>3.6||Math.abs(x)>.18)continue;
+    const lip=smooth(t,.54,.97)*(1-smooth(t,1.06,1.45));
+    const sx=sep/(2*eyeX);
+    const k=lip*(1-smooth(Math.abs(x),half,half*2.2));
+    const dx=(x-k*mouthX)*(sx*(1-k)+lipWidth/(2*half)*k);
+    let dy=t*(lipY-cy);
+    // Keep irises on the animated eyeballs. Only sample the eyelids on skin.
+    const ex=Math.abs(Math.abs(dx)-sep*.5);
+    if(ex<17 && Math.abs(dy)<10){
+      const rim=6.8*Math.sqrt(1-(ex/17)**2);
+      dy=Math.sign(dy||1)*Math.max(Math.abs(dy),rim);
+    }
+    const taper=smooth(dy,38,96);
+    if(dy< -6){
+      const inner=1-smooth(Math.abs(dx),10,45);
+      dy+=inner*4.5*smooth(-dy,6,16)*(1-smooth(-dy,23,38));
+    }
+    const a=(1-smooth(Math.abs(dx),42-18*taper,61-17*taper))*(1-smooth(-dy,49,71))*
+      (1-smooth(dy,78,98))*smooth(z-eyeZ,-.055,-.014);
+    out[3*i]=(index%3*300+cx+Math.max(-57+16*taper,Math.min(57-16*taper,dx)))/900;
+    out[3*i+1]=(Math.floor(index/3)*300+cy+Math.max(-64,Math.min(92,dy)))/900;
+    out[3*i+2]=a*.89;
   }
 }
