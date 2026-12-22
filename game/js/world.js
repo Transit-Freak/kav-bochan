@@ -108,7 +108,9 @@ export function buildWorld(scene, city, opts = {}) {
   const group = new THREE.Group(); group.name = 'world';
   scene.add(group);
   group.add(groundMesh(city));
-  group.add(...buildingMeshes(city));
+  const pilot = city.meta.city === 'קריית מלאכי' && opts.streetDetail !== false;
+  group.add(...buildingMeshes(city, pilot));
+  if (pilot) group.add(lineOneDetails(city, opts.trees !== false));
   if (city.solar.length) group.add(solarMesh(city));
   if (opts.trees !== false) group.add(trees(city));
   if (city.platforms.length) group.add(platformMesh(city));
@@ -301,7 +303,7 @@ function dashes(out, pts, w) {
 }
 
 // ---------- בניינים: קירות (כהים מעט למטה — "צל מגע"), חלונות לפי קומות, גג בגוון שנקבע בבנייה; קווי שפת הגג
-function buildingMeshes(city) {
+function buildingMeshes(city, pilot) {
   const pos = [], uv = [], col = [], lines = [], c = new THREE.Color(), cb = new THREE.Color(), rc = new THREE.Color();
   for (const b of city.buildings) {
     let area2 = 0;
@@ -310,11 +312,13 @@ function buildingMeshes(city) {
     c.setHex(WALLS[(b.st >> 4) % WALLS.length]);
     cb.copy(c).multiplyScalar(0.72);
     const floors = Math.max(1, Math.round(h / 3)), fh = h / floors;
+    const align = pilot && inPilot(b);
     let run = 0;
     for (let i = 0; i < n; i++) {
       const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % n];
       const L = Math.hypot(x1 - x0, y1 - y0);
-      const u0 = run / 3.6, u1 = (run + L) / 3.6; run += L;
+      // Keep the distant window texture behind the corresponding frames.
+      const u0 = align ? 0 : run / 3.6, u1 = align ? Math.floor(L / 3.35) : (run + L) / 3.6; run += L;
       const v1 = h / fh;
       const A = [x0, 0, -y0], B = [x1, 0, -y1], C = [x1, h, -y1], D = [x0, h, -y0];
       pos.push(...A, ...B, ...C, ...A, ...C, ...D);
@@ -445,4 +449,108 @@ function trees(city) {
   const Z = new THREE.Matrix4().makeScale(0, 0, 0);
   g.userData.hide = i => { const a = at.get(i); if (!a) return; for (const M of [a[0], a[1]]) { M.setMatrixAt(a[2], Z); M.instanceMatrix.needsUpdate = true; } };
   return g;
+}
+
+// Line 1 pilot. Local coordinates in metres, east/north of the city origin.
+// Keep the original city meshes as the far view and batch details by primitive.
+const cx = 277, cy = 196, radius = 88;
+function inPilot(b) {
+  return b.pts.length && b.h >= 4 && Math.hypot(b.pts[0][0]-cx, b.pts[0][1]-cy) <= radius;
+}
+function lineOneDetails(city, withTrees) {
+  const boxes = [], leaves = [];
+  const stone = 0xeee4cf, frame = 0xfaf7eb, metal = 0x475864;
+  for (const b of city.buildings) {
+    const P = b.pts;
+    if (!inPilot(b)) continue;
+    let area = 0;
+    for (let i=0; i<P.length; i++) {
+      const a=P[i], z=P[(i+1)%P.length];
+      area += a[0]*z[1]-a[1]*z[0];
+    }
+    const ring = area < 0 ? P.slice().reverse() : P;
+    const floors = Math.max(1, Math.round(b.h/3)), floor = b.h/floors;
+    const tint = [0xc6b393,0xb3b5ac,0xd4b18c,0xbab1a7][b.st & 3];
+    for (let i=0; i<ring.length; i++) {
+      const [x,y]=ring[i], [X,Y]=ring[(i+1)%ring.length];
+      const len=Math.hypot(X-x,Y-y);
+      if (len < 1) continue;
+      const u=(X-x)/len, v=(Y-y)/len, angle=Math.atan2(v,u);
+      // Positive depth projects out of the counterclockwise footprint.
+      function box(s,h,d,w,a,t,color) {
+        boxes.push([x+u*s+v*d,h,-y-v*s+u*d,w,a,t,angle,color]);
+      }
+      box(len/2,b.h+.16,-.075,len,.32,.18,stone);
+      box(len/2,b.h-.12,.04,len,.19,.17,tint);
+      box(len/2,.28,.04,len,.56,.12,tint);
+      const bays=Math.floor(len/3.35);
+      if (!bays) continue;
+      for (let j=0; j<bays; j++) {
+        const s=(j+.5)*len/bays;
+        // A shallow panel masks the old painted sill at close range.
+        box(s,b.h/2,.015,len/bays-.015,b.h,.04, WALLS[(b.st >> 4) % WALLS.length]);
+        const balcony=bays>=3 && j%3===1 && floors>=3;
+        for (let f=0; f<floors; f++) {
+          const base=f*floor, seed=hash(x*17+y*31+j*7+f);
+          const door=(!f && j===0 && bays>=2) || (balcony && f>0);
+          const h=door?2.21:1.33, mid=base+2.32-h/2;
+          const w=door?1.94:1.57;
+          box(s,mid,.075,w+.18,h+.17,.16,frame);
+          box(s,mid,.17,w,h,.045,seed<.38?0x526a76:0x73909a);
+          box(s,mid,.21,.06,h,.045,frame);
+          box(s,base+2.42,.19,w+.28,.14,.4,tint);
+          if (!door && seed>.48) {
+            const drop=.25+seed*.68;
+            box(s,base+2.32-drop/2,.245,w,drop,.075,0xdad8cc);
+          }
+          if (balcony && f>0) {
+            box(s,base,.56,2.96,.19,1.26,stone);
+            box(s,base+.51,1.15,2.94,.83,.08,0x879fa0);
+            box(s,base+.99,1.15,3,.075,.085,metal);
+            for (const side of [-1,1]) {
+              box(s+side*1.43,base+.51,.59,.09,.95,1.14,stone);
+              box(s+side*1.43,base+.99,.59,.11,.075,1.2,metal);
+            }
+            if(seed>.4) box(s-.7,base+1.08,1.1,.77,.17,.24,0x55734a);
+          } else if (!door && seed<.31) {
+            box(s+.43,base+.55,.25,.85,.49,.39,0xe1ded3);
+            for(let k=0;k<4;k++) box(s+.43,base+.42+k*.085,.46,.62,.035,.04,0x839092);
+          }
+        }
+      }
+    }
+  }
+  if (withTrees) for (let i=0; i<city.trees.length; i+=4) {
+    const x=city.trees[i]/10, y=city.trees[i+1]/10, k=city.trees[i+2]/100;
+    if (Math.hypot(x-cx,y-cy)>radius) continue;
+    for (let j=0;j<6;j++) {
+      const a=j*2.4+i, r=k*(1.4+hash(a)*.6);
+      leaves.push([x+Math.cos(a)*r,k*(4.6+hash(a+1)*2),-y+Math.sin(a)*r,
+        1.75*k,1.65*k,1.8*k,a,[0x557e45,0x72984c,0x87a75c][j%3]]);
+    }
+  }
+  const lod=new THREE.LOD(), near=new THREE.Group();
+  lod.name='line1-street-detail';
+  lod.position.set(cx,0,-cy);
+  const transform=new THREE.Object3D(), color=new THREE.Color();
+  function batch(data,geometry) {
+    if (!data.length) return;
+    const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshLambertMaterial(),data.length);
+    data.forEach(([x,y,z,w,h,d,a,c],i)=>{
+      transform.position.set(x-cx,y,z+cy);
+      transform.rotation.y=a;
+      transform.scale.set(w,h,d);
+      transform.updateMatrix();
+      mesh.setMatrixAt(i,transform.matrix);
+      mesh.setColorAt(i,color.setHex(c));
+    });
+    mesh.receiveShadow=true;
+    mesh.computeBoundingSphere();
+    near.add(mesh);
+  }
+  batch(boxes,new THREE.BoxGeometry());
+  batch(leaves,new THREE.IcosahedronGeometry(1,1));
+  lod.addLevel(near,0);
+  lod.addLevel(new THREE.Group(),330,.1);
+  return lod;
 }
