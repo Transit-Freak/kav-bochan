@@ -60,9 +60,9 @@ const AREA_STYLE = {
   pitch: [0x8fc47a, 7], water: [0x7fc4dd, 8], busst: [0xd6d1c8, 8],
 };
 // רחובות לפי סוג (rinfo ב-city.json): 0 שירות, 1 מקומי, 2 עורק (tertiary), 3 ראשי, 4 שביל, 5 דרך עפר
-const ASPH = [0xaeaba7, 0xa29f9b, 0x989591, 0x8b8987];
+const ASPH = [0x969799, 0x868789, 0x797d80, 0x6a7076];
 const RAIL_BED = 0x857e74, RAIL_STEEL = 0x4f5054, PLATFORM = 0xd9d6cf, PLATFORM_SIDE = 0xa9a59c;
-const CASING = 0xe2ddd1, CASING_M = 0xd9d3c6, KERB = 0xc0bbb0, FOOT = 0xf3eee2, TRACK = 0xd3c4a0, MARK = 0xf4f4f0;
+const CASING = 0xe2ddd1, CASING_M = 0xd9d3c6, KERB = 0xb4b1a8, FOOT = 0xf3eee2, TRACK = 0xd3c4a0, MARK = 0xf4f4f0;
 // קירות: טיח ואבן בגוונים חמים מעט שונים; גגות: אפור (0-4), רעפים (5-7), פח בהיר (8)
 const WALLS = [0xfbf8f1, 0xf7f0e2, 0xfdfbf6, 0xf3e7d0, 0xf8eedb, 0xeeebe4, 0xf9ecd8, 0xe8e2d6];
 const ROOFS = [0xd2d0cb, 0xc8c5be, 0xdcd9d2, 0xbfbcb5, 0xd0ccc3, 0xb5654a, 0xa85a43, 0xc0775a, 0xd0cfca];
@@ -108,31 +108,10 @@ export function buildWorld(scene, city, opts = {}) {
   const group = new THREE.Group(); group.name = 'world';
   scene.add(group);
   group.add(groundMesh(city));
-  const pilot = city.meta.city === 'קריית מלאכי' && opts.streetDetail !== false;
-  group.add(...buildingMeshes(city, pilot));
-  if (pilot) group.add(lineOneDetails(city, opts.trees !== false));
-  if (city.solar.length) {
-    if (!pilot) group.add(solarMesh(city.solar));
-    else {
-      const local = [], rest = [], S = city.solar;
-      for (let i = 0; i < S.length; i += 4) {
-        const dst = Math.hypot(S[i]/10-cx, S[i+1]/10-cy) <= radius ? local : rest;
-        dst.push(S[i], S[i+1], S[i+2], S[i+3]);
-      }
-      if (rest.length) group.add(solarMesh(rest));
-      if (local.length) {
-        const roofs = new THREE.LOD();
-        roofs.name = 'line1-rooftops';
-        roofs.position.set(cx,0,-cy);
-        for (const detailed of [true,false]) {
-          const mesh = solarMesh(local,detailed);
-          mesh.position.set(-cx,0,cy);
-          roofs.addLevel(mesh,detailed ? 0 : 215,.1);
-        }
-        group.add(roofs);
-      }
-    }
-  }
+  const detail = opts.streetDetail !== false;
+  group.add(...buildingMeshes(city, detail));
+  if (detail) streamStreets(group,city,opts);
+  else if (city.solar.length) group.add(solarMesh(city.solar));
   if (opts.trees !== false) group.add(trees(city));
   if (city.platforms.length) group.add(platformMesh(city));
   for (const st of city.railStations) group.add(stationSign(st));
@@ -324,7 +303,7 @@ function dashes(out, pts, w) {
 }
 
 // ---------- בניינים: קירות (כהים מעט למטה — "צל מגע"), חלונות לפי קומות, גג בגוון שנקבע בבנייה; קווי שפת הגג
-function buildingMeshes(city, pilot) {
+function buildingMeshes(city, detail) {
   const pos = [], uv = [], col = [], lines = [], c = new THREE.Color(), cb = new THREE.Color(), rc = new THREE.Color();
   for (const b of city.buildings) {
     let area2 = 0;
@@ -333,7 +312,7 @@ function buildingMeshes(city, pilot) {
     c.setHex(WALLS[(b.st >> 4) % WALLS.length]);
     cb.copy(c).multiplyScalar(0.72);
     const floors = Math.max(1, Math.round(h / 3)), fh = h / floors;
-    const align = pilot && inPilot(b);
+    const align = detail && detailBuilding(b);
     let run = 0;
     for (let i = 0; i < n; i++) {
       const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % n];
@@ -500,18 +479,98 @@ function trees(city) {
   return g;
 }
 
-// Line 1 pilot. Local coordinates in metres, east/north of the city origin.
-// Keep the original city meshes as the far view and batch details by primitive.
-const cx = 277, cy = 196, radius = 88;
-function inPilot(b) {
-  return b.pts.length && b.h >= 4 && Math.hypot(b.pts[0][0]-cx, b.pts[0][1]-cy) <= radius;
+// A spatial index keeps unopened streets cheap. Build one block per frame.
+// The original distant solar mesh stays batched; only nearby entries are hidden.
+function streamStreets(group, city, opts) {
+  const size=72, tiles=new Map(), active=new Map(), pool=new Map();
+  const mobile=!!opts.touch, limit=mobile?6:12, capacity=mobile?15:28;
+  const key=(i,j)=>i+','+j;
+  function tile(x,y) {
+    const i=Math.floor(x/size), j=Math.floor(y/size), id=key(i,j);
+    if(!tiles.has(id)) tiles.set(id,{id,x:(i+.5)*size,y:(j+.5)*size,buildings:[],trees:[],solar:[],ids:[]});
+    return tiles.get(id);
+  }
+  for(const b of city.buildings) if(detailBuilding(b)) {
+    const p=b.pts;
+    tile(p[0][0],p[0][1]).buildings.push(b);
+  }
+  const T=city.trees, S=city.solar;
+  if(opts.trees!==false) for(let i=0;i<T.length;i+=4)
+    tile(T[i]/10,T[i+1]/10).trees.push(T[i],T[i+1],T[i+2],T[i+3]);
+  for(let i=0;i<S.length;i+=4) {
+    const t=tile(S[i]/10,S[i+1]/10);
+    t.ids.push(i/4); t.solar.push(S[i],S[i+1],S[i+2],S[i+3]);
+  }
+  const far=S.length?solarMesh(S):null;
+  if(far) group.add(far);
+  const zero=new THREE.Matrix4().makeScale(0,0,0), matrix=new THREE.Matrix4();
+  function show(t,on) {
+    const node=pool.get(t.id);
+    if(on) { group.add(node); active.set(t.id,t); }
+    else { group.remove(node); active.delete(t.id); }
+    for(let k=0;k<t.ids.length;k++) {
+      if(!on) node.userData.roof.getMatrixAt(k,matrix);
+      far.setMatrixAt(t.ids[k],on?zero:matrix);
+    }
+    if(t.ids.length) far.instanceMatrix.needsUpdate=true;
+  }
+  if(far) far.computeBoundingSphere();
+  let lastX=Infinity,lastY=Infinity,lastH=Infinity,queue=[];
+  group.updateStreetDetail=(camera,target,darkness=0)=>{
+    for (const t of active.values()) {
+      const bulbs=pool.get(t.id).userData.bulbs;
+      if(bulbs) bulbs.emissiveIntensity=darkness;
+    }
+    const h=group.simplify?10000:camera.position.y;
+    const focus=h<25?camera.position:target;
+    const x=focus.x,y=-focus.z;
+    if(Math.abs(lastX-x)+Math.abs(lastY-y)+Math.abs(lastH-h)>8) {
+      lastX=x;lastY=y;lastH=h;
+      const candidates=[];
+      if(h<(mobile?175:265)) {
+        for(let i=Math.floor(x/size)-2;i<=Math.floor(x/size)+2;i++)
+          for(let j=Math.floor(y/size)-2;j<=Math.floor(y/size)+2;j++) {
+            const t=tiles.get(key(i,j));
+            if(t) candidates.push(t);
+          }
+      }
+      const distance=t=>Math.hypot(t.x-x,t.y-y)-(active.has(t.id)?10:0);
+      const next=candidates.filter(t=>distance(t)<(mobile?110:154)).sort((a,b)=>distance(a)-distance(b)).slice(0,limit);
+      for(const t of active.values()) if(!next.includes(t)) show(t,false);
+      queue=next.filter(t=>!active.has(t.id));
+    }
+    if(!queue.length) return;
+    const t=queue.shift();
+    let node=pool.get(t.id);
+    if(node) pool.delete(t.id);
+    else {
+      node=streetBlock(t,mobile);
+      if(t.ids.length) {
+        const roof=solarMesh(t.solar,true);
+        roof.position.set(-t.x,0,t.y);
+        node.userData.roof=roof;
+        node.add(roof);
+      }
+    }
+    pool.set(t.id,node);
+    show(t,true);
+    if(pool.size>capacity) for(const [id,old] of pool) {
+      if(active.has(id)) continue;
+      old.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();o.dispose?.();}});
+      pool.delete(id); break;
+    }
+  };
 }
-function lineOneDetails(city, withTrees) {
-  const boxes = [], leaves = [];
+function detailBuilding(b) {
+  return b.pts.length>=3 && b.h>=4 && b.h<=90;
+}
+function streetBlock(city,mobile) {
+  const cx=city.x,cy=city.y;
+  const boxes = [], leaves = [], lit = [];
   const stone = 0xeee4cf, frame = 0xfaf7eb, metal = 0x475864;
   for (const b of city.buildings) {
     const P = b.pts;
-    if (!inPilot(b)) continue;
+    if (boxes.length > (mobile ? 1700 : 4800)) break;
     let area = 0;
     for (let i=0; i<P.length; i++) {
       const a=P[i], z=P[(i+1)%P.length];
@@ -526,34 +585,45 @@ function lineOneDetails(city, withTrees) {
       if (len < 1) continue;
       const u=(X-x)/len, v=(Y-y)/len, angle=Math.atan2(v,u);
       // Positive depth projects out of the counterclockwise footprint.
-      function box(s,h,d,w,a,t,color) {
-        boxes.push([x+u*s+v*d,h,-y-v*s+u*d,w,a,t,angle,color]);
+      function box(s,h,d,w,a,t,color,list=boxes) {
+        list.push([x+u*s+v*d,h,-y-v*s+u*d,w,a,t,angle,color]);
       }
       box(len/2,b.h+.16,-.075,len,.32,.18,stone);
       box(len/2,b.h-.12,.04,len,.19,.17,tint);
       box(len/2,.28,.04,len,.56,.12,tint);
       const bays=Math.floor(len/3.35);
+      if(len>80) continue;
       if (!bays) continue;
       for (let j=0; j<bays; j++) {
         const s=(j+.5)*len/bays;
         // A shallow panel masks the old painted sill at close range.
         box(s,b.h/2,.015,len/bays-.015,b.h,.04, WALLS[(b.st >> 4) % WALLS.length]);
-        const balcony=bays>=3 && j%3===1 && floors>=3;
+        const balcony=b.res!==0 && bays>=3 && j%3===1 && floors>=3;
         for (let f=0; f<floors; f++) {
           const base=f*floor, seed=hash(x*17+y*31+j*7+f);
+          if (b.res===0 && !f && bays>=2) {
+            const width=len/bays;
+            box(s,1.28,.1,width-.1,2.5,.18,metal);
+            box(s,1.32,.21,width-.29,2.14,.06,0x435f6c);
+            box(s,1.8,.27,width-.29,.065,.04,frame);
+            box(s,1.32,.27,.07,2.14,.04,metal);
+            box(s,2.56,.34,width-.04,.16,.81,[0x347779,0x97513e,0x324868][b.st%3]);
+            continue;
+          }
           const door=(!f && j===0 && bays>=2) || (balcony && f>0);
           const h=door?2.21:1.33, mid=base+2.32-h/2;
           const w=door?1.94:1.57;
           box(s,mid,.075,w+.18,h+.17,.16,frame);
-          box(s,mid,.17,w,h,.045,seed<.38?0x354853:0x557483);
-          box(s,mid+h*.32,.195,w-.06,h*.33,.012,seed<.38?0x617882:0x8ca7ad);
+          const panes=seed>.31 && seed<.69 && f>0 ? lit : boxes;
+          box(s,mid,.17,w,h,.045,seed<.38?0x354853:0x557483,panes);
+          box(s,mid+h*.32,.195,w-.06,h*.33,.012,seed<.38?0x617882:0x8ca7ad,panes);
           box(s,mid-h/2-.055,.17,w+.24,.085,.39,stone);
           box(s,mid,.21,.06,h,.045,frame);
           box(s,base+2.42,.19,w+.28,.14,.4,tint);
           if (!door && seed>.48) {
             const drop=.25+seed*.68;
             box(s,base+2.32-drop/2,.245,w,drop,.075,0xdad8cc);
-            for (let k=.12;k<drop;k+=.12) box(s,base+2.32-k,.286,w,.019,.014,0x968f83);
+            if(!mobile) for (let k=.12;k<drop;k+=.12) box(s,base+2.32-k,.286,w,.019,.014,0x968f83);
           }
           if (balcony && f>0) {
             box(s,base,.56,2.96,.19,1.26,stone);
@@ -572,22 +642,27 @@ function lineOneDetails(city, withTrees) {
       }
     }
   }
-  if (withTrees) for (let i=0; i<city.trees.length; i+=4) {
+  for (let i=0; i<city.trees.length; i+=4) {
     const x=city.trees[i]/10, y=city.trees[i+1]/10, k=city.trees[i+2]/100;
-    if (Math.hypot(x-cx,y-cy)>radius) continue;
-    for (let j=0;j<6;j++) {
+    if (leaves.length >= (mobile?140:480)) break;
+    for (let j=0;j<(mobile?3:6);j++) {
       const a=j*2.4+i, r=k*(1.4+hash(a)*.6);
       leaves.push([x+Math.cos(a)*r,k*(4.6+hash(a+1)*2),-y+Math.sin(a)*r,
         1.75*k,1.65*k,1.8*k,a,[0x557e45,0x72984c,0x87a75c][j%3]]);
     }
   }
-  const lod=new THREE.LOD(), near=new THREE.Group();
-  lod.name='line1-street-detail';
-  lod.position.set(cx,0,-cy);
+  const near=new THREE.Group();
+  near.name='street-block';
+  near.position.set(cx,0,-cy);
   const transform=new THREE.Object3D(), color=new THREE.Color();
   function batch(data,geometry) {
     if (!data.length) return;
     const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshLambertMaterial(),data.length);
+    if (data===lit) {
+      mesh.material.emissive.setHex(0xffc775);
+      mesh.material.emissiveIntensity=0;
+      near.userData.bulbs=mesh.material;
+    }
     data.forEach(([x,y,z,w,h,d,a,c],i)=>{
       transform.position.set(x-cx,y,z+cy);
       transform.rotation.y=a;
@@ -601,8 +676,7 @@ function lineOneDetails(city, withTrees) {
     near.add(mesh);
   }
   batch(boxes,new THREE.BoxGeometry());
-  batch(leaves,new THREE.IcosahedronGeometry(1,1));
-  lod.addLevel(near,0);
-  lod.addLevel(new THREE.Group(),330,.1);
-  return lod;
+  batch(lit,new THREE.BoxGeometry());
+  batch(leaves,new THREE.IcosahedronGeometry(1,mobile?0:1));
+  return near;
 }
