@@ -34,12 +34,13 @@ export function setupLook(renderer, scene, { touch = false } = {}) {
   sun.shadow.camera.near = 10; sun.shadow.camera.far = 1600;
   scene.add(hemi, sun, sun.target);
   const dir = new THREE.Vector3(700, 1350, 1000).normalize();   // שמש מדרום-מזרח, כמו בתצוגה שאושרה: הצללים נופלים לצפון-מערב
-  return { sun, hemi, dir, mapSize: S, fog: scene.fog, fogMin: { near: 0, far: 0 } };
+  return { sky, g, sun, hemi, dir, mapSize: S, fog: scene.fog, fogMin: { near: 0, far: 0 } };
 }
 
 // כל פריים: מסגרת הצל סביב מה שהמצלמה רואה, והערפל לפי המרחק
 const _t = new THREE.Vector3();
-export function updateLook(L, camera, target) {
+export function updateLook(L, camera, target, time) {
+  if (Number.isFinite(time)) daylight(L,time);
   const d = camera.position.distanceTo(target);
   const sun = L.sun, cam = sun.shadow.camera;
   {
@@ -61,4 +62,34 @@ export function updateLook(L, camera, target) {
   fog.near = Math.max(L.fogMin.near, 260, d * 2.6);
   fog.far = Math.max(L.fogMin.far, fog.near * 3.2);
   return d;
+}
+
+// Interpolate in linear light, keep road signs and line colours readable at night.
+// Repaint the tiny sky texture at most once per simulated minute.
+const midnight = new THREE.Color(0x142743), nightFog = new THREE.Color(0x536581);
+const dawn = new THREE.Color(0xffbe83), dusk = new THREE.Color(0xc67964);
+const horizon = new THREE.Color(SKY_HORIZON), zenith = new THREE.Color(SKY_TOP);
+function daylight(L,time) {
+  const minute=Math.floor(time/60)%1440;
+  if (L.minute===minute) return;
+  L.minute=minute;
+  const hour=minute/60, phase=(hour-6)*Math.PI/12;
+  const elevation=Math.sin(phase);
+  const day=THREE.MathUtils.smoothstep(elevation,-.19,.28);
+  L.darkness=1-day;
+  const gold=Math.max(0,1-Math.abs(elevation-.02)*3.8);
+  L.dir.set(Math.cos(phase),.32+Math.max(0,elevation)*1.4,.58).normalize();
+  L.sun.intensity=.32+2.68*day;
+  L.hemi.intensity=.78+.37*day;
+  L.sun.color.setHex(0xa8c6fa).lerp(new THREE.Color(0xffefd6),day).lerp(dawn,gold*.85);
+  L.hemi.color.setHex(0x9ebde4).lerp(new THREE.Color(0xdde8ff),day);
+  L.fog.color.copy(nightFog).lerp(horizon,day).lerp(hour<12?dawn:dusk,gold*.68);
+  const top=midnight.clone().lerp(zenith,day);
+  const gradient=L.g.createLinearGradient(0,0,0,256);
+  gradient.addColorStop(0,'#'+top.getHexString());
+  gradient.addColorStop(.62,'#'+top.lerp(L.fog.color,.47).getHexString());
+  gradient.addColorStop(1,'#'+L.fog.color.getHexString());
+  L.g.fillStyle=gradient;
+  L.g.fillRect(0,0,4,256);
+  L.sky.needsUpdate=true;
 }
