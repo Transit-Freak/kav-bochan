@@ -29,6 +29,23 @@ export const kneelDrop = (k, x) => k * KNEEL.th * (KNEEL.far - x);
 const HEIGHT = { person_0: [1.808, 1.76], person_1: [1.595, 1.62], person_2: [1.966, 1.80], person_3: [1.548, 1.58], person_4: [1.731, 1.74], person_5: [1.505, 1.58], person_6: [1.505, 1.57], person_7: [1.705, 1.65], person_8: [1.708, 1.72] };
 const NO_PRESETS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopresets');   // ?nopresets — לחשב את תנוחות הישיבה מחדש (לעדכון sitpresets.js)
 function fitHeight(g) {
+  // Adjust the bind pose once, so animated walkers also have relaxed brows.
+  g.scene.traverse(o=>{
+    if(!o.isSkinnedMesh || !/brow/i.test(o.material.name))return;
+    const geo=o.geometry, p=geo.attributes.position;
+    if(geo.userData.browFit)return;
+    geo.computeBoundingBox();
+    const span=geo.boundingBox.max.x-geo.boundingBox.min.x;
+    if(span<.065||span>.16)return;
+    for(let i=0;i<p.count;i++){
+      const inner=1-THREE.MathUtils.smoothstep(Math.abs(p.getX(i))/span,.09,.46);
+      p.setY(i,p.getY(i)+.005*inner);
+      p.setZ(i,p.getZ(i)+.0009);
+    }
+    p.needsUpdate=true;
+    geo.computeBoundingBox();geo.computeBoundingSphere();
+    geo.userData.browFit=true;
+  });
   const h = HEIGHT[(g.userData.file || '').replace(/^.*\//, '')]; if (!h) return;
   const k = h[1] / h[0], rig = g.scene.children.find(c => c.getObjectByName && c.getObjectByName('Hips')) || g.scene.children[0]; if (!rig) return;
   rig.scale.multiplyScalar(k); g.scene.updateMatrixWorld(true); g.userData.fit = k;
@@ -703,7 +720,8 @@ function partKind(name) {
 // כך שיער וגבות נראים נכון גם בלי למיין את כל הדמויות
 function gameMaterial(m, kind) {
   const card = kind === 'hair' || kind === 'brow';   // שיער, גבות וריסים — שקיפות חתוכה של 0.5
-  const out = new THREE.MeshLambertMaterial({
+  const Surface = kind==='eyes' ? THREE.MeshPhongMaterial : THREE.MeshLambertMaterial;
+  const out = new Surface({
     name: m.name, map: m.map || null, normalMap: m.normalMap || null, color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1),
     alphaTest: m.map ? 0.5 : 0, transparent: false, side: kind === 'skin' || kind === 'eyes' ? THREE.FrontSide : THREE.DoubleSide,
   });
@@ -726,7 +744,28 @@ function gameMaterial(m, kind) {
       out.customProgramCacheKey=()=> 'hair-soft-v1';
     }
   }   // מפת הבליטות על קווצות דקות נתנה נקודות בהירות ("מנומר") — שיער חלק
-  if (kind === 'eyes') out.color.multiply(new THREE.Color(0.5, 0.62, 0.66));   // הקשתית יצאה אדמדמה — חום ניטרלי
+  if(kind==='eyes'){
+    out.color.multiply(new THREE.Color(.77,.87,.92));
+    out.specular.setHex(0x545759);
+    out.shininess=54;
+  }
+  if(kind==='brow'){
+    out.normalMap=null;
+    out.alphaTest=.29;
+    out.alphaToCoverage=true;
+    out.color.setRGB(.55,.42,.34);
+  }
+  if(kind==='skin' && out.map){
+    // Compress harsh shadows baked into the face without emitting light at night.
+    out.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        vec3 skinTone=diffuseColor.rgb;
+        diffuseColor.rgb=mix(skinTone,sqrt(max(skinTone,vec3(0.0))),vec3(.085,.074,.066));
+      `);
+    };
+    out.customProgramCacheKey=()=> 'skin-soft-v1';
+  }
   if (kind === 'cloth') vestShader(out);
   return out;
 }
@@ -809,14 +848,15 @@ function markInsp(gltf) {
   if (idle) { const mx = new THREE.AnimationMixer(R); mx.clipAction(idle).play(); mx.update(0); }
   const verts = skinVerts(R), srcs = []; root.traverse(o => { if (o.isMesh) srcs.push(o); });
   const hips = R.getObjectByName('Hips'), c = hips ? hips.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
-  let top = 0, zf = -Infinity, minY = Infinity; const torso = [], hd = { n: 0, x: 0, z: 0, top: -Infinity, pts: [] };
+  let top = 0, zf = -Infinity, minY = Infinity; const skull=new THREE.Box3(), skullPoint=new THREE.Vector3();
+  const torso = [], hd = { n: 0, x: 0, z: 0, top: -Infinity, pts: [] };
   verts.forEach(({ o, P, N, kind }, k) => {
     for (let i = 1; i < P.length; i += 3) minY = Math.min(minY, P[i]);
     // הראש: קודקודי עור ושיער ששייכים לעצם הראש — המרכז והגובה העליון (לכובע)
     if ((kind === 'skin' || kind === 'hair') && o.isSkinnedMesh) {
       const gg = srcs[k].geometry, si0 = gg.attributes.skinIndex, sw0 = gg.attributes.skinWeight, bs = o.skeleton.bones;
       for (let i = 0; i < gg.attributes.position.count; i++) { let h = 0; for (let j = 0; j < 4; j++) if (bs[si0.getComponent(i, j)]?.name === 'Head') h += sw0.getComponent(i, j);
-        if (h < 0.6) continue; const y = P[i * 3 + 1]; if (kind === 'skin') { hd.n++; hd.x += P[i * 3]; hd.z += P[i * 3 + 2]; hd.top = Math.max(hd.top, y); }
+        if (h < 0.6) continue; const y = P[i * 3 + 1]; if (kind === 'skin') { skull.expandByPoint(skullPoint.fromArray(P,i*3)); hd.n++; hd.x += P[i * 3]; hd.z += P[i * 3 + 2]; hd.top = Math.max(hd.top, y); }
         hd.pts.push(P[i * 3], y, P[i * 3 + 2]); }
     }
     const g = srcs[k].geometry, n = g.attributes.position.count, A = new Float32Array(n * 3);
@@ -899,7 +939,15 @@ function markInsp(gltf) {
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
     put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.012, Hf.cz - 0.04), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
-    { const cy = Hf.top - 0.112; put('scarf', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, cy, Hf.cz + 0.001), new THREE.Quaternion(), new THREE.Vector3(Hf.rad * 0.98, Hf.top + 0.012 - cy, Math.max(.126,Hf.rad * 1.09)))); }
+    // Hair is hidden under the wrap. Fit bare skin above the ears, excluding ponytails.
+    const crown=new THREE.Box3();
+    for(const {P,kind} of verts) if(kind==='skin') for(let i=0;i<P.length;i+=3)
+      if(P[i+1]>skull.max.y-.082) crown.expandByPoint(skullPoint.fromArray(P,i));
+    const size=crown.getSize(new THREE.Vector3()), mid=crown.getCenter(new THREE.Vector3());
+    const rx=THREE.MathUtils.clamp(size.x*.5+.007,.079,.102);
+    const rz=THREE.MathUtils.clamp(size.z*.5+.009,.101,.125);
+    mid.y=skull.max.y-.105;
+    put('scarf','Head',new THREE.Matrix4().compose(mid,new THREE.Quaternion(),new THREE.Vector3(rx,.124,rz)));
   }
   // תיקי גב: על הגב העליון, צמודים (לפי הקודקודים של הגב בגובה השכמות)
   let zBack = 0; for (const [A, i, z] of torso) { const v = A[i * 3 + 2]; if (v > top * 0.35 && v < top * 0.8) zBack = Math.min(zBack, z); }
@@ -926,23 +974,29 @@ function skinColor(groups) {
 // מטפחת (טישל) ביחידות של הראש (רדיוס 1, המרכז בגובה האוזניים): מכסה את הקודקוד, המצח עד קו השיער, הצדדים עד
 // מתחת לאוזניים והעורף; בעורף — קשר עם נפח. השפה התחתונה נמוכה מאחור וגבוהה מלפנים (לפי הכיוון)
 function scarfGeo() {
-  const g = new THREE.SphereGeometry(1, 64, 40), P = g.attributes.position, I = g.index, keep = [];
-  // גובה השפה (sin של הזווית) לפי הכיוון: מלפנים (z=1) 0.42, בצדדים -0.25, מאחור -0.55
-  const rim = (x, z) => { const a = Math.atan2(x, z), c = Math.cos(a); return c > 0 ? -0.25 + 0.67 * c * c : -0.25 - 0.3 * c * c; };
-  for (let i = 0; i < I.count; i += 3) { const ids = [I.getX(i), I.getX(i + 1), I.getX(i + 2)];
-    if (ids.some(k => P.getY(k) >= rim(P.getX(k), P.getZ(k)))) keep.push(...ids); }
-  // Project the cut row onto the border instead of exposing stepped triangles.
-  for (const k of new Set(keep)) {
-    const x=P.getX(k), z=P.getZ(k), y=rim(x,z);
-    if(P.getY(k)<y) {
-      const scale=Math.sqrt(1-y*y)/(Math.hypot(x,z)||1);
-      P.setXYZ(k,x*scale,y,z*scale);
+  // Sweep cloth from a tucked hem to the crown, with two overlapping folds.
+  const pos=[], index=[], steps=48, rows=24;
+  for(let j=0;j<=rows;j++) for(let i=0;i<steps;i++){
+    const a=i*Math.PI*2/steps,x=Math.sin(a),z=Math.cos(a),t=j/rows;
+    const edge=-.29+.53*Math.pow(x,6)+.73*Math.pow(Math.max(z,0),1.4)+.045*x-.39*Math.max(-z,0);
+    const v=Math.asin(edge)+(Math.PI/2-Math.asin(edge))*t;
+    const band=t+.04*x*Math.sin(Math.PI*t)*3;
+    const pleat=(c,w)=>Math.exp(-(((band-c)/w)**2));
+    const fold=.052*pleat(.08,.046)+.039*pleat(.2,.05)-.022*pleat(.14,.027);
+    const radius=Math.cos(v)*(1+.082*Math.sin(Math.PI*t)+fold+.014*Math.sin(7*a+5*t)*(1-t)-(j===0 ? .075 : 0));
+    pos.push(x*radius,Math.sin(v),z*radius-.055*t);
+    if(j<rows){
+      const k=j*steps+i,n=j*steps+(i+1)%steps;
+      index.push(k,n,k+steps,n,n+steps,k+steps);
     }
   }
-  g.setIndex(keep);
-  const knot = new THREE.SphereGeometry(0.34, 12, 8).scale(1.1, 0.8, 0.75).translate(0, -0.42, -0.95).toNonIndexed();
-  const tail = new THREE.SphereGeometry(0.22, 10, 6).scale(0.8, 1.4, 0.6).translate(0.05, -0.78, -0.92).toNonIndexed();
-  return mergeGeometries([g.toNonIndexed(), knot, tail].map(x => { x.deleteAttribute('uv'); return x; }), false);
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setIndex(index);g.computeVertexNormals();
+  const knot=new THREE.SphereGeometry(.34,16,10).scale(1.27,.91,.86).translate(0,-.32,-.98);
+  const ends=[-1,1].map(d=>new THREE.SphereGeometry(.19,12,8).scale(.9,1.95,.56)
+    .rotateZ(d*.34).translate(d*.14,-.65,-.96));
+  return mergeGeometries([g,knot,...ends].map(part=>{part.deleteAttribute('uv');return part.toNonIndexed();}),false);
 }
 // שקית ניילון (במטרים, הראשית בנקודת האחיזה): גוף שמתרחב למטה, וידיות מהשקית אל היד
 function shopGeo() {
