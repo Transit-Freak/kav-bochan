@@ -59,7 +59,7 @@ export function preparePortrait(root){
 // Midpoints follow the two endpoint tangent planes, with a 0.9 mm safety limit.
 function closeGeometry(src){
   if(cache.has(src))return cache.get(src);
-  const {eyeX,eyeY,eyeZ,globe}=src.userData.portrait;
+  const {eyeX,eyeY,eyeZ,globe,mouthX,mouthY,half}=src.userData.portrait;
   const {position:p,normal:n,skinIndex:si,skinWeight:sw}=src.attributes;
   const edges=new Map(),idx=src.index.array,count=p.count;
   const edge=(a,b)=>Math.min(a,b)*count+Math.max(a,b);
@@ -111,10 +111,16 @@ function closeGeometry(src){
   g.setIndex(tris);
   // Relative shapes are applied in bind space before skeletal animation.
   const blink=new THREE.Float32BufferAttribute(new Float32Array(size*3),3);
+  const smile=new THREE.Float32BufferAttribute(new Float32Array(size*3),3);
   const gaze=new THREE.Float32BufferAttribute(new Float32Array(size*3),3);
   for(let i=0;i<size;i++){
     const x=pos.getX(i),y=pos.getY(i)-eyeY,z=pos.getZ(i)-eyeZ;
     const dx=Math.abs(x)-eyeX;
+    if(!globe){
+      const u=(x-mouthX)/half,v=(pos.getY(i)-mouthY)/(eyeY-mouthY);
+      const pull=Math.exp(-((Math.abs(u)-1)**2)*3-v*v*14)*smooth(z,-.025,.004);
+      smile.setXYZ(i,Math.sign(u)*.0015*pull,.0028*pull,-.001*pull);
+    }
     if(globe){
       blink.setXYZ(i,0,-.56*y,-.004);
       gaze.setXYZ(i,.11*(z+.013),0,-.11*dx*Math.sign(x));
@@ -124,7 +130,7 @@ function closeGeometry(src){
     }
   }
   g.morphTargetsRelative=true;
-  g.morphAttributes.position=[blink,gaze];
+  g.morphAttributes.position=[blink,gaze,smile];
   g.computeBoundingSphere();
   cache.set(src,g);
   return g;
@@ -168,10 +174,15 @@ export function updatePortrait(w,near,time){
   const seed=(w.pid*.618033989)%1;
   const phase=(time+seed*5)%(3.2+seed*2);
   const blink=phase<.09?smooth(phase,0,.09):1-smooth(phase,.09,.22);
-  const gaze=.58*Math.tanh(3*Math.sin(time*1.12+seed*10))*(1-blink);
+  // A short glance followed by a longer fixation, independent of game speed.
+  const clock=time*(.91+seed*.15)+seed*13;
+  const turn=clock%4.3;
+  const gaze=(smooth(turn,.1,.23)-smooth(turn,.91,1.04))*(seed>.5 ? .56 : -.56)*(1-blink);
+  const smile=.22+.64*(.5+.5*Math.sin(.78*clock+seed*17));
   for(const {mesh} of w.portrait){
     mesh.morphTargetInfluences[0]=blink;
     mesh.morphTargetInfluences[1]=gaze;
+    mesh.morphTargetInfluences[2]=smile;
   }
 }
 // Front-facing skin atlas landmarks in 900-unit source coordinates.
@@ -189,8 +200,8 @@ export function faceUV(g,file,out){
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i);
-      out[3*i]=(x-Math.sign(x)*(fit.eyeX-.001))/.00635;
-      out[3*i+1]=(p.getY(i)-fit.eyeY+.0017)/.00635;
+      out[3*i]=(x-Math.sign(x)*(fit.eyeX-.0006))/.00635;
+      out[3*i+1]=(p.getY(i)-fit.eyeY+.0011)/.00635;
       out[3*i+2]=[.36,.46,.15,.49,.55,.31,.42,.19,.37][index];
     }
     return;

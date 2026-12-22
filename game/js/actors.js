@@ -1,5 +1,6 @@
 // התצוגה של האוטובוסים והאנשים. נכסים מ-assets/*.glb (ייצוא מ-Blender); אם חסרים — דגמים פשוטים (placeholder)
 import * as THREE from 'three';
+import {shapeHead,fibreField,loadFibres} from './groom.js';
 import {preparePortrait,updatePortrait,faceUV} from './portraits.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -31,6 +32,7 @@ const HEIGHT = { person_0: [1.808, 1.76], person_1: [1.595, 1.62], person_2: [1.
 const NO_PRESETS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopresets');   // ?nopresets — לחשב את תנוחות הישיבה מחדש (לעדכון sitpresets.js)
 function fitHeight(g) {
   preparePortrait(g.scene);
+  shapeHead(g.scene,g.userData.file);
   if(/person_[0-8]$/.test(g.userData.file||''))g.scene.traverse(o=>{
     if(o.isMesh && /brow/i.test(o.material.name))o.material.userData.atlasBrow=true;
   });
@@ -740,7 +742,7 @@ function addPortraitCoord(shader){
 }
 function gameMaterial(m, kind) {
   const card = kind === 'hair' || kind === 'brow';   // שיער, גבות וריסים — שקיפות חתוכה של 0.5
-  const Surface = kind==='eyes' ? THREE.MeshPhongMaterial : THREE.MeshLambertMaterial;
+  const Surface = kind==='eyes' || kind==='skin' ? THREE.MeshPhongMaterial : THREE.MeshLambertMaterial;
   const out = new Surface({
     name: m.name, map: m.map || null, normalMap: m.normalMap || null, color: m.color ? m.color.clone() : new THREE.Color(1, 1, 1),
     alphaTest: m.map ? 0.5 : 0, transparent: false, side: kind === 'skin' || kind === 'eyes' ? THREE.FrontSide : THREE.DoubleSide,
@@ -751,20 +753,21 @@ function gameMaterial(m, kind) {
   // כיפת השיער (hair_cap, בלי טקסטורה) — בצבע של השיער של אותו דגם (כמו בקובץ): מבעד לקווצות רואים את אותו צבע, לא נקודות כהות
   if (kind === 'hair') {
     out.normalMap=null;
+    loadFibres();
     // Bind-space coordinates keep fibre patterns attached to moving heads.
     out.onBeforeCompile=shader=>{
       addPortraitCoord(shader);
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.uniforms.groom=fibreField;
+      shader.fragmentShader='uniform sampler2D groom;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         vec3 hairBase=diffuseColor.rgb;
         #include <map_fragment>
-        float strand=(vDetail.x + .36*vDetail.z + .009*sin(vDetail.y*43.+vDetail.x*12.))*1550.;
-        float detailFade=1.-smoothstep(.8,3.2,fwidth(strand));
-        strand+=1.3*sin(strand*.16+vDetail.z*141.);
-        float fibers=sin(strand)+.55*sin(1.78*strand+.7)+.46*sin(.47*strand);
-        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.16)*(1.+.09*fibers*detailFade);
+        vec2 grain=texture2D(groom,vDetail.xy).rg;
+        float lock=mix(grain.r,grain.g,vDetail.z);
+        float light=0.44+1.14*lock;
+        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.14)*light;
       `);
     };
-    out.customProgramCacheKey=()=> 'hair-fibres-v1';
+    out.customProgramCacheKey=()=> 'hair-comb-v1';
   }
   if(kind==='eyes'){
     out.specular.setHex(0x707276);
@@ -805,6 +808,8 @@ function gameMaterial(m, kind) {
     out.color.setRGB(.55,.42,.34);
   }
   if(kind==='skin' && out.map){
+    out.specular.setHex(0x231c18);
+    out.shininess=21;
     loadComplexion();
     out.onBeforeCompile=shader=>{
       shader.uniforms.complexion=complexion;
@@ -920,12 +925,7 @@ function markInsp(gltf) {
     }
     const g = srcs[k].geometry, n = g.attributes.position.count, A = new Float32Array(n * 3);
     if(kind==='skin'||kind==='eyes')faceUV(g,gltf.userData.file,A);
-    if(kind==='hair'){
-      const p=g.attributes.position;
-      for(let i=0;i<n;i++){
-        A[i*3]=p.getX(i);A[i*3+1]=p.getY(i);A[i*3+2]=p.getZ(i);
-      }
-    }
+    if(kind==='hair' && g.attributes.vest) A.set(g.attributes.vest.array);
     g.setAttribute('vest', new THREE.BufferAttribute(A, 3));
     if (kind !== 'cloth' || !o.isSkinnedMesh) return;
     const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = o.skeleton.bones;
@@ -1041,14 +1041,15 @@ function skinColor(groups) {
 // מתחת לאוזניים והעורף; בעורף — קשר עם נפח. השפה התחתונה נמוכה מאחור וגבוהה מלפנים (לפי הכיוון)
 function scarfGeo() {
   // Sweep cloth from a tucked hem to the crown, with two overlapping folds.
-  const pos=[], index=[], steps=48, rows=24;
+  const pos=[], index=[], steps=48, rows=32;
   for(let j=0;j<=rows;j++) for(let i=0;i<steps;i++){
     const a=i*Math.PI*2/steps,x=Math.sin(a),z=Math.cos(a),t=j/rows;
     const edge=-.29+.53*Math.pow(x,6)+.73*Math.pow(Math.max(z,0),1.4)+.045*x-.39*Math.max(-z,0);
     const v=Math.asin(edge)+(Math.PI/2-Math.asin(edge))*t;
-    const band=t+.04*x*Math.sin(Math.PI*t)*3;
+    const band=t+.104*x*Math.sin(Math.PI*t)+.017*Math.sin(3*a+4*t);
     const pleat=(c,w)=>Math.exp(-(((band-c)/w)**2));
-    const fold=.052*pleat(.08,.046)+.039*pleat(.2,.05)-.022*pleat(.14,.027);
+    const fold=.057*pleat(.08,.04)+.049*pleat(.2,.044)-.023*pleat(.14,.027)
+      +.031*pleat(.31,.039)+.026*pleat(.47,.045)+.022*pleat(.58,.05);
     const radius=Math.cos(v)*(1+.082*Math.sin(Math.PI*t)+fold+.014*Math.sin(7*a+5*t)*(1-t)-(j===0 ? .075 : 0));
     pos.push(x*radius,Math.sin(v),z*radius-.055*t);
     if(j<rows){
@@ -2595,7 +2596,7 @@ reachPreview(pid, hasCard = true) {
         let m = cache.get(o.material);
         if (!m) { m = gameMaterial(o.material, kind); cache.set(o.material, m); mats.push([m, kind, false, m.color.clone()]); }
         o.material = m; o.frustumCulled = false;
-        if(o.geometry.userData.portrait && o.geometry.index && !o.material.name.endsWith(".lips")) portrait.push({mesh:o,base:o.geometry});
+        if(o.geometry.userData.portrait && o.geometry.index) portrait.push({mesh:o,base:o.geometry});
       });
       clip = V.gltf.animations.find(a => /walk/i.test(a.name));
       if (clip) { mixer = new THREE.AnimationMixer(inner); var walkAct = mixer.clipAction(clip); walkAct.play(); }
