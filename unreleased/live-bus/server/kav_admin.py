@@ -122,7 +122,7 @@ def summary():
     days = rows('usage.jsonl', 60)
     b = health(8788) or {}
     today = {'day': b.get('day') or datetime.datetime.now(IL).strftime('%Y-%m-%d'), 'total': b.get('today', 0), 'exam_usd': b.get('exam_usd_today', 0), **(b.get('tokens') or {})}
-    days = [d for d in days if d.get('day') != today['day']] + [today]
+    days = list({d.get('day'): d for d in days if d.get('day') != today['day']}.values()) + [today]   # יום שנרשם כמה פעמים (הפעלה מחדש) מופיע פעם אחת
     exam_n = {}
     for x in rows('tests.jsonl', 100000):
         if x.get('exam'):

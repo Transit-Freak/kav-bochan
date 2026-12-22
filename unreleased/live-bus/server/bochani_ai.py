@@ -121,6 +121,7 @@ try:
     elif _u.get('day') and _u.get('total'):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
         with open(USAGE_LOG, 'a', encoding='utf-8') as _f:
             _f.write(json.dumps({k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}) + '\n')
+        os.remove(USAGE_NOW)   # שהפעלה מחדש נוספת לא תרשום את אותו יום שוב
 except (OSError, ValueError):
     pass
 
