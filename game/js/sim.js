@@ -395,7 +395,8 @@ export class Sim {
       let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
       if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * Math.max(0, target - b.s)) + 0.25);
       if (ahead && ahead.state !== 'done' && ahead.s - b.s < BUS.gap + 4) v = Math.min(v, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
-      v = Math.min(v, this.clearAhead(b, false));
+      const signalGap=this.traffic?.gap(L.poly,b.s,this.time) ?? Infinity;
+      v = Math.min(v, this.clearAhead(b, false),Math.sqrt(2*DECEL*signalGap),signalGap/h);
       b.v += Math.max(-2.5 * h, Math.min(1.2 * h, v - b.v));
       b.v = Math.max(0, Math.min(v, b.v + 0.0001));
       b.s += b.v * h;
@@ -875,6 +876,8 @@ export class Sim {
     else want = -DRIVE.coast;
     // מגביל: מהירות הדרך (עם תנועה), מרחק מהאוטובוס שלפנים, ועצירה בסוף הקו
     let vmax = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
+    const signalGap=this.traffic?.gap(L.poly,b.s,this.time) ?? Infinity;
+    vmax=Math.min(vmax,Math.sqrt(2*DRIVE.auto*signalGap));
     if (last) vmax = Math.min(vmax, Math.sqrt(2 * DRIVE.auto * Math.max(0, target - b.s)));
     if (ahead && ahead.state !== 'done') vmax = Math.min(vmax, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
     if (b.v > vmax) want = Math.min(want, Math.max(-DRIVE.auto, (vmax - b.v) * 1.5));
@@ -882,7 +885,7 @@ export class Sim {
     const a0 = b.a || 0, J = want < a0 ? DRIVE.jerkDown : DRIVE.jerkUp;
     b.a = a0 + Math.max(-J * h, Math.min(J * h, want - a0));
     if (b.v > vmax + 1.5 && b.a > -DRIVE.auto) b.a = Math.min(b.a, -DRIVE.auto * 0.5);   // נכנסים מהר מדי לעיקול — בולמים בכל זאת
-    b.v += b.a * h;
+    b.v = Math.min(b.v+b.a*h,signalGap/h);
     if (b.v <= 0) { b.v = 0; if (b.a < 0) b.a = 0; }
     b.s += b.v * h;
     if (ahead && ahead.state !== 'done' && b.s > ahead.s - BUS.gap) { b.s = Math.max(b.s - b.v * h, ahead.s - BUS.gap); b.v = Math.min(b.v, ahead.v || 0); }

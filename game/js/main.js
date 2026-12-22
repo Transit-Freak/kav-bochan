@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCity, buildWorld, bayMesh, zebraMesh } from './world.js';
+import { Traffic } from './traffic.js';
 import { RoadGraph, speedProfile } from './graph.js';
 import { Line, loadLines, saveLines, computeRoute, routeMesh, labelSprite, COLORS } from './lines.js';
 import { Sim, clockText, DRIVE } from './sim.js';
@@ -183,6 +184,8 @@ async function init() {
   demand = new Demand(dj, city.stops);
   residents = makeResidents();
   sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
+  sim.traffic = new Traffic(scene,graph,isTouch);
+  sim.traffic.enabled=!params.has("lowdetail");
   sim.city = city; sim.lotList = busLots();        // חניה במסוף: מפרצים במדרכה ובחניונים המאושרים
   // סידור רכבים ונהגים לכל הקווים יחד (sched.js). נסיעה ריקה בין מסופים — לפי אורך הדרך ברשת
   sim.roster = new Scheduler(sim);
@@ -278,6 +281,13 @@ async function init() {
   toggle.disabled=!worldView.updateStreetDetail;
   toggle.checked=!toggle.disabled;
   toggle.onchange=()=>{worldView.simplify=!toggle.checked;};
+  const trafficLabel=document.createElement('label');
+  trafficLabel.style.display='block';
+  trafficLabel.innerHTML='<input type="checkbox"> תנועה ורמזורים מדומים';
+  const useTraffic=trafficLabel.querySelector('input');
+  useTraffic.checked=sim.traffic.enabled;
+  useTraffic.onchange=()=>{sim.traffic.enabled=useTraffic.checked;};
+  displayPrefs.append(trafficLabel);
   document.querySelector('[data-pane="help"]').prepend(displayPrefs);
   G.ready = true;
 }
@@ -2561,7 +2571,10 @@ function tick(dt) {
   farLabels();
   updateLook(look, camera, controls.target, sim?.time);
   worldView?.updateStreetDetail?.(camera, controls.target,look.darkness);
-  if (!viewHold) renderer.render(scene, camera);
+  if (!viewHold) {
+    sim?.traffic?.update(sim,camera,controls.target,dt);
+    renderer.render(scene,camera);
+  }
   if (dview.on && dlayer) dlayer.draw(camera);
   fcount++; acc += dt; G.frames++;
   if (G.manual) return;
@@ -2569,6 +2582,7 @@ function tick(dt) {
     G.fps = fcount / acc; fcount = 0; acc = 0;
     // רזולוציה דינמית: במכשיר חלש מורידים רזולוציה כדי שהמשחק יישאר חלק
     if (G.ready && !params.has('fixedres')) {
+      sim.traffic?.sampleFPS(G.fps);
       const pr = G.fps < 24 ? Math.max(isTouch ? 1 : 0.6, pixelRatio * 0.85) : G.fps > 50 ? Math.min(MAX_PR, pixelRatio * 1.1) : pixelRatio;
       // מכשיר חלש מאוד: כבר ברזולוציה הנמוכה ועדיין איטי 4 שניות ברצף — מוותרים על הצל (פעם אחת)
       slowSec = G.fps < 20 && pr <= (isTouch ? 1 : 0.6) + 0.01 ? slowSec + 1 : 0;

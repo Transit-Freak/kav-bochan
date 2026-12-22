@@ -867,7 +867,21 @@ function markInsp(gltf) {
       new THREE.Quaternion(),new THREE.Vector3(Hf.rad,Hf.hCap,Hf.rad));
     put('sunhat','Head',hat);
     put('visor','Head',hat.clone().scale(new THREE.Vector3(1,1/.82,1)));
-    put('audio','Head',hat.clone());
+    // The hat brim is above the ears. Fit headphones independently in the
+    // same idle pose that supplies the bone transform for every animation.
+    const ears=new THREE.Box3();
+    for(const {o,P} of verts) if(/ears?/i.test(o.material?.name || '')){
+      const v=new THREE.Vector3();
+      for(let i=0;i<P.length;i+=3) ears.expandByPoint(v.fromArray(P,i));
+    }
+    const span=ears.getSize(new THREE.Vector3()).x;
+    const measured=span>.115 && span<.24;
+    const centre=measured ? ears.getCenter(new THREE.Vector3()) :
+      new THREE.Vector3(Hf.cx,Hf.base-.061,Hf.cz);
+    const half=measured?span*.5:.083;
+    const rise=THREE.MathUtils.clamp(Hf.top-centre.y,.098,.182);
+    put('audio','Head',new THREE.Matrix4().compose(centre,new THREE.Quaternion(),
+      new THREE.Vector3(half+.002,rise,.096)));
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
     put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.012, Hf.cz - 0.04), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
@@ -927,10 +941,13 @@ const ACC_GEO = {
     new THREE.TorusGeometry(1,.045,5,20).rotateX(Math.PI/2).translate(0,.13,0)
   ]),
   audio:joinParts([
-    new THREE.TorusGeometry(1.08,.095,6,20,Math.PI).scale(1,1.16,1).translate(0,-.16,0),
+    new THREE.TorusGeometry(1,.066,8,32,Math.PI).scale(1,.88,1.95).translate(0,.14,0),
     ...[-1,1].flatMap(side=>[
-      new THREE.CylinderGeometry(.45,.45,.34,14).rotateZ(Math.PI/2).translate(side*.98,-.36,0),
-      new THREE.CylinderGeometry(.36,.36,.1,14).rotateZ(Math.PI/2).translate(side*1.18,-.36,0)])
+      new THREE.BoxGeometry(.105,.24,.15).translate(side,.12,0),
+      new THREE.CylinderGeometry(.45,.45,.23,24).rotateZ(Math.PI/2)
+        .scale(1,.77,.91).translate(side*.95,0,0),
+      new THREE.CylinderGeometry(.35,.405,.14,24).rotateZ(Math.PI/2)
+        .scale(1,.77,.91).translate(side*1.12,0,0)])
   ]),
   backpack:joinParts([
     new THREE.SphereGeometry(.5,12,8).scale(1,1.06,1),
