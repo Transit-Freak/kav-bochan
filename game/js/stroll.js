@@ -2,7 +2,7 @@
 // אותו מנגנון של הולכי הרגל בתחנות (CrowdLayer.walk ב-actors.js, מצב 'stroll'). הם לא נוסעים ולא משפיעים על הסימולציה.
 // כמות מתונה (עד MAX בכל העיר), ורק במרכז שהמצלמה קרובה אליו — בגלל הביצועים.
 import * as THREE from 'three';
-const MAX = 6, NEAR = 380, STEP = 14;
+const MAX = 12, NEAR = 380, STEP = 14;
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 export class Strollers {
   constructor(city, people, camera) {
@@ -10,6 +10,60 @@ export class Strollers {
     // לכל מרכז מסחרי: הרחובות והשבילים שבתוכו ולידו (לא כבישים ראשיים), שאפשר לטייל לאורכם
     this.places = (city.places || []).filter(p => p.kind === 'mall').map(p => ({ ...p, roads: city.roads.filter(r => r.cls !== 'm' && r.pts.length > 1 && r.pts.some(q => Math.hypot(q[0] - p.x, q[1] - p.y) < p.r + 35)).map(r => {
       const len = [0]; for (let k = 1; k < r.pts.length; k++) len.push(len[k - 1] + Math.hypot(r.pts[k][0] - r.pts[k - 1][0], r.pts[k][1] - r.pts[k - 1][1])); return { pts: r.pts, len, off: r.cls === 'f' ? 0 : r.w / 2 + 1.3 }; }).filter(r => r.len[r.len.length - 1] > 30) })).filter(p => p.roads.length);
+    // Local sidewalks, sampled only along continuous straight segments.
+    // Keep people on one side and away from the ends of intersections.
+    this.blocks=new Map();
+    this.stops=city.stops;
+    for(const road of city.roads) {
+      if(road.cls!=='f' && (road.w<6||road.kind===0)) continue;
+      for(let i=1;i<road.pts.length;i++) {
+        const [x,y]=road.pts[i-1], [X,Y]=road.pts[i];
+        const length=Math.hypot(X-x,Y-y);
+        if(length<38) continue;
+        const pieces=Math.ceil(length/100);
+        for(let j=0;j<pieces;j++){
+          const at=f=>[x+(X-x)*f,y+(Y-y)*f];
+          const mid=at((j+.5)/pieces);
+          const id=Math.floor(mid[0]/120)+','+Math.floor(mid[1]/120);
+          if(!this.blocks.has(id)) this.blocks.set(id,[]);
+          this.blocks.get(id).push({pts:[at(j/pieces),at((j+1)/pieces)],
+            len:[0,length/pieces],off:road.cls==='f'?0:road.w/2+1.22});
+        }
+      }
+    }
+  }
+  sidewalk(c) {
+    const nearby=[];
+    for(let i=Math.floor(c.x/120)-1;i<=Math.floor(c.x/120)+1;i++)
+      for(let j=Math.floor(-c.z/120)-1;j<=Math.floor(-c.z/120)+1;j++) {
+        const block=this.blocks.get(i+','+j);
+        if(block) for(const r of block) {
+          const p=this.at(r,r.len[1]/2,1);
+          if(Math.hypot(c.x-p.x,c.z-p.z)<125) nearby.push(r);
+        }
+      }
+    if(!nearby.length) return false;
+    const id=8000000+this.n++,r=nearby[Math.floor(hash(id)*nearby.length)];
+    const sign=hash(id+1.3)<.5?-1:1;
+    const pts=[5,r.len[1]/2,r.len[1]-5].map(d=>this.at(r,d,sign));
+    // Do not create scenery walkers in the boarding or waiting area.
+    const [a,,b]=pts, dx=b.x-a.x, dz=b.z-a.z;
+    if(this.stops.some(s=>{
+      const t=Math.max(0,Math.min(1,((s.x-a.x)*dx+(-s.y-a.z)*dz)/(dx*dx+dz*dz)));
+      return (s.x-a.x-dx*t)**2+(-s.y-a.z-dz*t)**2<36;
+    })) return false;
+    if(hash(id+.8)<.5) pts.reverse();
+    const g=this.people.graph;
+    const way=g?.bays?.length||g?.blocks?.length ?
+      g.aroundBays(pts.map(p=>[p.x,-p.z])).map(([x,y])=>new THREE.Vector3(x,.14,-y)) : pts;
+    if(way.length<2) return false;
+    const w=this.people.walk(id,way,'stroll',null);
+    if(w) {
+      w.speed=.86+hash(id+4.6)*.56; w.pause=0; w.lastSeg=0;
+      w.strollRate=w.speed/1.32;
+      if(w.mixer) w.mixer.timeScale=w.strollRate;
+    }
+    return !!w;
   }
   at(r, d, side) {
     const L = r.len, T = L[L.length - 1]; d = Math.max(0, Math.min(T, d)); let k = 1; while (k < L.length - 1 && L[k] < d) k++;
@@ -18,15 +72,18 @@ export class Strollers {
   }
   count() { let n = 0; for (const w of this.people.walkers) if (w.mode === 'stroll') n++; return n; }
   update(dt) {
-    this.t += dt; if (this.t < 1.2 || !this.places.length) return; this.t = 0;
+    this.t += dt; if (this.t < 1.2) return; this.t = 0;
     const c = this.camera.getWorldPosition(new THREE.Vector3()), near = this.places.filter(p => Math.hypot(p.x - c.x, -p.y - c.z) < p.r + NEAR && c.y < 500);
-    if (!near.length || this.count() >= MAX) return;
+    const count=this.count();
+    if(count>=MAX) return;
+    if(c.y<155 && (!near.length || count>=6 || this.n%3!==2) && this.sidewalk(c)) return;
+    if(!near.length || count>=6) return;
     const id = 8000000 + (this.n++), P = near[Math.floor(hash(id) * near.length)], r = P.roads[Math.floor(hash(id + 0.3) * P.roads.length)], T = r.len[r.len.length - 1];
     const dir = hash(id + 0.5) < 0.5 ? 1 : -1, side = hash(id + 0.7) < 0.5 ? 1 : -1, d0 = hash(id + 0.9) * T, pts = [];
     for (let k = 0; k < 5; k++) { const d = d0 + dir * k * STEP; if (d < 0 || d > T) break; const q = this.at(r, d, side); if (Math.hypot(q.x - P.x, q.z + P.y) > P.r + 45) break; pts.push(q); }
     if (pts.length < 3) return;
     // מפרץ חניה או מקום חניה של אוטובוס בדרך (graph.aroundBays) — עוקפים אותו
     const g = this.people.graph, way = g?.bays?.length || g?.blocks?.length ? g.aroundBays(pts.map(q => [q.x, -q.z])).map(([x, y]) => new THREE.Vector3(x, 0.14, -y)) : pts;
-    const w = this.people.walk(id, way, 'stroll', null); if (w) { w.speed = 0.7; w.pause = 0; w.lastSeg = 0; if (w.mixer) w.mixer.timeScale = 0.6; }
+    const w = this.people.walk(id, way, 'stroll', null); if (w) { w.strollRate = 0.6; w.speed = 0.7; w.pause = 0; w.lastSeg = 0; if (w.mixer) w.mixer.timeScale = 0.6; }
   }
 }

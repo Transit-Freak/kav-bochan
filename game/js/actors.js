@@ -676,8 +676,20 @@ export const LOOKS = [
   L_(6, 'יומיומי', { w: 2 }), L_(6, 'תלמיד', { shirt: 0, pants: 5, pat: 3, short: true, strap: 1, acc: ['school'] }), L_(6, 'תלמיד עם כיפה', { shirt: 1, pants: 1, pat: 3, short: true, strap: 1, acc: ['school', 'kippah'] }), L_(6, 'חולצה כתומה', { shirt: 4, pants: 0, short: true, hair: 0x3a2618 }),
   L_(7, 'יומיומית', { w: 2 }), L_(7, 'חולצה ירוקה', { shirt: 8, pants: 0, short: true }), L_(7, 'סטודנטית', { shirt: 14, pants: 1, strap: 2, acc: ['side'] }), L_(7, 'חיילת', ARMY),
   L_(8, 'יומיומי', { w: 2 }), L_(8, 'חייל', ARMY), L_(8, 'כיפה', { shirt: 0, pants: 1, acc: ['kippah'] }), L_(8, 'עובד', { shirt: 3, pants: 4, pat: 2 }), L_(8, 'משבצות', { shirt: 7, pants: 0, pat: 5 }),
+  L_(0,'מטייל',{shirt:8,pants:3,short:true,strap:1,acc:['sunhat','pack']}),
+  L_(1,'בדרך לרכבת',{shirt:13,pants:1,acc:['audio','side'],strap:2}),
+  L_(2,'בדרך ללימודים',{shirt:6,pants:0,acc:['audio','school'],strap:1}),
+  L_(3,'טיול בשמש',{shirt:14,pants:4,acc:['sunhat','shop']}),
+  L_(4,'טיול בוקר',{shirt:1,pants:4,pat:1,acc:['sunhat']}),
+  L_(5,'אחרי העבודה',{shirt:11,pants:0,acc:['audio'],short:true}),
+  L_(6,'אימון',{shirt:13,pants:1,short:true,acc:['visor','pack'],strap:1}),
+  L_(7,'עם תרמיל',{shirt:15,pants:3,short:true,acc:['pack','sunhat'],strap:1}),
+  L_(8,'בדרך למשרד',{shirt:1,pants:4,pat:5,acc:['audio','side'],strap:2}),
+  L_(0,'שעת ערב',{shirt:10,pants:0,shoes:0xeceae4,acc:['audio']}),
+  L_(6,'אחרי הלימודים',{shirt:7,pants:5,acc:['visor','school'],strap:1}),
+  L_(8,'הליכה בפארק',{shirt:0,pants:6,short:true,acc:['visor']}),
 ];
-const ACC_COLOR = { kippah: [0x1d2a44, 0xf0f0f0, 0x3a3a3a, 0x7a2a2a], scarf: [0x6e2337, 0x22324f, 0x2a2a2e, 0x9a7b5a, 0x4a3d6b], pack: [0x23272e, 0x1f3a5f, 0x7a2a2a], school: [0xd23a3a, 0x2b6cb0, 0x3f8a4a, 0xe08a1e], army: [0x4f5638], side: [0x1d1e22, 0x3a3f47], shop: [0xf2f2ee, 0xcfe3f2, 0xf2d6dc] };
+const ACC_COLOR = { audio:[0x252930,0xdedbd1,0x733d37], sunhat:[0xcbb688,0x9d7956,0xe6cea4], visor:[0x7d3630,0x134c45,0x495675], kippah: [0x1d2a44, 0xf0f0f0, 0x3a3a3a, 0x7a2a2a], scarf: [0x6e2337, 0x22324f, 0x2a2a2e, 0x9a7b5a, 0x4a3d6b], pack: [0x23272e, 0x1f3a5f, 0x7a2a2a], school: [0xd23a3a, 0x2b6cb0, 0x3f8a4a, 0xe08a1e], army: [0x4f5638], side: [0x1d1e22, 0x3a3f47], shop: [0xf2f2ee, 0xcfe3f2, 0xf2d6dc] };
 function partKind(name) {
   const n = name.toLowerCase();
   if (n.includes('shoe') || n.includes('boot')) return 'shoes';
@@ -851,6 +863,11 @@ function markInsp(gltf) {
   const put = (name, boneName, W) => { const b = bone(boneName); if (!b) return; out.acc[name] = { bone: boneName, local: b.matrixWorld.clone().invert().multiply(W), stand: W.clone().premultiply(new THREE.Matrix4().makeTranslation(-off.x, -off.y, -off.z)) }; };
   const Hf = out.headFit;
   if (Hf) {
+    const hat=new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx,Hf.base,Hf.cz),
+      new THREE.Quaternion(),new THREE.Vector3(Hf.rad,Hf.hCap,Hf.rad));
+    put('sunhat','Head',hat);
+    put('visor','Head',hat.clone().scale(new THREE.Vector3(1,1/.82,1)));
+    put('audio','Head',hat.clone());
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
     put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.012, Hf.cz - 0.04), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
@@ -900,19 +917,39 @@ function shopGeo() {
   return mergeGeometries([body.toNonIndexed(), h1.toNonIndexed(), h2.toNonIndexed()].map(x => { x.deleteAttribute('uv'); return x; }), false);
 }
 // אביזרי הנוסעים (בגודל יחידה; הגודל והמקום — במטריצה של כל דגם, markInsp: out.acc)
+function joinParts(parts) {
+  return mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g),false);
+}
 const ACC_GEO = {
+  sunhat:joinParts([
+    new THREE.CylinderGeometry(.8,1.02,1.03,20).translate(0,.49,0),
+    new THREE.CylinderGeometry(1.55,1.55,.078,24).scale(1,1,1.13),
+    new THREE.TorusGeometry(1,.045,5,20).rotateX(Math.PI/2).translate(0,.13,0)
+  ]),
+  audio:joinParts([
+    new THREE.TorusGeometry(1.08,.095,6,20,Math.PI).scale(1,1.16,1).translate(0,-.16,0),
+    ...[-1,1].flatMap(side=>[
+      new THREE.CylinderGeometry(.45,.45,.34,14).rotateZ(Math.PI/2).translate(side*.98,-.36,0),
+      new THREE.CylinderGeometry(.36,.36,.1,14).rotateZ(Math.PI/2).translate(side*1.18,-.36,0)])
+  ]),
+  backpack:joinParts([
+    new THREE.SphereGeometry(.5,12,8).scale(1,1.06,1),
+    new THREE.BoxGeometry(.76,.41,.29).translate(0,-.14,-.36),
+    new THREE.TorusGeometry(.125,.025,5,12,Math.PI).translate(0,.47,0)
+  ]),
   kippah: new THREE.SphereGeometry(1, 16, 5, 0, Math.PI * 2, 0, Math.PI * 0.5),
   scarf: scarfGeo(),
   box: new THREE.BoxGeometry(1, 1, 1),
   shop: shopGeo(),
 };
-const ACC_KIND = { kippah: 'kippah', scarf: 'scarf', pack: 'box', school: 'box', army: 'box', side: 'box', shop: 'shop' };
-const ACC_HEAD = new Set(['kippah', 'scarf']);           // נשארים גם בישיבה (את התיקים מורידים כשמתיישבים)
+const ACC_KIND = { audio:'audio',sunhat:'sunhat',visor:'visor', kippah: 'kippah', scarf: 'scarf', pack: 'backpack', school: 'backpack', army: 'backpack', side: 'box', shop: 'shop' };
+const ACC_HEAD = new Set(['kippah', 'scarf','audio','sunhat','visor']);           // נשארים גם בישיבה (את התיקים מורידים כשמתיישבים)
 const capGeo = (() => {          // בגודל יחידה (רדיוס הכיפה 1): כיפה, מצחייה מעוקלת קדימה ומעט למטה, וכפתור למעלה
   const d = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(1, 0.82, 1.06);
   const b = new THREE.CylinderGeometry(0.82, 0.82, 0.05, 20, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, 0.95).translate(0, 0, 0.62 - 0.95).rotateX(0.16).translate(0, 0.012, 0.95);   // המצחייה יוצאת משפת הכיפה (מסתובבת סביב השפה)
   const btn = new THREE.SphereGeometry(0.09, 8, 4).translate(0, 0.8, 0);
   return mergeGeometries([d, b, btn].map(g => { const n = g.toNonIndexed(); n.deleteAttribute('uv'); return n; }), false); })()
+ACC_GEO.visor=capGeo;
 const readerGeo = new THREE.BoxGeometry(0.075, 0.14, 0.026);
 const bagGeo = new THREE.BoxGeometry(0.07, 0.18, 0.24);       // התיק הקטן בקצה הרצועה, על הירך הימנית (7×18×24 ס"מ)
 const ACC_MAT = new THREE.MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.55 });
@@ -1900,7 +1937,7 @@ reachPreview(pid, hasCard = true) {
     this.waitPos = new Map();                 // ממתינים: הראש בעולם (להקשה — כרטיס נוסע)
     const M = this.tmpM, Q = this.tmpQ, C = this.tmpC, up = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1);
     const B = new THREE.Matrix4(); let np = 0, nc = 0, nr = 0, nb = 0; const A = new THREE.Matrix4();
-    this.accN = { kippah: 0, scarf: 0, box: 0, shop: 0 }; this.tmpA2 = this.tmpA2 || new THREE.Matrix4(); this.tmpC2 = this.tmpC2 || new THREE.Color();
+    this.accN = this.accN || {}; for(const key of Object.keys(this.accIM)) this.accN[key]=0; this.tmpA2 = this.tmpA2 || new THREE.Matrix4(); this.tmpC2 = this.tmpC2 || new THREE.Color();
     // רמת פירוט (LOD): דמות מלאה רק קרוב למצלמה (LOD.near מ', עם מרווח — LOD.far — כדי שלא תתחלף הלוך ושוב) ורק ל-LOD.max
     // הקרובים ביותר (הממתינים וההולכים יחד). כל השאר — דמות פשוטה וזולה (liteFor) בצבעי הבגדים שלהם
     const lod = this.lodOn(), cand = this._cand || (this._cand = []), items = this._items || (this._items = []); let ni = 0; cand.length = 0;
@@ -2076,7 +2113,7 @@ reachPreview(pid, hasCard = true) {
       // מטייל (stroll.js): הולך לאט, ובחלק מהפינות נעצר לכמה שניות ומסתכל סביב
       if (w.mode === 'stroll' && w.pause > 0) { w.pause -= simDt; slow = 0; w.obj.rotation.y += simDt * 0.5 * (hash(w.pid) > 0.5 ? 1 : -1); if (w.pause <= 0) this.setIdle(w, false); }
       w.d += simDt * (w.speed || 1.35) * slow;
-      if (w.mixer && slow < 1) w.mixer.timeScale = slow === 0 ? 0.05 : (w.running ? 1.65 : 1) * 0.6; else if (w.mixer && w.slowed) w.mixer.timeScale = w.mode === 'stroll' ? 0.6 : w.running ? 1.65 : 1;
+      if (w.mixer && slow < 1) w.mixer.timeScale = slow === 0 ? 0.05 : (w.running ? 1.65 : 1) * 0.6; else if (w.mixer && w.slowed) w.mixer.timeScale = w.mode === 'stroll' ? (w.strollRate || 0.6) : w.running ? 1.65 : 1;
       w.slowed = slow < 1;
       while (w.seg < w.pts.length - 2 && w.d > w.lens[w.seg]) { w.d -= w.lens[w.seg]; w.seg++; }
       if (w.mode === 'stroll' && w.seg !== w.lastSeg) { w.lastSeg = w.seg; if (hash(w.pid + w.seg * 7.3) < 0.6) { w.pause = 2 + hash(w.pid + w.seg * 3.1) * 4; this.setIdle(w, true); } }
@@ -2157,6 +2194,13 @@ reachPreview(pid, hasCard = true) {
       skin: mergeGeometries([head(1.6), cyl(0.048, 0.05, 0.12, 5).translate(0, 1.47, 0)]),
       hair: hair(1.6),
     };
+    // Dress distant silhouettes without adding draw calls.
+    stand.pants=mergeGeometries([stand.pants,...[-1,1].map(k=>new THREE.SphereGeometry(1,7,4)
+      .scale(.075,.052,.137).translate(k*.1,.054,.045))]);
+    stand.skin=mergeGeometries([stand.skin,...[-1,1].map(k=>new THREE.SphereGeometry(1,6,4)
+      .scale(.038,.078,.04).translate(k*.25,.815,.025))]);
+    stand.shirt=mergeGeometries([stand.shirt,new THREE.SphereGeometry(1,9,5)
+      .scale(.235,.09,.115).translate(0,1.402,0)]);
     // ישיבה: לפי תנוחת הספסל של הדגם הראשון (האגן וכפות הרגליים, במערכת של sitMatrix)
     const Vs = this.variants.find(V => V.sit?.hip && V.sit?.feet), sit = {};
     if (Vs) {
