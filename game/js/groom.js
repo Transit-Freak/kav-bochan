@@ -24,7 +24,9 @@ export function shapeHead(root,file){
     if(!o.isSkinnedMesh)return;
     const name=o.material.name,cap=name==='hair_cap',hair=cap||/short0|bob0|ponytail|long0|afro/.test(name);
     const g=o.geometry,p=g.attributes.position;
-    if(!hair&&g!==body)return;
+    // Ear shells share a cut edge with the face. Transform both copies
+    // identically so changing the cheeks cannot open a seam at the ear.
+    if(!hair&&g!==body&&name!=='Human.ears')return;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i), y=p.getY(i)-eyeY,z=p.getZ(i)-eyeZ;
       if(hair){
@@ -35,11 +37,37 @@ export function shapeHead(root,file){
         const vol=crown*(cap ? .12 : 1)*(lift*crest+wave*lock);
         const width=1+crown*(cap ? .01 : .095);
         // Pull long bangs above the eyelids while keeping the sides behind the ears.
-        const fringe=(id===6||(id===3&&!cap)) ?
+        const fringe=id===6 ?
           smooth(z,-.034,-.002)*(1-smooth(Math.abs(x),.049,.079))*(1-smooth(y,.005,.08)):0;
-        const fringeLine=id===6 ? (cap ? .031 : .039)+.2*x+.002*Math.sin(183*x+46*z) : .016;
+        const fringeLine=(cap ? .031 : .039)+.2*x+.002*Math.sin(183*x+46*z);
         const rise=fringe*Math.max(0,fringeLine-y)*.9;
-        p.setXYZ(i,x*width+vol*sweep*.72-fringe*.007,eyeY+y+vol+rise,eyeZ+z+vol*front*.33+rise*.09);
+        let px=x*width+vol*sweep*.72-fringe*.007,py=y+vol+rise,pz=z+vol*front*.33+rise*.09;
+        if(id===3){
+          // Open the bob around both eye sockets. Move the long side sections
+          // out towards the temples instead of folding their ends up the face.
+          const side=Math.abs(x),part=smooth(z,-.052,-.018)*(1-smooth(y,.026,.071));
+          const temple=smooth(side,.008,.036)*(1-smooth(y,.003,.038));
+          const arc=.043+.26*x+.003*Math.cos(x*89);
+          px+=Math.sign(x)*part*temple*Math.max(0,.069-side);
+          py+=part*(1-temple)*Math.max(0,arc-y)*(1-smooth(side,.048,.076));
+          pz-=part*temple*.014;
+          const end=smooth(-y,.032,.092);
+          px*=1.-.069*end;
+          py+=.005*end*Math.cos(91*x+38*z);
+        }else if(id===4&&!cap){
+          py-=.010*crown;
+          px-=.007*crown;
+        }else if(id===1 || id===5){
+          // Separate the tied-back silhouette from the neck.
+          const tail=(1-smooth(z,-.205,-.158))*(1-smooth(y,.024,.077));
+          px+=tail*(id===1 ? .034 : .012);
+          pz-=tail*.028;
+        }else if(id===7){
+          const curlEdge=smooth(y,.008,.064);
+          px*=1+.051*curlEdge;
+          py+=.0025*curlEdge*Math.sin(124*x-73*z);
+        }
+        p.setXYZ(i,px,eyeY+py,eyeZ+pz);
       }else{
         if(y>.048||y<-.153||z<-.105||Math.abs(x)>.09)continue;
         // Soften the cheek-to-jaw transition, keeping the mouth and eye sockets fixed.
@@ -60,7 +88,12 @@ export function shapeHead(root,file){
     for(let i=0;i<p.count;i++){
       const x=p.getX(i), y=p.getY(i)-eyeY,z=p.getZ(i)-eyeZ;
       const flow=smooth(y,-.05,.085);
-      const u=x*(1-.24*flow)-sweep*(y*.48+z*.28)*flow+.005*Math.sin(41*y+13*z+25*x)+z*.31;
+      // Project the temple along the back of the head. A planar X projection
+      // folds back on itself here, creating artificial rings around the ears.
+      const side=smooth(Math.abs(x),.024,.066);
+      const part=x*(1-.24*flow)-sweep*(y*.48+z*.28)*flow+z*.18;
+      const back=Math.sign(x)*(.071-.68*(z+.035)+y*(id===3||id===5 ? .08 : .38));
+      const u=part+(back-part)*side+.003*Math.sin(41*y+13*z+25*x);
       const v=y-z*(.48+flow*.54);
       uv.set([u*8,v*5,curl],i*3);
     }

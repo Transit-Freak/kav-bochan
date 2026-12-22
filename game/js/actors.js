@@ -1,7 +1,9 @@
 // התצוגה של האוטובוסים והאנשים. נכסים מ-assets/*.glb (ייצוא מ-Blender); אם חסרים — דגמים פשוטים (placeholder)
 import * as THREE from 'three';
+import {poseEyes,eyeAnimation} from './crowdEyes.js';
+import {fabricFunctions,fabricFinish} from './fabric.js';
 import {shapeHead,fibreField,loadFibres} from './groom.js';
-import {preparePortrait,updatePortrait,faceUV} from './portraits.js';
+import {levelWalk,preparePortrait,updatePortrait,faceUV} from './portraits.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -30,7 +32,9 @@ export const kneelDrop = (k, x) => k * KNEEL.th * (KNEEL.far - x);
 // חושבו עם הגבהים האלה — אחרי שינוי כאן צריך לחשב אותן מחדש (‎?nopresets, וההוראות ב-sitpresets.js)
 const HEIGHT = { person_0: [1.808, 1.76], person_1: [1.595, 1.62], person_2: [1.966, 1.80], person_3: [1.548, 1.58], person_4: [1.731, 1.74], person_5: [1.505, 1.58], person_6: [1.505, 1.57], person_7: [1.705, 1.65], person_8: [1.708, 1.72] };
 const NO_PRESETS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nopresets');   // ?nopresets — לחשב את תנוחות הישיבה מחדש (לעדכון sitpresets.js)
+const passengerSeconds={value:0};
 function fitHeight(g) {
+  levelWalk(g);
   preparePortrait(g.scene);
   shapeHead(g.scene,g.userData.file);
   if(/person_[0-8]$/.test(g.userData.file||''))g.scene.traverse(o=>{
@@ -712,6 +716,9 @@ export const LOOKS = [
   L_(0,'שעת ערב',{shirt:10,pants:0,shoes:0xeceae4,acc:['audio']}),
   L_(6,'אחרי הלימודים',{shirt:7,pants:5,acc:['visor','school'],strap:1}),
   L_(8,'הליכה בפארק',{shirt:0,pants:6,short:true,acc:['visor']}),
+  L_(0,'מוזיקה בדרך',{acc:['audio']}),
+  L_(2,'מטפחת וחולצת פסים',{acc:['scarf']}),
+  L_(6,'בדרך לחוג',{acc:['pack'],strap:1}),
 ];
 const ACC_COLOR = { audio:[0x252930,0xdedbd1,0x733d37], sunhat:[0xcbb688,0x9d7956,0xe6cea4], visor:[0x7d3630,0x134c45,0x495675], kippah: [0x1d2a44, 0xf0f0f0, 0x3a3a3a, 0x7a2a2a], scarf: [0x6e2337, 0x22324f, 0x2a2a2e, 0x9a7b5a, 0x4a3d6b], pack: [0x23272e, 0x1f3a5f, 0x7a2a2a], school: [0xd23a3a, 0x2b6cb0, 0x3f8a4a, 0xe08a1e], army: [0x4f5638], side: [0x1d1e22, 0x3a3f47], shop: [0xf2f2ee, 0xcfe3f2, 0xf2d6dc] };
 function partKind(name) {
@@ -763,23 +770,30 @@ function gameMaterial(m, kind) {
         #include <map_fragment>
         vec2 grain=texture2D(groom,vDetail.xy).rg;
         float lock=mix(grain.r,grain.g,vDetail.z);
-        float light=0.44+1.14*lock;
-        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.14)*light;
+        float light=0.36+1.28*lock;
+        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.16)*light;
+      `).replace('#include <opaque_fragment>',`
+        float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+        float sheen=(.08+.23*rim*rim)*(.31+lock);
+        outgoingLight+=sqrt(max(outgoingLight,vec3(0.)))*sheen;
+        #include <opaque_fragment>
       `);
     };
-    out.customProgramCacheKey=()=> 'hair-comb-v1';
+    out.customProgramCacheKey=()=> 'hair-comb-v2';
   }
   if(kind==='eyes'){
     out.specular.setHex(0x707276);
     out.shininess=66;
     out.onBeforeCompile=shader=>{
       addPortraitCoord(shader);
+      eyeAnimation(shader,passengerSeconds);
       shader.uniforms.lidAtlas=complexion;
       shader.uniforms.lidReady=skinReady;
       shader.fragmentShader='uniform sampler2D lidAtlas; uniform float lidReady;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         #include <map_fragment>
         if(vDetail.z<0.){
-          vec3 lidColor=lidReady>.5 ? texture2D(lidAtlas,vDetail.xy).rgb : vec3(.38,.23,.16);
+          if(lidReady<.5)discard;
+          vec3 lidColor=texture2D(lidAtlas,vDetail.xy).rgb;
           diffuseColor.rgb=lidColor*clamp(-vDetail.z,.25,1.);
           diffuseColor.a=1.;
         }else if(vDetail.z>0.){
@@ -791,14 +805,14 @@ function gameMaterial(m, kind) {
           iris*=.84-.34*xy.y+.13*rays*(1.-smoothstep(.04,.21,blur));
           iris=mix(vec3(.005,.004,.003),iris,smoothstep(.39-blur,.39+blur,r));
           iris*=1.-.68*smoothstep(.76,.97,r);
-          vec3 sclera=vec3(.52,.46,.40)*(1.-.38*smoothstep(.05,.82,xy.y));
+          vec3 sclera=vec3(.44,.40,.38)*(1.-.48*smoothstep(-.18,.72,xy.y));
           vec3 eye=mix(iris,sclera,smoothstep(1.-blur,1.+blur,r));
           float spark=1.-smoothstep(.04,.19+blur*.35,length(xy-vec2(-.24,.30)));
           diffuseColor.rgb=mix(eye,vec3(.85),spark*(1.-smoothstep(.1,.42,blur)));
         }
       `);
     };
-    out.customProgramCacheKey=()=> 'passenger-iris-v2';
+    out.customProgramCacheKey=()=> 'passenger-iris-v3';
   }
   if(kind==='brow'){
     if(/brow/i.test(m.name) && m.userData?.atlasBrow){
@@ -827,14 +841,23 @@ function gameMaterial(m, kind) {
       shader.fragmentShader='uniform sampler2D complexion; uniform float skinReady; varying vec3 faceCoord;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
         #include <map_fragment>
         vec3 skinTone=diffuseColor.rgb;
+        float neckShade=clamp(-faceCoord.z,0.,.65);
+        skinTone*=1.-neckShade;
         if(faceCoord.z>0.001 && skinReady>0.5){
           vec3 detail=texture2D(complexion,faceCoord.xy).rgb;
           skinTone=mix(skinTone,detail,faceCoord.z);
         }
         diffuseColor.rgb=mix(skinTone,sqrt(max(skinTone,vec3(0.0))),vec3(.085,.074,.066));
+      `).replace('#include <opaque_fragment>',`
+        // Soft indirect skin response in shaded sockets. Scales with the
+        // scene lights, including the dim illumination on night services.
+        vec3 bounce=reflectedLight.indirectDiffuse;
+        float shadow=1.-smoothstep(.02,.38,dot(reflectedLight.directDiffuse,vec3(.33)));
+        outgoingLight+=bounce*vec3(.49,.45,.43)*shadow;
+        #include <opaque_fragment>
       `);
     };
-    out.customProgramCacheKey=()=> 'skin-atlas-v2';
+    out.customProgramCacheKey=()=> 'skin-atlas-v3';
   }
   if (kind === 'cloth') vestShader(out);
   return out;
@@ -851,21 +874,24 @@ export const SHIRTS = [0xf4f4f2, 0xa9cdec, 0x5d6440, 0xd9ff3a, 0xff8a1e, 0x8d909
 export const PANTS_P = [0x2f4a72, 0x16171a, 0x55593a, 0xc8b38c, 0x5c5f66, 0x1f2b44, 0x3b2f2a];
 const SHIRT_U = SHIRTS.map(c => new THREE.Color(c)), PANTS_U = PANTS_P.map(c => new THREE.Color(c));
 function vestShader(m) {
+  loadFibres();
   const U = m.userData.insp = { skinC: { value: new THREE.Color(0.75, 0.56, 0.44) }, vTop: { value: 0.5 } };
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { shirtC: { value: SHIRT }, pantsC: { value: PANTS }, darkC: { value: DARK }, tieC: { value: TIE }, skinC: U.skinC, vTop: U.vTop, shirtP: { value: SHIRT_U }, pantsP: { value: PANTS_U } });
+    Object.assign(sh.uniforms, { threadField:fibreField, shirtC: { value: SHIRT }, pantsC: { value: PANTS }, darkC: { value: DARK }, tieC: { value: TIE }, skinC: U.skinC, vTop: U.vTop, shirtP: { value: SHIRT_U }, pantsP: { value: PANTS_U } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 vest;\nvarying vec3 vVest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvVest = vest;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vVest;\nuniform vec3 shirtC, pantsC, darkC, tieC, skinC;\nuniform vec3 shirtP[16];\nuniform vec3 pantsP[7];\nuniform float vTop;')
+    sh.fragmentShader = fabricFunctions + sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vVest;\nuniform vec3 shirtC, pantsC, darkC, tieC, skinC;\nuniform vec3 shirtP[16];\nuniform vec3 pantsP[7];\nuniform float vTop;')
       .replace('#include <color_fragment>', `float inspF = diffuse.r; vec3 code = diffuse;
 #ifdef USE_COLOR
 if (vColor.r > inspF) { inspF = vColor.r; code = vColor.rgb; }
 #endif
 #include <color_fragment>
+vec2 texelSize = fwidth(vVest.yz);
+float dv = texelSize.y/max(.2, vTop);
 if (inspF > 9.5) {
   // נוסע בבגדים מהפלטה (LOOKS): הצבע מהפלטה, הקפלים מהטקסטורה
   vec3 base = diffuseColor.rgb / max(code, vec3(1.0));
-  float lum = clamp(dot(base, vec3(0.299, 0.587, 0.114)), 0.0, 1.0), sh = 0.72 + 0.45 * lum;
+  float lum = clamp(dot(base, vec3(0.299, 0.587, 0.114)), 0.0, 1.0), sh = 0.61 + 0.68 * sqrt(lum);
   float si = floor(code.r + 0.01) - 10.0, gi = floor(code.g + 0.01) - 10.0, bi = floor(code.b + 0.01) - 10.0;
   float shortS = step(49.5, gi); gi -= 50.0 * shortS;
   float strap = floor(bi / 10.0 + 0.001); float pat = bi - 10.0 * strap;
@@ -874,12 +900,22 @@ if (inspF > 9.5) {
   float u = vVest.y, v = vVest.z / max(0.2, vTop);
   if (reg > 0.5 && reg < 3.5) {
     vec3 c = sc;
-    if (pat > 0.5 && pat < 1.5 && fract(v * 9.0) < 0.42) c = mix(sc, vec3(0.95), 0.75);                       // פסים
+    if (pat > 0.5 && pat < 1.5) c = mix(sc, vec3(0.95), .75*wovenStripe(v*9.,.42,dv*9.));                       // פסים
     if (pat > 1.5 && pat < 2.5 && reg < 2.5 && (abs(v - 0.38) < 0.035 || abs(v - 0.58) < 0.035)) c = vec3(0.86, 0.88, 0.9);   // אפוד זוהר: פסים מחזירי אור
     if (pat > 2.5 && pat < 3.5 && reg < 1.5 && front > 0.5 && length(vec2(u - 0.08, v - 0.66)) < 0.045) c = vec3(0.12, 0.28, 0.6);   // חולצת בית ספר: סמל קטן
     if (pat > 3.5 && pat < 4.5 && fract(u * 11.0 + v * 3.0) < 0.5 && fract(v * 7.0 - u * 2.0) < 0.5) c = sc * 0.82;   // מנומר עדין (מדים)
-    if (pat > 4.5 && pat < 5.5 && (fract(v * 8.0) < 0.2 || fract(u * 8.0) < 0.2)) c = sc * 0.7;                     // משבצות
-    if (reg < 1.5 && strap > 0.5 && strap < 1.5 && abs(abs(u) - 0.09) < 0.022 && v > 0.45) c = vec3(0.1);            // רצועות תיק גב
+    if (pat > 4.5 && pat < 5.5) {
+      float sx = wovenStripe(u*8.,.2,texelSize.x*8.);
+      float sy = wovenStripe(v*8.,.2,dv*8.);
+      c = sc * (1. - .23*(sx+sy));
+    }                     // משבצות
+    if (reg < 1.5 && strap > .5 && strap < 1.5 && v > .45) {
+      float edge=abs(abs(u) - (.085 + .026*(1.-v)));
+      float halfPixel=clamp(texelSize.x*.5,.0004,.013);
+      float webbing=1.-smoothstep(.021-halfPixel,.021+halfPixel,edge);
+      float piping=1.-smoothstep(.0005,.0018+halfPixel,abs(edge-.017));
+      c=mix(c,vec3(.034,.042,.055)+.058*piping,webbing);
+    }
     if (reg < 1.5 && strap > 1.5 && abs(u - (0.16 - 0.32 * clamp((v - 0.06) / 0.9, 0.0, 1.0))) < 0.02 && v > 0.04) c = vec3(0.1);   // רצועה באלכסון
     if (reg > 2.5 && shortS > 0.5) c = skinC * (0.85 + 0.25 * lum) / sh;
     diffuseColor.rgb = c * sh;
@@ -903,9 +939,16 @@ if (inspF > 9.5) {
     diffuseColor.rgb = c;
   } else if (reg > 2.5 && reg < 3.5) diffuseColor.rgb = skinC * (0.85 + 0.25 * lum);     // אמה חשופה (שרוול קצר)
   else diffuseColor.rgb = pantsC * (0.9 + 0.4 * lum);
-}`);
+} else if (inspF > 1.8) {
+  // Preserve the original sports shirt underneath a backpack.
+  diffuseColor.rgb *= .5;
+  float edge = abs(abs(vVest.y) - (.085 + .026*(1. - vVest.z/max(.2,vTop))));
+  if(vVest.x >= 1. && vVest.x < 2. && vVest.z > vTop*.45)
+    diffuseColor.rgb = mix(vec3(.027,.034,.047), diffuseColor.rgb, smoothstep(.018,.023,edge));
+}
+${fabricFinish}`);
   };
-  m.customProgramCacheKey = () => 'insp3';
+  m.customProgramCacheKey = () => 'passenger-cloth-v4';
 }
 // לכל קודקוד בבגדים: האזור (0 אגן ורגליים, 1 גו, 2 זרוע עליונה, 3 אמה; +0.5 — מלפנים. הסדר חשוב: הערך עובר אינטרפולציה בין
 // קודקודים, ולכן אזורים שנוגעים זה בזה צמודים במספרים — בלי פס של אזור אחר בגבול) ומיקומו ביחס לאגן
@@ -1009,7 +1052,7 @@ function markInsp(gltf) {
     put('audio','Head',new THREE.Matrix4().compose(centre,new THREE.Quaternion(),
       new THREE.Vector3(Math.max(half+.002,Math.min(half+.017,Hf.rad*.84)),rise,.096)));
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
-    put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.012, Hf.cz - 0.04), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
+    put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.022, Hf.cz - 0.032), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
     // Hair is hidden under the wrap. Fit bare skin above the ears, excluding ponytails.
     const crown=new THREE.Box3();
@@ -1421,13 +1464,16 @@ function bakeVariant(gltf, posed, cache = new Map()) {   // cache: חומרים 
     const g = o.geometry, uv = g.attributes.uv, Q = new Float32Array(P.length);
     const dy = posed ? c0.y : minY;   // בעמידה — כפות הרגליים בדיוק על הקרקע
     for (let i = 0; i < P.length; i += 3) { Q[i] = P[i] - c0.x; Q[i + 1] = P[i + 1] - dy; Q[i + 2] = P[i + 2] - c0.z; }
-    const ng = new THREE.BufferGeometry();
-    ng.setAttribute('position', new THREE.BufferAttribute(Q, 3));
-    if (N) ng.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-    if (uv) ng.setAttribute('uv', uv.clone());
-    ng.setAttribute('vest', g.attributes.vest ? g.attributes.vest.clone() : new THREE.BufferAttribute(new Float32Array(P.length), 3));
-    if (g.index) ng.setIndex(g.index.clone());
-    if (!N) ng.computeVertexNormals();
+    const eyeMesh=kind==='eyes'?poseEyes(o,new THREE.Vector3(c0.x,dy,c0.z)):null;
+    const ng=eyeMesh||new THREE.BufferGeometry();
+    if(!eyeMesh){
+      ng.setAttribute('position', new THREE.BufferAttribute(Q, 3));
+      if (N) ng.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      if (uv) ng.setAttribute('uv', uv.clone());
+      ng.setAttribute('vest', g.attributes.vest ? g.attributes.vest.clone() : new THREE.BufferAttribute(new Float32Array(P.length), 3));
+      if (g.index) ng.setIndex(g.index.clone());
+      if (!N) ng.computeVertexNormals();
+    }
     // חומרים עם אותה טקסטורה (עור, שפתיים, ציפורניים, אוזניים) — רשת אחת
     const m = o.material, key = (m.map?.source?.uuid || m.map?.uuid || m.uuid) + '|' + kind;
     let e = byMat.get(key);
@@ -1978,7 +2024,8 @@ reachPreview(pid, hasCard = true) {
   lookOf(id) { return this.lookList() ? this.lookIndex(id) : this.variantOf(id); }
   lookFor(id) { const L = this.lookList(); return L ? L[this.lookIndex(id)] : null; }
   // הצבע לכל חלק: בדגמים האמיתיים — לבן (הטקסטורה כמו שהיא), חוץ מגוון עדין לבגדים ושינוי קטן בבהירות העור
-  tint(id, kind, flat, out, seated = false) {
+  tint(id, kind, flat, out, seated = false, instanced = true) {
+    if(kind==='eyes' && instanced && !flat)return out.setRGB(1,1+(id*.618033989)%1,1);
     // פקח: גוון-סימן (INSP_FLAG, ולשליש מהם עניבה — INSP_TIE) — השיידר של הבגד מצייר את המדים (vestShader); נעליים שחורות.
     // מבקר סמוי — כמו כולם
     if (ROLE.get(id) === 'insp') {
@@ -1990,6 +2037,7 @@ reachPreview(pid, hasCard = true) {
     if (kind === 'cloth' && lk && lk.shirt != null) return out.setRGB(10 + lk.shirt, 10 + lk.pants + (lk.short ? 50 : 0), 10 + lk.pat + (seated && lk.strap === 1 ? 0 : 10 * lk.strap));
     if (kind === 'hair' && lk?.hair != null) return out.setHex(lk.hair).multiplyScalar(1.6);
     if (kind === 'shoes' && lk?.shoes != null) return out.setHex(lk.shoes).multiplyScalar(2.2);
+    if (kind === 'cloth' && lk?.shirt == null && lk?.strap === 1 && !seated) return out.setRGB(2,2,2);
     if (kind === 'cloth') { const t = CLOTH_TINT[Math.floor(hash(id + 3) * CLOTH_TINT.length)]; return out.setRGB(t[0], t[1], t[2]); }
     if (kind === 'skin') { const k = 0.94 + hash(id + 21) * 0.1; return out.setRGB(k, k, k); }
     return out.setRGB(1, 1, 1);
@@ -2164,6 +2212,7 @@ reachPreview(pid, hasCard = true) {
     }
     // הולכים: רחוק — בלי השלד והאנימציה (הגוף מוסתר; הדמות הפשוטה מצוירת במקומו, למטה)
     this.faceClock=(this.faceClock||0)+(sim.speed?Math.min(.1,simDt/sim.speed):0);
+    passengerSeconds.value=this.faceClock;
     const closest=this._portraits||(this._portraits=[]);
     closest.length=0;
     if(cw)for(const w of this.walkers){
@@ -2564,7 +2613,7 @@ reachPreview(pid, hasCard = true) {
       }
       w = w || this.makeWalker(vi);
     }
-    for (const [m, k, flat, base] of w.mats) { this.tint(id, k, flat, this.tmpC); if (this.tmpC.r > 9.5) m.color.copy(this.tmpC); else m.color.copy(base).multiply(this.tmpC); }
+    for (const [m, k, flat, base] of w.mats) { this.tint(id, k, flat, this.tmpC,false,false); if (this.tmpC.r > 9.5) m.color.copy(this.tmpC); else m.color.copy(base).multiply(this.tmpC); }
     { const sc = ROLE.get(id) !== 'insp' && !!this.lookFor(id)?.acc.includes('scarf'); for (const [m, k] of w.mats) if (k === 'hair') m.visible = !sc; }
     for (const a of w.acc || []) a.visible = a.userData.on = ROLE.get(id) === 'insp';
     { const lk = ROLE.get(id) === 'insp' ? null : this.lookFor(id); for (const [t, m] of Object.entries(w.lookAcc || {})) { m.visible = !!lk?.acc.includes(t); if (m.visible) m.material.color.setHex(ACC_COLOR[t][Math.floor(hash(id + 41) * ACC_COLOR[t].length)]); } }
@@ -2717,8 +2766,15 @@ reachPreview(pid, hasCard = true) {
   // ההליכה במקום: מזיזים את הדמות כך שהאגן יישאר מעל נקודת ההליכה
   centre(w) {
     if (!w.hips) return;
-    w.inner.position.set(0, 0, 0); w.obj.updateMatrixWorld(true);
-    const h = w.body.worldToLocal(w.hips.getWorldPosition(new THREE.Vector3()));
+    // Only the short path from the hips to the body is needed. The renderer
+    // updates the complete skeleton after this translation has been applied.
+    w.inner.position.set(0, 0, 0);
+    const h = this._hipOffset || (this._hipOffset = new THREE.Vector3());
+    h.copy(w.hips.position);
+    for (let p = w.hips.parent; p && p !== w.body; p = p.parent) {
+      if (p.matrixAutoUpdate) p.updateMatrix();
+      h.applyMatrix4(p.matrix);
+    }
     w.inner.position.set(-h.x, 0, -h.z);
   }
 }

@@ -33,9 +33,10 @@ export function preparePortrait(root){
     for(let i=0;i<p.count;i++){
       const x=Math.abs(p.getX(i)),d=eye.y-p.getY(i);
       if(x<.075||x>.34||d<.1||d>.4)continue;
-      const pull=smooth(x,.075,.197)*(1-smooth(x,.215,.34))*
+      const pull=smooth(x,.075,.235)*(1-smooth(x,.25,.34))*
         smooth(d,.1,.162)*(1-smooth(d,.23,.4));
-      p.setY(i,p.getY(i)-.03*pull);
+      p.setY(i,p.getY(i)-.054*pull);
+      p.setX(i,p.getX(i)*(1-.031*pull));
     }
     p.needsUpdate=true;g.computeBoundingBox();g.computeBoundingSphere();
     g.userData.relaxedShoulders=true;
@@ -249,6 +250,27 @@ export function faceUV(g,file,out){
       (1-smooth(dy,78,98))*smooth(z-eyeZ,-.055,-.014);
     out[3*i]=(index%3*300+cx+Math.max(-57+16*taper,Math.min(57-16*taper,dx)))/900;
     out[3*i+1]=(Math.floor(index/3)*300+cy+Math.max(-64,Math.min(92,dy)))/900;
-    out[3*i+2]=a*.89;
+    // Reserve negative blend values for contact shading beneath the chin.
+    const under=smooth(t,1.46,1.91)*(1-smooth(t,2.14,3.47))*
+      (1-smooth(Math.abs(x),.037,.094))*smooth(z-eyeZ,-.145,-.041);
+    out[3*i+2]=a*.89-under*.56;
   }
+}
+
+
+// The shared walk cycle points every face 15–18 degrees downwards. Offset
+// its local head track once, retaining the original nods and avoiding drift.
+const corrected=new WeakSet();
+export function levelWalk(asset){
+  const match=/person_([0-8])$/.exec(asset.userData.file||'');
+  if(!match)return;
+  const track=asset.animations.find(c=>/^walk$/i.test(c.name))?.tracks.find(t=>t.name==='Head.quaternion');
+  if(!track || corrected.has(track) || track.getValueSize()!==4)return;
+  const degrees=[13,12,14,11,13,12,13,14,12][+match[1]];
+  const q=new THREE.Quaternion(),axis=new THREE.Vector3(1,0,0);
+  const correction=q.clone().setFromAxisAngle(axis,-THREE.MathUtils.degToRad(degrees));
+  for(let i=0;i<track.values.length;i+=4){
+    q.fromArray(track.values,i).multiply(correction).normalize().toArray(track.values,i);
+  }
+  corrected.add(track);
 }

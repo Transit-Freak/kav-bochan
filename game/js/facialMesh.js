@@ -21,11 +21,11 @@ export function measureSockets(geometry){
 
 // An ellipsoid in bind pose with a slightly raised central cornea. The iris
 // rings are denser than the back of the eyeball, away from the visible aperture.
-export function makeEyes(source){
+export function makeEyes(source,compact=false){
   const fit=source.userData.portrait;
   const {sockets,lidTint}=fit;
-  const src=source.attributes, steps=24,angles=[0,.13,.25,.36,.445,.54,.69,.9,1.14,1.42,1.8,2.28,2.72,Math.PI];
-  const cols=20,rows=5;
+  const src=source.attributes, steps=compact?10:24,angles=compact?[0,.27,.46,.8,1.29,2.04,Math.PI]:[0,.13,.25,.36,.445,.54,.69,.9,1.14,1.42,1.8,2.28,2.72,Math.PI];
+  const cols=compact?8:20,rows=compact?2:5;
   const pos=[],uv=[],weights=[],joints=[],detail=[],tris=[],glance=[],blink=[];
   for(const {c,r,anchor} of sockets){
     const side=Math.sign(c.x),start=pos.length/3;
@@ -63,12 +63,12 @@ export function makeEyes(source){
         const x=u*r.x*.995, arch=Math.max(0,1-u*u);
         const corner=-.00055+.00044*u*side;
         const line=corner-.00115*arch;
-        const rim=corner+sign*arch*(upper ? .00435 : .00395);
+        const rim=corner+sign*arch*(upper ? .00305 : .00358);
         const far=corner+sign*.0112*Math.sqrt(arch);
         const open=rim+(far-rim)*t;
         const closed=line+(far-line)*t-sign*.00072*(1-t);
         const surface=dy=>r.z*Math.sqrt(Math.max(0,1-(x/r.x)**2-(dy/r.y)**2));
-        const offset=.00052-.00135*t*t;
+        const offset=.00077-.00135*t*t;
         const depth=surface(open)+offset;
         pos.push(c.x+x,c.y+open,c.z+depth);
         blink.push(0,closed-open,surface(closed)-surface(open)+.0008*(1-t));
