@@ -116,20 +116,29 @@ try:
         _u = json.load(_f)
     if _u.get('day') == datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d'):
         usage.update({k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)})
+        if isinstance(_u.get('ip'), dict) and _u.get('salt'):
+            usage.update(ip=_u['ip'], salt=_u['salt'])
         if 'exam_usd' not in _u:   # קובץ מלפני תקרת הדולרים: מה שהוצא היום עד עכשיו לא נספר בתקרה
             usage['exam_usd'] = (_u.get('input_tokens', 0) * 4 + _u.get('output_tokens', 0) * 20 + _u.get('cache_read', 0) * 0.2 + _u.get('cache_write', 0) * 5) / 1e6
     elif _u.get('day') and _u.get('total'):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
         with open(USAGE_LOG, 'a', encoding='utf-8') as _f:
-            _f.write(json.dumps({k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}) + '\n')
+            _f.write(json.dumps({**{k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}, 'people': len(_u.get('ip') or {})}) + '\n')
         os.remove(USAGE_NOW)   # שהפעלה מחדש נוספת לא תרשום את אותו יום שוב
 except (OSError, ValueError):
     pass
 
 
+def ipk(ip):
+    """מפתח לכל כתובת: גיבוב עם מלח שמתחלף כל יום, כדי שהקובץ ששומר את היום לא יכיל כתובות IP."""
+    if not usage.get('salt'):
+        usage['salt'] = os.urandom(16).hex()
+    return hmac.new(bytes.fromhex(usage['salt']), str(ip).encode(), 'sha256').hexdigest()[:16]
+
+
 def save_usage():
     try:
         with open(USAGE_NOW + '.tmp', 'w', encoding='utf-8') as f:
-            json.dump({k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}, f)
+            json.dump({**{k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}, 'ip': usage.get('ip') or {}, 'salt': usage.get('salt', '')}, f)
         os.replace(USAGE_NOW + '.tmp', USAGE_NOW)
     except OSError:
         pass
@@ -1889,8 +1898,11 @@ def _ask(history, upload, note, save, holder):
 def refund(ip):
     with lock:
         usage['total'] = max(0, usage['total'] - 1)
-        if usage['ip'].get(ip):
-            usage['ip'][ip] -= 1
+        k = ipk(ip)
+        if usage['ip'].get(k):
+            usage['ip'][k] -= 1
+            if not usage['ip'][k]:
+                del usage['ip'][k]
 
 
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
@@ -2014,14 +2026,14 @@ def allowed(ip):
             if usage['day'] and usage['total']:
                 try:
                     with open(USAGE_LOG, 'a', encoding='utf-8') as f:
-                        f.write(json.dumps({k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}) + '\n')
+                        f.write(json.dumps({**{k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', *TOKENS)}, 'people': len(usage.get('ip') or {})}) + '\n')
                 except OSError:
                     pass
-            usage.update(day=today, total=0, ip={}, exam_usd=0, **{k: 0 for k in TOKENS})
+            usage.update(day=today, total=0, ip={}, salt=os.urandom(16).hex(), exam_usd=0, **{k: 0 for k in TOKENS})
             recent.clear()
         now = time.monotonic()
         r = recent[ip] = [t for t in recent.get(ip, []) if now - t < 60]
-        if usage['total'] >= PER_DAY or usage['ip'].get(ip, 0) >= PER_IP_DAY:
+        if usage['total'] >= PER_DAY or usage['ip'].get(ipk(ip), 0) >= PER_IP_DAY:
             return False
         if site_spent() >= DAY_USD:
             return 'budget'
@@ -2036,7 +2048,7 @@ def allowed(ip):
             return 'minute'
         r.append(now)
         usage['total'] += 1
-        usage['ip'][ip] = usage['ip'].get(ip, 0) + 1
+        usage['ip'][ipk(ip)] = usage['ip'].get(ipk(ip), 0) + 1
         return True
 
 
@@ -2108,7 +2120,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {'step': got[0] if got else ''})
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
-                return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'],
+                return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'], 'people_today': len(usage.get('ip') or {}),
                                         'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'month_usd': MONTH_USD, 'site_usd_month': round(month_site_spent(), 2), 'tokens': {k: usage[k] for k in TOKENS},
                                         'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
