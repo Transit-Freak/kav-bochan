@@ -845,46 +845,61 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                 </div>
               </div>
 
-              {/* סיכום: סך נסיעות להוספה */}
-              <div className={`rounded-[2.5rem] p-8 shadow-sm border-2 ${totalTripsToAdd > 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'}`}>
-                <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                  <div className="text-center md:text-right">
-                    <p className={`font-bold text-sm ${totalTripsToAdd > 0 ? 'text-emerald-700' : 'text-slate-500'}`}>נסיעות מומלצות להוספה {DAYNAME[dayKey]}</p>
-                    <p className={`text-5xl font-[900] mt-1 ${totalTripsToAdd > 0 ? 'text-emerald-700' : 'text-slate-500'}`}>{totalTripsToAdd > 0 ? `+${totalTripsToAdd}` : '0'}</p>
-                  </div>
-                  <div className="text-center md:text-left max-w-sm">
-                    <p className="text-slate-600 font-bold text-sm leading-relaxed">
-                      {totalTripsToAdd > 0
-                        ? `הקו עמוס ב-${crowdedWindows.length} שעות. הוספת ${totalTripsToAdd} נסיעות ${DAYNAME[dayKey]} תוריד את העומס ${isStudent ? 'עד מספר המקומות' : 'לחצי מהקיבולת'}.`
-                        : noDayData ? `${DAYNAME[dayKey]} אין נתוני נוסעים לקו הזה, ולכן אי אפשר לחשב.` : `${DAYNAME[dayKey]} אין שעה עמוסה לפי הכלל. ${ruleText}`}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* ניתוח עומס לפי שעה */}
-              <div className="bg-white rounded-[2.5rem] border border-slate-200 shadow-sm p-7">
-                <h3 className="text-lg font-black text-slate-900 mb-5">עומס שיא לפי שעה</h3>
-                <div className="space-y-3">
-                  {periodStats.map(p => {
-                    const occPct = Math.round(p.occupancy * 100);
-                    const over = p.tripsToAdd > 0;
-                    return (
-                      <div key={p.label}>
-                        <div className="flex justify-between text-sm font-bold mb-1">
-                          <span className="text-slate-700">{p.label}</span>
-                          <span className={over ? 'text-emerald-700 font-black' : 'text-slate-900 font-black'}>{p.noData ? 'אין נתוני נוסעים' : `${occPct}% תפוסה`} · {p.count} נסיעות{p.full ? ` · ${p.full} התמלאו` : ''}</span>
-                        </div>
-                        <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full transition-all ${over ? 'bg-emerald-500' : 'bg-slate-900'}`} style={{ width: `${Math.min(100, p.occupancy * 100)}%` }} />
-                        </div>
+              {/* סיכום בעיצוב של קו פח (שלמה 22.12): לפני ואחרי, פס לפי שעה, ולמה בחלק מהשעות אין שעות מוצעות */}
+              {(() => {
+                const nowTrips = periodStats.reduce((s2, p) => s2 + p.count, 0);
+                const R = n => Math.round(n).toLocaleString();
+                const noTimes = crowdedWindows.filter(p => p.suggestedTimes.length < p.tripsToAdd);
+                const maxH = Math.max(...periodStats.map(p => p.count + p.tripsToAdd), 1);
+                return (
+                  <div className="bg-white border border-slate-200 rounded-[2rem] p-5 sm:p-6 shadow-sm">
+                    <h3 className="text-lg font-black text-slate-900">נסיעות {DAYNAME[dayKey]}: לפני ואחרי ההמלצות</h3>
+                    <p className="text-slate-500 text-xs font-bold mb-4">{ruleText} {crowdedWindows.length ? `${crowdedWindows.length} שעות עמוסות.` : ''}</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mb-4">
+                      <div className="rounded-2xl border-2 border-slate-200 px-3 py-2 flex sm:block items-center justify-between gap-3">
+                        <div className="text-xs font-bold text-slate-500">נסיעות היום</div>
+                        <div className="text-xl sm:text-2xl font-black whitespace-nowrap text-slate-900 tabular-nums">{R(nowTrips)}</div>
                       </div>
-                    );
-                  })}
-                  {periodStats.length === 0 && <p className="text-slate-500 font-bold text-sm">אין נתוני זמן לקו זה</p>}
-                </div>
-                <p className="text-slate-500 text-xs font-bold mt-4 pt-3 border-t border-slate-100">קו ירוק = שעה עמוסה לפי הכלל. {ruleText} התפוסה: העומס בקטע העמוס מול קיבולת הרכב של כל נסיעה{isStudent ? ' (מספר המושבים)' : ', כולל עמידה: מיניבוס 25, מידיבוס 55, אוטובוס 90, מפרקי 140 (הערכה)'}.</p>
-              </div>
+                      <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 flex sm:block items-center justify-between gap-3">
+                        <div className="text-xs font-bold text-slate-500">להוסיף בהמלצות</div>
+                        <div className="text-xl sm:text-2xl font-black whitespace-nowrap text-emerald-700 tabular-nums sm:text-right" dir="ltr">+{R(totalTripsToAdd)}</div>
+                      </div>
+                      <div className="rounded-2xl border-2 border-sky-200 bg-sky-50 px-3 py-2 flex sm:block items-center justify-between gap-3">
+                        <div className="text-xs font-bold text-slate-500">נסיעות אחרי ההמלצות</div>
+                        <div className="text-xl sm:text-2xl font-black whitespace-nowrap text-sky-700 tabular-nums">{R(nowTrips + totalTripsToAdd)}</div>
+                      </div>
+                    </div>
+                    {noDayData ? (
+                      <p className="text-sm font-bold text-slate-500">{DAYNAME[dayKey]} אין נתוני נוסעים לקו הזה, ולכן אי אפשר לחשב.</p>
+                    ) : (<>
+                      <div className="text-sm font-black text-slate-900">נסיעות בכל שעה</div>
+                      <div className="flex items-end gap-1 h-28 my-2 overflow-x-auto">
+                        {periodStats.map(p => (
+                          <div key={p.label} className="flex-1 min-w-[16px] flex flex-col items-center h-full" title={`${p.label}: ${p.count} נסיעות${p.tripsToAdd ? `, להוסיף ${p.tripsToAdd}` : ''}${p.noData ? ' · אין נתוני נוסעים' : ` · ${Math.round(p.occupancy * 100)}% תפוסה`}`}>
+                            <div className="flex-1 w-full flex flex-col justify-end">
+                              {p.tripsToAdd > 0 && <div style={{ height: `${Math.round(p.tripsToAdd / maxH * 88)}px`, background: 'repeating-linear-gradient(45deg,#6ee7b7 0 6px,#a7f3d0 6px 12px)' }} className="w-full rounded-t-md" />}
+                              <div style={{ height: `${Math.max(2, Math.round(p.count / maxH * 88))}px`, background: p.noData ? '#e2e8f0' : p.tripsToAdd > 0 ? '#f59e0b' : '#10b981' }} className={'w-full ' + (p.tripsToAdd > 0 ? '' : 'rounded-t-md')} />
+                            </div>
+                            <span className="text-[10px] font-bold text-slate-500 mt-1">{p.label.slice(0, 2)}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-slate-600">
+                        <span><i className="inline-block w-3 h-3 rounded-sm ml-1 align-[-1px]" style={{ background: '#10b981' }} />שעה תקינה</span>
+                        <span><i className="inline-block w-3 h-3 rounded-sm ml-1 align-[-1px]" style={{ background: '#f59e0b' }} />שעה עמוסה</span>
+                        <span><i className="inline-block w-3 h-3 rounded-sm ml-1 align-[-1px]" style={{ background: '#6ee7b7' }} />נסיעות שההמלצות מוסיפות</span>
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-400 mt-1">התפוסה: העומס בקטע העמוס מול קיבולת הרכב של כל נסיעה{isStudent ? ' (מספר המושבים)' : ', כולל עמידה: מיניבוס 25, מידיבוס 55, אוטובוס 90, מפרקי 140 (הערכה)'}.</div>
+                    </>)}
+                    {noTimes.length > 0 && (
+                      <div className="mt-4 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-sm">
+                        <div className="font-black text-amber-800 mb-1">למה בחלק מהשעות אין שעות מוצעות?</div>
+                        <div className="font-bold text-slate-700">בשעות {noTimes.map(p => p.label.slice(0, 5)).join(', ')} הקו כבר יוצא לפחות כל 10 דקות, אז אין מרווח לפצל. שם עדיף רכב גדול יותר מאשר עוד נסיעות.</div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* המלצות להוספה — כרטיסים בסגנון קו פח, מראים איפה צריך להוסיף */}
               <div>
@@ -917,6 +932,8 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                               <span className="text-[11px] font-black bg-emerald-100 text-emerald-700 px-2 py-1 rounded-md">{p.label}</span>
                               <span className="text-[11px] font-black bg-rose-100 text-rose-700 px-2 py-1 rounded-md">{occPct}% תפוסה</span>
                               <span className="text-[11px] font-black bg-slate-100 text-slate-500 px-2 py-1 rounded-md">{p.count} נסיעות {DAYNAME[dayKey]}</span>
+                              <span className="text-[11px] font-black bg-emerald-100 text-emerald-700 px-2 py-1 rounded-md">מומלצת להוספה</span>
+                              {chosenDir && <span className="text-[11px] font-black bg-sky-100 text-sky-700 px-2 py-1 rounded-md">כיוון {chosenDir}</span>}
                               <span className="text-[11px] font-black bg-purple-100 text-purple-700 px-2 py-1 rounded-md">{busLabel}</span>
                             </div>
                           </div>
