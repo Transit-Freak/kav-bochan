@@ -1,4 +1,7 @@
+import {detailHair} from './groom.js';
 import * as THREE from 'three';
+
+import {measureSockets,makeEyes,fairFace} from './facialMesh.js';
 
 const cache=new WeakMap();
 const smooth=THREE.MathUtils.smoothstep;
@@ -18,6 +21,7 @@ export function preparePortrait(root){
   };
   const mouth=bounds('.lips'),eyes=bounds('.low-poly');
   if(!mouth||!eyes)return;
+  const sockets=measureSockets(parts.find(o=>o.material.name.endsWith(".low-poly")).geometry);
   const lip=mouth.getCenter(new THREE.Vector3()), eye=eyes.getCenter(new THREE.Vector3());
   const width=mouth.max.x-lip.x, height=eye.y-lip.y;
   if(width<.018 || width>.04 || height<.04 || height>.11)return;
@@ -40,7 +44,7 @@ export function preparePortrait(root){
     const geo=o.geometry;
     if(geo.userData.portrait)continue;
     const globe=o.material.name.endsWith('low-poly');
-    geo.userData.portrait={mouthY:lip.y,mouthX:lip.x,half:width,eyeY:eye.y,eyeZ:eyes.max.z,eyeX:eyes.max.x-.014,globe};
+    geo.userData.portrait={sockets,mouthY:lip.y,mouthX:lip.x,half:width,eyeY:eye.y,eyeZ:eyes.max.z,eyeX:eyes.max.x-.014,globe};
     if(globe)continue;
     // Move the lip seam and adjacent cheek together, fading out before the nose.
     const p=geo.attributes.position;
@@ -60,6 +64,12 @@ export function preparePortrait(root){
 function closeGeometry(src){
   if(cache.has(src))return cache.get(src);
   const {eyeX,eyeY,eyeZ,globe,mouthX,mouthY,half}=src.userData.portrait;
+  const fit=src.userData.portrait;
+  if(globe&&fit.lidTint&&fit.sockets.every(Boolean)&&src.attributes.vest){
+    const eyes=makeEyes(src);
+    cache.set(src,eyes);
+    return eyes;
+  }
   const {position:p,normal:n,skinIndex:si,skinWeight:sw}=src.attributes;
   const edges=new Map(),idx=src.index.array,count=p.count;
   const edge=(a,b)=>Math.min(a,b)*count+Math.max(a,b);
@@ -109,6 +119,7 @@ function closeGeometry(src){
     else tris.push(a,x,c,x,b,c);
   }
   g.setIndex(tris);
+  if(!globe)fairFace(g,fit);
   // Relative shapes are applied in bind space before skeletal animation.
   const blink=new THREE.Float32BufferAttribute(new Float32Array(size*3),3);
   const smile=new THREE.Float32BufferAttribute(new Float32Array(size*3),3);
@@ -126,7 +137,10 @@ function closeGeometry(src){
       gaze.setXYZ(i,.11*(z+.013),0,-.11*dx*Math.sign(x));
     }else if(Math.abs(y)<.02 && Math.abs(dx)<.021 && z>-.014){
       const w=(1-smooth(Math.abs(dx),.009,.021))*(1-smooth(Math.abs(y),.005,.012))*smooth(z,-.014,-.005);
-      blink.setXYZ(i,0,-(y+.001)*w,.001*w);
+      // Separate lids cover the iris. Only the immediate eye rim follows the
+      // blink; moving the brow vertices would stretch their skin coordinates.
+      const influence=fit.sockets.every(Boolean) ? .54 : 1;
+      blink.setXYZ(i,0,-(y+.001)*w*influence,.001*w*influence);
     }
   }
   g.morphTargetsRelative=true;
@@ -162,6 +176,7 @@ export function updatePortrait(w,near,time){
     }
     if(!ready){scheduleDetail();return;}
   }
+  detailHair(w,near);
   if(near!==!!w.closeFace){
     for(const part of w.portrait){
       part.mesh.geometry=near?closeGeometry(part.base):part.base;
@@ -197,6 +212,7 @@ export function faceUV(g,file,out){
   const m=marks[index],fit=g.userData.portrait;
   if(!m||!fit)return;
   if(fit.globe){
+    fit.lidTint=[(index%3*300+m[0])/900,(Math.floor(index/3)*300+m[1])/900];
     const p=g.attributes.position;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i);
@@ -226,8 +242,8 @@ export function faceUV(g,file,out){
     }
     const taper=smooth(dy,38,96);
     if(dy< -6){
-      const inner=1-smooth(Math.abs(dx),10,45);
-      dy+=inner*4.5*smooth(-dy,6,16)*(1-smooth(-dy,23,38));
+      const inner=1-smooth(Math.abs(dx),8,43);
+      dy+=inner*3.5*smooth(-dy,5,11)*(1-smooth(-dy,20,38));
     }
     const a=(1-smooth(Math.abs(dx),42-18*taper,61-17*taper))*(1-smooth(-dy,49,71))*
       (1-smooth(dy,78,98))*smooth(z-eyeZ,-.055,-.014);

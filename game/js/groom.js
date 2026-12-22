@@ -82,3 +82,83 @@ export function loadFibres(){
     fibreField.value=t;
   },undefined,()=>{requested=false;});
 }
+
+// Tapered locks are attached to the existing hair cap. They share its
+// material, head bone and draw call. Build once per cut only for close walkers.
+const styles=new WeakMap(),queued=new WeakSet();
+export function detailHair(w,near){
+  const h=w.hairDetail;
+  if(!h)return;
+  if(!near||!h.mesh.material.visible){h.mesh.geometry=h.base;return;}
+  if(!styles.has(h.base)){
+    if(typeof window==='undefined')styles.set(h.base,makeLocks(h));
+    else{
+      if(!queued.has(h.base)){
+        queued.add(h.base);
+        const build=()=>{styles.set(h.base,makeLocks(h));queued.delete(h.base);};
+        if(typeof requestIdleCallback==='function')requestIdleCallback(build,{timeout:1600});
+        else setTimeout(build,80);
+      }
+      return;
+    }
+  }
+  h.mesh.geometry=styles.get(h.base);
+}
+function makeLocks({base,outer,id,fit}){
+  const attr=base.attributes,p=attr.position,src=outer.attributes.position;
+  const candidates=[],head=fit.eyeY,center=fit.eyeZ-.085;
+  const [, ,sweep,curl]=cuts[id];
+  let seed=2026+id;
+  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+  let anchor=0;
+  for(let i=1;i<p.count;i++)if(p.getY(i)>p.getY(anchor))anchor=i;
+  for(let i=0;i<src.count;i++){
+    const y=src.getY(i)-head,x=src.getX(i),z=src.getZ(i)-center;
+    if(y>.038 && Math.abs(x)<.108 && z>-.1 && (z<.045||y>.084))candidates.push(i);
+  }
+  if(!candidates.length||!base.index)return base;
+  const locks=curl?184:136,segments=curl?6:4,stride=(segments+1)*2;
+  const g=new THREE.BufferGeometry(),count=p.count+locks*stride;
+  for(const [name,a] of Object.entries(attr)){
+    const b=new THREE.BufferAttribute(new a.array.constructor(count*a.itemSize),a.itemSize,a.normalized);
+    for(let i=0;i<p.count;i++)b.copyAt(i,a,i);
+    g.setAttribute(name,b);
+  }
+  const indices=Array.from(base.index.array),dst=g.attributes;
+  const root=new THREE.Vector3(),normal=root.clone(),along=root.clone(),cross=root.clone(),v=root.clone();
+  for(let k=0;k<locks;k++){
+    const sample=candidates[Math.floor(rnd()*candidates.length)];
+    root.fromBufferAttribute(src,sample);
+    normal.set(root.x,(root.y-head)*.8,root.z-center).normalize();
+    const sign=root.x<0?-1:1;
+    along.set(.8*sweep+sign*.16,-.55+(id===1 ? .63 : 0),-.68+.22*rnd()).projectOnPlane(normal);
+    if(along.lengthSq()<.001)along.set(1,0,0).projectOnPlane(normal);
+    along.normalize();
+    cross.crossVectors(normal,along).normalize();
+    const phase=rnd()*6.283, length=(curl ? .008+.007*rnd() : .012+.014*rnd())*(normal.z>.5 ? .58 : 1);
+    const width=.00032+.0009*rnd(), arch=.0017+.0027*rnd();
+    const u=outer.attributes.vest.getX(sample),v0=outer.attributes.vest.getY(sample);
+    const start=p.count+k*stride;
+    for(let j=0;j<=segments;j++){
+      const t=j/segments,curve=Math.sin(Math.PI*t),theta=phase+6.28*t;
+      const out=arch*curve-.0035*(1-t)-.004*t*t+(curl ? .0015*curve*Math.sin(theta):0);
+      const side=curl ? .0021*curve*Math.cos(theta):.002*curve*Math.sin(phase);
+      for(let q=0;q<2;q++){
+        const i=start+j*2+q;
+        v.copy(root).addScaledVector(normal,out).addScaledVector(along,length*t)
+          .addScaledVector(cross,side+(2*q-1)*width*(1-.96*t));
+        dst.position.setXYZ(i,v.x,v.y,v.z);
+        v.copy(normal).addScaledVector(cross,(q-.5)*.6).normalize();
+        dst.normal.setXYZ(i,v.x,v.y,v.z);
+        dst.vest.setXYZ(i,u+q*.014,v0+t*.14,curl);
+        dst.skinIndex.copyAt(i,attr.skinIndex,anchor);
+        dst.skinWeight.copyAt(i,attr.skinWeight,anchor);
+        if(dst.uv)dst.uv.copyAt(i,attr.uv,anchor);
+      }
+      const i=start+j*2;
+      if(j)indices.push(i-2,i,i-1,i-1,i,i+1);
+    }
+  }
+  g.setIndex(indices);g.computeBoundingSphere();
+  return g;
+}

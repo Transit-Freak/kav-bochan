@@ -774,9 +774,15 @@ function gameMaterial(m, kind) {
     out.shininess=66;
     out.onBeforeCompile=shader=>{
       addPortraitCoord(shader);
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.uniforms.lidAtlas=complexion;
+      shader.uniforms.lidReady=skinReady;
+      shader.fragmentShader='uniform sampler2D lidAtlas; uniform float lidReady;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         #include <map_fragment>
-        if(vDetail.z>0.){
+        if(vDetail.z<0.){
+          vec3 lidColor=lidReady>.5 ? texture2D(lidAtlas,vDetail.xy).rgb : vec3(.38,.23,.16);
+          diffuseColor.rgb=lidColor*clamp(-vDetail.z,.25,1.);
+          diffuseColor.a=1.;
+        }else if(vDetail.z>0.){
           vec2 xy=vDetail.xy;
           float r=length(xy);
           float blur=clamp(fwidth(r)*.45,.04,.44);
@@ -792,7 +798,7 @@ function gameMaterial(m, kind) {
         }
       `);
     };
-    out.customProgramCacheKey=()=> 'passenger-iris-v1';
+    out.customProgramCacheKey=()=> 'passenger-iris-v2';
   }
   if(kind==='brow'){
     if(/brow/i.test(m.name) && m.userData?.atlasBrow){
@@ -2169,7 +2175,7 @@ reachPreview(pid, hasCard = true) {
     }
     for (const w of this.walkers) {
       const far = !!full && !full.has(w.key);
-      const near=closest.includes(w);
+      const near=skinReady.value>0 && closest.includes(w);
       updatePortrait(w,near,this.faceClock);
       if (far === !!w.lodFar) continue;
       w.lodFar = far; w.body.visible = !far;
@@ -2582,7 +2588,7 @@ reachPreview(pid, hasCard = true) {
     return w;
   }
   makeWalker(vi) {
-    const V = this.variants[vi], mats = [], portrait=[];
+    const V = this.variants[vi], mats = [], portrait=[], hairParts=[];
     const obj = new THREE.Group(), body = new THREE.Group(); obj.add(body);
     let mixer = null, inner = null, hips = null, clip = null;
     if (V.gltf) {
@@ -2596,6 +2602,7 @@ reachPreview(pid, hasCard = true) {
         let m = cache.get(o.material);
         if (!m) { m = gameMaterial(o.material, kind); cache.set(o.material, m); mats.push([m, kind, false, m.color.clone()]); }
         o.material = m; o.frustumCulled = false;
+        if(kind==="hair")hairParts.push(o);
         if(o.geometry.userData.portrait && o.geometry.index) portrait.push({mesh:o,base:o.geometry});
       });
       clip = V.gltf.animations.find(a => /walk/i.test(a.name));
@@ -2615,6 +2622,13 @@ reachPreview(pid, hasCard = true) {
       walkAct: walkAct || null, idleClip: V.gltf?.animations.find(a => /idle/i.test(a.name)) || null };
     // פקח: כובע על עצם הראש ומכשיר ביד ימין (מוסתרים, ומופיעים רק לפקח); וצבע העור לאמה
     for (const [m] of mats) { const U = m.userData.insp; if (!U) continue; if (V.skin) U.skinC.value.copy(V.skin); if (V.insp) U.vTop.value = V.insp.vTop; }
+    const cap=hairParts.find(o=>o.material.name==='hair_cap');
+    const outer=hairParts.find(o=>o!==cap && o.geometry.attributes.vest);
+    const fit=portrait.find(part=>part.mesh.material.name==='Human.body')?.base.userData.portrait;
+    const cut=Number(/person_([0-8])$/.exec(V.gltf?.userData.file)?.[1]);
+    if(cap?.geometry.attributes.vest && outer && fit && Number.isInteger(cut)){
+      w.hairDetail={mesh:cap,base:cap.geometry,outer:outer.geometry,id:cut,fit};
+    }
     w.acc = [];
     for (const [bn, geo, L] of [['Head', capGeo, V.insp?.capLocal], ['RightHand', readerGeo, V.insp?.readerLocal], ['Hips', bagGeo, V.insp?.bagLocal]]) {
       const b = bones?.get(bn); if (!b || !L) continue;
