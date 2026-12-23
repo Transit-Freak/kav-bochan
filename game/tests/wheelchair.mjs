@@ -1,7 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
 import {Sim} from '../js/sim.js';
-import {usesChair, cabMotion, KNEEL_TIME, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, bayStep, BAY_ENTRY_Z, AISLE_X, AISLE_Z, BELT_TIME, lapFittings, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
+import {usesChair, cabMotion, KNEEL_TIME, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, bayStep, BAY_ENTRY_Z, AISLE_X, AISLE_Z, BELT_TIME, lapFittings, assistPhase, LIFT, RETURN, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, rampStance, rampReturn, CURB_READY, CURB_START, DECK_READY, DOOR_Z} from '../js/access.js';
 
 function stop(type,manual=true) {
   const stops=[0,1,2].map(id=>({id}));
@@ -108,6 +108,47 @@ for(const type of ['mini','emini','coach']){
   add(18);
   assert.equal(sim.boarder(L,b,0),1);
 }
+// Compare in ground coordinates, including the lateral drift toward
+// the bay. Each new step needs a planted partner for its full duration.
+const fixed=(a,b)=>Math.hypot(a.forward-b.forward,a.side-b.side,a.roll-b.roll,(a.pad||0)-(b.pad||0))<1e-8;
+function footfalls(sample,duration){
+  let last=sample(0);
+  // Include each exact handoff even if it falls between video frames.
+  const steps=4*Math.ceil(duration*120/4);
+  for(let i=1;i<=steps;i++){
+    const next=sample(i*duration/steps);
+    assert.ok(next.some((f,k)=>fixed(f,last[k])&&f.up<1e-8&&last[k].up<1e-8),
+      'no sliding or double flight during a weight transfer');
+    for(const [k,f] of next.entries()){
+      const a=last[k];
+      assert.ok(Math.hypot(f.forward-a.forward,f.side-a.side,f.up-a.up)<.027,
+        'no abrupt footfall');
+    }
+    last=next;
+  }
+}
+for(const fold of [false,true]){
+  footfalls(t=>rampStance(t,fold).feet,LIFT);
+  const end=rampStance(LIFT,fold);
+  assert.ok(Math.abs(end.advance-(fold?CURB_READY-CURB_START:AISLE_X-DECK_READY))<1e-8);
+  if(!fold)continue;
+  const planted=rampStance(KNEEL_TIME+2.3,true);
+  for(let i=0;i<2;i++){
+    assert.ok(fixed(planted.feet[i],end.feet[i]),'wait for the leaf to settle');
+    const start=rampReturn(0,0);
+    assert.ok(fixed({...end.feet[i],forward:end.feet[i].forward-end.advance},start.feet[i]));
+    assert.ok(Math.abs(start.dip-end.dip)<1e-8);
+  }
+}
+for(const exit of [false,true]){
+  const drift=(exit?AISLE_Z:BAY_ENTRY_Z)+.1;
+  const duration=RETURN*(exit ? .78 : 1);
+  footfalls(t=>{
+    const u=t/duration,s=rampReturn(u,drift);
+    return s.feet.map(f=>({...f,side:f.side-drift*s.advance/(AISLE_X-CURB_READY)}));
+  },duration);
+}
+
 // Check the transition from the sill to the rider and back to the aisle.
 const bayPose=t=>{const {pose,move}=bayStep(t,false);return pose(move)};
 assert.deepEqual(bayPose(0),{x:AISLE_X,z:BAY_ENTRY_Z,yaw:Math.PI/2});

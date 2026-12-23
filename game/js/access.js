@@ -91,6 +91,52 @@ export function assistPhase(t,exit,type){
   if(!exit&&t<beltStart(exit,type))return 'enter';
   return 'return';
 }
+// Ankle positions in the ground frame. Subtract the pelvis advance
+// only when posing the rig, so a planted foot stays fixed even during
+// a weight transfer. The last stance on the curb starts the walk back.
+const arc=t=>Math.sin(Math.PI*t);
+const stagger=.208, leftRest=.039, rightSet=.122;
+export const CURB_START=-2.442, CURB_READY=-1.599, DECK_READY=-.899;
+export function rampStance(local,fold){
+  const pull=local-KNEEL_TIME;
+  const ease=(a,b)=>smooth((pull-a)/(b-a));
+  const crouch=ease(.06-KNEEL_TIME,.593)*(1-ease(.94,1.92));
+  const distance=fold?CURB_READY-CURB_START:AISLE_X-DECK_READY;
+  const advance=distance*ease(1.37,2.153)-.075*crouch;
+  // Widen the stance before the pull. Release the rear toe only
+  // after the leading shoe has landed clear of the rotating panel.
+  const placeL=smooth((local-.06)/.29),placeR=smooth((local-.37)/.54);
+  const left=ease(1.399,1.708),right=ease(1.739,2.282);
+  const settle=fold?0:ease(2.635,3.045);
+  // Leave enough knee flexion for the stride without stretching a leg.
+  const dip=.112*ease(1.49,1.86)*(1-ease(1.96,2.31))+.034*ease(1.98,2.28)*(1-settle);
+  const lead=leftRest+.015*placeL;
+  const feet=[
+    {forward:lead+(distance-stagger-lead)*left+(leftRest+stagger)*settle,
+      side:.067+.068*(placeL-left),roll:0,up:.023*arc(placeL)+.038*arc(left)+.035*arc(settle)},
+    {forward:distance*right-rightSet*(placeR-right),
+      side:-.035-.14*(placeR-right),roll:placeR-right,up:.037*arc(placeR)+.084*arc(right)}
+  ];
+  return {advance,dip,crouch,feet};
+}
+
+// Four alternating steps from the curb to the aisle. The first pair
+// lands on the folded leaf and handle, the second on the level floor.
+export function rampReturn(u,drift){
+  const distance=AISLE_X-CURB_READY,advance=distance*smooth(u);
+  const phase=u*4;
+  const a=smooth(phase),b=smooth(phase-1),c=smooth(phase-2),d=smooth(phase-3);
+  const dip=.034*(1-smooth((u-.78)/.22))+.024*smooth(u/.2)*(1-smooth((u-.72)/.24));
+  const left=-stagger+(.558+stagger)*a+(distance+leftRest-.558)*c;
+  const right=1.012*b+(distance-1.012)*d;
+  const sideAt=x=>drift*(advance-x)/distance;
+  return {advance,dip,feet:[
+    {forward:left,side:.067+sideAt(left+stagger-(leftRest+stagger)*a),
+      up:.076*arc(a)+.068*arc(c),pad:.012*(a-c),roll:0,board:a},
+    {forward:right,side:-.035+sideAt(right),
+      up:.081*arc(b)+.056*arc(d),pad:.032*(b-d),roll:0,board:b}
+  ]};
+}
 // Lift the flush pull ring, follow the leaf past vertical, then let it
 // settle. The ring returns to its recess before the passenger crosses.
 export function rampMotion(t,exit,type) {
