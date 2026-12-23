@@ -1,8 +1,9 @@
 // מצבי מצלמה. כל מצב הוא אובייקט עם enter/exit/update — כך אפשר להוסיף בהמשך נהג, פקח ונוסע
 // בלי לגעת בשאר הקוד. כרגע פעילים: "חופשי", "מעקב אחרי אוטובוס" ו"נהג" (מבט בלבד, עוד בלי נהיגה).
+import {cabView,lens} from './viewpoint.js';
 import * as THREE from 'three';
 import { MIRRORS } from './driver.js';
-import { lineDisplay } from './cabdetails.js';
+import { liveLineDisplay } from './cabdetails.js';
 
 export class CameraModes {
   constructor(camera, controls, game) {
@@ -35,8 +36,8 @@ export class CameraModes {
 // הראש של הנהג עצמו מוסתר (שיער ועיניים), והפנים נחתכות במישור הקרוב של המצלמה — כך אין חפיפה עם הראש.
 // נדנוד עדין של הראש: קדימה-אחורה לפי התאוצה, לצדדים בפניות, ורעד קטן בנסיעה. בלי OrbitControls ובלי מגע
 const EYE_FALLBACK = new THREE.Vector3(0.74, 2.0, 4.62);
-const lcdOff = o => o.traverse(c => { if (c.userData.lcd0) { c.material = c.userData.lcd0; delete c.userData.lcd0; } });
 function driverMode(cm) {
+  const gaze=cabView(cm);
   const P = new THREE.Vector3(), T = new THREE.Vector3(), sw = { x: 0, z: 0, v: 0, yaw: null, t: 0 };
   const alive = b => b && (b.state === 'drive' || b.state === 'dwell');
   const eyeOf = o => {
@@ -56,20 +57,19 @@ function driverMode(cm) {
       if (!m.saved) m.saved = { pos: c.position.clone(), tgt: cm.controls.target.clone(), near: c.near, far: c.far, fov: c.fov };
       m.use(o);
       cm.controls.enabled = false;
-      c.near = 0.12; c.far = 3000; m.fit();
+      c.near = 0.12; c.far = 3000; m.fit(); c.updateProjectionMatrix();
       sw.yaw = null; sw.v = m.bus.v || 0;
       cm.game.onDriver?.(true, m.bus);
     },
     use(o) {
-      if (m.obj && m.obj !== o) { for (const h of headParts(m.obj)) h.visible = true; mirrors.off(m.obj); lcdOff(m.obj); }
+      if (m.obj && m.obj !== o) { for (const h of headParts(m.obj)) h.visible = true; mirrors.off(m.obj); lcd.off(); }
       m.obj = o; for (const h of headParts(o)) h.visible = false; mirrors.on(o);
-      o.traverse(c => { if (c.isMesh && c.material?.name === 'M_LCD') { c.userData.lcd0 = c.material; c.material = lcd.mat; } }); m.lcdT = 0;
     },
-    // שדה ראייה: בטלפון לאורך — רחב יותר לגובה, כדי שיהיה מספיק לרוחב (כ-57°); לרוחב — כ-115°, והמבט נוטה מעט למטה (רואים את ההגה)
-    fit() { const c = cm.camera; c.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(40)) / c.aspect)), 72, 100); c.updateProjectionMatrix(); },
+    // Keep the road, dashboard and mirror edges readable after rotation.
+    fit() { lens(cm.camera); },
     exit() {
-      if (m.obj) { for (const h of headParts(m.obj)) h.visible = true; mirrors.off(m.obj); lcdOff(m.obj); }
-      m.obj = null;
+      if (m.obj) { for (const h of headParts(m.obj)) h.visible = true; mirrors.off(m.obj); lcd.off(); }
+      m.obj = null; gaze.clear();
       const c = cm.camera, s = m.saved;
       if (s) { c.near = s.near; c.far = s.far; c.fov = s.fov; c.updateProjectionMatrix(); c.position.copy(s.pos); cm.controls.target.copy(s.tgt); c.lookAt(s.tgt); }
       m.saved = null; cm.controls.enabled = true;
@@ -107,24 +107,30 @@ function driverMode(cm) {
       // העיניים צמודות לתא (בלי נדנוד): כל תזוזה של הראש הזיזה את מסגרת השמשה הלבנה מול ההגה, ונראתה כמו רעידה
       P.set(e.x, e.y + 0.08 + (cm.roadMotion ? bob : 0), e.z + 0.07);
       T.set(e.x, e.y + 0.08 - (cm.camera.aspect > 1 ? 2.1 : 1.4), e.z + 9);
+      if(cm.roadMotion&&v>.1){
+        P.x+=sw.x*.45;P.z+=sw.z*.44;
+        T.x+=sw.x*3.1;T.y+=sw.z*2;
+      }
       o.localToWorld(P); o.localToWorld(T);
+      const view=o.userData.serviceEye;
+      gaze.update(P,T,view,dt);
       cm.camera.position.copy(P); cm.camera.lookAt(T);
       cm.controls.target.copy(T);
-      mirrors.render(o);
-      if ((m.lcdT = (m.lcdT || 0) - dt) <= 0) { m.lcdT = 0.5; const L = m.bus.line, S = L.stops[Math.min(L.stops.length - 1, m.bus.next)]; lcd.draw(L.def.number, L.color, L.stops[L.stops.length - 1]?.name, S?.name, cm.game.clock?.()); }
+      if(!view)mirrors.render(o);
+      lcd.update(o,m.bus,dt,cm.game.clock);
     },
   };
-  const mirrors = liveMirrors(cm), lcd = lineDisplay();
+  const mirrors = liveMirrors(cm), lcd = liveLineDisplay();
   return m;
 }
-// מראות חיות רק לאוטובוס שנוהגים בו: לכל מראה מצלמה קטנה שמסתכלת אחורה לאורך הדופן, אל טקסטורה קטנה (96×154),
+// מראות חיות רק לאוטובוס שנוהגים בו: לכל מראה מצלמה קטנה שמסתכלת אחורה לאורך הדופן, אל טקסטורה קטנה (128×206),
 // הפוכה לרוחב כמו מראה. כל פריים מתעדכנת מראה אחת לסירוגין, ובפריים השלישי אף אחת — זול גם בטלפון.
 // הצללים לא מחושבים מחדש בשבילן
 function liveMirrors(cm) {
   const R = cm.game.renderer, S = cm.game.scene; let n = 0;
   const side = {};
   for (const k of ['L', 'R']) {
-    const rt = new THREE.WebGLRenderTarget(96, 154);
+    const rt = new THREE.WebGLRenderTarget(128, 206);
     rt.texture.colorSpace = THREE.SRGBColorSpace; rt.texture.wrapS = THREE.RepeatWrapping; rt.texture.repeat.set(-1, 1); rt.texture.offset.set(1, 0);
     const cam = new THREE.PerspectiveCamera(26, MIRRORS.w / MIRRORS.h, 0.5, 600);
     side[k] = { rt, cam, mat: new THREE.MeshBasicMaterial({ map: rt.texture, color: 0xe8eef2 }), saved: null };
@@ -138,8 +144,12 @@ function liveMirrors(cm) {
       for (const k of ['L', 'R']) { const f = o.getObjectByName('Mirror_' + k); if (f && side[k].saved) f.material = side[k].saved; } },
     render(o) {
       if (!R || !S || cm.game.hold?.()) return;
-      const k = ['L', 'R', null][n++ % 3]; if (!k) return;
+      const index=n++%(cm.economy?6:3);
+      const k=index===0?'L':index===(cm.economy?3:1)?'R':null;
+      if(!k)return;
       const s = side[k], x = MIRRORS[k].x, sd = Math.sign(x);
+      // Change resolution only on the filtered quality transition.
+      s.rt.setSize(cm.economy?80:128,cm.economy?128:206);
       // מהמראה אחורה, קצת החוצה מהדופן — רואים את צד האוטובוס בשולי המראה ואת הכביש מאחור
       P.set(x, MIRRORS.y, MIRRORS.z); T.set(x + sd * 1.2, 1.2, MIRRORS.z - 20);
       o.localToWorld(P); o.localToWorld(T); s.cam.position.copy(P); s.cam.lookAt(T); s.cam.updateMatrixWorld();

@@ -59,7 +59,8 @@ import { CameraModes } from './cameras.js';
 import { DriveControls } from './drivectl.js';
 import { routeStrip } from './drvroute.js';
 import { DriverShift } from './duty.js';
-import { InspectorFP, SEAT_H, SEAT_DEPTH } from './inspfp.js';
+import { driverSeats } from './passengerView.js';
+import { InspectorFP, SEAT_H, SEAT_DEPTH, INSP_SEATS } from './inspfp.js';
 import { Residents, inZone, isIndustry } from './residents.js';
 import { Homes, inStreet } from './homes.js';
 import { busCardHTML, driverName, Crew } from './crew.js';
@@ -169,7 +170,7 @@ async function init() {
   worldView = buildWorld(scene, city, {touch:isTouch, streetDetail:!params.has("lowdetail")});
   graph = new RoadGraph(city);
   assignRoadWidths(city, graph);
-  try { scene.add(zebraMesh(graph.crossings())); } catch (e) { console.warn('crossings', e); }
+  try { city.markedCrossings=graph.crossings();scene.add(zebraMesh(city.markedCrossings)); } catch (e) { console.warn('crossings', e); }
   const custom = loadCustomStops().filter(s => s && typeof s.id === 'string' && Number.isInteger(s.e) && s.e >= 0 && s.e < graph.E && !city.stops.some(c => c.id === s.id));
   for (const s of custom) city.stops.push({ id: s.id, code: '', name: String(s.name || 'תחנה חדשה').slice(0, 40), x: +s.x, y: +s.y, e: s.e, t: Math.max(0, Math.min(1, +s.t || 0)), w: 0, custom: true });
   if (custom.length) splitDemand(dj, city.stops, custom.map(s => s.id));
@@ -217,7 +218,7 @@ async function init() {
         camAnim = { t: 0, dur: 2, p0: pose.p.clone(), t0: pose.t.clone(), p1, t1, f0: pose.fov, f1, rel, ctrl, minD: controls.minDistance, near: camera.near }; controls.minDistance = 0; camera.near = 0.05;   // (קרוב לקרקע: המדרכה לא נחתכת)
         if (rel) { camAnim.p1.copy(o.position).add(rel.p); camAnim.t1.copy(o.position).add(rel.t); } } } });
   Object.defineProperty(G, "insp", { get: () => fp, configurable: true });
-  drive = new DriveControls({ canvas, camera, toast, setSpeed, speed: () => sim.speed, ui: { root: $('#drvCtl'), stop: $('#dhStop'), score: $('#dhScore') } });
+  drive = new DriveControls({ canvas, camera, toast, setSpeed, rain:()=>sim.rain, speed: () => sim.speed, ui: { root: $('#drvCtl'), stop: $('#dhStop'), score: $('#dhScore') } });
   dispUI = new DispUI({ sim, toast, setSpeed: v => { night?.manual(); setSpeed(v); }, speed: () => sim.speed, started: () => { showTab('dispatch'); openPanel(); }, preset: t => presetNetwork(t), warm: PRESET_WARM, active: () => bank.role === 'dispatcher' && $('#roleAsk').hidden && cams.current !== 'driver' });
   G.disp = dispUI;
   buildCamButtons();
@@ -292,7 +293,7 @@ async function init() {
   useTraffic.onchange=()=>{sim.traffic.enabled=useTraffic.checked;};
   displayPrefs.append(trafficLabel);
   document.querySelector('[data-pane="help"]').prepend(displayPrefs);
-  ride=installRide(displayPrefs,sim,cams,worldView,bank);
+  ride=installRide(displayPrefs,sim,cams,worldView,bank,drive);
   G.ready = true;
 }
 // השיידרים של כל מה שיש בעולם — גם מה שעוד לא נראה (נוסעים בתחנות, פנים האוטובוס, הנהג) וגם בשביל המראות (ציור לטקסטורה,
@@ -906,9 +907,10 @@ function removeLine(L, refund = true) {
 let driverBus = null, drvRoute = null;
 function onDriver(on, bus) {
   driverBus = on ? bus : null;
+  people.cabPassengers=null;
   document.body.classList.toggle('driving', on);
   $('#drvHud').hidden = !on;
-  if (on) { cancelPlanning(); $('#panel').classList.add('min'); placeDriverHud(); updateDriverHud(); const o = buses.objectOf(bus); if (o) drive.attach(bus, o); }
+  if (on) { cancelPlanning(); $('#panel').classList.add('min'); placeDriverHud(); updateDriverHud(); const o = buses.objectOf(bus); if (o) { drive.attach(bus, o); if(!inspPrep&&!people.economy&&o.getObjectByName('DriverSeatPivot'))prepInspector(); } }
   else drive.detach();
   plannerLayers(!on && bank.role !== 'inspector');
 }
@@ -961,6 +963,8 @@ function exchangeText(b) {
   const off = b.pax.filter(p => p.to === k || (last && !(p.wrap && b.goOn))).length;
   const full = b.pax.length - off >= b.cap, on = last || b.express ? 0 : (L.queues[k]?.length || 0);
   const walk = b.walking || 0, fOpen = (b.dF ?? 0) >= 1, anyOpen = fOpen || (b.dM ?? 0) >= 1;
+  if(b.walkround)return {k:'wait',t:'סיור במעבר · גררו כדי להסתכל לצדדים'};
+  if(b.access?.stops&&b.access.t===b.access.limit)return {k:'wait',t:'ממתין לפעולה שלכם'};
   if (b.access) {
     const phase=assistPhase(b.access.t,b.access.exit,b.type);
     const status={
@@ -2579,10 +2583,19 @@ function tick(dt) {
     // הולכים מהבית לתחנה ומהתחנה ליעד (commute.js) — לפני people.update, כי הוא קורא את אירועי הירידה של הפריים
     if (!homes && demand?.stops) homes = new Homes(city, demand.stops);
     (commuters || (commuters = new Commuters({ city, graph, sim, people, camera, demand, homes: () => homes, residents: () => residents }))).update(dt);
+    // Only build extra seat batches while the driver's view can see the aisle.
+    if(driverBus&&(driverBus.access||driverBus.walkround)&&!fp?.on){
+      const obj=buses.objectOf(driverBus);
+      if(obj&&people.cabPassengers?.obj!==obj){
+        if(!inspPrep)prepInspector();
+        people.cabPassengers=driverSeats(driverBus,obj,INSP_SEATS);
+      }
+    }else if(people.cabPassengers)people.cabPassengers=null;
     people.update(sim, city.stops, simDt, buses);
     paxUpdate();
-    (strollers || (strollers = new Strollers(city, people, camera))).update(dt);
+    (strollers || (strollers = new Strollers(city, people, camera,sim))).update(dt);
     if (shift?.on && driverBus) shift.update(driverBus, sim.events);
+    if(driverBus&&sim.events.length)ride?.events?.(driverBus,sim.events);
     sim.events.length = 0;
     cams.update(dt);
     if (fp?.on) fp.update(dt);
@@ -2607,6 +2620,7 @@ function tick(dt) {
   }
   farLabels();
   updateLook(look, camera, controls.target, sim?.time);
+  buses?.cabLight(look.darkness||0,!!sim?.rain);
   ride?.(dt,cams?.current==="driver"?driverBus:null);
   worldView?.updateStreetDetail?.(camera, controls.target,look.darkness);
   if (!viewHold) {
@@ -2621,6 +2635,7 @@ function tick(dt) {
     // רזולוציה דינמית: במכשיר חלש מורידים רזולוציה כדי שהמשחק יישאר חלק
     if (G.ready && !params.has('fixedres')) {
       sim.traffic?.sampleFPS(G.fps);
+      cams.economy=people.economy=!!sim.traffic?.lightweight;
       const pr = G.fps < 24 ? Math.max(isTouch ? 1 : 0.6, pixelRatio * 0.85) : G.fps > 50 ? Math.min(MAX_PR, pixelRatio * 1.1) : pixelRatio;
       // מכשיר חלש מאוד: כבר ברזולוציה הנמוכה ועדיין איטי 4 שניות ברצף — מוותרים על הצל (פעם אחת)
       slowSec = G.fps < 20 && pr <= (isTouch ? 1 : 0.6) + 0.01 ? slowSec + 1 : 0;

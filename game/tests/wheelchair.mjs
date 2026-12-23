@@ -1,5 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
+import {startWalk, nextWalk, walkSample, walkStops} from '../js/walkround.js';
+import {continueService, serviceStops} from '../js/access.js';
 import {Sim} from '../js/sim.js';
 import {usesChair, cabMotion, KNEEL_TIME, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, bayStep, BAY_ENTRY_Z, AISLE_X, AISLE_Z, BELT_TIME, lapFittings, assistPhase, LIFT, RETURN, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, rampStance, rampReturn, landingWalk, aisleGait, CLEAR, CURB_READY, CURB_START, DECK_READY, DOOR_Z} from '../js/access.js';
 
@@ -41,6 +43,81 @@ function stop(type,manual=true) {
   return {sim,b,L,add,tick,finish};
 }
 
+// Exercise user-paced boarding and alighting, including long pauses,
+// conflicting inputs and giving control back to the simulation.
+for(const type of ['std','elec','artic']){
+  const {b,L,add,tick}=stop(type);
+  b.ctl.front=false; b.dF=0; b.ph='xchg';
+  assert.equal(startWalk(b),true);
+  b.ctl.gas=1;
+  for(const mark of walkStops(type)){
+    tick(130);
+    if(mark<walkStops(type).at(-1))assert.equal(b.walkround?.t,mark);
+    assert.equal(b.v,0);
+    assert.ok(!b.access&&!b.chair);
+    if(b.walkround){
+      assert.ok(Number.isFinite(walkSample(b).t));
+      nextWalk(b);
+    }
+  }
+  assert.equal(b.walkround,null);
+  b.ctl.gas=0;
+  const rider=add(17);
+  assert.ok(!startWalk(b));
+  b.ctl.guided=true;b.ctl.mid=true;
+  for(const exit of [false,true]){
+    b.next=exit?1:0;
+    tick(36);
+    assert.equal(b.access?.p,rider);
+    assert.equal(b.access.exit,exit);
+    assert.ok(!startWalk(b));
+    for(const [at] of serviceStops(type,exit)){
+      assert.equal(b.access.t,at);
+      b.ctl.mid=false;b.ctl.gas=1;
+      tick(10);
+      assert.equal(b.access.t,at);
+      assert.equal(b.dM,1);assert.equal(b.v,0);
+      assert.ok(continueService(b));
+      assert.ok(!continueService(b),'ignore duplicate tap');
+      b.ctl.gas=0;
+      let remaining=220;
+      while(b.access&&b.access.t<b.access.limit){
+        tick();
+        assert.ok(--remaining>0);
+        assert.equal(b.dM,1);assert.equal(b.v,0);
+      }
+    }
+    assert.equal(b.access,null);
+    assert.equal(b.chair,exit?null:rider);
+    assert.equal(b.pax.includes(rider),!exit);
+    assert.equal(L.stats.board,1);
+  }
+  assert.equal(L.stats.alight,1);
+  const late=stop(type);
+  late.b.ctl.front=false;late.b.dF=0;late.b.ph='xchg';
+  assert.ok(startWalk(late.b));
+  late.tick(7);
+  const waiting=late.add(17);
+  let left=Math.ceil(walkStops(type).at(-1)*10)+1;
+  while(late.b.walkround){
+    late.tick();assert.ok(--left>0);
+    assert.ok(!late.b.access&&!late.b.dM&&!late.b.v);
+  }
+  late.b.ctl.mid=true;late.tick(36);
+  assert.equal(late.b.access?.p,waiting);
+  late.finish(false);
+  assert.equal(late.b.chair,waiting);
+  late.b.ctl.mid=false;late.b.dM=late.b.door=0;
+  assert.ok(!startWalk(late.b));
+  const other=stop(type);
+  other.b.ctl.guided=true;other.b.ctl.mid=true;
+  const p=other.add(17);
+  other.tick(34);
+  assert.equal(other.b.access.t,0);
+  other.b.ctl=null;
+  other.finish(false);
+  assert.equal(other.b.chair,p);
+}
 for(const type of ['std','elec','artic']){
   const {sim,b,L,add,tick,finish}=stop(type);
   const a=add(17);

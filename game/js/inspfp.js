@@ -5,6 +5,8 @@
 // לפי ההתחמקות בסימולציה, p.noTicket). בלי כרטיס: "קנס" או "אזהרה"; המכשיר מראה אם הנוסע כבר קיבל אזהרה (נשמר בשמירה,
 // לפי "אדם" — מוצא, יעד וסוג נוסע — כדי שאותו נוסע יחזור בימים אחרים). ניקוד: נבדק +1, תפיסה +5, החלטה נכונה (אזהרה לראשונה,
 // קנס לחוזר) +10, השנייה +3 (אזהרה שנייה — −5). בתחנה הבאה — סיכום, וירידה או המשך.
+import {liveLineDisplay} from './cabdetails.js';
+import {aisleView,lens} from './viewpoint.js';
 import * as THREE from 'three';
 import { CURB_HEIGHT } from './stops.js';
 import { FINE } from './ops.js';
@@ -107,7 +109,12 @@ class OccGrid {
 export class InspectorFP {
   constructor(g) {          // g: { camera, scene, canvas, people, sim, bank, busObject(b), toast, ui:{...}, setSpeed, speed(), onExit() }
     this.g = g; this.bus = null; this.s = 0; this.yaw = 0; this.icons = new Map();
-    this.reader = buildReader(); this.bindUI();
+    this.lcd=liveLineDisplay();
+    this.clock=()=>{
+      const m=Math.floor(this.g.sim.time/60)%1440;
+      return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+    };
+    this.reader = buildReader(this.clock); this.bindUI();
   }
   get deck() { return this.bus?.type === 'coach' ? FLOOR : CITY_DECK; }
   get eyeLevel() { return this.deck + EYE_H; }
@@ -153,7 +160,8 @@ export class InspectorFP {
     this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: this.deck, seatOf, standOf, shared, partner };
     const c = this.g.camera;
     this.saved = { near: c.near, far: c.far, fov: c.fov };
-    c.near = 0.05; c.far = 2500; c.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / c.aspect)), 70, 100); c.updateProjectionMatrix();
+    c.near = 0.05; c.far = 2500; lens(c,true); c.updateProjectionMatrix();
+    this.eyeDirection=null;this.eyeTravel=null;this.gaitWeight=0;
     if (!this.handSet) { const h = this.g.people.handMesh?.(0, this.reader.handPose); if (h) { this.reader.setHand(h); this.handSet = true; } }
     this.g.scene.add(c); c.add(this.reader.group); this.reader.onTop(); this.reader.show('רב-קו · מוכן לבדיקה', 'הקישו על נוסע', null);
     // בגוף ראשון — בזמן אמת (×1): במהירות גבוהה היורדים "נורים" מהדלת. ביציאה חוזרים למהירות הקודמת
@@ -169,6 +177,7 @@ export class InspectorFP {
   }
   exit() {
     if (!this.bus) return;
+    this.lcd.off();
     for (const el of this.icons.values()) el.remove(); this.icons.clear();
     this.anim = null; this.g.people.reach = null; this.readerOff = null; this.reader.group.position.set(0, 0, 0); this.g.people.fpEye = null;
     // המהירות הקודמת חוזרת רק אחרי המעבר הרך של המצלמה (2 שניות, main.js: onExit) — בהילוך מהיר האוטובוס ברח והמצלמה לא הדביקה אותו
@@ -423,10 +432,11 @@ export class InspectorFP {
     const o = this.g.busObject(b);
     if (!o || b.state === 'done' || b.state === 'gone') { this.summary(true); return; }
     this.obj = o; this.g.people.onboard.obj = o;
+    this.lcd.update(o,b,dt,this.clock);
     if (this.cine) { this.cineStep(dt, o); return; }
     // תנועה: ▲▼ או חצים (לחיצה ארוכה) — חלק, עם תאוצה קטנה. "קדימה" — לאן שמסתכלים (מסתובבים לאחור — ▲ הולך אל הנהג)
     const fw = Math.cos(this.yaw) < -0.17 ? -1 : 1, mv = (this.hold || 0) * fw, want = mv * 1.3;
-    this.v += (want - this.v) * Math.min(1, dt * 6);
+    this.v += (want - this.v) * -Math.expm1(-dt * (want?6:10));
     // גרירה: הדרך שהאצבע ביקשה נצברת ונצרכת בהדרגה, דרך אותה בדיקת התנגשות — בלי לקפוץ ובלי לחזור אחורה
     const ds = THREE.MathUtils.clamp(this.dragS || 0, -2.5 * dt, 2.5 * dt); this.dragS = (this.dragS || 0) - ds;
     const user = !!this.hold || Math.abs(ds) > 1e-4; if (user && !this.atEnd) this.slideTo = null;
@@ -508,6 +518,7 @@ export class InspectorFP {
     if (this.anim) this.pitch = (this.pitch || 0) * Math.exp(-dt * 4);
     const sl = THREE.MathUtils.clamp(this.slope + (this.pitch || 0), -1.3, 0.8);
     const c = this.g.camera, T = P.clone().add(new THREE.Vector3(Math.sin(yaw), sl, Math.cos(yaw)));
+    aisleView(this,c,P,T,dt,!!(this.anim||!this.g.ui.decide.hidden||b.access||b.walkround||this.atEnd));
     c.position.copy(o.localToWorld(P.clone())); c.lookAt(o.localToWorld(T)); c.updateMatrixWorld(true);
     PL.fpEye = c.position.clone();
     this.reader.group.visible = this.s >= this.sMin - 0.01;   // ליד הדלת, מחיצת הנהג ומכונת הכרטיסים — בלי היד והמכשיר
@@ -807,7 +818,7 @@ export class InspectorFP {
 }
 
 // ---------- היד והמכשיר (ילדים של המצלמה, בתחתית המסך)
-function buildReader() {
+function buildReader(now) {
   const group = new THREE.Group(); group.name = 'InspReader';
   // היד, האמה, השרוול והמכשיר של הפקח מוארים באור קבוע משלהם (מלמעלה-משמאל, במערכת המצלמה) ולא באור של הסצנה: השמש
   // האירה את כף היד ואת האמה אחרת לפי הכיוון של האוטובוס, וכף היד יצאה כהה מהאמה. הצבע ב-emissive, והצללה לפי הנורמל
@@ -917,10 +928,10 @@ function buildReader() {
     const rr = (x0, y0, w, h, r) => { x.beginPath(); x.roundRect(x0, y0, w, h, r); };
     x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#07080a'; x.fillRect(0, 0, CW, CH); x.scale(k, k);
     const W2 = 320, H2 = CH / k, m = 3; x.save(); rr(m, m, W2 - 2 * m, H2 - 2 * m, 6); x.clip();
-    const col = kind === 'ok' ? ['#15803d', '#22c55e'] : kind === 'bad' ? ['#b91c1c', '#ef4444'] : kind === 'warn' ? ['#b45309', '#f59e0b'] : null;
+    const col = kind === 'ok' ? ['#06503a', '#138150'] : kind === 'bad' ? ['#851d2b', '#c52e3c'] : kind === 'warn' ? ['#713607', '#a75b0c'] : null;
     if (col) { const gr = x.createLinearGradient(0, 0, 0, H2); gr.addColorStop(0, col[1]); gr.addColorStop(1, col[0]); x.fillStyle = gr; } else x.fillStyle = '#e6edf5'; x.fillRect(0, 0, W2, H2);
     // שורת המצב
-    x.fillStyle = '#1f2a37'; x.fillRect(0, 0, W2, 24); x.fillStyle = '#fff'; x.font = '600 15px Heebo, Arial'; x.direction = 'ltr'; x.textAlign = 'left'; x.fillText('08:42', 10, 17);
+    x.fillStyle = '#1f2a37'; x.fillRect(0, 0, W2, 24); x.fillStyle = '#fff'; x.font = '600 15px Heebo, Arial'; x.direction = 'ltr'; x.textAlign = 'left'; x.fillText(now(),10,17);
     x.fillRect(W2 - 34, 7, 20, 10); x.fillRect(W2 - 14, 10, 2.5, 4); x.fillStyle = '#1f2a37'; x.fillRect(W2 - 32.5, 8.5, 4, 7); x.fillStyle = '#fff';   // סוללה
     for (let i = 0; i < 4; i++) x.fillRect(W2 - 64 + i * 6, 17 - i * 3 - 3, 4, i * 3 + 3);   // קליטה
     // הכותרת: ☰ ו"בקרה חדשה" מימין, מצלמה ומיקרופון משמאל
@@ -951,8 +962,8 @@ function buildReader() {
       if (kind === 'ok') { x.beginPath(); x.moveTo(cx - R * 0.45, cy + R * 0.02); x.lineTo(cx - R * 0.1, cy + R * 0.38); x.lineTo(cx + R * 0.5, cy - R * 0.36); x.stroke(); }
       else if (kind === 'bad') { x.beginPath(); x.moveTo(cx - R * 0.38, cy - R * 0.38); x.lineTo(cx + R * 0.38, cy + R * 0.38); x.moveTo(cx + R * 0.38, cy - R * 0.38); x.lineTo(cx - R * 0.38, cy + R * 0.38); x.stroke(); }
       else { x.beginPath(); x.moveTo(cx, cy - R * 0.5); x.lineTo(cx, cy + R * 0.12); x.stroke(); x.fillStyle = col[0]; x.beginPath(); x.arc(cx, cy + R * 0.45, R * 0.12, 0, Math.PI * 2); x.fill(); }
-      const y2 = wrap(String(a || '').replace(/^[✓✗]\s*/, ''), '800 28px Heebo, Arial', cy + R + 40, 34, '#ffffff');
-      wrap(b || '', '500 19px Heebo, Arial', y2 + 6, 24, 'rgba(255,255,255,0.93)');
+      const y2 = wrap(String(a || '').replace(/^[✓✗]\s*/, ''), '800 31px Heebo, Arial', cy + R + 40, 36, '#ffffff');
+      wrap(b || '', '600 21px Heebo, Arial', y2 + 6, 26, 'rgba(255,255,255,0.93)');
     }
     x.restore(); tex.needsUpdate = true;
   };

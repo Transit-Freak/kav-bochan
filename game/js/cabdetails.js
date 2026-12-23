@@ -176,21 +176,51 @@ export function addCabDetails(cab, M) {
 }
 
 // מסך הקו שבתוך האוטובוס (M_LCD בדגם): לאוטובוס שנוהגים בו — מספר הקו, היעד והתחנה הבאה, מתעדכן
+export function liveLineDisplay(){
+  const lcd=lineDisplay(),screens=new Map();
+  let active,until=0;
+  function off(){
+    for(const [screen,material] of screens)if(screen.material===lcd.mat)screen.material=material;
+    screens.clear();active=null;
+  }
+  return {off,update(o,b,dt,time){
+    if(active!==o){
+      off();active=o;until=0;
+      o.traverse(c=>{
+        if(!c.isMesh||c.material?.name!=='M_LCD')return;
+        screens.set(c,c.material);c.material=lcd.mat;
+      });
+    }
+    if(!screens.size||(until-=dt)>0)return;
+    until=.35;
+    const L=b.line,stop=L.stops[Math.min(L.stops.length-1,b.next)];
+    const requested=b.state==='drive'&&b.pax.some(p=>p.to===b.next);
+    lcd.draw(L.def.number,L.color,L.stops.at(-1)?.name,stop?.name,time?.(),requested,b.state==='dwell');
+  }};
+}
 export function lineDisplay() {
   const c = document.createElement('canvas'); c.width = 768; c.height = 256;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; keep(t);
+  // Live screens keep the canvas. A static snapshot would freeze the first blank frame.
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy=4;
   const mat = new THREE.MeshBasicMaterial({ map: t, name: 'M_LCDLive' });
   let key = '';
   return {
     mat,
-    draw(num, color, dest, next, clock) {
-      const k = [num, dest, next, clock].join('|'); if (k === key) return; key = k;
+    draw(num, color, dest, next, clock, requested=false, stopped=false) {
+      const k = [num, color, dest, next, clock, requested, stopped].join('|'); if (k === key) return; key = k;
       const x = c.getContext('2d'); x.fillStyle = '#eef3f8'; x.fillRect(0, 0, 768, 256);
       x.fillStyle = color || '#0ea5e9'; rr(x, 640, 18, 110, 70, 12); x.fill(); text(x, String(num), 695, 54, 48, '#fff', 800);
-      text(x, dest ? `אל ${dest}` : '', 330, 54, 40, '#0f172a', 700);
+      const destination=dest?'אל '+dest:'';
+      x.font='700 40px '+FONT;
+      text(x,destination,320,54,Math.min(40,40*595/Math.max(1,x.measureText(destination).width)),'#0f172a',700);
       x.fillStyle = '#0f172a'; x.fillRect(0, 108, 768, 4);
-      text(x, 'התחנה הבאה', 620, 150, 30, '#475569', 500);
-      text(x, next || '', 384, 205, 50, '#1d4ed8', 800);
+      text(x, stopped?'בתחנה':'התחנה הבאה', 620, 150, 30, '#475569', 500);
+      if(requested){
+        x.fillStyle='#a11a23';rr(x,225,123,241,47,10);x.fill();
+        text(x,'עצור בתחנה',345,146,29,'#fff',800);
+      }
+      x.font='800 50px '+FONT;
+      text(x,next||'',384,210,Math.min(50,50*720/Math.max(1,x.measureText(next||'').width)),'#183d95',800);
       x.fillStyle = '#334155'; x.font = `700 32px ${FONT}`; x.textAlign = 'left'; x.direction = 'ltr'; x.fillText(clock || '', 20, 150);
       t.needsUpdate = true;
     },
@@ -204,7 +234,7 @@ export const PLATE = { x: 0.17, z: 5.4, w: 0.27, d: 0.1 };
 export const switchAt = (x, z) => { const col = Math.round((x - 0.08) / 0.09), row = z > PLATE.z ? 1 : 0; return col >= 0 && col < 3 ? SWITCHES[row * 3 + col] : null; };
 export function switchPlate() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 192;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; keep(t);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const mat = new THREE.MeshStandardMaterial({ name: 'M_CabSwitches', map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.5 });
   let key = null;
   const draw = (on = {}) => {

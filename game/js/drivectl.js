@@ -16,6 +16,8 @@ const TAPS = { ArrowLeft: 'left', ArrowRight: 'right', f: 'front', r: 'mid', k: 
 // באוטובוס (צד הנהג ‎+X): פנסי איתות מלפנים ומאחור, פנסים ראשיים, אורות בלם
 const LAMP = { front: 6.062, rear: -6.045 };            // פני החזית והאחור בדגם (הפנסים בדגם: איתות ‎x 1.11–1.24, ‎y ≈ 1; פנסים ראשיים ‎y 0.82)
 
+import {pivots,bladeLength} from './windscreen.js';
+import {serviceControls} from './serviceControls.js';
 export class DriveControls {
   constructor(g) {          // { canvas, camera, toast, speed(), setSpeed(s), ui: {root, stop, score} }
     this.g = g; this.st = { gas: 0, brake: 0, blink: 0, hazard: false, lights: false, wipers: false, kneel: false };
@@ -24,6 +26,7 @@ export class DriveControls {
     this.held = new Set(); this.tgt = { gas: 0, brake: 0 }; this.src = { gas: 'touch', brake: 'touch' }; this.t = 0; this.wipe = 0; this.plate = switchPlate(); this.lastWarn = 0;
     this.pedals = { gas: g.ui.root.querySelector('[data-p="gas"]'), brake: g.ui.root.querySelector('[data-p="brake"]') };
     this.bindUI(); this.bindKeys(); this.bindCanvas();
+    this.service=serviceControls(this);
   }
   get on() { return !!this.bus; }
 
@@ -33,7 +36,7 @@ export class DriveControls {
       obj.add(this.lamps.group);
       if (this.plateMesh) this.plateMesh.material = this.plate0;
       const p = obj.getObjectByName('CabSwitchPlate'); this.plateMesh = p || null; if (p) { this.plate0 = p.material; p.material = this.plate.mat; }
-      this.obj = obj; return;
+      this.obj = obj; this.service.attach(); return;
     }
     this.detach(true);
     this.bus = bus; this.obj = obj;
@@ -44,7 +47,7 @@ export class DriveControls {
     this.harshOn = false; this.hinted = false;
     this.lamps = buildLamps(); obj.add(this.lamps.group);
     const p = obj.getObjectByName('CabSwitchPlate'); if (p) { this.plateMesh = p; this.plate0 = p.material; p.material = this.plate.mat; }
-    this.g.ui.root.hidden = false; this.sync();
+    this.g.ui.root.hidden = false; this.sync(); this.service.attach();
   }
   detach(keepUI) {
     const b = this.bus;
@@ -59,6 +62,7 @@ export class DriveControls {
     if (this.plateMesh) this.plateMesh.material = this.plate0;
     this.bus = this.obj = this.lamps = this.plateMesh = null;
     this.held.clear(); this.st.gas = this.st.brake = this.tgt.gas = this.tgt.brake = 0;
+    this.service.refresh();
     this.openMenu(false); if (!keepUI) this.g.ui.root.hidden = true;
   }
 
@@ -66,6 +70,7 @@ export class DriveControls {
   act(id) {
     const b = this.bus; if (!b) return;
     const c = b.ctl, S = this.st, dwell = b.state === 'dwell';
+    if((b.walkround||b.access)&&['front','mid','kneel'].includes(id))return;
     switch (id) {
       case 'front': case 'mid':
         if (dwell) { c[id] = !c[id]; break; }
@@ -76,7 +81,7 @@ export class DriveControls {
       case 'left': case 'right': { const d = id === 'left' ? 1 : -1; S.blink = S.blink === d ? 0 : d; this.turn = null; break; }
       case 'hazard': S.hazard = !S.hazard; break;
       case 'lights': S.lights = !S.lights; break;
-      case 'wipers': S.wipers = !S.wipers; break;
+      case 'wipers': S.wipers = !S.wipers; this.wiperOverride=true;break;
       case 'horn': horn(); break;
       case 'announce': this.announce(); break;
     }
@@ -93,6 +98,7 @@ export class DriveControls {
   atStop(b) { const d = b.line.stopS[b.next] - b.s; return d <= DRIVE.before && d >= -DRIVE.past; }
   // יעד לדוושה (0–1). נגיעה ראשונה בדוושה — מכאן הנהג נוהג (בלי נהיגה אוטומטית), ובמהירות משחק רגילה
   setPedal(p, v, src = 'touch') {
+    if(this.bus?.access||this.bus?.walkround)v=0;
     this.tgt[p] = v; this.src[p] = src;
     const c = this.bus?.ctl;
     if (c && v > 0 && !c.hands) {
@@ -139,9 +145,17 @@ export class DriveControls {
   }
   bindCanvas() {
     const cv = this.g.canvas, rc = new THREE.Raycaster(), v = new THREE.Vector2(); let down = null;
-    cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+    cv.addEventListener('pointerdown', e => {
+      down=e.isPrimary&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY}:null;
+    });
+    cv.addEventListener('pointermove', e=>{
+      if(down?.id===e.pointerId&&Math.abs(e.clientX-down.x)+Math.abs(e.clientY-down.y)>=6)down=null;
+    });
+    cv.addEventListener('pointercancel',()=>{down=null;});
     cv.addEventListener('pointerup', e => {
-      if (!this.plateMesh || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+      if (!this.plateMesh || this.bus?.access || this.bus?.walkround || down?.id!==e.pointerId ||
+          Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 6) return;
+      down=null;
       const r = cv.getBoundingClientRect(); v.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       rc.setFromCamera(v, this.g.camera); const h = rc.intersectObject(this.plateMesh, false)[0]; if (!h) return;
       const p = this.obj.worldToLocal(h.point.clone()), sw = switchAt(p.x, p.z); if (sw) this.act(sw[0]);
@@ -153,7 +167,11 @@ export class DriveControls {
     const b = this.bus; if (!b) return;
     this.t += dt;
     // הדוושות: הערך הולך אל היעד בהדרגה, ומשם לאוטובוס
+    this.service.refresh();
     const S = this.st, c = b.ctl;
+    if(b.access||b.walkround){
+      this.tgt.gas=this.tgt.brake=S.gas=S.brake=0;
+    }
     for (const p of ['gas', 'brake']) {
       const R = RAMP[this.src[p]], d = this.tgt[p] - S[p];
       S[p] = d > 0 ? Math.min(this.tgt[p], S[p] + R.up * dt) : Math.max(this.tgt[p], S[p] - R.down * dt);
@@ -177,9 +195,17 @@ export class DriveControls {
     Lm.blinkL.forEach(m => { m.visible = L && blinkOn; }); Lm.blinkR.forEach(m => { m.visible = R && blinkOn; });
     Lm.head.forEach(m => { m.visible = S.lights; }); Lm.brake.forEach(m => { m.visible = S.brake > 0.02 || (b.v < 0.05 && b.state !== 'done'); });
     // מגבים: הלוך וחזור כ-1.1 שניות, נחים למטה
-    if (S.wipers || this.wipe % 1 > 0.02) this.wipe += dt / 1.1; else this.wipe = 0;
+    if(this.rain!==!!this.g.rain?.()){
+      this.rain=!!this.g.rain?.();
+      if(!this.wiperOverride){S.wipers=this.rain;this.sync();}
+      if(!this.rain)this.wiperOverride=false;
+    }
+    const sweep=this.g.speed?.()===0?0:dt/1.1;
+    if(S.wipers)this.wipe=(this.wipe+sweep)%1;
+    else if(this.wipe>0){this.wipe+=sweep;if(this.wipe>=1)this.wipe=0;}
     // במנוחה — שוכבים לאורך תחתית השמשה (מצביעים לצד הנהג), ובתנועה עולים כמעט עד האנך
-    const a = Math.sin(Math.PI * (this.wipe % 1)) * 1.4;
+    const a = Math.sin(Math.PI * this.wipe)**2 * 1.4;
+    this.sweep=1.5-a;
     Lm.wipers.forEach(w => { w.rotation.z = -1.5 + a; });
     // נורת "עצירה": נוסע לחץ (יורד בתחנה הבאה)
     const req = b.state === 'drive' && b.pax.some(p => p.to === b.next);
@@ -227,9 +253,9 @@ function buildLamps() {
   const head = [0.775, 1.0, -0.775, -1.0].map(x => mk(0xfffbe8, 0.058, 0, x, 0.815, LAMP.front));
   const brake = [1, -1].map(sd => mk(0xff2222, 0.15, 0.22, sd * 1.155, 1.33, LAMP.rear, Math.PI));
   // מגבים: להב שחור על השמשה, ציר בתחתית
-  const wipers = [0.42, -0.38].map(x => { const p = new THREE.Group(); p.position.set(x, 1.29, 6.1);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.78, 0.012), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.6 }));
-    blade.position.y = 0.39; p.add(blade); p.rotation.x = -0.08; group.add(p); return p; });
+  const wipers = pivots.map(x => { const p = new THREE.Group(); p.position.set(x, 1.29, 6.1);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.018, bladeLength, 0.012), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.6 }));
+    blade.position.y = bladeLength/2; p.add(blade); p.rotation.x = -0.08; group.add(p); return p; });
 
   // בלוח השעונים: חץ ירוק בדיוק על חץ האיתות הכבוי שבטקסטורה (cabdetails.js), ונורת "עצירה" אדומה
   const [dashL, dashR] = GAUGE_ARROWS.map(([tx, ty, d]) => {

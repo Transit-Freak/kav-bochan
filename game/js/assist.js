@@ -134,6 +134,7 @@ function route(t,v,b,deck,lean,handle) {
     p.z+=offset;
     if(p.handle)p.handle.z+=offset;
   }
+  if(b.access.turn!=null)p.yaw=-H*(1-b.access.turn);
   // Blend the yaw across the articulation instead of snapping to
   // the rear section as the driver crosses its pivot.
   if(v.rear){
@@ -545,6 +546,23 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     basis.premultiply(v.rear.matrixWorld);
   }else basis.premultiply(v.obj.matrixWorld);
   w.obj.updateMatrixWorld(true);
+  // Follow the head in world space, including the articulated floor.
+  // Keep the eye just in front of the face. Only the camera follows a
+  // target, never the hand IK or the wheelchair's world transform.
+  if(b.ctl?.drv){
+    const forward=V(0,0,1).transformDirection(basis);
+    const eye=W(B('Head')).addScaledVector(forward,.106);
+    eye.y+=.091;
+    const aimAt=(point,weight)=>{
+      if(weight>0)forward.lerp(point.sub(eye).normalize(),weight).normalize();
+    };
+    forward.y-=.195;
+    if(p.cab.look)aimAt(cabHandle(p.cab.door*CAB_DOOR.open).applyMatrix4(v.obj.matrixWorld),p.cab.look*.82);
+    if(p.handle&&p.hold)aimAt(local(p.handle).applyMatrix4(basis),p.hold*.96);
+    if(chair&&p.watch)aimAt(V(0,1.1,.12).applyMatrix4(chair.matrixWorld),p.watch);
+    if(chair&&p.fasten)aimAt(W(chair.getObjectByName('Tongue')),p.fasten*.94);
+    v.obj.userData.serviceEye={eye,forward:forward.normalize(),limit:b.walkround?.limit??b.access.limit??-1};
+  }
   if(v.column)v.column.rotation.x=.53*p.cab.column;
   if(v.driverSeat){
     v.driverSeat.rotation.y=-H*p.cab.swivel;

@@ -5,7 +5,10 @@ import * as THREE from 'three';
 const MAX = 12, NEAR = 380, STEP = 14;
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 export class Strollers {
-  constructor(city, people, camera) {
+  constructor(city, people, camera,sim) {
+    this.sim=sim;
+    this.crossings=(city.markedCrossings||[]).filter(c=>c.h>=2&&c.h<=5.2);
+    this.crossAt=0;
     this.people = people; this.camera = camera; this.t = 0; this.n = 0;
     // לכל מרכז מסחרי: הרחובות והשבילים שבתוכו ולידו (לא כבישים ראשיים), שאפשר לטייל לאורכם
     this.places = (city.places || []).filter(p => p.kind === 'mall').map(p => ({ ...p, roads: city.roads.filter(r => r.cls !== 'm' && r.pts.length > 1 && r.pts.some(q => Math.hypot(q[0] - p.x, q[1] - p.y) < p.r + 35)).map(r => {
@@ -85,12 +88,42 @@ export class Strollers {
     const a = r.pts[k - 1], b = r.pts[k], sl = L[k] - L[k - 1] || 1, t = (d - L[k - 1]) / sl, nx = -(b[1] - a[1]) / sl, ny = (b[0] - a[0]) / sl;
     return new THREE.Vector3(a[0] + (b[0] - a[0]) * t + nx * r.off * side, 0.14, -(a[1] + (b[1] - a[1]) * t + ny * r.off * side));
   }
+  cross(c){
+    if(!this.sim||!this.crossings.length||this.sim.speed>4||this.people.economy)return false;
+    const traffic=this.sim.traffic;
+    if(!traffic||traffic.crossing)return false;
+    // Never spawn on a line, a waiting platform or an accessible landing.
+    let candidates=0;
+    for(let i=0;i<Math.min(48,this.crossings.length)&&candidates<2;i++){
+      const a=this.crossings[this.crossAt++%this.crossings.length];
+      const d=Math.hypot(a.x-c.x,a.y+c.z);
+      if(d>82||d<14||this.stops.some(s=>Math.hypot(a.x-s.x,a.y-s.y)<28))continue;
+      candidates++;
+      if(this.sim.lines.some(L=>{
+        if(!L.poly?.project)return true;
+        const [x,y]=L.poly.at(L.poly.project(a.x,a.y));
+        return Math.hypot(x-a.x,y-a.y)<a.h+7;
+      }))continue;
+      if(traffic.active.some(j=>j.routes?.some(r=>r.cars?.some(car=>
+        Math.hypot(car.x-a.x,car.y-a.y)<19))))continue;
+      const id=8000000+this.n++,sign=hash(id)>.5?1:-1;
+      const pts=[-a.h-1.65,-a.h-.28,-a.h+.25,a.h-.25,a.h+.28,a.h+1.65].map((s,i)=>
+        new THREE.Vector3(a.x-sign*s*a.uy,(i===2||i===3) ? .012 : .14,-a.y-sign*s*a.ux));
+      const w=this.people.walk(id,pts,'stroll',null);
+      if(!w)return false;
+      w.speed=1.27;w.strollRate=.96;w.pause=0;w.lastSeg=0;
+      traffic.crossing={w,id,a,walkers:this.people.walkers};
+      return true;
+    }
+    return false;
+  }
   count() { let n = 0; for (const w of this.people.walkers) if (w.mode === 'stroll') n++; return n; }
   update(dt) {
     this.t += dt; if (this.t < 1.2) return; this.t = 0;
     const c = this.camera.getWorldPosition(new THREE.Vector3()), near = this.places.filter(p => Math.hypot(p.x - c.x, -p.y - c.z) < p.r + NEAR && c.y < 500);
     const count=this.count();
-    if(count>=MAX) return;
+    if(count>=(this.people.economy?6:MAX))return;
+    if(c.y<46&&this.n%3===0&&this.cross(c))return;
     if(c.y<155 && (!near.length || count>=6 || this.n%3!==2) && this.sidewalk(c)) return;
     if(!near.length || count>=6) return;
     const id = 8000000 + (this.n++), P = near[Math.floor(hash(id) * near.length)], r = P.roads[Math.floor(hash(id + 0.3) * P.roads.length)], T = r.len[r.len.length - 1];

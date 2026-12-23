@@ -8,6 +8,7 @@
 // מסילת הרכבת (מצע חצץ ושתי מסילות) — שכבות בתוך רשת הקרקע, לפני הרחובות (כך שכביש שחוצה אותה, או גשר מעליה, מצויר מעליה);
 // הרציפים — רשת אחת נמוכה; שם התחנה — שלט קטן אחד.
 import * as THREE from 'three';
+import {shopfronts} from './shopfronts.js';
 import { keep } from './texkeep.js';
 import { labelSprite } from './lines.js';
 
@@ -589,7 +590,7 @@ function detailBuilding(b) {
 }
 function streetBlock(city,mobile,clear) {
   const cx=city.x,cy=city.y;
-  const boxes = [], leaves = [], lit = [], lamps = [];
+  const boxes = [], leaves = [], lit = [], lamps = [], signs=[];
   const stone = 0xeee4cf, frame = 0xfaf7eb, metal = 0x475864;
   for (const b of city.buildings) {
     const P = b.pts;
@@ -631,6 +632,11 @@ function streetBlock(city,mobile,clear) {
             box(s,1.8,.27,width-.29,.065,.04,frame);
             box(s,1.32,.27,.07,2.14,.04,metal);
             box(s,2.56,.34,width-.04,.16,.81,[0x347779,0x97513e,0x324868][b.st%3]);
+            if(j%3===0&&floor>=2.7&&signs.length<(mobile?12:28)){
+              const span=Math.min(3.28,width-.15);
+              box(s,2.31,.754,span+.06,.64,.103,metal);
+              signs.push([x+u*s+v*.81-cx,2.31,-y-v*s+u*.81+cy,span,angle,Math.floor(seed*8)]);
+            }
             continue;
           }
           const door=(!f && j===0 && bays>=2) || (balcony && f>0);
@@ -689,6 +695,7 @@ function streetBlock(city,mobile,clear) {
   dressStreet(city.lots||[],clear,boxes,leaves,lit,lamps,mobile);
   const near=new THREE.Group();
   near.name='street-block';
+  shopfronts(near,signs);
   near.position.set(cx,0,-cy);
   const transform=new THREE.Object3D(), color=new THREE.Color();
   function batch(data,geometry) {

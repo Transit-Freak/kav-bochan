@@ -7,6 +7,9 @@ import {scarfGeo,accessoryMaterial,fitKippah,kippahGeo,fitHeadgear,headphonesGeo
 import {levelWalk,preparePortrait,updatePortrait,faceUV,fitCheeks} from './portraits.js';
 import { REAR_Z, DOOR_Z, PIVOT, chairStart, chairPose, hasBay } from './access.js';
 import { installRamp, hingePose } from './manualRamp.js';
+import { cabinMotion,glance } from './passengerView.js';
+import { chairCandidate } from './access.js';
+import { walkSample } from './walkround.js';
 import { makeHelper, poseHelper } from './assist.js';
 import { FOOT, newChair, placeChair, chairFrame, lapHeight } from './wheelchair.js';
 import { BAY, installBay } from './bay.js';
@@ -157,7 +160,7 @@ function placeholderBus() {
 // החומרים של האוטובוס כמו ב-Blender (פח כסוף מתכתי, זכוכית כהה מבריקה). ההחזרות באות ממפת סביבה
 // (RoomEnvironment, ב-main.js) — בהירה יותר מהרחוב של הרינדור, לכן בזכוכית ובשחור המבריק ההחזרה חלשה יותר,
 // אחרת החלונות נראים אפורים
-const BUS_ENV = { M_Glass: 0.25, M_GlossBlack: 0.4, M_Plexi: 0.4, M_Silver: 1.15, M_RoofWhite: 0.8 };
+const BUS_ENV = { M_Glass: 0.38, M_GlossBlack: 0.44, M_Plexi: 0.44, M_Silver: 1.15, M_RoofWhite: 0.8 };
 // חלונות הצד והאחור (M_Glass): מבחוץ כהים, ומבפנים (המצלמה בתוך הגוף — הפקח, הנהג, נוסע) — זכוכית בהירה ושקופה
 // (כ-20% הכהיה, אפור-כחלחל), כדי שרואים את הרחוב. ההחלטה בשיידר: המצלמה (בערכי הרשת) בתוך תיבת החלונות של הרשת הזו
 function glassInside(root) {
@@ -175,11 +178,12 @@ function glassInside(root) {
         gl_FragColor.a = mix(gl_FragColor.a, 0.2, vIn);`); };
     m.customProgramCacheKey = () => 'glassInside'; m.needsUpdate = true; }
 }
-function tuneBusMaterials(root, env) {
+function tuneBusMaterials(root, env,lit) {
   glassInside(root);
   root.traverse(o => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if(m?.name==='M_CeilPerf'&&m.emissiveMap)lit.add(m);
       if (!m || m.userData.tuned || !m.isMeshStandardMaterial) continue; m.userData.tuned = true;
       if (env) { m.envMap = env; m.envMapIntensity = BUS_ENV[m.name] ?? 0.7; }
       if (m.name === 'M_Glass' && m.clearcoat !== undefined) m.clearcoat = 0.3;
@@ -504,7 +508,14 @@ function buildLite(scene, animated) {
 }
 
 export class BusLayer {
+  cabLight(dark,wet){
+    const level=.32+.51*dark+(wet ? .09:0);
+    if(this.ceilingLevel===level)return;
+    this.ceilingLevel=level;
+    for(const light of this.ceilings)light.emissiveIntensity=level;
+  }
   constructor(scene, asset, people, variants) {
+    this.ceilings=new Set();
     this.scene = scene; this.asset = asset; this.people = people || []; this.map = new Map();
     this.variants = variants || {}; this.tunedSet = new Set(); this.clipsOf = new Map(); this.stdOnly = new Set(); this.liteOf = new Map(); this.animOf = new Map(); this.camera = null;
     this.group = new THREE.Group(); this.group.name = 'buses'; scene.add(this.group);
@@ -561,7 +572,7 @@ export class BusLayer {
       // השלטים האלקטרוניים בפנים העירוני (citysigns.js): מסכי מידע בקיר מעל החלונות ופס לד מקדימה, במקום המסך התלוי
       if (kind === 'std' || kind === 'elec') try { addCitySigns(asset.scene); } catch (e) { console.warn('city signs failed', e); }
     }
-    tuneBusMaterials(asset.scene, this.scene.userData.envMap); this.tunedSet.add(kind);
+    tuneBusMaterials(asset.scene, this.scene.userData.envMap,this.ceilings);this.ceilingLevel=null; this.tunedSet.add(kind);
     // הגרסה הממוזגת לאוטובוס רחוק (buildLite) — פעם אחת לדגם
     try { const an = new Set(); for (const c of asset.animations) for (const t of c.tracks) an.add(t.name.replace(/\.[^.]*$/, '')); this.animOf.set(kind, an); this.liteOf.set(kind, buildLite(asset.scene, an)); } catch (e) { console.warn('lite bus failed', e); }
   }
@@ -2346,9 +2357,21 @@ reachPreview(pid, hasCard = true) {
     if (!this.fromGlb || this.variants.length < 9) return (this._looks = null);
     const L = LOOKS.filter(l => l.vi < this.variants.length); let tot = 0; for (const l of L) tot += l.w;
     let acc = 0; this._cum = L.map(l => (acc += l.w) / tot);
+    // Extend casual outfits without changing the distribution of bodies,
+    // accessories, uniforms or chair users. Reuse the existing material atlas.
+    this._casual=new Map();
+    const fabrics=[[13,1,5],[8,0,1],[11,3,0],[14,1,0],[5,4,0],[6,1,5],[4,3,1],[9,0,0]];
+    for(const [i,look] of L.slice().entries()){
+      if(look.vi===4||look.shirt!=null||look.acc.length||look.w!==2)continue;
+      const [shirt,pants,pat]=fabrics[look.vi%fabrics.length];
+      this._casual.set(i,L.length);
+      L.push({...look,name:'לבוש עירוני',shirt,pants,pat,w:0});
+    }
     return (this._looks = L);
   }
-  lookIndex(id) { const L = this.lookList(); if (!L) return this.variantOf(id); const r = hash(id * 1.37 + 17.1); let i = 0; while (i < this._cum.length - 1 && r > this._cum[i]) i++; return i; }
+  lookIndex(id) { const L = this.lookList(); if (!L) return this.variantOf(id); const r = hash(id * 1.37 + 17.1); let i = 0; while (i < this._cum.length - 1 && r > this._cum[i]) i++;
+    return id>0&&id%2&&!chairCandidate(id)&&!ROLE.has(id)?(this._casual.get(i)??i):i;
+  }
   get looks() { return this.lookList(); }
   lookOf(id) { return this.lookList() ? this.lookIndex(id) : this.variantOf(id); }
   lookFor(id) { const L = this.lookList(); return L ? L[this.lookIndex(id)] : null; }
@@ -2484,7 +2507,9 @@ reachPreview(pid, hasCard = true) {
       const v=busLayer.map.get(bus.id);
       if(!v)continue;
       const near=v.obj.visible&&!v.isLite&&L.visible!==false&&bus.state!=='done';
-      if(v.assisting&&(!bus.access||!near)){
+      const tour=bus.walkround&&!bus.access;
+      if(v.assisting)v.obj.userData.serviceEye=null;
+      if(v.assisting&&((!bus.access&&!tour)||!near)){
         v.assisting=false;
         if(v.cabDrv)v.cabDrv.visible=!bus.noDrv;
         if(v.gate)v.gate.rotation.y=0;
@@ -2492,16 +2517,17 @@ reachPreview(pid, hasCard = true) {
         if(v.driverSeat){v.driverSeat.rotation.y=0;v.driverSeat.position.z=4.56;}
         hingePose(v,{type:bus.type},0,CITY_DECK);
       }
-      if(!p||!near)continue;
-      const chair=this.chairPassenger(p,chairFrame(v,frame),bus);
-      if(bus.access&&v.ramp){
+      if((!p&&!tour)||!near)continue;
+      const chair=p?this.chairPassenger(p,chairFrame(v,frame),bus):null;
+      if((bus.access||tour)&&v.ramp){
         const lean=travel(bus.kneel||0)*KNEEL.th;
-        const handle=hingePose(v,bus,lean,CITY_DECK);
+        const handle=tour?null:hingePose(v,bus,lean,CITY_DECK);
         const helper=helpers[drivers] ||= makeHelper(this);
         v.assisting=true;
         if(v.cabDrv)v.cabDrv.visible=!helper&&!bus.noDrv;
         if(helper){
-          poseHelper(helper,v,bus,CITY_DECK,lean,handle,chair);
+          const actor=tour?{access:walkSample(bus),type:bus.type,ctl:bus.ctl,walkround:bus.walkround}:bus;
+          poseHelper(helper,v,actor,CITY_DECK,lean,handle,chair);
           drivers++;
         }
       }
@@ -2734,8 +2760,10 @@ reachPreview(pid, hasCard = true) {
     this.reachShown = new Set(); if (this.card) this.card.visible = false;
     this.cardWorld = null; this.reachHandWorld = null; this.reachHand2World = null; this.onboardShapes = [];
     for (const V of this.variants) { if (V.bus) { V.bus.n = 0; if(V.bus.control)V.bus.control.n=0; for (const A of Object.values(V.bus.alt || {})) if(A.blend)A.blend.n=0; } for (const S of Object.values(V.stand || {})) S.n = 0; }
-    const ob = this.onboard;
+    const ob = this.onboard||this.cabPassengers;
     if (ob?.obj && ob.bus) {
+      ob.refresh?.(this.walkers);
+      cabinMotion(ob,simDt);
       const SG = ob.obj.userData.strapGrp || (ob.obj.userData.strapGrp = ob.obj.getObjectByName('Straps')); if (SG) SG.userData.held = new Set();   // הרצועות שמחזיקים בהן — לא מתנדנדות
       ob.obj.updateMatrixWorld(true); const OM = ob.obj.matrixWorld;   // המיקום של האוטובוס בפריים הזה (אחרת הנוסעים מפגרים פריים אחד — בנסיעה הם "שוקעים" במושבים)
       for (const p of ob.bus.pax) {
@@ -2747,6 +2775,7 @@ reachPreview(pid, hasCard = true) {
           pose.meshes.forEach((im, g) => { im.setMatrixAt(0, this.hairM(p.id, pose.groups[g].kind, M, im.material)); im.setColorAt(0, this.tint(p.id, pose.groups[g].kind, false, C, pose.seated)); im.count = 1; im.visible = true; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; this.reachShown.add(im); });
           if (R.card && pose.card) { this.card.matrix.multiplyMatrices(M, pose.card); this.card.matrixWorldNeedsUpdate = true; this.card.visible = true; this.cardWorld = new THREE.Vector3(0.012, 0, 0).applyMatrix4(this.card.matrix); }   // החלק של הכרטיס שבולט מהאצבעות — אליו מגיע המכשיר
           this.reachHandWorld = pose.hand.clone().applyMatrix4(M); this.reachHand2World = pose.hand2 ? pose.hand2.clone().applyMatrix4(M) : null; this.onboardShapes.push({ pid: p.id, groups: pose.groups, M: M.clone(), key: 'r' + R.frac + (R.card ? 'c' : 'e') + (R.look || 0) }); };
+        if(ob.driver&&k<0)continue;
         if (k < 0) {                          // אין מושב: עומד ליד הדלת האמצעית ומחזיק בעמוד
           const j = ob.standOf(p.id), sp0 = ob.stands[j], S = sp0 && V.stand?.[sp0[3]], sp = S ? [sp0[0] + S.st.shift.x, sp0[1], sp0[2] + S.st.shift.z, sp0[3]] : sp0;
           if (!S || S.n >= 24) continue;
@@ -2779,21 +2808,25 @@ reachPreview(pid, hasCard = true) {
         }else M.makeTranslation(seatX,st[1],st[2]);
         M.premultiply(OM);
         // Ease from an individual idle gaze towards the inspector over a distance band.
-        const hb=hash(p.id+17),habit=hb<.22?'down':hb<.5?(st[0]>0?'winL':'winR'):null;
+        const hb=hash(p.id+17);
+        // Ease back to neutral before changing partners or direction.
+        const turns=this._turns ||= new WeakMap();
+        const prev=turns.get(p);
+        const [targetHabit,attention]=glance(ob,p,k,st,hb,this.faceClock);
+        const changing=prev&&prev.habit!==targetHabit&&prev.f>.009;
+        const habit=changing?prev.habit:targetHabit;
         const seat=V.bus,fullTurn=seat.alt?.[habit],halfTurn=seat.alt?.[habit+'½'];
         let batch=seat,shape=seat,acc=bm;
         const head=(seat.headP||seat.sit.hip).clone();
         if(!seat.headP)head.y+=.62;
-        if(fullTurn&&halfTurn){
+        if(fullTurn&&halfTurn&&(!this.economy||hb<.42)){
           const blend=fullTurn.blend ||= seatedBlend(seat,halfTurn,fullTurn);
           const pos=this._seatPos ||= new THREE.Vector3();
-          const d=this.fpEye?pos.set(seatX,st[1]+1.15,st[2]).applyMatrix4(OM).distanceTo(this.fpEye):9;
-          const phase=this.faceClock*(.55+hb*.51)+p.id*2.39996;
-          const goal=THREE.MathUtils.smoothstep(d,1.42,2.28)*(.89+.11*Math.sin(phase));
-          const turns=this._turns ||= new WeakMap();
-          const prev=turns.get(p)??goal;
-          const f=prev+(goal-prev)*(-Math.expm1(-Math.min(.1,simDt)*8));
-          turns.set(p,f);
+          const d=!ob.driver&&this.fpEye?pos.set(seatX,st[1]+1.15,st[2]).applyMatrix4(OM).distanceTo(this.fpEye):9;
+          const goal=changing?0:THREE.MathUtils.smoothstep(d,1.42,2.28)*Math.min(1,attention);
+          const from=prev?.f??goal;
+          const f=from+(goal-from)*(-Math.expm1(-Math.min(.1,simDt)*8));
+          if(prev){prev.habit=habit;prev.f=f;}else turns.set(p,{habit,f});
           if(f>.001&&blend.n<24){
             batch=blend;
             const w=batch.weights.morphTargetInfluences;
@@ -2886,7 +2919,7 @@ reachPreview(pid, hasCard = true) {
       }
       w.slowed = slow < 1;
       while (w.seg < w.pts.length - 2 && w.d > w.lens[w.seg]) { w.d -= w.lens[w.seg]; w.seg++; }
-      if (w.mode === 'stroll' && w.seg !== w.lastSeg) { w.lastSeg = w.seg; if (hash(w.pid + w.seg * 7.3) < 0.6) { w.pause = 2 + hash(w.pid + w.seg * 3.1) * 4; this.setIdle(w, true); } }
+      if (w.mode === 'stroll' && w.pid!==sim.traffic?.crossing?.id && w.seg !== w.lastSeg) { w.lastSeg = w.seg; if (hash(w.pid + w.seg * 7.3) < 0.6) { w.pause = 2 + hash(w.pid + w.seg * 3.1) * 4; this.setIdle(w, true); } }
       const a = w.pts[w.seg], b = w.pts[w.seg + 1], L = w.lens[w.seg];
       const k = Math.min(1, w.d / L);
       w.obj.position.lerpVectors(a, b, k);
@@ -2943,11 +2976,12 @@ reachPreview(pid, hasCard = true) {
     const prev = this.lodFull || new Set(), pr = this.promote, out = new Set(), pool = this._pool || (this._pool = []); pool.length = 0;
     for (const c of cand) {
       const was = prev.has(c.key), pin = pr != null && (c.key === pr || c.key === pr + 1e9);
-      if (!pin && c.lodD > (was ? LOD.far : LOD.near)) continue;
+      if (!pin && c.lodD > (was ? LOD.far : LOD.near)*(this.economy ? .68:1)) continue;
       c.rank = pin ? -1 : c.lodD - (was ? LOD.stick : 0); pool.push(c);
     }
     pool.sort((a, b) => a.rank - b.rank);
-    for (let i = 0; i < pool.length && i < LOD.max; i++) out.add(pool[i].key);
+    const limit=this.economy?32:LOD.max;
+    for(let i=0;i<pool.length&&(i<limit||pool[i].rank<12);i++)out.add(pool[i].key);
     return (this.lodFull = out);
   }
   // הדמות הפשוטה: רגליים (צבע המכנסיים), גו וזרועות (החולצה), ראש (העור) ושיער (או מטפחת) — InstancedMesh אחד לכל חלק,

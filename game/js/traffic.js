@@ -271,6 +271,8 @@ export class Traffic {
     this.posts=batch(new T.BoxGeometry(),this.max*4*3);
     this.colors=new Map();
     this.timer=1;this.last=undefined;
+    this.markers=batch(new T.BoxGeometry(),this.max*4*18,true);
+    this.beacons=batch(new T.BoxGeometry(),this.max*4*3*3,true);
   }
   // Find all approaches once per polyline (including repeat visits on loop lines).
   gates(poly) {
@@ -339,6 +341,26 @@ export class Traffic {
     this.part(far?distant:trim,x,0,y,1,1,1,a,0xffffff);
     this.part(rear,x,0,y,1,1,1,a,brake?0xff2416:0xa8202d);
   }
+  workZone(r){
+    if(!r.works)return;
+    // Cones sit on the shoulder and never divert the bus route.
+    for(let k=0;k<5;k++){
+      const s=r.works+k*2.4;
+      const [x,y]=r.p.at(s),[X,Y]=r.p.at(s+.5);
+      const a=Math.atan2(Y-y,X-x),u=x+Math.sin(a)*1.44,v=y-Math.cos(a)*1.44;
+      this.part(this.markers,u,.055,v,.37,.1,.37,a,0x28272e);
+      this.part(this.markers,u,.27,v,.16,.4,.16,a,0xf46b28);
+      this.part(this.markers,u,.34,v,.165,.09,.165,a,0xfffbe3);
+    }
+  }
+  emergency(c,a,t){
+    this.part(this.beacons,c.x,1.59,c.y,.29,.075,1.02,a,0x24374e);
+    for(const side of [-1,1]){
+      const pulse=(Math.floor(t*4)%2===0)===(side>0);
+      this.part(this.beacons,c.x+side*.32*Math.sin(a),1.662,c.y-side*.32*Math.cos(a),
+        .242,.091,.37,a,pulse?(side>0?0x629aff:0xff3d3d):0x24374e);
+    }
+  }
   // Change only visual load, never the clock or bus stopping rules.
   sampleFPS(fps) {
     this.slow=fps<24?(this.slow||0)+1:0;
@@ -347,6 +369,8 @@ export class Traffic {
     if(this.fast>=8)this.lightweight=false;
   }
   update(sim,camera,target,dt) {
+    const crossing=this.crossing;
+    if(crossing&&(crossing.w.pid!==crossing.id||crossing.w.mode!=='stroll'||!crossing.walkers.includes(crossing.w)))this.crossing=null;
     this.group.visible=this.enabled;
     if(!this.enabled)return;
     const focus=camera.position.y<25?camera.position:target;
@@ -359,6 +383,7 @@ export class Traffic {
     if(!changed&&this.last===t&&this.lastCars===(!this.lightweight&&sim.speed<=20&&camera.position.y<200))return;
     const lightsChanged=changed||Math.floor(this.last)!==Math.floor(t);
     if(lightsChanged)this.bulbs.count=0;
+    this.markers.count=this.beacons.count=0;
     for(const batch of this.carBatches)batch.count=0;
     // At high fast-forward rates keep the traffic signals, omit scenery cars.
     const cars=this.lastCars=!this.lightweight && sim.speed<=20 && camera.position.y<200;
@@ -378,6 +403,21 @@ export class Traffic {
       });
       if(!cars) continue;
       for(const [i,r] of j.routes.entries()){
+        if(r.works===undefined){
+          r.works=0;
+          if((j.id+i)%11===0&&r.stop>33){
+            const mid=r.stop-20,[x,y]=r.p.at(mid);
+            if(!sim.city?.stops?.some(s=>sq(x-s.x,y-s.y)<38**2))r.works=mid-5;
+          }
+        }
+        this.workZone(r);
+        if(r.crossId!==this.crossing?.id){
+          r.crossId=this.crossing?.id;r.yieldAt=Infinity;
+          if(this.crossing){
+            const {x,y,h}=this.crossing.a,s=r.p.project(x,y),[X,Y]=r.p.at(s);
+            if(sq(x-X,y-Y)<(h+2)**2)r.yieldAt=s-5;
+          }
+        }
         if(!r.cars||t-r.last>2||t<r.last){
           r.cars=[];r.next=t+4;
           for(let n=0;n<2;n++)if(r.stop>9+n*13)r.cars.push({s:r.stop-6-n*13,v:0});
@@ -390,9 +430,18 @@ export class Traffic {
         for(const c of r.cars){
           const remaining=r.stop-c.s;
           const red=remaining>=0&&phase(t,j,r.axis)!==2;
-          const gap=Math.min(ahead-c.s-6.4,red?remaining:Infinity);
-          const desired=Math.min(Math.max(2,r.speed.get(c.s)),Math.sqrt(5*Math.max(0,gap)));
-          let v=Math.max(0,Math.min(desired,c.v+step*1.9));
+          if(c.pace==null){
+            const seed=Math.abs(j.id*23+i*17+Math.floor(c.s*11)+Math.floor(t/5));
+            c.pace=.84+(seed%11)*.022;
+            c.response=1.48+(seed%8)*.145;
+            c.rescue=seed%37===0;
+          }
+          const crossingGap=(r.yieldAt??Infinity)-c.s;
+          if(crossingGap<0&&crossingGap> -10){c.remove=true;continue;}
+          const nearWorks=r.works&&Math.abs(c.s-r.works-5)<13;
+          const gap=Math.min(ahead-c.s-6.4-(1.06-c.pace)*4,red?remaining:Infinity,crossingGap<0?Infinity:crossingGap);
+          const desired=Math.min(nearWorks?3.4:Infinity,Math.max(2,r.speed.get(c.s)*c.pace),Math.sqrt(5*Math.max(0,gap)));
+          let v=Math.max(0,Math.min(desired,c.v+step*c.response));
           const next=c.s+Math.min(v*Math.min(step,.4),Math.max(0,gap));
           const [x,y]=r.p.at(next),[X,Y]=r.p.at(next+1.5);
           if(next>r.p.length-3||obstacles.some(p=>sq(p.x-x,p.y-y)<11)){
@@ -407,12 +456,15 @@ export class Traffic {
           c.style??=(j.id+i+Math.floor(c.s))&1;
           const dist=sq(c.x-camera.position.x,c.y+camera.position.z)+camera.position.y**2;
           const far=dist>(this.touch?45:72)**2;
-          this.drawCar({x:c.x,y:c.y,u,v:w,color:c.color,style:c.style},v<c.v||v<.1,far);
+          if(c.rescue&&!far)this.emergency(c,Math.atan2(w,u),t);
+          this.drawCar({x:c.x,y:c.y,u,v:w,color:c.rescue?0xf6f8ff:c.color,style:c.rescue?1:c.style},v<c.v||v<.1,far);
           c.v=v;ahead=c.s;obstacles.push(c);
         }
         r.cars=r.cars.filter(c=>!c.remove);
       }
     }
+    if(this.markers.count)this.flush(this.markers);
+    if(this.beacons.count)this.flush(this.beacons);
     for(const batch of this.carBatches)if(batch.count)this.flush(batch);
     if(lightsChanged && this.bulbs.count) this.flush(this.bulbs);
   }

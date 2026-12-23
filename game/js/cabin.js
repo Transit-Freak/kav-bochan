@@ -79,6 +79,11 @@ export function upholstery(style='city'){
     for(const [r,c] of [[6,'#030b20a6'],[9,'#b0c5e85c']]){
       x.strokeStyle=c;x.lineWidth=2;x.beginPath();x.roundRect(r,r,w-2*r,h-2*r,17);x.stroke();
     }
+    // Flattened pile in the contact area and small rubs along the piping.
+    const fade=x.createRadialGradient(183,322,12,183,322,140);
+    fade.addColorStop(0,'#a1bfc417');fade.addColorStop(1,'#a1bfc400');
+    rect(x,fade,0,0,w,h);
+    for(let i=0;i<56;i++)rect(x,'#f4ead833',i%2?9:w-10,26+rnd()*(h-52),1,1+rnd()*3);
     nap(x,rnd,w,h,.32);
   });
 }
@@ -97,6 +102,11 @@ function shell(){
       rect(x,'#626f78',70,y+2,180,3,1);
     }
     rect(x,gradient(x,0,0,w,0,['#1a28374d','#ffffff09','#13223610','#ffffff09','#1a28374d']),0,0,w,h);
+    for(let i=0;i<34;i++){
+      const u=30+rnd()*(w-74),v=68+rnd()*(h-132);
+      x.strokeStyle=i%2?'#fafbff40':'#35445936';x.lineWidth=.7;
+      x.beginPath();x.moveTo(u,v);x.lineTo(u+2+rnd()*21,v+rnd()*7-3.5);x.stroke();
+    }
     nap(x,rnd,w,h,.054);
   });
 }

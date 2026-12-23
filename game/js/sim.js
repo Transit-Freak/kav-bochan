@@ -3,6 +3,7 @@
 // אוטובוס יוצא רק אם לקו יש רכב פנוי (def.fleet) ורק בשעות הפעילות של הקו; הקיבולת לפי סוג הרכב;
 // כסף נכנס בכל נסיעה (פעם אחת, גם עם מעבר) ומהסבסוד לכל ק"מ בשירות, ויוצא על ק"מ, שעות נהג וליסינג (fleet.js).
 // הנוסעים באים ממודל הביקוש (demand.js): לכל אחד מוצא ויעד, ומסלול של קו אחד עד שלושה קווים.
+import { advanceWalk } from './walkround.js';
 import { usesChair, hasBay, rearDoor, startAccess, advanceAccess } from './access.js';
 import { TYPES, FARE, DEADHEAD_SPEED, LAYOVER, typeOf, dayOf } from './fleet.js';
 import { Network, inHours, hoursOf, lineTimes } from './demand.js';
@@ -371,6 +372,11 @@ export class Sim {
     const c = b.ctl?.drv ? b.ctl : null;      // (b.ctl של אוטובוס עם מבקר סמוי הוא הנוסע — ops.js — לא שליטה)
     // בנהיגה ידנית הכפתור נשאר בידי הנהג. בעירוני אוטומטי המתלים
     // יורדים עם פתיחת הדלתות וחוזרים לגובה הנסיעה בזמן הסגירה.
+    if(b.walkround && b.state==='dwell' && !b.access){
+      b.dw+=h; b.v=0; b.a=0;
+      advanceWalk(b,h);
+      return;
+    }
     if (b.access && b.state === 'dwell') {
       // Keep the door fully open and suspension fixed even on manual
       // throttle or a driver change. No other walker can start across it.

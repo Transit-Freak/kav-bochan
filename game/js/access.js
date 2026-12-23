@@ -6,8 +6,9 @@ export const rearDoor = type => type === 'artic' ? 'rear' : 'mid';
 
 // Reuse existing demand, ticketing and destinations. Do not consume
 // the simulation PRNG or mark a rider who needs an inaccessible transfer.
+export const chairCandidate=id=>id>0&&id%71===17;
 export function usesChair(id,legs) {
-  return id > 0 && id % 71 === 17 && legs?.length === 1 &&
+  return chairCandidate(id) && legs?.length === 1 &&
     hasBay(legs[0].L.def?.vtype || 'std');
 }
 
@@ -303,8 +304,30 @@ export function chairPose(time,exit=false) {
 
 // Reserve the rear door and the complete turn envelope, including the
 // time between simulation ticks and creation of pedestrian animations.
+// Guided service uses the original clock. Stop at stable poses only.
+// In particular the chair always crosses in one uninterrupted action.
+export function serviceStops(type,exit){
+  const a=arrival(type), open=rampStart(exit,type), close=chairEnd(exit,type);
+  const stops=[[0,'יציאה מתא הנהג'],[CAB_TIME,'הליכה לדלת האחורית']];
+  if(exit)stops.push([a,'שחרור החגורה']);
+  stops.push([open,'פתיחת המשטח'],[open+LIFT,'פינוי המעבר'],
+    [chairStart(type,exit),exit?'ליווי בירידה':'ליווי בעלייה'],
+    [close,'קיפול המשטח'],[close+APPROACH+LIFT,'כניסה לאוטובוס']);
+  if(!exit)stops.push([beltStart(exit,type),'חגירת הנוסע']);
+  stops.push([serviceTime(exit,type)-a-CAB_TURN,'חזרה לתא הנהג']);
+  return stops;
+}
+export function continueService(bus){
+  const a=bus.access;
+  if(!a?.stops||a.t!==a.limit)return false;
+  a.limit=a.stops[++a.step]?.[0]??serviceTime(a.exit,bus.type);
+  return true;
+}
 export function startAccess(bus,p,exit) {
   bus.access={p,exit,t:0};
+  if(bus.ctl?.drv&&bus.ctl.guided){
+    Object.assign(bus.access,{stops:serviceStops(bus.type,exit),step:0,limit:0});
+  }
   bus.chair=exit?null:p;
   bus.ta=bus.tb=0;
 }
@@ -312,7 +335,12 @@ export function advanceAccess(bus,dt) {
   const a=bus.access;
   if(!a)return false;
   const end=serviceTime(a.exit,bus.type);
-  a.t=Math.min(end,a.t+dt);
+  // Giving up the controls must never strand the rider.
+  if(a.stops&&!(bus.ctl?.drv&&bus.ctl.guided)){
+    delete a.stops;
+    delete a.limit;
+  }
+  a.t=Math.min(a.limit??end,a.t+dt);
   if(a.t>=end)bus.access=null;
   return true;
 }

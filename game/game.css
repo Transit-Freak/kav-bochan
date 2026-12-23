@@ -723,3 +723,14 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .network-totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:white}
 .network-totals span:last-child b{color:#ffda83}
 [data-pane="help"] input[type="checkbox"]{accent-color:var(--brand);vertical-align:middle;width:18px;height:18px}
+
+/* Keep the service prompts below the view of the hands, away from the door keys. */
+.drvctl.away :is(.pedal,.dc-side,.dc-route){display:none!important}
+.drvctl .service-actions{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:6px;background:#101e32eb;border:1px solid #ffffff40;border-radius:18px;pointer-events:auto;max-width:96vw;width:max-content}
+.drvctl .service-actions[hidden],.drvctl #dcMenu button[hidden]{display:none}
+.drvctl .service-actions button{font:700 15px Heebo,Arial,sans-serif;color:white;border:0;border-radius:12px;min-height:46px;padding:6px 14px;background:#33445d;touch-action:manipulation}
+.drvctl .service-actions button:first-child{background:#ffcb57;color:#162339;min-width:116px}
+.drvctl .service-actions button:disabled{background:#263950;color:#d3deed}
+.drvctl #dcMenu{max-height:min(46dvh,290px);overflow:auto}
+.driving #view{touch-action:none}
+@media(max-height:500px){.drvctl.away .dc-x{display:none}.drvctl .service-actions{bottom:5px}.drvctl .service-actions button{min-height:39px}}
