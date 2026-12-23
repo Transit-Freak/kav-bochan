@@ -739,16 +739,88 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 body:is(.role-driver,.role-inspector,.role-dispatcher) :is(#newStop,[data-stop-lines]){display:none}
 #stopAsk .card{max-height:90dvh;overflow:auto;text-align:start;width:min(94vw,440px)}
 #stopNameRow,#stopChoices label{display:flex;align-items:center;gap:8px}
-#stopName,#insertSlot,#stopChoices select{font:inherit;color:#163754;background:#fff;border:1px solid #b9cfda;border-radius:9px;padding:8px;max-width:100%;min-width:0}
+#stopName,#stopChoices select{font:inherit;color:#163754;background:#fff;border:1px solid #b9cfda;border-radius:9px;padding:8px;max-width:100%;min-width:0}
 #stopName{flex:1}
-#insertSlot{width:100%;margin:5px 0}
 #stopRoutes{margin:12px 0}
 #stopChoices{max-height:34dvh;overflow:auto;overscroll-behavior:contain}
 #stopChoices>div{padding:8px 3px;border-top:1px solid #dfeaec}
 #stopChoices input{width:20px;height:20px;flex:none;accent-color:#0b7970}
 #stopChoices label{cursor:pointer;min-height:32px}
 #stopChoices select{width:100%;margin-top:5px}
-#stopNameRow[hidden],#stopChoices select[hidden],#insertSlot[hidden]{display:none}
+#stopNameRow[hidden],#stopChoices select[hidden]{display:none}
 #stopAsk .row{margin-top:12px}
 .walk-stick:not([hidden]){position:absolute;pointer-events:auto;touch-action:none;left:18px;bottom:calc(22px + env(safe-area-inset-bottom));width:70px;height:146px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:6px;border:1px solid #ffffff60;background:#0a2336dc;color:white;border-radius:35px;font-size:13px;user-select:none}
 .walk-stick i{display:block;width:46px;height:46px;background:#ffcb57;box-shadow:inset 0 -3px 5px #864c1052,0 2px 4px #0004;border-radius:50%;transform:translateY(var(--dy,0))}
+
+/* Route editor. Keep the map available while the player reads stop names. */
+body.planning #panel,body.planning .cams,body.planning .bar-cityw,body.planning #barRestart,
+body.planning #modeBadge,body.planning #musicBtn{display:none}
+body.planning .bar{width:max-content;max-width:calc(100vw - 20px);flex-wrap:nowrap;inset-inline-start:auto;inset-inline-end:10px}
+body.planning .brand,body.planning #money{display:none}
+body.planning #plan:not([hidden]){
+  position:fixed;inset:10px 10px auto auto;transform:none;width:min(338px,39vw);
+  max-height:calc(100dvh - 20px);display:flex;align-items:stretch;flex-flow:column nowrap;justify-content:start;
+  padding:12px;gap:8px;overflow:auto;overscroll-behavior:contain;
+  background:var(--glass);border:1px solid #b5cdd4;box-shadow:0 6px 25px #112c4133;
+  font-size:14px;color:#153549
+}
+#plan [hidden],#guideLabels [hidden],#plan.standalone :is(#guideFit,#guideActions,#guideHint,#guide,#guideSlot,#planUndo){display:none!important}
+#plan>*:not(#guide){flex:none}
+#guideHead,#guideActions,.plan-btns{display:flex;align-items:center;justify-content:space-between;gap:5px}
+#plan button{font-size:13px;padding:6px 10px;min-height:34px;white-space:nowrap;line-height:1.2}
+#planTxt{font-size:16px;font-weight:750;line-height:1.3;overflow-wrap:anywhere}
+#guideHead #guideFit{color:#08686c;background:#e2f3f0;border-color:#bddfd8;font-weight:700}
+#planInfo{text-align:start;font-size:12.5px;color:#435c6d;line-height:1.5}
+#guideActions button{flex:auto;font-weight:650}
+#guideActions #guideToggle{color:#075b5e;border-color:#93c7bf}
+#guideSlot,#planSel{background:#fff5d7;border:1px solid #f0cc72;border-radius:10px;padding:8px;line-height:1.45}
+#guideSlotText{font-weight:650}
+#plan #guideClear{float:left;padding:0 8px;min-height:27px;font-size:20px;color:#704c13;background:transparent;border:0}
+#plan #guideHere{margin-top:5px;background:#ffda70;border-color:#f2c85e;font-weight:700}
+#plan #planSel button{padding:4px 7px;font-size:12px}
+#guideHint{font-size:13px;line-height:1.4;color:#425e70}
+#guide{display:flex;flex-direction:column;gap:6px;min-height:150px;max-height:58dvh}
+#guideSearch{width:100%;font-size:16px;background:white;border:1px solid #b4cbd2;border-radius:9px;padding:8px 11px;min-height:39px}
+#guideList{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;position:relative;min-height:0}
+.guide-sub{font-size:12px;color:#47717b;font-weight:bold;padding:7px 5px;background:#e9f3f3}
+body.planning #guide .guide-before{background:none;border:0;color:#12656b;display:block;padding:5px;font-weight:650}
+.guide-row{display:flex;align-items:center;position:relative;gap:3px;padding:0 3px;min-height:44px;border-radius:10px}
+.guide-row:not(.extra)+.guide-row:not(.extra):before{content:'';position:absolute;right:17px;top:-22px;width:3px;height:44px;background:#84b8b8;pointer-events:none}
+.guide-row:hover,.guide-row.selected{background:#e0f2f0}
+.guide-row.edge{background:#fff5d7}
+#plan .guide-locate{flex:1;min-width:0;align-self:stretch;padding:6px 0;display:flex;align-items:center;gap:8px;text-align:start;border:0;border-radius:6px;background:transparent}
+.guide-locate .guide-name{font-size:14px;font-weight:600;white-space:normal;line-height:1.3;overflow-wrap:anywhere}
+.guide-name small{font-size:11px;display:inline-block;direction:ltr;font-weight:500;color:#496577;margin-inline:5px}
+.guide-number,.guide-tag b{position:relative;flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:white;background:#096e71;border:2px solid white;font-weight:700;font-size:13px}
+.guide-row.edge .guide-number,.guide-tag.focus b{background:#ffcf59;color:#12374a}
+#plan .guide-add{min-width:36px;min-height:36px;padding:4px 8px;color:#0a6469;background:white;border-color:#bed5da;font-weight:750;font-size:15px}
+#plan .guide-add:hover{background:#0a6469;color:white}
+#plan .plan-btns{border-top:1px solid #d5e3e7;padding-top:8px}
+#plan .plan-btns button{flex:1}
+#planDone{order:3}
+#plan #planErr{margin:0;font-size:13px}
+#guideLabels{position:fixed;inset:0;pointer-events:none;z-index:6;overflow:hidden}
+.guide-tag,.guide-pin{position:absolute;top:0;left:0;display:flex;align-items:center;border-radius:16px;background:white;color:#10354b;gap:3px;height:30px;box-shadow:0 2px 7px #0a172f55;font-size:13px;font-weight:700}
+.guide-tag:has(span:not([hidden])){width:164px}
+.guide-tag span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline-end:8px}
+.guide-tag.focus{z-index:1;outline:2px solid #ffc841}
+.guide-pin{width:30px;background:#ffcd55;color:#16334b;border:2px solid white;font-size:20px;justify-content:center;z-index:2}
+@media(max-width:660px){
+  body.planning #plan:not([hidden]){inset:auto 6px max(6px,env(safe-area-inset-bottom)) 6px;width:auto;max-height:60dvh;padding:9px;gap:6px}
+  body.planning .bar{top:6px;inset-inline:6px;margin:auto}
+  #guide{max-height:31dvh;min-height:140px}
+  #plan:has(#guide:not([hidden])) :is(#planInfo,#guideHint){display:none}
+  #plan #guideActions button,#plan .plan-btns button{min-height:38px}
+}
+@media(max-height:560px) and (min-width:661px){
+  body.planning #plan:not([hidden]){padding:8px;gap:5px;width:min(324px,41vw)}
+  #plan:has(#guideSlot:not([hidden])) :is(#guideHint,#planInfo),#plan:has(#planSel:not([hidden])) :is(#guideHint,#planInfo){display:none}
+  #guide{min-height:115px}
+  #guideHint{font-size:12px}
+  #plan .plan-btns{padding-top:5px}
+}
+.guide-row .guide-number{z-index:1}
+.guide-row.extra .guide-number{background:#d8ecff;color:#0073b9;font-size:21px}
+#plan #planErr:not([hidden]){order:-1;padding:6px 8px;background:#fff1ed;border-radius:8px}
+body.planning .attr{z-index:5}
+#guideList .guide-row.extra .guide-add{font-size:13px}

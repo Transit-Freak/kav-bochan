@@ -7,7 +7,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCity, buildWorld, bayMesh, zebraMesh } from './world.js';
 import { Traffic } from './traffic.js';
-import { RoadGraph, speedProfile } from './graph.js';
+import { stopGuide, segmentAt, legPoints, slotText, alongLeg } from './stopGuide.js';
+import { RoadGraph, speedProfile, Polyline } from './graph.js';
 import { Line, loadLines, saveLines, computeRoute, routeMesh, labelSprite, COLORS } from './lines.js';
 import { Sim, clockText, DRIVE } from './sim.js';
 import { loadAssets, BusLayer, PeopleLayer } from './actors.js';
@@ -403,8 +404,12 @@ canvas.addEventListener('pointerup', e => {
     if (z != null || dview.focus != null) { dview.tapT = performance.now(); focusZone(z === dview.focus ? null : z); return; }
   }
   if (planning && buildMode) { buildStopAt(e.clientX, e.clientY); return; }
-  const s = pickStop(e.clientX, e.clientY);
-  if (s) tapStop(s);
+  const s = labelledStop(e.clientX,e.clientY)||pickStop(e.clientX, e.clientY);
+  if (s) return tapStop(s);
+  if(planning&&!planning.standalone){
+    const hit=planHit(e.clientX,e.clientY);
+    if(hit)chooseLeg(hit.at,false,hit);
+  }
 });
 // ---------- הקמת תחנה: בזמן תכנון מסלול, "הקמת תחנה" ואז הקשה על הרחוב
 let buildMode = false, pendingStop = null;
@@ -434,10 +439,13 @@ function streetName(x, y) {
   if (city.stops.some(s => s.name === nm)) nm += " ב'";
   return nm.slice(0, 40);
 }
-function buildStopAt(cx, cy) {
+function buildStopAt(cx, cy, point=null) {
   const r = canvas.getBoundingClientRect(), ray = new THREE.Raycaster(), hit = new THREE.Vector3();
-  ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
-  if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return;
+  if(point)hit.set(point.x,0,-point.y);
+  else {
+    ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return;
+  }
   const x = hit.x, y = -hit.z, ne = graph.nearEdge(x, y);
   if (!ne) { planError('הקישו על רחוב שאוטובוס יכול לנסוע בו.'); return; }
   const [px, py] = graph.stopPointXY(ne);
@@ -449,8 +457,7 @@ function buildStopAt(cx, cy) {
   const P = planning.stops; let pick = null, at = P.length;
   if (P.length) {
     let bd = Infinity;
-    const slot=$('#insertSlot');
-    const fixed=slot.hidden||slot.value==='auto'?null:Number(slot.value);
+    const fixed=planning.at??null;
     for (const c of cands) for (let i = 0; i <= P.length; i++) {
       if(fixed!==null&&i!==fixed)continue;
       const a = P[i - 1], b = P[i], add = (a ? segLen(a, c) : 0) + (b ? segLen(c, b) : 0) - (a && b ? segLen(a, b) : 0);
@@ -469,6 +476,7 @@ function beginStop(){
   if(planning)return;
   startPlanning();
   planning.standalone=true;
+  $('#plan').classList.add('standalone');guide.collapse();guide.update();
   $('#planDone').hidden=$('#planUndo').hidden=$('#planBuild').hidden=true;
   $('#planTxt').textContent='תחנה חדשה · הקישו על הכביש בצד הנסיעה הרצוי';
   setBuildMode(true);
@@ -481,7 +489,7 @@ function showStopChoices(p,existing=false){
   $('#stopError').hidden=true;
   $('#stopAskTxt').textContent=existing?p.name:
     (p.kind==='shelter'?'סככה עם ספסל':'עמוד בלבד')+' · '+(p.price?money(p.price):'חינם')+
-    (planning?.standalone?'': ' · '+(planning.stops[p.at]?'לפני '+planning.stops[p.at].name:'בסוף המסלול'));
+    (planning?.standalone?'': ' · '+(planning.stops.length?slotText(planning.stops,p.at):'תחנה ראשונה בקו'));
   const list=$('#stopChoices');list.replaceChildren();
   const choose=existing||planning?.standalone;
   $('#stopRoutes').hidden=!choose;
@@ -587,16 +595,166 @@ function tapStop(s) {
 }
 
 // ---------- תכנון קו
+// Route selection lives only in the draft. A plain pan, search or tap on
+// a segment never changes stop order or charges the player.
+let guide;
+function clearGuideTarget(){
+  planning.at=null;planning.point=null;planning.focusStop=null;planning.nearby=[];
+  setBuildMode(false);
+}
+function chooseLeg(at,zoom=false,point=null){
+  if(!planning||planning.standalone)return;
+  clearGuideTarget();
+  planning.at=at;planning.point=point;planning.selStop=null;
+  const P=planning.stops;
+  const pts=at&&at<P.length?legPoints(planning.route,at):[];
+  if(pts.length){
+    const known=new Set(P);
+    planning.nearby=alongLeg(pts,city.stops.filter(s=>!known.has(s)),s=>people.stopFrame(s),point);
+    guide.clearSearch();
+  }
+  $('#planErr').hidden=true;
+  drawPlan(planning.route);updatePlan();
+  if(!zoom||at==null)return;
+  if(pts.length)focusPlan(pts);
+  else focusPlanStop(P[at?P.length-1:0]);
+}
+function focusPlan(pts){
+  if(!pts.length)return;
+  camAnim=null;
+  fitPoints(pts,52,8,true);
+}
+function focusPlanStop(s){
+  const x=s.world.x,y=-s.world.z;
+  focusPlan([[x-47,y-36],[x+47,y+36]]);
+}
+function guideLocate(s,i){
+  if(!planning)return;
+  setBuildMode(false);
+  if(i>=0&&planning.edit){
+    clearGuideTarget();
+    planning.selStop=s;
+  }else planning.selStop=null;
+  planning.focusStop=s;
+  $('#planErr').hidden=true;
+  drawPlan(planning.route);updatePlan();
+  focusPlanStop(s);
+}
+function guideOverview(){
+  if(planning?.stops.length)focusPlan(planning.route?.poly?.pts||planning.stops.map(s=>[s.x,s.y]));
+}
+function planHit(cx,cy){
+  const r=canvas.getBoundingClientRect(),ray=new THREE.Raycaster(),hit=new THREE.Vector3();
+  ray.setFromCamera(new THREE.Vector2(2*(cx-r.left)/r.width-1,1-2*(cy-r.top)/r.height),camera);
+  if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.2),hit))return;
+  const mpp=2*hit.distanceTo(camera.position)*Math.tan(camera.fov*Math.PI/360)/r.height;
+  return segmentAt(planning.route,hit.x,-hit.z,Math.min(38,1.1+mpp*(isTouch?15:10)));
+}
+function planUndo(){
+  const prev=planning?.history?.pop();
+  if(!prev)return;
+  planning.selStop=null;clearGuideTarget();guide.clearSearch();
+  planning.stops=prev;
+  $('#planErr').hidden=true;
+  drawPlan(prev.length?computeRoute(graph,prev):null);updatePlan();
+}
+function discardDraftMesh(){
+  if(!planning?.group)return;
+  scene.remove(planning.group);
+  planning.group.traverse(o=>{
+    if(o.isMesh)o.geometry.dispose();
+    o.material?.dispose();
+  });
+  planning.group=null;
+}
+function prepareDraft(){
+  if(cams.current!=='free')cams.set('free');
+  if(dview.on)setDemandView(false);
+  if(covLayer.visible)setCoverView(false);
+  planning.history=[];
+  planning.panelMin=$('#panel').classList.contains('min');
+  planning.hiddenRoutes=[];
+  for(const g of lineGroups.values())if(g.visible){g.visible=false;planning.hiddenRoutes.push(g);}
+  document.body.classList.add('planning');
+  $('#plan').classList.remove('standalone');
+  $('#planUndo').hidden=false;
+  $('#planBuild').hidden=false;
+  $('#planDone').hidden=false;
+  $('#guideLabels').replaceChildren();guide.begin();
+}
+function endDraft(){
+  discardDraftMesh();
+  for(const g of planning.hiddenRoutes||[])g.visible=true;
+  $('#panel').classList.toggle('min',!!planning.panelMin);
+  $('#guideLabels').replaceChildren();
+  $('#guideSearch').blur();
+  setBuildMode(false);
+}
+function refreshGuideLabels(){
+  const root=$('#guideLabels');root.replaceChildren();
+  planning.tags=[];
+  const P=planning.stops,at=planning.at,focus=planning.focusStop||planning.selStop;
+  const seen=new Set();
+  function label(s,i,priority){
+    if(!s||seen.has(s))return;
+    seen.add(s);
+    const el=document.createElement('div'),n=document.createElement('b'),name=document.createElement('span');
+    el.className='guide-tag'+(priority?' focus':'');
+    n.textContent=i>=0?String(i+1):'•';name.textContent=s.name;
+    el.append(n,name);root.append(el);
+    planning.tags.push({el,s,priority,name});
+  }
+  label(focus,P.indexOf(focus),true);
+  if(at!=null){label(P[at-1],at-1,true);label(P[at],at,true);}
+  for(const s of (planning.nearby||[]).slice(0,6))label(s,-1,false);
+  P.forEach((s,i)=>label(s,i,false));
+  if(planning.point){
+    const el=document.createElement('div');el.className='guide-pin';el.textContent='＋';
+    root.append(el);planning.tags.unshift({el,point:planning.point,priority:true});
+  }
+}
+const guideV=new THREE.Vector3();
+function placeGuideLabels(){
+  if(!planning?.tags?.length)return;
+  camera.updateMatrixWorld();
+  const near=camera.position.distanceTo(controls.target)<870,used=[];
+  const box=$('#plan').getBoundingClientRect(),side=box.width<innerWidth*.6;
+  const right=side?box.left-4:innerWidth-4,bottom=side?innerHeight-4:box.top-4;
+  for(const item of planning.tags){
+    const {el,s,point,priority,name}=item;
+    if(point)guideV.set(point.x,.3,-point.y);
+    else guideV.set(s.world.x,5.2,s.world.z);
+    guideV.project(camera);
+    const x=Math.round((guideV.x+1)*innerWidth/2),y=Math.round((1-guideV.y)*innerHeight/2);
+    let full=!!name&&(priority||near),w=full?164:30;
+    if(guideV.z>1||guideV.z< -1||x<0||x>right||y<0||y>bottom){el.hidden=true;continue;}
+    let left=Math.max(3,Math.min(right-w,x-w/2));
+    let top=Math.min(bottom-32,Math.max(3,y-15));
+    const collides=()=>used.some(o=>Math.abs(o.top-top)<34&&o.left<left+w+3&&left<o.right+3);
+    if(full&&collides()&&!priority){full=false;w=30;left=Math.max(3,Math.min(right-w,x-w/2));}
+    if(priority&&collides())top+=top>=40?-36:36;
+    if(collides()){el.hidden=true;continue;}
+    used.push({left,right:left+w,top});
+    if(name)name.hidden=!full;
+    el.hidden=false;
+    el.style.transform='translate('+left+'px,'+top+'px)';
+    item.rect={left,top,w};
+  }
+}
+function labelledStop(x,y){
+  return planning?.tags?.find(({s,el,rect:r})=>s&&!el.hidden&&r&&x>=r.left&&x<=r.left+r.w&&y>=r.top&&y<=r.top+30)?.s;
+}
+
 function startPlanning() {
   if (planning) return;
   setBuildMode(false);
   planning = { stops: [], color: COLORS[lineDefs.length % COLORS.length], group: null };
   selectedStop = null;
-  $('#planTxt').innerHTML = 'הקישו על תחנות לפי הסדר <span id="planCount" class="pill">0 תחנות</span>';
+  prepareDraft();
+  $('#planTxt').innerHTML = 'קו חדש <span id="planCount" class="pill">0 תחנות</span>';
   $('#planDone').textContent = 'המשך'; $('#planUndo').hidden = false; $('#planInfo').hidden = true; $('#planSel').hidden = true;
   $('#plan').hidden = false; $('#planErr').hidden = true; updatePlan();
-  document.body.classList.add('planning');
-  if (innerWidth <= 820) $('#panel').classList.add('min');
+
 }
 // ---------- הכיוון ההפוך של קו: תחנות GTFS הן לכיוון נסיעה אחד, אז לכל תחנה מחפשים את התחנה שמולה —
 // הקרובה ביותר (עד 150 מ') שהאוטובוס עובר בה בכיוון ההפוך. תחנה בלי תחנה מולה — מדלגים עליה, חוץ מהמסוף
@@ -629,44 +787,45 @@ function startReverse(L) {
   if (!stops) { toast('לא מצאתי מסלול בכיוון ההפוך — אפשר לתכנן אותו ידנית'); return; }
   startPlanning();
   planning.stops = stops; planning.color = L.color; planning.rev = L;
-  $('#planTxt').innerHTML = `<b>קו ${esc(L.def.number)} — הכיוון ההפוך</b>. אפשר להוסיף תחנות או לבטל את האחרונה <span id="planCount" class="pill"></span>`;
+  $('#planTxt').innerHTML = `<b>קו ${esc(L.def.number)} — כיוון הפוך</b> <span id="planCount" class="pill"></span>`;
   drawPlan(computeRoute(graph, stops)); updatePlan();
   const pts = stops.map(s => s.world); if (pts.length) fitPoints(pts.map(p => [p.x, -p.z]));
   return stops;
 }
 const NO_ROUTE = 'אין דרך להגיע לתחנה הזו בלי פרסה באמצע הרחוב — אוטובוס מסתובב רק בכיכר או בצומת גדולה. נסו תחנה בצד השני של הרחוב או תחנה אחרת.';
 function planAdd(s) {
-  const slot=$('#insertSlot');
-  if(!slot.hidden&&slot.value!=='auto'&&!planning.stops.includes(s)){
-    const next=planning.stops.slice();next.splice(+slot.value,0,s);
-    if(tryStops(next))toast('התחנה נוספה למסלול');
+  const P=planning.stops;
+  if(planning.at!=null&&!P.includes(s)){
+    const at=planning.at,next=P.slice();next.splice(at,0,s);
+    if(tryStops(next))toast('נוספה כתחנה '+(at+1)+' · '+s.name);
     return;
   }
-  if (planning.edit) return routeTap(s);
-  const P = planning.stops;
-  if (P[P.length - 1] === s) return;
-  P.push(s);
-  const r = computeRoute(graph, P);
-  if (r.error !== undefined) {
-    P.pop(); planError(NO_ROUTE);
-    return;
-  }
-  $('#planErr').hidden = true;
-  drawPlan(r); updatePlan();
+  if(planning.edit)return routeTap(s);
+  if(P.at(-1)===s)return;
+  tryStops([...P,s]);
 }
 function drawPlan(r) {
-  if (planning.group) scene.remove(planning.group);
-  planning.group = null;
-  if (r && planning.stops.length) {
-    planning.group = routeMesh(r.poly, planning.color, planning.stops.map(s => [s.world.x, -s.world.z]), planning.stops.indexOf(planning.selStop));
+  discardDraftMesh();
+  planning.route=r;
+  if(r&&planning.stops.length){
+    planning.group=routeMesh(r.poly,planning.color);
+    if(planning.at>0&&planning.at<planning.stops.length){
+      const pts=legPoints(r,planning.at);
+      if(pts.length){
+        const edge=routeMesh(new Polyline(pts),'#ffca37');
+        edge.position.y=.04;
+        edge.children[0].renderOrder=3;
+        planning.group.add(edge);
+      }
+    }
     scene.add(planning.group);
   }
+  refreshGuideLabels();
 }
 function planError(t) { const e = $('#planErr'); e.hidden = false; e.textContent = t; }
 function updatePlan() {
   if(planning.standalone)return;
-  const slot=$('#insertSlot');slot.hidden=planning.stops.length<2;
-  if(!slot.hidden)positionOptions(slot,planning.stops,'auto',true);
+  guide.update();
   const n = planning.stops.length;
   if (planning.edit) return updateRouteEdit();
   $('#planCount').textContent = n === 1 ? 'תחנה אחת' : `${n} תחנות`;
@@ -674,9 +833,8 @@ function updatePlan() {
 }
 function cancelPlanning() {
   if (!planning) return;
-  setBuildMode(false);
-  $('#planDone').hidden=$('#planBuild').hidden=false;$('#insertSlot').hidden=true;
-  if (planning.group) scene.remove(planning.group);
+  endDraft();
+  pendingStop=null;$('#stopAsk').hidden=true;
   if (planning.edit) { const g = lineGroups.get(planning.edit.id); if (g) g.visible = planning.edit.visible; }
   planning = null; form = null; $('#plan').hidden = true; $('#lineForm').hidden = true;
   document.body.classList.remove('planning');
@@ -689,11 +847,10 @@ function editRoute(L) {
   planning = { stops: [...L.stops], color: L.color, group: null, edit: L, selStop: null, segs: new Map() };
   selectedStop = null;
   const g = lineGroups.get(L.id); if (g) g.visible = false;
-  $('#planTxt').innerHTML = `<b>מסלול קו ${esc(L.def.number)}</b> — הקישו על תחנה בקו (הסרה או הזזה) או על תחנה חדשה (הוספה)`;
-  $('#planDone').textContent = 'שמירה'; $('#planUndo').hidden = true;
+  prepareDraft();
+  $('#planTxt').innerHTML = `<b>מסלול קו ${esc(L.def.number)}</b>`;
+  $('#planDone').textContent = 'שמירה';
   $('#plan').hidden = false; $('#planErr').hidden = true; $('#planInfo').hidden = false;
-  document.body.classList.add('planning');
-  if (innerWidth <= 820) $('#panel').classList.add('min');
   drawPlan(computeRoute(graph, planning.stops)); updatePlan();
 }
 // אורך מסלול בין שתי תחנות (במטמון — ההוספה בודקת כל מקום אפשרי)
@@ -708,11 +865,16 @@ function tryStops(next) {
   const r = computeRoute(graph, next);
   if (r.error !== undefined) { planError(NO_ROUTE); return false; }
   $('#planErr').hidden = true;
+  planning.history.push(planning.stops.slice());
+  if(planning.history.length>80)planning.history.shift();
+  clearGuideTarget();guide.clearSearch();
+  const added=next.find(s=>!planning.stops.includes(s));
+  if(added){planning.focusStop=added;planning.selStop=planning.edit?added:null;}
   planning.stops = next; drawPlan(r); updatePlan(); return true;
 }
 function routeTap(s) {
   const P = planning.stops;
-  if (P.includes(s)) { planning.selStop = planning.selStop === s ? null : s; $('#planErr').hidden = true; drawPlan(computeRoute(graph, P)); updatePlan(); return; }
+  if (P.includes(s)) { clearGuideTarget();planning.selStop = planning.selStop === s ? null : s; $('#planErr').hidden = true; drawPlan(computeRoute(graph, P)); updatePlan(); return; }
   // תחנה חדשה: המקום שמוסיף הכי מעט אורך (גם לפני הראשונה או אחרי האחרונה)
   let best = -1, bd = Infinity;
   for (let i = 0; i <= P.length; i++) {
@@ -761,7 +923,7 @@ function saveRouteEdit() {
   const sf = career.stopFee(P.map(s => s.id));
   if (sf.fee && bank.money < sf.fee) { planError(`אין מספיק כסף ל-${sf.n} התחנות החדשות (${money(sf.fee)}).`); return; }
   if (sf.fee) { bank.spend('buy', sf.fee); career.payStops(sf.ids); toast(`${sf.n} תחנות חדשות: ${money(sf.fee)}`); }
-  if (planning.group) scene.remove(planning.group);
+  endDraft();
   planning = null; $('#plan').hidden = true; document.body.classList.remove('planning');
   const d = old.def;
   const neo=new Line({...d,stopIds:P.map(s=>s.id)},graph,stopsById);
@@ -1118,9 +1280,18 @@ function pickBus(after) {
 // ---------- ממשק
 function bindUI() {
   $('#newLine').onclick = startPlanning;$('#newStop').onclick=beginStop;
-  $('#planUndo').onclick = () => { if (!planning) return; planning.stops.pop(); drawPlan(planning.stops.length ? computeRoute(graph, planning.stops) : null); updatePlan(); };
+  guide=stopGuide({getPlan:()=>planning,getStops:()=>city.stops,
+    locate:guideLocate,choose:chooseLeg,overview:guideOverview,
+    add:s=>{planAdd(s);if(planning.stops.includes(s))focusPlanStop(s);},
+    buildHere:()=>{if(planning?.point)buildStopAt(null,null,planning.point);}
+  });
+  $('#planUndo').onclick=planUndo;
   $('#planCancel').onclick = cancelPlanning;
-  $('#planBuild').onclick = () => setBuildMode(!buildMode);
+  $('#planBuild').onclick = () => {
+    if(planning?.point)chooseLeg(planning.at);
+    if(innerWidth<=660)guide.collapse();
+    setBuildMode(!buildMode);
+  };
   Object.assign(G, { plan: () => planning, startPlanning, tapStop, buildStopAt, stops: () => city.stops, money: () => bank.money });   // לבדיקות
   $('#stopAskOk').onclick = confirmBuildStop;
   $('#stopAskNo').onclick = () => { pendingStop = null; $('#stopAsk').hidden = true; };
@@ -1163,8 +1334,12 @@ function bindUI() {
   $('#creditsClose').onclick = () => { $('#credits').hidden = true; };
   addEventListener('keydown', e => {
     if (e.target.closest('input,select')) return;
-    if (e.code === 'Space') { e.preventDefault(); $('#play').click(); }
-    if (e.key === 'Escape') cancelPlanning();
+    if (e.code === 'Space'&&!e.target.closest('button')) { e.preventDefault(); $('#play').click(); }
+    if(e.key==='Escape'){
+      if(!$('#stopAsk').hidden)$('#stopAskNo').click();
+      else if(planning?.at!=null)chooseLeg(null);
+      else cancelPlanning();
+    }
   });
   if (params.has('fps')) $('#fps').hidden = false;
 }
@@ -2489,7 +2664,7 @@ function focusZone(z) {
 // המלבן הפנוי במסך (בלי הסרגל, המקרא, הכרטיס והלוח): מכל רכיב חותכים את הצד שמשאיר הכי הרבה מקום
 function freeRect() {
   let r = { l: 0, t: 0, r: innerWidth, b: innerHeight };
-  for (const el of [$('.bar'), $('#dLegend'), $('#dlFocus'), $('#panel'), $('#dutyAsk').hidden ? null : $('#dutyAsk .card')]) {
+  for (const el of [$('.bar'), $('#dLegend'), $('#dlFocus'), $('#panel'), $('#plan'), $('#dutyAsk').hidden ? null : $('#dutyAsk .card')]) {
     if (!el || el.hidden) continue;
     let o = el.getBoundingClientRect();
     if (el.id === 'panel' && el.classList.contains('min') && innerWidth <= 820) o = { left: o.left, right: o.right, top: o.bottom - 96, bottom: o.bottom, width: o.width };   // בזמן האנימציה
@@ -2500,12 +2675,13 @@ function freeRect() {
   return r;
 }
 // מבט מלמעלה (בהטיה קלה) כך שהנקודות (במטרים) ייכנסו למלבן הפנוי
-function fitPoints(pts, pad = 46, below = 30) {
+function fitPoints(pts, pad = 46, below = 30, draft=false) {
   if (!pts.length) return;
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), R = freeRect();
   R.b -= below;        // מקום לשם שמתחת לסמל האחרון
-  const rw = Math.max(80, R.r - R.l - 2 * pad), rh = Math.max(80, R.b - R.t - 2 * pad);
-  const bw = Math.max(300, Math.max(...xs) - Math.min(...xs)), bh = Math.max(300, Math.max(...ys) - Math.min(...ys));
+  const rw = Math.max(80, R.r - R.l - 2 * (draft?Math.max(91,pad):pad)), rh = Math.max(80, R.b - R.t - 2 * pad);
+  const spanMin=draft?95:300;
+  const bw = Math.max(spanMin, Math.max(...xs) - Math.min(...xs)), bh = Math.max(spanMin, Math.max(...ys) - Math.min(...ys));
   const mpp = Math.max(bw / rw, bh / rh), tf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   let h = Math.min(controls.maxDistance, mpp * innerHeight / (2 * tf)), m = h * 2 * tf / innerHeight;
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
@@ -2517,10 +2693,10 @@ function fitPoints(pts, pad = 46, below = 30) {
   const v = new THREE.Vector3();
   for (let it = 0; it < 3; it++) {
     let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
-    for (const [x, y] of pts) { v.set(x, 24, -y).project(camera); const sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight;
+    for (const [x, y] of pts) { v.set(x, draft?5.2:24, -y).project(camera); const sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight;
       l = Math.min(l, sx); r = Math.max(r, sx); t = Math.min(t, sy); b = Math.max(b, sy); }
     const k = Math.max((r - l) / rw, (b - t) / rh, 0.3);
-    const nh = Math.min(controls.maxDistance, h * k);
+    const nh = Math.min(controls.maxDistance, Math.max(draft?80:0,h*k));
     tx += ((l + r) / 2 - (R.l + R.r) / 2) * m; ty -= ((t + b) / 2 - (R.t + R.b) / 2) * m;
     m *= nh / h; h = nh; place();
   }
@@ -2733,6 +2909,7 @@ function tick(dt) {
     controls.update();
   }
   farLabels();
+  placeGuideLabels();
   updateLook(look, camera, controls.target, sim?.time, !!sim?.rain,dt);
   buses?.cabLight(look.darkness||0,!!sim?.rain);
   ride?.(dt,cams?.current==="driver"?driverBus:null,fp?.on?people.onboard:null,!!(fp?.anim||fp?.cine));

@@ -1,3 +1,4 @@
+import {slotText} from './stopGuide.js';
 // Project onto the actual route, including bends. Never append a mid-route stop
 // just because an endpoint is closer by air than its two neighbours.
 export function insertionIndex(route, stop) {
@@ -11,8 +12,7 @@ export function positionOptions(select,stops,at,auto=false){
   select.replaceChildren();
   if(auto)select.add(new Option('מיקום אוטומטי במסלול','auto'));
   for(let i=0;i<=stops.length;i++){
-    const label=!i?'לפני '+stops[0].name:i===stops.length?'אחרי '+stops[i-1].name:
-      'בין '+stops[i-1].name+' לבין '+stops[i].name;
+    const label=slotText(stops,i);
     select.add(new Option(label,String(i)));
   }
   select.value=String(at);

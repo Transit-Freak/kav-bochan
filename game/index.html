@@ -137,14 +137,30 @@
 </div>
 <div class="dfocus" id="dlFocus" hidden></div>
 
+<div id="guideLabels" aria-hidden="true"></div>
 <div class="plan" id="plan" hidden>
+  <div id="guideHead">
   <div class="plan-txt" id="planTxt"><b>קו חדש</b> — הקישו על תחנות לפי הסדר <span id="planCount" class="pill">0 תחנות</span></div>
+  <button id="guideFit" type="button">כל המסלול</button>
+  </div>
   <div id="planInfo" class="plan-info" hidden></div>
   <div id="planSel" class="plan-sel" hidden></div>
-  <select id="insertSlot" aria-label="מיקום תחנה במסלול" hidden></select>
-  <div class="plan-btns">
+  <div id="guideSlot" hidden>
+    <button id="guideClear" aria-label="ביטול בחירת הקטע" type="button">×</button>
+    <div id="guideSlotText" aria-live="polite"></div>
+    <button id="guideHere" type="button" hidden>＋ הקמת תחנה כאן</button>
+  </div>
+  <div id="guideActions">
+    <button id="guideToggle" type="button" aria-controls="guide">רשימה וחיפוש</button>
     <button id="planBuild" type="button" aria-pressed="false">＋ הקמת תחנה</button>
-    <button id="planUndo">בטל אחרונה</button>
+  </div>
+  <div id="guideHint"></div>
+  <section id="guide" aria-label="תחנות לפי סדר הנסיעה" hidden>
+    <input id="guideSearch" type="search" aria-label="חיפוש תחנה" placeholder="שם תחנה, רחוב או מספר" autocomplete="off" enterkeyhint="search">
+    <div id="guideList"></div>
+  </section>
+  <div class="plan-btns">
+    <button id="planUndo" title="ביטול השינוי האחרון במסלול">ביטול שינוי</button>
     <button id="planCancel">ביטול</button>
     <button id="planDone" class="primary" disabled>המשך</button>
   </div>
