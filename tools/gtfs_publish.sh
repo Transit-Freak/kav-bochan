@@ -58,6 +58,14 @@ if gh release download "$R" --repo "$REPO" --pattern info.json --dir "$W/old" >/
   read -r LATEST _ < <(readinfo "$W/old/info.json") || true
 fi
 echo "בשחרור: החדש ביותר ${LATEST:-אין}; לתאריך $FIRST: ${DAY_SRC:-אין}"
+# מפה מק"ט ושם קו לפי route_id, מהקובץ הישן — כדי שקובץ בפורמט החדש של המשרד יומר לפורמט הישן (get-gtfs/legacy.py)
+LEG="$HERE/../.github/actions/get-gtfs/legacy.py"
+if [ -f "$LEG" ]; then
+  gh release download "$R" --repo "$REPO" --pattern legacy-map.json.gz --dir "$W/old" >/dev/null 2>&1 || true
+  if python3 -I "$LEG" map "$ZIP" "$W/legacy-map.json.gz" "$W/old/legacy-map.json.gz" && [ -s "$W/legacy-map.json.gz" ]; then
+    gh release upload "$R" "$W/legacy-map.json.gz" --clobber --repo "$REPO" || echo "::warning::המפה לפורמט הישן לא עלתה"
+  fi
+fi
 NEWEST=$FIRST; [ -n "$LATEST" ] && [ "$LATEST" \> "$FIRST" ] && NEWEST=$LATEST
 KEEP=$(date -d "$NEWEST - 2 days" +%F)
 

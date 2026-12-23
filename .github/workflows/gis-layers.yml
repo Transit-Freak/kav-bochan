@@ -51,6 +51,7 @@ jobs:
             done
           fi
           if [ $ok = 1 ]; then
+            python3 -I .github/actions/get-gtfs/legacy.py convert gtfs.zip  # פורמט חדש של המשרד → הפורמט הישן
             mkdir -p /tmp/gtfs && unzip -o -q gtfs.zip stops.txt routes.txt trips.txt calendar.txt agency.txt shapes.txt stop_times.txt -d /tmp/gtfs
             ls -la /tmp/gtfs; rm -f gtfs.zip
           else

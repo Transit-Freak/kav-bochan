@@ -54,6 +54,7 @@ jobs:
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
           URL="https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
           curl -fSL --connect-timeout 20 --max-time 900 --retry 3 --retry-all-errors --retry-delay 10 -A "$UA" -o gtfs.zip "$URL"
+          python3 -I .github/actions/get-gtfs/legacy.py convert gtfs.zip  # פורמט חדש של המשרד → הפורמט הישן
           unzip -o gtfs.zip stops.txt stop_times.txt
           SID=$(head -1 stop_times.txt | tr -d '\r' | tr ',' '\n' | grep -n -x 'stop_id' | cut -d: -f1)
           awk -F, -v c="$SID" 'NR>1{gsub(/\r/,"",$c); if($c!="") a[$c]=1} END{for(k in a) print k}' stop_times.txt | sort > active_stops.txt

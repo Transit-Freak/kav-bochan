@@ -94,6 +94,7 @@ jobs:
           done
           [ "$ok" = "1" ] || { echo "GTFS server (gtfs.mot.gov.il) unreachable after retries"; exit 1; }
           # shapes.txt — מסלולי הקווים לתצוגה בלחיצה על קו (בקשת ההסתדרות)
+          python3 -I .github/actions/get-gtfs/legacy.py convert gtfs.zip  # פורמט חדש של המשרד → הפורמט הישן
           unzip -o gtfs.zip stops.txt stop_times.txt trips.txt routes.txt calendar.txt shapes.txt
 
       - name: Set up local OSRM (foot) — מפת ישראל, ניתוב מקומי מלא
