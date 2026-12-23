@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {poseEyes,eyeAnimation} from './crowdEyes.js';
 import {fabricFunctions,fabricFinish} from './fabric.js';
-import {shapeHead,fibreField,loadFibres} from './groom.js';
+import {shapeHead,varyPortrait,fibreField,loadFibres} from './groom.js';
 import {scarfGeo,accessoryMaterial} from './headwrap.js';
 import {levelWalk,preparePortrait,updatePortrait,faceUV} from './portraits.js';
 import { keep } from './texkeep.js';
@@ -281,27 +281,67 @@ const COACH_FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, -5.3, 4.2], [
 // חיפוי הקיר התחתון בצד הדלתות (M_Panel, גובה 0.66–1.32) הוא קופסה אחת לכל אורך האוטובוס, גם לרוחב פתחי הדלתות —
 // והנוסעים "נכנסים" בו. מחליפים אותו בקטעים שבין הדלתות
 const DOORWAYS = [[4.565, 5.735], [-0.585, 0.635]];
-function cutDoorPanels(root) {
+// One shared mesh per bus template. Keep the threshold below the step
+// and the reflectors outside the sweep of the two moving door leaves.
+function doorTrim(root, mini) {
+  const parts = [];
+  function strip(x, y, z, w, h, d, color) {
+    const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+    const c = new THREE.Color(color), a = new THREE.BufferAttribute(new Float32Array(3 * g.attributes.position.count), 3);
+    for (let i = 0; i < a.count; i++) a.setXYZ(i, c.r, c.g, c.b);
+    g.setAttribute('color', a);
+    parts.push(g);
+  }
+  for (const [lo, hi] of mini ? DOORWAYS.slice(0, 1) : DOORWAYS) {
+    const z = (lo + hi) * .5;
+    strip(-1.274, .326, z, .024, .054, hi-lo, 0x292e32);
+    strip(-1.282, .347, z, .018, .019, hi-lo-.03, 0xfac136);
+    for (const edge of [lo-.031, hi+.031]) {
+      strip(-1.276, 1.472, edge, .021, 2.24, .038, 0x23282e);
+      strip(-1.289, 1.104, edge, .009, .182, .025, 0xf4d477);
+    }
+  }
+  for (const side of [-1,1]) for (const z of mini ? [-2.14,1.68,4.33] : [-4.55,-1.72,1.68,4.33]) {
+    strip(1.28*side, .518, z, .024, .074, .174, 0x222830);
+    strip(1.294*side, .518, z, .012, .047, .138, 0xff9323);
+    strip(1.301*side, .529, z, .004, .009, .115, 0xffdc86);
+  }
+  const mat = new THREE.MeshLambertMaterial({vertexColors:true});
+  mat.name = 'M_LampDoorDetail';
+  const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
+  mesh.name = 'DoorTrim';
+  root.add(mesh);
+}
+
+function cutDoorPanels(root,panels) {
   root.updateMatrixWorld(true);
   const add = [];
   root.traverse(o => {
     const m = o.isMesh && [].concat(o.material)[0];
-    if (!m || m.name !== 'M_Panel' || !o.geometry.index) return;
+    if(!m||!o.geometry.index)return;
+    for (let q=o; q; q=q.parent) if(q.name==='Section_Rear')return;
+    const glass=m.name==='M_Glass';
+    if(!glass&&(!panels||m.name!=='M_Panel'))return;
     const g = o.geometry, pos = g.attributes.position, idx = g.index.array, keep = [], box = new THREE.Box3();
     const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     for (let t = 0; t < idx.length; t += 3) {
       for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, idx[t + k]).applyMatrix4(o.matrixWorld);
-      const wall = v.every(p => p.x < -1.1 && p.y > 0.6 && p.y < 1.4) && Math.max(...v.map(p => p.z)) - Math.min(...v.map(p => p.z)) > 2;
+      // The exported side glazing and dado run across the moving leaves.
+      // Drop the return face of the old panel in the front opening too.
+      if(!glass&&v.every(p=>p.x< -1.1 && p.y>.6 && p.y<1.4 && p.z>4.57 && p.z<5.73))continue;
+      const wall=v.every(p=>p.x< -1.1 && (glass ? p.y>1.3&&p.y<2.78 : p.y>.6&&p.y<1.4)) &&
+        Math.max(...v.map(p=>p.z))-Math.min(...v.map(p=>p.z))>2;
       if (wall) v.forEach(p => box.expandByPoint(p)); else keep.push(idx[t], idx[t + 1], idx[t + 2]);
     }
-    if (box.isEmpty()) return;
+    if(keep.length===idx.length)return;
     g.setIndex(keep);
+    if(box.isEmpty())return;
     let cuts = [[box.min.z, box.max.z]];
     for (const [a, b] of DOORWAYS) cuts = cuts.flatMap(([z0, z1]) => [[z0, Math.min(z1, a)], [Math.max(z0, b), z1]]).filter(([z0, z1]) => z1 - z0 > 0.02);
     const sx = Math.max(0.02, box.max.x - box.min.x), sy = box.max.y - box.min.y;
     for (const [z0, z1] of cuts) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, z1 - z0), m);
-      mesh.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (z0 + z1) / 2); mesh.name = 'DadoPanel';
+      mesh.position.set((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (z0 + z1) / 2); mesh.name = glass ? 'SidePane' : 'DadoPanel';
       add.push(mesh);
     }
   });
@@ -391,10 +431,11 @@ export class BusLayer {
     if (kind !== 'coach') {   // הבין-עירוני — עותק של הרגיל אחרי ההכנה הזו (coachAsset)
       // תא הנהג והנהג היושב (js/driver.js) — פעם אחת לדגם, וכל השכפולים חולקים אותם
       try { addCab(asset.scene, this.people); } catch (e) { console.warn('cab failed', e); }
-      // רצועות האחיזה (js/straps.js) — בדגם הרגיל ובחשמלי (אותו פנים). במיניבוס הגג נמוך יותר ובמפרקי יש קטע אחורי: בלי רצועות
+      // רצועות האחיזה (js/straps.js) — בדגם הרגיל ובחשמלי (אותו פנים). במפרקי הרצועות מותקנות בחלק הקדמי בלבד
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { doorScreens(asset.scene); } catch (e) { console.warn('door screens failed', e); }
-      if (kind === 'std' || kind === 'elec') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
-      if (kind === 'std') cutDoorPanels(asset.scene);       // בדגמים החדשים החיפוי כבר חתוך בפתחי הדלתות
+      if (kind === 'std' || kind === 'elec' || kind === 'artic') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
+      if(kind==='std'||kind==='elec'||kind==='artic')cutDoorPanels(asset.scene,kind==='std');
+      doorTrim(asset.scene, kind === 'mini');
       try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
       // השלטים האלקטרוניים בפנים העירוני (citysigns.js): מסכי מידע בקיר מעל החלונות ופס לד מקדימה, במקום המסך התלוי
@@ -720,6 +761,15 @@ export const LOOKS = [
   L_(0,'מוזיקה בדרך',{acc:['audio']}),
   L_(2,'מטפחת וחולצת פסים',{acc:['scarf']}),
   L_(6,'בדרך לחוג',{acc:['pack'],strap:1}),
+  L_(9,'בדרך לעבודה',{shirt:11,pants:1,pat:5,w:2}),
+  L_(9,'מילואים',{...ARMY}),
+  L_(9,'עם אוזניות',{shirt:6,pants:4,acc:['audio']}),
+  L_(10,'בדרך לשוק',{shirt:8,pants:5,pat:1,w:2}),
+  L_(10,'טיול בגליל',{shirt:7,pants:4,acc:['sunhat','pack'],strap:1}),
+  L_(10,'בדרך למכללה',{shirt:15,pants:0,acc:['side'],strap:2}),
+  L_(11,'בדרך לספרייה',{shirt:3,pants:6,pat:5,w:2}),
+  L_(11,'אחרי אימון',{shirt:5,pants:3,short:true,acc:['audio']}),
+  L_(11,'תיק גב כחול',{shirt:9,pants:1,acc:['pack'],strap:1}),
 ];
 const ACC_COLOR = { audio:[0x252930,0xdedbd1,0x733d37], sunhat:[0xcbb688,0x9d7956,0xe6cea4], visor:[0x7d3630,0x134c45,0x495675], kippah: [0x1d2a44, 0xf0f0f0, 0x3a3a3a, 0x7a2a2a], scarf: [0x6e2337, 0x22324f, 0x2a2a2e, 0x9a7b5a, 0x4a3d6b], pack: [0x23272e, 0x1f3a5f, 0x7a2a2a], school: [0xd23a3a, 0x2b6cb0, 0x3f8a4a, 0xe08a1e], army: [0x4f5638], side: [0x1d1e22, 0x3a3f47], shop: [0xf2f2ee, 0xcfe3f2, 0xf2d6dc] };
 function partKind(name) {
@@ -773,7 +823,8 @@ function gameMaterial(m, kind) {
       shader.fragmentShader='uniform sampler2D groom; uniform vec3 hairCut;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         vec3 hairBase=diffuseColor.rgb;
         #include <map_fragment>
-        vec3 p=vDetail;
+        bool swept=hairCut.z<0.;
+        vec3 p=swept ? vec3(0.,.06,.01) : vDetail;
         float density=hairCut.y;
         float lift=smoothstep(-.05,.09,p.y);
         float sweep=hairCut.x;
@@ -783,10 +834,11 @@ function gameMaterial(m, kind) {
         float around=atan(p.x,p.z+.00001)*repeatCount*.15915494;
         float flow=around+sweep*lift*.36+wave+.17*p.x*lift;
         vec2 st=vec2(flow,(5.+10.*density)*p.y-1.2*p.z);
+        if(swept)st=vDetail.xy;
         vec2 dx=dFdx(st),dy=dFdy(st);
         dx.x-=repeatCount*round(dx.x/repeatCount);
         dy.x-=repeatCount*round(dy.x/repeatCount);
-        float tail=hairCut.z*(1.-smoothstep(-.18,-.097,p.z));
+        float tail=max(0.,hairCut.z)*(1.-smoothstep(-.18,-.097,p.z));
         vec2 crown=vec2(p.x*9.-sweep*5.*p.z+wave,p.z*5.5);
         vec2 cut=mix(crown,vec2(8.*p.x+wave,p.y*5.),tail)*(1.+density);
         vec2 dcx=dFdx(cut),dcy=dFdy(cut);
@@ -795,12 +847,13 @@ function gameMaterial(m, kind) {
         float lock=.5;
         if(proximity>0.){
           vec2 grain=textureGrad(groom,st,dx,dy).rg;
-          vec2 detail=textureGrad(groom,cut,dcx,dcy).rg;
+          vec2 detail=swept ? grain : textureGrad(groom,cut,dcx,dcy).rg;
           float top=smoothstep(.027,.089,p.y)*(1.-smoothstep(.044,.098,length(p.xz)));
           grain=mix(grain,detail,max(top,tail));
           lock=mix(.5,mix(grain.r,grain.g,density),proximity);
         }
         float light=(.43+1.14*lock)*(.86+.14*lift);
+        if(swept)light*=vDetail.z;
         diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.17)*light;
       `).replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
@@ -817,7 +870,7 @@ function gameMaterial(m, kind) {
         #include <opaque_fragment>
       `);
     };
-    out.customProgramCacheKey=()=> 'hair-comb-v3';
+    out.customProgramCacheKey=()=> 'hair-comb-v4';
   }
   if(kind==='eyes'){
     out.specular.setHex(0x707276);
@@ -900,7 +953,25 @@ function gameMaterial(m, kind) {
         #include <opaque_fragment>
       `);
     };
-    out.customProgramCacheKey=()=> 'skin-atlas-v3';
+    if(m.userData.stubble){
+      const base=out.onBeforeCompile;
+      out.onBeforeCompile=shader=>{
+        base(shader);
+        shader.fragmentShader=shader.fragmentShader.replace('skinTone=mix(skinTone,detail,faceCoord.z);', `
+          skinTone=mix(skinTone,detail,faceCoord.z);
+          vec2 jaw=faceCoord.xy*900.-vec2(155.,192.);
+          float side=abs(jaw.x);
+          float stubble=smoothstep(-4.,16.,jaw.y+side*.65-6.);
+          float lip=1.-smoothstep(.73,1.44,length(jaw*vec2(.042,.108)));
+          float moustache=smoothstep(-18.,-10.,jaw.y)*(1.-smoothstep(17.,24.,side));
+          float cover=max(stubble,moustache)*(1.-lip)*smoothstep(.0,.84,faceCoord.z);
+          float grain=fract(sin(dot(floor(jaw*2.),vec2(7.19,37.47)))*1931.47);
+          float hairs=mix(.48+.23*grain,.57,smoothstep(.45,1.65,fwidth(jaw.x)));
+          skinTone=mix(skinTone,skinTone*vec3(.26,.33,.4)+.014,cover*hairs);
+        `);
+      };
+    }
+    out.customProgramCacheKey=()=> m.userData.stubble?'skin-stubble-v1':'skin-atlas-v3';
   }
   if (kind === 'cloth') vestShader(out);
   return out;
@@ -1066,7 +1137,7 @@ function markInsp(gltf) {
   // התיק: על הירך הימנית (‎-x) — יחסית לעצם האגן
   // בפינה האחורית של הירך הימנית, צמוד לגוף ומסובב לאורכו (כמו תיק צד שנדחק אחורה): היד שמחזיקה את המכשיר
   // נשארת לפניו בצד, בלי שהמכשיר והתיק יתמזגו
-  if (hips) { const bW = new THREE.Matrix4().compose(new THREE.Vector3(c.x - 0.145, c.y + 0.0, c.z - 0.125), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.92), new THREE.Vector3(1, 1, 1));
+  if (hips) { const bW = new THREE.Matrix4().compose(new THREE.Vector3(c.x - 0.074, c.y, c.z - 0.163), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -1.26), new THREE.Vector3(1, 1, 1));
     out.bagLocal = hips.matrixWorld.clone().invert().multiply(bW);
     // בישיבה: התיק על הספסל ליד הירך הימנית (מאחורי הירך הוא היה נכנס בקיר)
     out.bagSitLocal = hips.matrixWorld.clone().invert().multiply(new THREE.Matrix4().makeTranslation(c.x - 0.25, c.y + 0.015, c.z + 0.02)); out.bagStand = bW.clone().premultiply(new THREE.Matrix4().makeTranslation(-off.x, -off.y, -off.z)); }
@@ -1095,7 +1166,19 @@ function markInsp(gltf) {
     put('audio','Head',new THREE.Matrix4().compose(centre,new THREE.Quaternion(),
       new THREE.Vector3(Math.max(half+.002,Math.min(half+.017,Hf.rad*.84)),rise,.096)));
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
-    put('kippah', 'Head', new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx, Hf.top - 0.022, Hf.cz - 0.032), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.5), new THREE.Vector3(0.055, 0.02, 0.055)));
+    // Support the tilted dome on the actual crown, not the highest
+    // point of the bangs. Reuse the fitted transform in every pose.
+    const tilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.37);
+    const up=new THREE.Vector3(0,1,0).applyQuaternion(tilt);
+    const pivot=new THREE.Vector3(Hf.cx,Hf.top,Hf.cz-.032);
+    let support=-Infinity;
+    for(let i=0;i<hd.pts.length;i+=3){
+      const q=skullPoint.fromArray(hd.pts,i).sub(pivot);
+      const h=q.dot(up),r2=q.lengthSq()-h*h;
+      if(r2<.054**2)support=Math.max(support,h-.029*Math.sqrt(1-r2/.056**2));
+    }
+    pivot.addScaledVector(up,Number.isFinite(support)?support+.003:-.016);
+    put('kippah','Head',new THREE.Matrix4().compose(pivot,tilt,new THREE.Vector3(.056,.029,.056)));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
     // Hair is hidden under the wrap. Fit bare skin above the ears, excluding ponytails.
     const crown=new THREE.Box3();
@@ -1110,12 +1193,25 @@ function markInsp(gltf) {
   // תיקי גב: על הגב העליון, צמודים (לפי הקודקודים של הגב בגובה השכמות)
   let zBack = 0; for (const [A, i, z] of torso) { const v = A[i * 3 + 2]; if (v > top * 0.35 && v < top * 0.8) zBack = Math.min(zBack, z); }
   const sp = bone('Spine1') ? 'Spine1' : 'Spine';
-  for (const [name, w, h, d] of [['pack', 0.29, 0.37, 0.13], ['school', 0.31, 0.4, 0.17], ['army', 0.36, 0.52, 0.22]])
-    put(name, sp, new THREE.Matrix4().compose(new THREE.Vector3(c.x, c.y + top * 0.6 - (name === 'army' ? 0.04 : 0), c.z + zBack - d / 2 - 0.006), new THREE.Quaternion(), new THREE.Vector3(w, h, d)));
-  // תיק צד (מחשב נייד): בפינה האחורית של הירך השמאלית, ברצועה באלכסון
-  put('side', 'Hips', new THREE.Matrix4().compose(new THREE.Vector3(c.x + 0.15, c.y - 0.01, c.z - 0.12), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.92), new THREE.Vector3(0.06, 0.27, 0.36)));
-  // שקית ניילון ביד שמאל: הידיות באחיזה של כף היד, השקית תלויה מתחתיה, לאורך הרגל
-  const lh = bone('LeftHand'); if (lh) { const hp = lh.getWorldPosition(new THREE.Vector3()); put('shop', 'LeftHand', new THREE.Matrix4().compose(new THREE.Vector3(hp.x + 0.008, hp.y - 0.1, hp.z + 0.012), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1))); }
+  const scale=THREE.MathUtils.clamp(top/.59,.84,1.04);
+  for(const [name,width,height,depth] of [['pack',.29,.37,.135],['school',.31,.4,.155],['army',.34,.47,.188]]){
+    const w=width*scale,h=height*scale,d=depth*scale;
+    const center=new THREE.Vector3(c.x,c.y+top*.58-(name==='army' ? .033 : 0),c.z+zBack-d*.5+.014);
+    put(name,sp,new THREE.Matrix4().compose(center,new THREE.Quaternion(),new THREE.Vector3(w,h,d)));
+  }
+  // The messenger bag follows the rear flank and stays behind the elbow.
+  const hip=new THREE.Vector3(c.x+.086*scale,c.y-.009,c.z-.157*scale);
+  put('side','Hips',new THREE.Matrix4().compose(hip,new THREE.Quaternion().setFromAxisAngle(
+    new THREE.Vector3(0,1,0),1.21),new THREE.Vector3(.069,.25,.255).multiplyScalar(scale)));
+  // Meet the handles at the base of the middle and ring fingers.
+  const lh=bone('LeftHand');
+  if(lh){
+    R.userData.fingerPose={Left:FINGERS.wrap};
+    const grip=fingerPoint(R,'Left',1,.29,.012),other=fingerPoint(R,'Left',2,.29,.012);
+    const p=grip&&other ? grip.lerp(other,.5) : lh.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,-.078,.014));
+    put('shop','LeftHand',new THREE.Matrix4().compose(p,new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0,1,0),Math.PI/2),new THREE.Vector3(1,1,1)));
+  }
   return (root.userData.insp = out);
 }
 // הצבע הממוצע של העור (מהטקסטורה של הגוף) — לאמה החשופה של הפקח
@@ -1133,20 +1229,36 @@ function skinColor(groups) {
 // מתחת לאוזניים והעורף; בעורף — קשר עם נפח. השפה התחתונה נמוכה מאחור וגבוהה מלפנים (לפי הכיוון)
 // שקית ניילון (במטרים, הראשית בנקודת האחיזה): גוף שמתרחב למטה, וידיות מהשקית אל היד
 function shopGeo() {
-  const body = new THREE.BoxGeometry(0.25, 0.27, 0.1, 4, 4, 2), P = body.attributes.position;
+  const body = new THREE.BoxGeometry(0.225, 0.26, 0.088, 6, 5, 3), P = body.attributes.position;
   for (let i = 0; i < P.count; i++) { const y = P.getY(i), k = 0.78 + 0.22 * (0.5 - y / 0.27); P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * (0.55 + 0.45 * (0.5 - y / 0.27))); }
   body.translate(0, -0.075 - 0.135, 0); body.computeVertexNormals();
-  const h1 = new THREE.TorusGeometry(0.055, 0.007, 4, 10, Math.PI).translate(0, -0.075, 0.025), h2 = h1.clone().translate(0, 0, -0.05);
+  const handles=[-1,1].map(sign=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-.061,-.094,sign*.021),new THREE.Vector3(-.036,-.018,sign*.008),
+    new THREE.Vector3(0,0,sign*.003),new THREE.Vector3(.036,-.018,sign*.008),
+    new THREE.Vector3(.061,-.094,sign*.021)]),12,.005,5,false));
+  const [h1,h2]=handles;
   return mergeGeometries([body.toNonIndexed(), h1.toNonIndexed(), h2.toNonIndexed()].map(x => { x.deleteAttribute('uv'); return x; }), false);
 }
 // אביזרי הנוסעים (בגודל יחידה; הגודל והמקום — במטריצה של כל דגם, markInsp: out.acc)
 function joinParts(parts) {
   return mergeGeometries(parts.map(g=>g.index?g.toNonIndexed():g),false);
 }
+// Rounded fabric panels. Reuse one indexed source per item type.
+function padded(w,h,d,r){
+  const g=new THREE.BoxGeometry(w,h,d,4,4,4),p=g.attributes.position;
+  const half=new THREE.Vector3(w,h,d).multiplyScalar(.5).addScalar(-r),lo=half.clone().negate();
+  const a=new THREE.Vector3(),b=a.clone();
+  for(let i=0;i<p.count;i++){
+    a.fromBufferAttribute(p,i);b.copy(a).clamp(lo,half);
+    a.sub(b).setLength(r).add(b);p.setXYZ(i,a.x,a.y,a.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 const ACC_GEO = {
   sunhat:joinParts([
-    new THREE.CylinderGeometry(.8,1.02,1.03,20).translate(0,.49,0),
-    new THREE.CylinderGeometry(1.55,1.55,.078,24).scale(1,1,1.13),
+    new THREE.CylinderGeometry(.83,1.02,1.02,28).translate(0,.49,0),
+    new THREE.CylinderGeometry(1.39,1.39,.052,32).scale(1,1,1.065),
     new THREE.TorusGeometry(1,.045,5,20).rotateX(Math.PI/2).translate(0,.13,0)
   ]),
   audio:joinParts([
@@ -1159,13 +1271,15 @@ const ACC_GEO = {
         .scale(1,.77,.91).translate(side*1.12,0,0)])
   ]),
   backpack:joinParts([
-    new THREE.SphereGeometry(.5,12,8).scale(1,1.06,1),
-    new THREE.BoxGeometry(.76,.41,.29).translate(0,-.14,-.36),
+    padded(.96,1,.79,.185).translate(0,0,.105),
+    padded(.8,.42,.31,.084).translate(0,-.17,-.335),
+    padded(.77,.034,.043,.013).translate(0,-.054,-.49),
     new THREE.TorusGeometry(.125,.025,5,12,Math.PI).translate(0,.47,0)
   ]),
   kippah: new THREE.SphereGeometry(1, 16, 5, 0, Math.PI * 2, 0, Math.PI * 0.5),
   scarf: scarfGeo(),
-  box: new THREE.BoxGeometry(1, 1, 1),
+  box:joinParts([padded(.93,1,1,.103),padded(.12,.42,.99,.052).translate(.47,.27,0),
+    padded(.13,.19,.11,.026).translate(.54,.04,0)]),
   shop: shopGeo(),
 };
 const ACC_KIND = { audio:'audio',sunhat:'sunhat',visor:'visor', kippah: 'kippah', scarf: 'scarf', pack: 'backpack', school: 'backpack', army: 'backpack', side: 'box', shop: 'shop' };
@@ -1462,6 +1576,7 @@ function bakeVariant(gltf, posed, cache = new Map()) {   // cache: חומרים 
     const idle = gltf.animations.find(a => /idle/i.test(a.name));
     if (idle) { const mx = new THREE.AnimationMixer(root); mx.clipAction(idle).play(); mx.update(0); }
     root.updateMatrixWorld(true);
+    if(/person_[34]$/.test(gltf.userData.file))root.userData.fingerPose={Left:FINGERS.relaxed};
     try { relaxFingers(root, gltf, 0.3); (gltf.userData.unsink = gltf.userData.unsink || {}).stand = unsinkHands(root); } catch (e) { console.warn('unsink failed', e); }
     // ההקלטה זזה קדימה מהמקור — ממרכזים לפי האגן (Hips), כדי שהדמות תעמוד על הנקודה שלה
     const hips = root.getObjectByName('Hips');
@@ -1535,6 +1650,14 @@ export class PeopleLayer {
     this.scene = scene; this.graph = graph;
     if (gltfs && !Array.isArray(gltfs)) gltfs = [gltfs];
     this.gltfs = (gltfs || []).filter(Boolean);
+    if(this.gltfs.length===9&&this.gltfs.every((g,i)=>g.userData.file==='people/person_'+i)){
+      for(const source of [0,1,7]){
+        const base=this.gltfs[source],scene=SkeletonUtils.clone(base.scene);
+        delete scene.userData.insp;
+        varyPortrait(scene,source);
+        this.gltfs.push({...base,scene,userData:{file:base.userData.file,fit:base.userData.fit,source}});
+      }
+    }
     this.group = new THREE.Group(); this.group.name = 'people'; scene.add(this.group);
     this.variants = [];
     for (const g of this.gltfs) {
@@ -1544,7 +1667,7 @@ export class PeopleLayer {
       catch (e) { console.warn('bake person failed', e); continue; }
       // אותו אדם יושב על הספסל: תנוחה אפויה אחת לכל דגם (sitting.js)
       try {
-        const vi = this.variants.length - 1, [armPose, side, pushFore] = POSE_OF[vi % POSE_OF.length];
+        const vi = this.variants.length - 1, [armPose, side, pushFore] = POSE_OF[g.userData.source ?? (vi % POSE_OF.length)];
         // התוצאות של החיפוש שמורות מראש (js/sitpresets.js) — כך הטעינה מהירה; דגם חדש או שונה — מחפשים מחדש
         const key = `${g.userData.file}|${armPose}|${side}|${pushFore ? 1 : 0}`;
         const S = buildSitter(g, skinVerts, BENCH.h, BENCH.wall - SIT_GAP - BENCH.d0 - 0.03, armPose, side, pushFore, (!NO_PRESETS && SIT_PRESETS[key]) || null);
@@ -1886,7 +2009,7 @@ reachPreview(pid, hasCard = true) {
       if (V.busDone) return; V.busDone = true;
       if (!V.gltf || !V.sit) return;
       try {
-        const [armPose, side, pushFore] = POSE_OF[vi % POSE_OF.length];
+        const [armPose, side, pushFore] = POSE_OF[V.gltf.userData.source ?? (vi % POSE_OF.length)];
         const key = `bus|${V.gltf.userData.file}|${armPose === 'phone' ? 'thighs' : armPose}|${side}|${pushFore ? 1 : 0}`;
         const S = buildSitter(V.gltf, skinVerts, seatH, depth, armPose === 'phone' ? 'thighs' : armPose, side, pushFore, (!NO_PRESETS && SIT_PRESETS[key]) || null); if (!S) return;
         S.key = key; try { S.tuck = pokeBase(V.gltf); } catch (e) { console.warn(e); }
@@ -2051,7 +2174,7 @@ reachPreview(pid, hasCard = true) {
     }
     if (flat) return out.setHex(personColors(id)[kind] ?? 0x888888);
     const lk = this.lookFor(id);
-    if (kind === 'cloth' && lk && lk.shirt != null) return out.setRGB(10 + lk.shirt, 10 + lk.pants + (lk.short ? 50 : 0), 10 + lk.pat + (seated && lk.strap === 1 ? 0 : 10 * lk.strap));
+    if (kind === 'cloth' && lk && lk.shirt != null) return out.setRGB(10 + lk.shirt, 10 + lk.pants + (lk.short ? 50 : 0), 10 + lk.pat + (seated ? 0 : 10 * lk.strap));
     if (kind === 'hair' && lk?.hair != null) return out.setHex(lk.hair).multiplyScalar(1.6);
     if (kind === 'shoes' && lk?.shoes != null) return out.setHex(lk.shoes).multiplyScalar(2.2);
     if (kind === 'cloth' && lk?.shirt == null && lk?.strap === 1 && !seated) return out.setRGB(2,2,2);
@@ -2324,6 +2447,7 @@ reachPreview(pid, hasCard = true) {
     this.fpBlock = null;
     for (let i = this.walkers.length - 1; i >= 0; i--) {
       const w = this.walkers[i];
+      this.releaseStep(w);
       if (w.mode === 'ride') { this.riding(w, i, simDt, busLayer); continue; }
       // במבט הפקח: מי שקם מהמושב לא קם אל המעבר כשהפקח צמוד אליו (פחות מ-75 ס"מ) — נשאר בישיבה עד שהפקח מתרחק, והפקח
       // מפנה לו את הדרך (inspfp.js, fpBlock). קודם הוא קם לתוך המצלמה (בירידה של הפקח בבין-עירוני)
@@ -2594,10 +2718,11 @@ reachPreview(pid, hasCard = true) {
     const at = (dx, y) => { const l = a.position.clone(); l.x += dx; return a.parent.localToWorld(l).setY(y); };
     // גובה הנקודות כמו במדרגות (stairs): מדרכה בחוץ, רצפת האוטובוס בפנים — כך מי שיורד מתחיל על הרצפה ולא בתוכה
     const kn = bus.kneel || 0, fl = dx => 0.675 - kneelDrop(kn, dx - 1.875);
-    const pts = [at(0, 0.12), at(0.7, fl(0.7)), at(1.4, fl(1.4))];
+    const coach=v.kind==='coach',end=coach ? 1.07 : 1.4;
+    const pts = [at(0, 0.12), at(.7,fl(.7)),at(end,fl(end))];
     // מסגרת הדלת: נקודת המוצא בחוץ, וכיוון פנימה — לחישוב הגובה מתחת לכל כף רגל
     const o = at(0, 0), u = at(1, 0).sub(o).normalize();
-    return { out: pts[0], in: pts[pts.length - 1], toIn: pts, door: { o, u } };
+    return { out: pts[0], in: pts[pts.length - 1], toIn: pts, door: { o, u, coach } };
   }
   finish(w, i) {
     if (w.bus && w.counted) { w.bus.walking = Math.max(0, (w.bus.walking || 0) - 1); w.counted = false; }
@@ -2635,10 +2760,16 @@ reachPreview(pid, hasCard = true) {
     for (const a of w.acc || []) a.visible = a.userData.on = ROLE.get(id) === 'insp';
     { const lk = ROLE.get(id) === 'insp' ? null : this.lookFor(id); for (const [t, m] of Object.entries(w.lookAcc || {})) { m.visible = !!lk?.acc.includes(t); if (m.visible) m.material.color.setHex(ACC_COLOR[t][Math.floor(hash(id + 41) * ACC_COLOR[t].length)]); } }
     this.setOpacity(w, 1);
+    if(w.inner){
+      w.inner.userData.fingerPose=w.lookAcc.shop?.visible ? {Left:FINGERS.wrap} :
+        w.acc.some(a=>a.visible) ? {Right:FINGERS.phone} : null;
+      poseFingers(w.inner);
+    }
     w.pts = pts.map(p => p.clone()); w.lens = [];
     for (let j = 0; j < w.pts.length - 1; j++) w.lens.push(Math.max(0.05, w.pts[j].distanceTo(w.pts[j + 1])));
     w.total = w.lens.reduce((a, l) => a + l, 0);
     if (w.obj.parent !== this.group) this.group.add(w.obj);
+    this.releaseStep(w);
     this.setIdle(w, false); w.pid = id; w.running = false; if (w.mixer) w.mixer.timeScale = 1;
     w.seg = 0; w.d = 0; w.speed = 0; w.hold = 0; w.p = null; w.pax = null; w.sim = null; w.mode = mode; w.sat = false; w.turnT = 0; w.sitV = null; w.bus = bus; w.release = release; w.door = door || null; w.baseY = pts[0].y;
     w.counted = !!bus; if (bus) bus.walking = (bus.walking || 0) + 1;
@@ -2691,6 +2822,7 @@ reachPreview(pid, hasCard = true) {
     for (const [bn, geo, L] of [['Head', capGeo, V.insp?.capLocal], ['RightHand', readerGeo, V.insp?.readerLocal], ['Hips', bagGeo, V.insp?.bagLocal]]) {
       const b = bones?.get(bn); if (!b || !L) continue;
       const m = new THREE.Mesh(geo, geo === capGeo ? CAP_MAT : ACC_MAT); m.name = 'insp-' + bn; m.matrixAutoUpdate = false; m.matrix.copy(L); m.visible = false; m.frustumCulled = false; b.add(m); w.acc.push(m);
+      if (geo === readerGeo) w.reader = m;
     }
     // אביזרי הנוסעים (LOOKS): צמודים לעצמות, מוסתרים; walk() מראה את אלה של המראה של מי שהולך
     w.lookAcc = {};
@@ -2711,11 +2843,32 @@ reachPreview(pid, hasCard = true) {
   // מדרגות בדלת: כל כף רגל נוחתת על הגובה שמתחתיה — כמו בדגם: מדרכה 0.12 עד הסף, מדרגה צרה 0.36 (‎x‏ ‎-1.275 עד ‎-1.2),
   // ורצפה 0.675. העוגן של הדלת ב-x‏ ‎-1.875, ולכן dx = x + 1.875. כשהאוטובוס כורע — הרצפה והמדרגה נמוכות יותר.
   // הגוף בגובה הרגל הנמוכה, והרגל הגבוהה מתכופפת אליה (IK של ירך-שוק). כך אין רגל שנבלעת במדרגה
+  releaseStep(w) {
+    if (!w.stepping) return;
+    for (const [bone, q] of w.stepPose) bone.quaternion.copy(q);
+    w.stepping = false;
+  }
   stairs(w, dt) {
+    // The mixer may skip unchanged tracks (including when paused). Restore
+    // the unmodified pose before the next update so IK cannot accumulate.
+    if (!w.stepPose) {
+      const bones = ['LowerBack', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'].map(name => w.bones.get(name));
+      for (const leg of w.legs) bones.push(leg.up, leg.knee);
+      w.stepPose = bones.filter(Boolean).map(bone => [bone, new THREE.Quaternion()]);
+    }
+    for (const [bone, q] of w.stepPose) q.copy(bone.quaternion);
+    w.stepping = true;
     const { o, u } = w.door, kn = w.bus?.kneel || 0;
     const g = p => { const dx = (p.x - o.x) * u.x + (p.z - o.z) * u.z, x = dx - 1.875; return dx < 0.6 ? 0.12 : (dx < 0.675 ? 0.36 : 0.675) - kneelDrop(kn, x); };
     const A = this.tmpA || (this.tmpA = new THREE.Vector3()), T = this.tmpT || (this.tmpT = new THREE.Vector3());
     w.obj.position.y = w.baseY; w.obj.updateMatrixWorld(true);
+    const advance=(w.obj.position.x-o.x)*u.x+(w.obj.position.z-o.z)*u.z;
+    if(w.door.coach&&advance>.12&&advance<1.82){
+      // Dip the upper body under the coach shelf, independently of the legs.
+      const bend=THREE.MathUtils.smoothstep(advance,.12,.61)*(1-THREE.MathUtils.smoothstep(advance,1.32,1.82));
+      const spine=w.bones.get('LowerBack');
+      if(spine)turn(spine,new THREE.Vector3(Math.cos(w.obj.rotation.y),0,-Math.sin(w.obj.rotation.y)),18*bend);
+    }
     // גם קצת לפני הבוהן: הרגל עולה לפני שפת המדרגה, כדי שהשוק לא תעבור דרך הפינה
     const ahead = new THREE.Vector3(Math.sin(w.obj.rotation.y), 0, Math.cos(w.obj.rotation.y)).multiplyScalar(0.12);
     const gr = w.legs.map(l => Math.max(g(l.foot.getWorldPosition(A)), g(l.toe.getWorldPosition(T)), g(T.add(ahead))));
@@ -2730,6 +2883,37 @@ reachPreview(pid, hasCard = true) {
       const need = Math.max(gr[k] - (A.y - w.rest.a * sc), gr[k] - (T.y - w.rest.t * sc));
       if (need > 0.003) twoBone(l.up, l.knee, l.foot, A.clone().setY(A.y + need), fwd);
     });
+    const reader = w.reader?.userData.on;
+    if (w.lookAcc.shop?.visible || reader) {
+      const a=THREE.MathUtils.smoothstep(advance,-.48,.03)*(1-THREE.MathUtils.smoothstep(advance,1.57,2.2));
+      if(a>0)this.carryThroughDoor(w,a,fwd,reader);
+    }
+  }
+  // Raise a loaded hand in front of the knee, not beside the door jamb.
+  // The wrist keeps its grip and the handles stay attached to the palm.
+  carryThroughDoor(w,a,fwd,reader){
+    const handSide=reader?'Right':'Left';
+    const arm=w.bones.get(handSide+'Arm'),el=w.bones.get(handSide+'ForeArm'),hand=w.bones.get(handSide+'Hand');
+    if(!arm||!el||!hand)return;
+    const side=new THREE.Vector3(fwd.z,0,-fwd.x),hip=w.hips.getWorldPosition(new THREE.Vector3());
+    // Keep the inspector's scanner close to the sternum. A grocery bag
+    // needs more room in front to clear the raised thigh.
+    if(reader)side.negate();
+    const target=hip.addScaledVector(side,reader ? .052 : .135).addScaledVector(fwd,reader ? .337 : .485);
+    target.y+=reader ? .317 : .39;
+    const grip=hand.getWorldQuaternion(new THREE.Quaternion());
+    const dest=hand.getWorldPosition(new THREE.Vector3()).lerp(target,a);
+    twoBone(arm,el,hand,dest,side.clone().multiplyScalar(.4).setY(-1));
+    hand.quaternion.copy(el.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(grip));
+    hand.updateWorldMatrix(false,true);
+    if(!reader)this.steadyBag(w);
+  }
+  steadyBag(w){
+    const bag=w.lookAcc.shop;
+    const parent=bag.parent.getWorldQuaternion(this.tmpQ).invert();
+    const rotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI/2+w.obj.rotation.y);
+    bag.matrix.makeRotationFromQuaternion(parent.multiply(rotation)).copyPosition(this.variants[w.vi].insp.acc.shop.local);
+    bag.matrixWorldNeedsUpdate=true;
   }
   // קימה מהספסל: כל עצם עובר מתנוחת הישיבה (האפויה) אל הצעד הראשון של ההליכה, האגן עולה ומתקדם אל מעל כפות הרגליים,
   // והגב נוטה קדימה באמצע (כמו שקמים באמת). כפות הרגליים נשארות על הקרקע. מחזיר true כל עוד הקימה נמשכת
@@ -2785,5 +2969,6 @@ reachPreview(pid, hasCard = true) {
       h.applyMatrix4(p.matrix);
     }
     w.inner.position.set(-h.x, 0, -h.z);
+    if(w.lookAcc.shop?.visible)this.steadyBag(w);
   }
 }

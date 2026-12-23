@@ -116,7 +116,9 @@ function exteriorParts(P, M, textG) {
     // (חצי טבעת כהה על פני הגוף, בין הצמיג לשפת הקשת — מסתירה את בית הגלגל הלבן של הדגם)
     for (const az of AX) P.add(M.liner, new THREE.RingGeometry(WR + 0.005, WR + 0.1, 28, 1, -0.3, Math.PI + 0.6).rotateY(s * Math.PI / 2).translate(s * (HW + 0.004), WR, az));
     // רצועת החלונות שחורה: מסגרת כהה מעל ומתחת לחלונות לכל האורך
-    for (const y of [1.3, 2.55]) P.add(M.trimDark, at(box(0.014, 0.06, FZ - RZ - 0.3), X, y, (FZ + RZ) / 2 - (s < 0 ? 0 : 0)));
+    const trim=s<0 ? [[RZ+.15,DOOR[0]],[DOOR[1],FZ-.15]] : [[RZ+.15,FZ-.15]];
+    for(const y of [1.3,2.55])for(const [a,b] of trim)
+      P.add(M.trimDark,at(box(.014,.06,b-a),X,y,(a+b)/2));
     // הכיתוב "אוטובוס חשמלי" על החצאית, קרוב לאחור
     // (בין הגלגלים: בצד הדלת יש מאחור פתח אוורור של הדגם, והוא מכוסה בכחול)
     const tg = new THREE.PlaneGeometry(1.6, 0.3); tg.rotateY(s * Math.PI / 2); tg.translate(X + s * 0.004, 0.8, 1.35);

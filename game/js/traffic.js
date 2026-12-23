@@ -1,6 +1,7 @@
 // Synthetic signal plans at separated three- and four-arm junctions on the directed graph.
 // Private vehicles are local scenery. Only the clock-based lights affect buses.
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Polyline, offsetRight, speedProfile } from './graph.js';
 
 const phase = (t,j,axis) => {
@@ -66,6 +67,126 @@ function path(g,j,k) {
   return {p,stop,j,axis:arm.axis,speed:speedProfile(p,[],10.5,2,2.6)};
 }
 
+// Metres. X points forward, Z is the axle. Build once per silhouette.
+// Painted panels, fixed trim and the stop lamps have independent instance
+// colours, so a change of paint or brake state never rebuilds geometry.
+function carGeometry(estate) {
+  const paint = [], trim = [], lamps = [], farTrim = [];
+  const rubber = 0x171b20, chrome = 0xb2bcc5, glass = 0x334e60;
+  function part(g, color, dest = color == null ? paint : trim) {
+    const geo = g.index ? g.toNonIndexed() : g;
+    if (color != null) {
+      const c = new T.Color(color), a = new Float32Array(geo.attributes.position.count * 3);
+      const sky = color === glass ? new T.Color(0x93adb9) : null;
+      const low = new T.Color(0x162736), mix = new T.Color();
+      for (let i = 0; i < a.length; i += 3) {
+        if (sky) {
+          const t = T.MathUtils.smoothstep(geo.attributes.position.getY(i/3), belt-.04, roof);
+          mix.lerpColors(low, sky, .04+.56*t).toArray(a, i);
+        } else c.toArray(a, i);
+      }
+      geo.setAttribute('color', new T.BufferAttribute(a, 3));
+    }
+    geo.deleteAttribute('uv');
+    dest.push(geo);
+  }
+  const box = (x,y,z,l,h,w,col,tilt=0) =>
+    part(new T.BoxGeometry(l,h,w).rotateZ(tilt).translate(x,y,z),col);
+  // A section has a tucked sill, shoulder and gently crowned top.
+  function loft(sections, color) {
+    const positions = [], index = [];
+    for (const [x,base,top,w,t] of sections) {
+      const i = positions.length/3;
+      for (const [y,z] of [[base,.95*w],[base+.06,w],[top-.06,t+.044],[top,t],[top+.016,0],
+        [top,-t],[top-.06,-t-.044],[base+.06,-w],[base,-.95*w]]) positions.push(x,y,z);
+      if (i) for (let j=0; j<9; j++) {
+        const a=i+j, b=i+(j+1)%9;
+        index.push(a-9,a,b, a-9,b,b-9);
+      }
+    }
+    const end=positions.length/3-9;
+    for (let j=1;j<8;j++) index.push(0,j,j+1,end,end+j+1,end+j);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    part(g,color);
+  }
+  const belt=estate ? .997 : .918, roof=estate ? 1.565 : 1.397;
+  const back=estate ? -1.91 : -1.54, pillar=estate ? -1.48 : -.92;
+  loft([[-2.11,.356,belt-.09,.737,.684],[-1.92,.242,belt-.01,.892,.79],
+    [-1.26,.219,belt+.022,.895,.822],[.96,.219,belt,.897,.814],
+    [1.76,.236,belt-.063,.889,.786],[2.11,.31,belt-.165,.736,.69]]);
+  loft([[back,.81,belt+.02,.815,.765],[pillar,.82,roof-.021,.816,.642],
+    [-.34,.82,roof,.821,.669],[.405,.82,roof-.023,.815,.652],
+    [1.152,.82,belt-.025,.785,.736]],glass);
+  // Reuse the glazing, body and active brake lights at long range.
+  farTrim.push(trim[0]);
+  loft([[pillar-.068,roof-.121,roof-.007,.651,.601],
+    [-.39,roof-.107,roof+.029,.69,.631],[.43,roof-.127,roof-.01,.654,.604]]);
+  // A pillar traces the glass edge in all three dimensions.
+  function post(a,b,l,w,col) {
+    const from=new T.Vector3(...a), to=new T.Vector3(...b);
+    const axis=to.clone().sub(from);
+    const g=new T.BoxGeometry(l,axis.length(),w);
+    g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize()));
+    part(g.translate(...from.lerp(to,.5).toArray()),col);
+  }
+  for (const side of [-1,1]) {
+    const bar=(x1,y1,z1,x2,y2,z2,l,w,col) => post([x1,y1,z1*side],[x2,y2,z2*side],l,w,col);
+    bar(1.14,belt-.037,.789,.408,roof-.052,.675,.073,.068);
+    bar(back+.02,belt-.043,.779,pillar+.02,roof-.064,.658,.161,.091);
+    bar(-.252,belt-.023,.823,-.283,roof-.045,.703,.097,.043,rubber);
+    if (estate) {
+      bar(-1.111,belt,.799,-1.105,roof-.061,.69,.061,.042,rubber);
+      box(-.526,roof+.057,.52*side,1.61,.032,.052,0x404752);
+      for (const x of [-1.217,.175]) box(x,roof+.018,.52*side,.184,.064,.045,rubber);
+    }
+    bar(back+.03,belt,.824,1.08,belt-.025,.823,.025,.024,chrome);
+    // Recessed door seams and wraparound lamp lenses.
+    for (const x of [-.252,.856]) bar(x,.28,.901,x,belt-.061,.868,.009,.019,0x303b49);
+    part(new T.BoxGeometry(.253,.072,.024).rotateY(-side*.672)
+      .translate(-2.008,belt-.205,.812*side),0x9c1723);
+    bar(1.882,belt-.275,.846,2.097,belt-.275,.742,.023,.062,0xf9e8bf);
+    box(1.007,belt-.166,.891*side,.09,.027,.021,0xffb337);
+    for (const x of [-.999,-.108]) box(x,belt-.123,.895*side,.169,.035,.026,chrome);
+    box(.747,belt+.042,.861*side,.061,.058,.225,rubber);
+    box(.763,belt+.088,.981*side,.181,.105,.143);
+    box(.667,belt+.089,.981*side,.011,.072,.119,glass);
+    box(0,.251,.887*side,2.001,.078,.036,estate?rubber:0x525863);
+    for (const x of [-1.318,1.307]) {
+      part(new T.CylinderGeometry(.32,.32,.245,16).rotateX(Math.PI/2).translate(x,.32,.804*side),rubber);
+      part(new T.CylinderGeometry(.32,.32,.245,8).rotateX(Math.PI/2).translate(x,.32,.804*side),rubber,farTrim);
+      const rim=(g,z,col)=>part(g.rotateY(side>0?0:Math.PI).translate(x,.32,z*side),col);
+      rim(new T.CircleGeometry(.211,16),.931,chrome);
+      rim(new T.CircleGeometry(.171,12),.935,0x394250);
+      for (let i=0;i<3;i++) rim(new T.PlaneGeometry(.371,.037).rotateZ(i*Math.PI/3),.938,chrome);
+      rim(new T.CircleGeometry(.059,8),.941,0x768291);
+    }
+    const h=belt-.29;
+    box(2.115,h,.548*side,.038,.129,.335,rubber);
+    box(2.138,h+.014,.548*side,.014,.073,.299,0xf9f4de);
+    farTrim.push(trim.at(-1));
+    box(2.146,h-.035,.548*side,.011,.017,.277,0xb1dff9);
+    box(2.124,.412,.556*side,.022,.069,.21,rubber);
+    box(-2.119,belt-.215,.541*side,.026,.144,.355,0x74131f);
+    farTrim.push(trim.at(-1));
+    part(new T.BoxGeometry(.018,.064,.328).translate(-2.139,belt-.195,.541*side),null,lamps);
+    box(-2.139,belt-.258,.576*side,.02,.026,.213,0xffc574);
+  }
+  box(2.12,belt-.303,0,.023,.132,.711,rubber);
+  box(2.138,belt-.27,0,.011,.019,.699,chrome);
+  box(2.118,.432,0,.034,.171,.829,0x232a31);
+  box(-2.115,.407,0,.027,.084,1.338,rubber);
+  for (const sign of [-1,1]) {
+    const h=sign>0?.447:.574;
+    box(2.154*sign,h,0,.023,.124,.486,0xffc12d);
+    for (let k=-3;k<=3;k++) part(new T.PlaneGeometry(.028,.066)
+      .rotateY(sign*Math.PI/2).translate(2.169*sign,h,.055*k),0x3a3018);
+  }
+  return [paint,trim,lamps,farTrim].map(parts=>mergeGeometries(parts));
+}
+
 export class Traffic {
   constructor(scene,graph,touch=false) {
     this.enabled=true;
@@ -87,7 +208,13 @@ export class Traffic {
       m.setColorAt(0,new T.Color());m.instanceColor.setUsage(T.DynamicDrawUsage);
       this.group.add(m);return m;
     };
-    this.parts=batch(new T.BoxGeometry(),this.max*4*3*20);
+    this.models=[false,true].map(estate=>{
+      const [panels,trim,lamps,farTrim]=carGeometry(estate), n=this.max*4*3;
+      const fixed=batch(trim,n), distant=batch(farTrim,n);
+      fixed.material.vertexColors=distant.material.vertexColors=true;
+      return [batch(panels,n),fixed,batch(lamps,n,true),distant];
+    });
+    this.carBatches=this.models.flat();
     this.bulbs=batch(new T.SphereGeometry(1,8,5),this.max*4*3);
     this.posts=batch(new T.BoxGeometry(),this.max*4*3);
     this.colors=new Map();
@@ -153,22 +280,12 @@ export class Traffic {
     }
     this.posts.instanceMatrix.needsUpdate=true;this.posts.instanceColor.needsUpdate=true;return true;
   }
-  drawCar(c,brake){
-    const {x,y,u,v}=c,a=Math.atan2(v,u),paint=c.color;
-    const box=(s,t,h,w,d,H,col)=>this.part(this.parts,x+u*s-v*t,h,y+v*s+u*t,w,H,d,a,col);
-    box(0,0,.52,4.22,1.79,.58,paint);
-    box(-.15,0,1,2.67,1.65,.5,0x263c4b);
-    box(-.21,0,1.29,2.16,1.57,.14,paint);
-    box(-.28,0,1.02,.13,1.68,.48,paint);
-    for(const sign of [-1,1]){
-      for(const end of [-1,1]){
-        box(end*1.36,sign*.81,.32,.61,.24,.62,0x20252b);
-        box(end*1.36,sign*.94,.32,.34,.04,.35,0x9cabb0);
-      }
-      box(2.12,sign*.6,.65,.055,.41,.15,0xfff3cd);
-      box(-2.12,sign*.6,.64,.055,.41,.19,brake?0xff1608:0x971f1c);
-      box(sign*2.12,0,.44,.056,.46,.12,0xf6bd28);
-    }
+  drawCar(c,brake,far=false){
+    const {x,y,u,v}=c, a=Math.atan2(v,u);
+    const [body,trim,rear,distant]=this.models[c.style ?? 0];
+    this.part(body,x,0,y,1,1,1,a,c.color);
+    this.part(far?distant:trim,x,0,y,1,1,1,a,0xffffff);
+    this.part(rear,x,0,y,1,1,1,a,brake?0xff2416:0xa8202d);
   }
   // Change only visual load, never the clock or bus stopping rules.
   sampleFPS(fps) {
@@ -190,7 +307,7 @@ export class Traffic {
     if(!changed&&this.last===t&&this.lastCars===(!this.lightweight&&sim.speed<=20&&camera.position.y<200))return;
     const lightsChanged=changed||Math.floor(this.last)!==Math.floor(t);
     if(lightsChanged)this.bulbs.count=0;
-    this.parts.count=0;
+    for(const batch of this.carBatches)batch.count=0;
     // At high fast-forward rates keep the traffic signals, omit scenery cars.
     const cars=this.lastCars=!this.lightweight && sim.speed<=20 && camera.position.y<200;
     const obstacles=[];
@@ -235,13 +352,16 @@ export class Traffic {
           } else {c.s=next;c.x=x;c.y=y;}
 
           c.color??=[0xf6f4ee,0x7a8896,0xa74239,0x2e475f,0xc5c9cc][(j.id+i+Math.floor(c.s))%5];
-          this.drawCar({x:c.x,y:c.y,u,v:w,color:c.color},v<c.v||v<.1);
+          c.style??=(j.id+i+Math.floor(c.s))&1;
+          const dist=sq(c.x-camera.position.x,c.y+camera.position.z)+camera.position.y**2;
+          const far=dist>(this.touch?45:72)**2;
+          this.drawCar({x:c.x,y:c.y,u,v:w,color:c.color,style:c.style},v<c.v||v<.1,far);
           c.v=v;ahead=c.s;obstacles.push(c);
         }
         r.cars=r.cars.filter(c=>!c.remove);
       }
     }
-    if(this.parts.count) this.flush(this.parts);
+    for(const batch of this.carBatches)if(batch.count)this.flush(batch);
     if(lightsChanged && this.bulbs.count) this.flush(this.bulbs);
   }
   flush(m){

@@ -276,5 +276,18 @@ export function levelWalk(asset){
   for(let i=0;i<track.values.length;i+=4){
     q.fromArray(track.values,i).multiply(correction).normalize().toArray(track.values,i);
   }
+  // Keep the swinging fingers outside the moving thigh, even when the
+  // knee comes up on a stair. Correct the local arm keys once per rig.
+  const walk=asset.animations.find(c=>/^walk$/i.test(c.name));
+  const spread=[[0,0],[4.5,1.4],[0,0],[5,1.6],[2.8,.8],[4.7,1.6],[.6,0],[4.4,1.6],[.75,0]][+match[1]];
+  axis.set(0,0,1);
+  for(const [side,deg] of [['Left',spread[0]],['Right',-spread[1]]]){
+    const arm=walk.tracks.find(t=>t.name===side+'Arm.quaternion');
+    if(!deg||!arm||arm.getValueSize()!==4)continue;
+    correction.setFromAxisAngle(axis,THREE.MathUtils.degToRad(deg));
+    for(let i=0;i<arm.values.length;i+=4){
+      q.fromArray(arm.values,i).premultiply(correction).normalize().toArray(arm.values,i);
+    }
+  }
   corrected.add(track);
 }

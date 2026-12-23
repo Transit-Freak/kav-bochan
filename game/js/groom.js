@@ -9,6 +9,67 @@ const cuts=[
   [.014,.003,1,0], [.008,.004,.2,1], [.017,.003,.76,0]
 ];
 
+// The short silver cut follows the skull from an offset part to a rolled
+// hem at the nape. The strand coordinate follows the same curves as the
+// geometry. Bind the entire cut to the head, clear of the collar.
+function silverHair(root,fit,auburn=false){
+  let cap,fringe;
+  root.traverse(o=>{
+    if(o.material?.name==='hair_cap')cap=o;
+    if(o.material?.name?.endsWith(auburn?'ponytail01':'bob02'))fringe=o;
+  });
+  const joint=cap?.skeleton?.bones.findIndex(b=>b.name==='Head');
+  if(!cap||!fringe||!(joint>=0))return;
+  const g=new THREE.BufferGeometry(),p=[],idx=[],strand=[],bones=[],weights=[];
+  const count=96,rings=17;
+  for(let j=0;j<=rings;j++)for(let k=0;k<=count;k++){
+    const t=j/rings,a=2*Math.PI*k/count;
+    const s=Math.sin(a),c=Math.cos(a);
+    const wave=Math.sin(9*a+.8*Math.cos(6*a)+t*4.6);
+    const fine=Math.cos(23*a+2.1*Math.sin(5*a)+t*4.);
+    const layer=.53*wave+.33*fine+.14*Math.sin(35*a-3*t);
+    const front=smooth(c,.025,.68);
+    const edge=(auburn?-.084:-.055)+(auburn ? .134 : .101)*front+.015*s*front-.008*s*s*front
+      +.005*Math.sin(4*a+.61)+.0014*layer+(auburn?.01:.061)*smooth(Math.abs(s),.873,1)*smooth(s,-.8,.45);
+    const v=t*Math.acos(edge/.126);
+    const roll=smooth(t,.78,1);
+    const bend=.31*(1-t)*Math.sin(a-.53)+.29*Math.sin(5.55*t-.26)*(1-.10*front)+.12*Math.sin(8*t+2*a);
+    const r=Math.sin(v)*(1+.052*layer-(auburn ? .099 : .125)*roll);
+    const x=(auburn?-1:1)*((auburn ? .0925 : .094)*r*Math.sin(a+bend)+.023*(1-t)**2);
+    const z=.113*r*Math.cos(a+bend)-.081-.012*(1-t)-(auburn ? .006 : 0)*front*roll;
+    const y=.126*Math.cos(v)+.008*Math.sin(v)*(layer*(1-.83*roll)-.46*s)-.004*(1-t);
+    p.push(x,fit.eyeY+y,fit.eyeZ+z);
+    strand.push(5*k/count+.033*wave+.012*fine,1.15*t,.92+.18*layer-.29*roll);
+    bones.push(joint,0,0,0);weights.push(1,0,0,0);
+    const i=j*(count+1)+k;
+    if(k&&j){
+      const b=i-count-1;
+      if(j>1)idx.push(b-1,i-1,b);
+      idx.push(i-1,i,b);
+    }
+  }
+  if(auburn)idx.reverse();
+  g.setIndex(idx);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(bones,4));
+  g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+  g.setAttribute('vest',new THREE.Float32BufferAttribute(strand,3));
+  g.computeVertexNormals();
+  const normal=g.attributes.normal,n=new THREE.Vector3(),m=new THREE.Vector3();
+  for(let i=0;i<normal.count;i++){
+    n.fromBufferAttribute(g.attributes.position,i);
+    n.set(n.x*1.17,n.y-fit.eyeY,n.z-fit.eyeZ+.081).normalize();
+    const u=i%(count+1);
+    if(i>count&&u!==0&&u!==count)n.lerp(m.fromBufferAttribute(normal,i),.52).normalize();
+    normal.setXYZ(i,n.x,n.y,n.z);
+  }
+  if(auburn)cap.material=cap.material.clone();
+  cap.material.userData.comb=[0,0,-1];
+  cap.geometry=g;
+  fringe.removeFromParent();
+  return true;
+}
+
 export function shapeHead(root,file){
   const id=Number(/person_(\d+)$/.exec(file)?.[1]),cut=cuts[id];
   if(!cut)return;
@@ -20,9 +81,11 @@ export function shapeHead(root,file){
   const {eyeY,eyeZ,mouthY}=fit;
   const [lift,wave,sweep,curl]=cut;
   const top=body.boundingBox.max.y-eyeY;
+  const silver=id===3&&silverHair(root,fit);
   root.traverse(o=>{
     if(!o.isSkinnedMesh)return;
     const name=o.material.name,cap=name==='hair_cap',hair=cap||/short0|bob0|ponytail|long0|afro/.test(name);
+    if(silver&&hair)return;
     const g=o.geometry,p=g.attributes.position;
     // Ear shells share a cut edge with the face. Transform both copies
     // identically so changing the cheeks cannot open a seam at the ear.
@@ -142,7 +205,15 @@ export function shapeHead(root,file){
           Math.exp(-(((y+eyeY-mouthY+.014)/.028)**2));
         const nose=(1-smooth(Math.abs(x),.002,.019))*smooth(z,.009,.028)*
           Math.exp(-(((y+.032)/.026)**2));
-        p.setXYZ(i,x+Math.sign(x)*(.003*cheek+.002*jaw),eyeY+y,eyeZ+z+.0026*cheek-.0035*nose);
+        // Shorten only below the lip rim. Fade under the jaw and into the
+        // cheeks to preserve the neck and both sides of the mouth seam.
+        const under=mouthY-eyeY-y;
+        const amount=id===2 ? .011 : id===7 ? .0045 : id===1 ? .004 : 0;
+        const chin=amount*smooth(under,.016,.047)*smooth(z,-.082,-.021)
+          *(1-smooth(Math.abs(x),.021,.065))*(1-smooth(under,.06,.078));
+        const round=chin*smooth(under,.033,.05);
+        p.setXYZ(i,x+Math.sign(x)*(.003*cheek+.002*jaw),eyeY+y+chin,
+          eyeZ+z+.0026*cheek-.0035*nose-.31*round);
       }
     }
     p.needsUpdate=true;
@@ -180,4 +251,60 @@ export function loadFibres(){
     t.flipY=false;
     fibreField.value=t;
   },undefined,()=>{requested=false;});
+}
+
+// Build distinct heads on the existing skeletons. Animation clips, skin
+// textures, clothing and the measured seating presets stay shared.
+export function varyPortrait(root,source){
+  let body;
+  root.traverse(o=>{if(o.material?.name==='Human.body')body=o;});
+  const fit=body?.geometry.userData.portrait;
+  if(!fit)return;
+  if(source===1)silverHair(root,fit,true);
+  root.traverse(o=>{
+    if(!o.isSkinnedMesh)return;
+    const name=o.material.name;
+    if(/hair_cap|short0|afro|ponytail/.test(name)){
+      o.material=o.material.clone();
+      o.material.color.setHex(source===0 ? 0x45382c : source===1 ? 0x713e2b : 0x251f19);
+      if(source===1)return;
+      const g=o.geometry=o.geometry.clone(),{position:p,vest}=g.attributes;
+      o.material.userData.comb=source===0 ? [.72,.04,0] : [-.38,1,0];
+      for(let i=0;i<p.count;i++){
+        let x=p.getX(i),y=p.getY(i)-fit.eyeY,z=p.getZ(i)-fit.eyeZ+.085;
+        const crown=smooth(y,.014,.122);
+        if(source===7){
+          const cut=name==='hair_cap'?0:1;
+          y-=.018*crown*cut;
+          x*=1-.108*cut*smooth(y,-.01,.055);
+          z*=1-.07*crown*cut;
+          z+=.0028*smooth(z,.058,.082)*smooth(y,.013,.034)*(1-smooth(y,.053,.08));
+        }else{
+          x+=.01*crown;
+          y+=crown*(.006-.12*x);
+        }
+        p.setXYZ(i,x,fit.eyeY+y,fit.eyeZ+z-.085);
+        vest.setXYZ(i,x,y,z);
+      }
+      g.computeBoundingBox();g.computeBoundingSphere();
+    }else if(/Human\.(body|lips|ears)$/.test(name)){
+      const g=o.geometry=o.geometry.clone(),p=g.attributes.position;
+      g.userData={...g.userData};
+      if(source===0){
+        o.material=o.material.clone();o.material.userData.stubble=true;
+      }
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=Math.abs(x);
+        const jaw=smooth(fit.eyeY-y,.012,.058)*(1-smooth(fit.eyeY-y,.104,.136))*
+          smooth(z-fit.eyeZ,-.087,-.035)*(1-smooth(a,.062,.079));
+        const nose=(1-smooth(a,.006,.02))*smooth(z-fit.eyeZ,.008,.021)*
+          smooth(fit.eyeY-y,.008,.023)*(1-smooth(fit.eyeY-y,.037,.054));
+        const shape=source===0 ? .11 : source===1 ? .08 : -.085;
+        const chin=smooth(fit.mouthY-y,.015,.037)*(1-smooth(a,.014,.045));
+        p.setXYZ(i,x*(1+jaw*shape),y-jaw*chin*(source===1?-.002:.004),
+          z+nose*(source===0 ? .0025 : source===1 ? -.0016 : .002));
+      }
+      g.computeBoundingBox();g.computeBoundingSphere();
+    }
+  });
 }

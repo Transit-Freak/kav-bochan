@@ -74,12 +74,17 @@ function loopGeometry() {
 
 // המוטות הצהובים (M_Pole) מעל LIFT_FROM נמתחים למעלה: המוט האורכי ל-TOP1, והחלק של הקשתות שמעליו נדחס עד מתחת לתקרה (3.06).
 // מה שמתחת ל-LIFT_FROM (מוטות אנכיים, ידיות במושבים, הדלתות) לא זז. כל רשת מקבלת עותק משלה של הגאומטריה
+// A bending rear section must retain its own rail and strap transforms.
+function inRearSection(o){
+  for(let p=o.parent;p;p=p.parent)if(p.name==='Section_Rear')return true;
+  return false;
+}
 function liftPoles(busRoot) {
   busRoot.updateMatrixWorld(true);
   const v = new THREE.Vector3(), inv = new THREE.Matrix4();
   busRoot.traverse(o => {
     const m = o.isMesh && [].concat(o.material)[0];
-    if (!m || m.name !== 'M_Pole' || /^SM_StrapRing/.test(o.name)) return;
+    if (inRearSection(o) || !m || m.name !== 'M_Pole' || /^SM_StrapRing/.test(o.name)) return;
     const pos = o.geometry.attributes.position; let hit = false;
     for (let i = 0; i < pos.count && !hit; i++) if (v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).y > LIFT_FROM) hit = true;
     if (!hit) return;
@@ -111,11 +116,11 @@ export function addStraps(busRoot) {
   const spots = [], rings = [];
   let poleMat = null;
   busRoot.traverse(o => {
-    if (!/^SM_StrapRing/.test(o.name)) return;
+    if (inRearSection(o)||!/^SM_StrapRing/.test(o.name)) return;
     const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3());
     o.visible = false; rings.push(new THREE.Vector3(Math.sign(c.x) * 0.5, RAIL_Y, c.z));
     // ליד העמוד האנכי שמעל הדלת האמצעית (z = 0.75) — בלי רצועה (הטבעת של z = 0.70 נוגעת בו)
-    if (c.z > 0.4 && c.z < 1.15) return;
+    if ((c.z > 0.4 && c.z < 1.15)||(c.x<0&&Math.abs(c.z-.025)<.38)) return;
     spots.push(new THREE.Vector3(Math.sign(c.x) * 0.5, RAIL_Y, c.z));
     o.traverse(m => { if (m.isMesh && !poleMat) poleMat = [].concat(m.material)[0]; });
   });
@@ -123,7 +128,7 @@ export function addStraps(busRoot) {
   // המוטות הקצרים (M_Pole בגוף האוטובוס) בין המוט לטבעת: משולשים קטנים מתחת למוט, ליד כל טבעת
   busRoot.traverse(o => {
     const m = o.isMesh && [].concat(o.material)[0];
-    if (!m || m.name !== 'M_Pole' || !o.geometry.index || o.name.startsWith('SM_')) return;
+    if (inRearSection(o) || !m || m.name !== 'M_Pole' || !o.geometry.index || o.name.startsWith('SM_')) return;
     const g = o.geometry, pos = g.attributes.position, idx = g.index.array, keep = [];
     const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     let cut = 0;

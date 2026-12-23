@@ -5,9 +5,9 @@ const smooth=MathUtils.smoothstep;
 // upper lid. Lip depth is relative to each model's nose and chin in profile.
 const rest=[
   {brow:3.3,lid:1.55,depth:1.3,corner:4.65},
-  {brow:1.1,lid:-.42,depth:2.9,corner:3.15},
+  {brow:1.1,lid:-.78,depth:5.4,corner:3.8},
   {brow:1.3,lid:.35,depth:5.5,corner:4.0},
-  {brow:1.1,lid:-.25,depth:2.1,corner:2.8},
+  {brow:1.1,lid:-.5,depth:2.6,corner:2.05},
   {brow:3.7,lid:2.05,depth:.5,corner:3.1},
   {brow:1.4,lid:-.8,depth:1.6,corner:2.9},
   {brow:1.7,lid:-.3,depth:2.1,corner:3.1},
@@ -74,7 +74,7 @@ export function relaxFace(geo,fit,profile){
 // Height at the seam and lower/upper rolls, then depth from the
 // corners in mm. Keep each portrait's individual profile in repose.
 const lipShape=[
-  [-1.1,5,3.8,15.8],[-3,4.6,3,13.7],[-1.6,6.7,4.7,14.8],
+  [-1.1,5,3.8,15.8],[-2.3,4.2,2.7,11.3],[-1.6,6.7,4.7,14.8],
   [-4.9,4.2,2.6,13.5], [.3,4.8,3,13], [-2.5,4.6,3.5,12.8],
   [-2.5,4.7,3.5,14.7], [2,6.3,4.8,9.4],[-2.6,4.9,3.3,16.2]
 ];
