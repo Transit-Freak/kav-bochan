@@ -286,9 +286,14 @@ async function plannedTrips(refs) {
 let SNAP = null; // זמן התמונה האחרונה שנטענה (ms)
 async function loadSnap() {
   try {
-    const r = await api('/siri_snapshots/list', { limit: 6, order_by: 'id desc' }, 15000);
-    const s = (r || []).find(x => x.etl_status === 'loaded') || (r || [])[0];
-    if (s) { const [y, mo, d, h, mi] = s.snapshot_id.split('/').map(Number); SNAP = Date.UTC(y, mo - 1, d, h, mi); }
+    for (let k = 0; k < 2; k++) {
+      const r = await api('/siri_snapshots/list', { limit: 6, order_by: 'id desc' }, 15000);
+      const s = (r || []).find(x => x.etl_status === 'loaded') || (r || [])[0];
+      if (s) { const [y, mo, d, h, mi] = s.snapshot_id.split('/').map(Number); SNAP = Date.UTC(y, mo - 1, d, h, mi); }
+      // השרת המהיר הוא עותק, ולפעמים הוא נתקע (23.12: שש שעות על 11:57) — עוברים לשרת הראשי
+      if (BI !== 0 || !SNAP || Date.now() - SNAP < 20 * MIN) break;
+      BI = 1; BI_SINCE = Date.now(); showSrc();
+    }
   } catch (e) { /* לא קריטי */ }
   showAge();
 }
