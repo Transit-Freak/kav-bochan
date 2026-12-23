@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {poseEyes,eyeAnimation} from './crowdEyes.js';
 import {fabricFunctions,fabricFinish} from './fabric.js';
 import {shapeHead,varyPortrait,fibreField,loadFibres} from './groom.js';
-import {scarfGeo,accessoryMaterial} from './headwrap.js';
+import {scarfGeo,accessoryMaterial,fitHeadgear,headphonesGeo,visorGeo} from './headwrap.js';
 import {levelWalk,preparePortrait,updatePortrait,faceUV} from './portraits.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -860,7 +860,7 @@ export const LOOKS = [
   L_(11,'אחרי אימון',{shirt:5,pants:3,short:true,acc:['audio']}),
   L_(11,'תיק גב כחול',{shirt:9,pants:1,acc:['pack'],strap:1}),
 ];
-const ACC_COLOR = { audio:[0x252930,0xdedbd1,0x733d37], sunhat:[0xcbb688,0x9d7956,0xe6cea4], visor:[0x7d3630,0x134c45,0x495675], kippah: [0x1d2a44, 0xf0f0f0, 0x3a3a3a, 0x7a2a2a], scarf: [0x6e2337, 0x22324f, 0x2a2a2e, 0x9a7b5a, 0x4a3d6b], pack: [0x23272e, 0x1f3a5f, 0x7a2a2a], school: [0xd23a3a, 0x2b6cb0, 0x3f8a4a, 0xe08a1e], army: [0x4f5638], side: [0x1d1e22, 0x3a3f47], shop: [0xf2f2ee, 0xcfe3f2, 0xf2d6dc] };
+const ACC_COLOR = { audio:[0x414958,0xdbd8d1,0x85473f], sunhat:[0xcbb688,0x9d7956,0xe6cea4], visor:[0x7d3630,0x134c45,0x495675], kippah: [0x1d2a44, 0xf0f0f0, 0x3a3a3a, 0x7a2a2a], scarf: [0x6e2337, 0x22324f, 0x2a2a2e, 0x9a7b5a, 0x4a3d6b], pack: [0x23272e, 0x1f3a5f, 0x7a2a2a], school: [0xd23a3a, 0x2b6cb0, 0x3f8a4a, 0xe08a1e], army: [0x4f5638], side: [0x1d1e22, 0x3a3f47], shop: [0xf2f2ee, 0xcfe3f2, 0xf2d6dc] };
 function partKind(name) {
   const n = name.toLowerCase();
   if (n.includes('shoe') || n.includes('boot')) return 'shoes';
@@ -897,6 +897,7 @@ function gameMaterial(m, kind) {
   if (out.map) out.map.anisotropy = 4;
   if (!card && out.map) out.alphaTest = 0.35;
   out.userData.kind = kind;
+  if (kind === 'hair') out.userData.outerHair = m.name !== 'hair_cap';
   // כיפת השיער (hair_cap, בלי טקסטורה) — בצבע של השיער של אותו דגם (כמו בקובץ): מבעד לקווצות רואים את אותו צבע, לא נקודות כהות
   if (kind === 'hair') {
     out.normalMap=null;
@@ -1238,22 +1239,9 @@ function markInsp(gltf) {
     const hat=new THREE.Matrix4().compose(new THREE.Vector3(Hf.cx,Hf.base,Hf.cz),
       new THREE.Quaternion(),new THREE.Vector3(Hf.rad,Hf.hCap,Hf.rad));
     put('sunhat','Head',hat);
-    put('visor','Head',hat.clone().scale(new THREE.Vector3(1,1/.82,1)));
-    // The hat brim is above the ears. Fit headphones independently in the
-    // same idle pose that supplies the bone transform for every animation.
-    const ears=new THREE.Box3();
-    for(const {o,P} of verts) if(/ears?/i.test(o.material?.name || '')){
-      const v=new THREE.Vector3();
-      for(let i=0;i<P.length;i+=3) ears.expandByPoint(v.fromArray(P,i));
-    }
-    const span=ears.getSize(new THREE.Vector3()).x;
-    const measured=span>.115 && span<.24;
-    const centre=measured ? ears.getCenter(new THREE.Vector3()) :
-      new THREE.Vector3(Hf.cx,Hf.base-.061,Hf.cz);
-    const half=measured?span*.5:.083;
-    const rise=THREE.MathUtils.clamp(Hf.top-centre.y,.098,.182);
-    put('audio','Head',new THREE.Matrix4().compose(centre,new THREE.Quaternion(),
-      new THREE.Vector3(Math.max(half+.002,Math.min(half+.017,Hf.rad*.84)),rise,.096)));
+    const fitted=fitHeadgear(verts,Hf);
+    put('visor','Head',fitted.visor);
+    put('audio','Head',fitted.audio);
     // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
     // Support the tilted dome on the actual crown, not the highest
     // point of the bangs. Reuse the fitted transform in every pose.
@@ -1350,15 +1338,8 @@ const ACC_GEO = {
     new THREE.CylinderGeometry(1.39,1.39,.052,32).scale(1,1,1.065),
     new THREE.TorusGeometry(1,.045,5,20).rotateX(Math.PI/2).translate(0,.13,0)
   ]),
-  audio:joinParts([
-    new THREE.TorusGeometry(1,.066,8,32,Math.PI).scale(1,.88,1.95).translate(0,.14,0),
-    ...[-1,1].flatMap(side=>[
-      new THREE.BoxGeometry(.105,.24,.15).translate(side,.12,0),
-      new THREE.CylinderGeometry(.45,.45,.23,24).rotateZ(Math.PI/2)
-        .scale(1,.77,.91).translate(side*.95,0,0),
-      new THREE.CylinderGeometry(.35,.405,.14,24).rotateZ(Math.PI/2)
-        .scale(1,.77,.91).translate(side*1.12,0,0)])
-  ]),
+  audio:headphonesGeo(),
+  visor:visorGeo(),
   backpack:joinParts([
     padded(.96,1,.79,.185).translate(0,0,.105),
     padded(.8,.42,.31,.084).translate(0,-.17,-.335),
@@ -1378,7 +1359,7 @@ const capGeo = (() => {          // בגודל יחידה (רדיוס הכיפה
   const b = new THREE.CylinderGeometry(0.82, 0.82, 0.05, 20, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, 0.95).translate(0, 0, 0.62 - 0.95).rotateX(0.16).translate(0, 0.012, 0.95);   // המצחייה יוצאת משפת הכיפה (מסתובבת סביב השפה)
   const btn = new THREE.SphereGeometry(0.09, 8, 4).translate(0, 0.8, 0);
   return mergeGeometries([d, b, btn].map(g => { const n = g.toNonIndexed(); n.deleteAttribute('uv'); return n; }), false); })()
-ACC_GEO.visor=capGeo;
+
 const readerGeo = new THREE.BoxGeometry(0.075, 0.14, 0.026);
 const bagGeo = new THREE.BoxGeometry(0.07, 0.18, 0.24);       // התיק הקטן בקצה הרצועה, על הירך הימנית (7×18×24 ס"מ)
 const ACC_MAT = new THREE.MeshStandardMaterial({ color: 0x0b0c0f, roughness: 0.55 });
@@ -1831,7 +1812,16 @@ export class PeopleLayer {
     return (V.busExt = [lo, hi]);
   }
   // מי שלובשת מטפחת: השיער מוסתר (מטריצה אפס) — המטפחת מכסה את הראש עד המצח והאוזניים
-  hairM(id, kind, M) { if (kind !== 'hair') return M; const lk = ROLE.get(id) === 'insp' ? null : this.lookFor(id); return lk?.acc.includes('scarf') ? (this._zeroM || (this._zeroM = new THREE.Matrix4().makeScale(0, 0, 0))) : M; }
+  // Keep the short hair layer under a baseball cap. Hide all hair under a wrap.
+  coveredHair(id, material) {
+    if (ROLE.get(id) === 'insp') return false;
+    const acc = this.lookFor(id)?.acc;
+    return acc?.includes('scarf') || (material.userData.outerHair && acc?.includes('visor'));
+  }
+  hairM(id, kind, M, material) {
+    if (kind !== 'hair' || !this.coveredHair(id, material)) return M;
+    return this._zeroM ||= new THREE.Matrix4().makeScale(0, 0, 0);
+  }
   // מוסיף את האביזרים של הנוסע (לפי המראה שלו) במקום M; mats — המטריצות של התנוחה; seated — רק מה שעל הראש
   emitAcc(id, mats, M, seated, noHand = false) {   // noHand: היד מחזיקה בעמוד או מושיטה — שקית הקניות על הרצפה, לא ביד
     if (ROLE.get(id) === 'insp') return;
@@ -2415,7 +2405,7 @@ reachPreview(pid, hasCard = true) {
         P.copy(V.sit.feet).lerp(V.sit.hip, 0.5).setY(0.015).applyMatrix4(M); B.makeTranslation(P.x, P.y, P.z); this.blobs.setMatrixAt(n, B);
         n++;
         if (far) { this.liteEmit(p.id, V, M, true); continue; }
-        V.sitMeshes.forEach((im, g) => { im.setMatrixAt(V.sn, this.hairM(p.id, V.sitGroups[g].kind, M)); im.setColorAt(V.sn, this.tint(p.id, V.sitGroups[g].kind, false, C, true)); });
+        V.sitMeshes.forEach((im, g) => { im.setMatrixAt(V.sn, this.hairM(p.id, V.sitGroups[g].kind, M, im.material)); im.setColorAt(V.sn, this.tint(p.id, V.sitGroups[g].kind, false, C, true)); });
         V.sn++;
         if (V.sit.root) this.emitAcc(p.id, this.accPose(V, 'bench', V.sit.root, V.sit.origin), M, true);
         const insp = ROLE.get(p.id) === 'insp';
@@ -2432,7 +2422,7 @@ reachPreview(pid, hasCard = true) {
       B.makeTranslation(x, CURB_HEIGHT + .015, -y); this.blobs.setMatrixAt(n, B);
       n++;
       if (far) { this.liteEmit(p.id, V, M, false); continue; }
-      V.meshes.forEach((im, g) => { im.setMatrixAt(V.n, this.hairM(p.id, V.groups[g].kind, M)); im.setColorAt(V.n, this.tint(p.id, V.groups[g].kind, V.groups[g].flat, C)); });
+      V.meshes.forEach((im, g) => { im.setMatrixAt(V.n, this.hairM(p.id, V.groups[g].kind, M, im.material)); im.setColorAt(V.n, this.tint(p.id, V.groups[g].kind, V.groups[g].flat, C)); });
       V.n++;
       if (V.insp?.acc) { V.accStand = V.accStand || Object.fromEntries(Object.entries(V.insp.acc).map(([t, a]) => [t, a.stand])); this.emitAcc(p.id, V.accStand, M, false); }
       if (ROLE.get(p.id) === 'insp' && V.insp) {
@@ -2478,7 +2468,7 @@ reachPreview(pid, hasCard = true) {
         // מי שמגיש עכשיו רב-קו לפקח (this.reach מ-inspfp.js): בתנוחת ההגשה במקום התנוחה הרגילה
         const R = this.reach?.pid === p.id && this.reach.frac > 0 ? this.reach : null;
         const show = (pose, x, y, z, sxN = 1) => { M.makeScale(sxN, 1, 1).setPosition(x, y, z).premultiply(OM);
-          pose.meshes.forEach((im, g) => { im.setMatrixAt(0, this.hairM(p.id, pose.groups[g].kind, M)); im.setColorAt(0, this.tint(p.id, pose.groups[g].kind, false, C, pose.seated)); im.count = 1; im.visible = true; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; this.reachShown.add(im); });
+          pose.meshes.forEach((im, g) => { im.setMatrixAt(0, this.hairM(p.id, pose.groups[g].kind, M, im.material)); im.setColorAt(0, this.tint(p.id, pose.groups[g].kind, false, C, pose.seated)); im.count = 1; im.visible = true; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; this.reachShown.add(im); });
           if (R.card && pose.card) { this.card.matrix.multiplyMatrices(M, pose.card); this.card.matrixWorldNeedsUpdate = true; this.card.visible = true; this.cardWorld = new THREE.Vector3(0.012, 0, 0).applyMatrix4(this.card.matrix); }   // החלק של הכרטיס שבולט מהאצבעות — אליו מגיע המכשיר
           this.reachHandWorld = pose.hand.clone().applyMatrix4(M); this.reachHand2World = pose.hand2 ? pose.hand2.clone().applyMatrix4(M) : null; this.onboardShapes.push({ pid: p.id, groups: pose.groups, M: M.clone(), key: 'r' + R.frac + (R.card ? 'c' : 'e') + (R.look || 0) }); };
         if (k < 0) {                          // אין מושב: עומד ליד הדלת האמצעית ומחזיק בעמוד
@@ -2489,7 +2479,7 @@ reachPreview(pid, hasCard = true) {
           const pm = this.accPose(V, 'pole' + sp[3], S.st.root, S.st.origin);
           if (pose) { show(pose, sp[0], sp[1], sp[2]); this.emitAcc(p.id, pose.acc, M, false, true); this.onboardPos.set(p.id, (pose.head ? pose.head.clone().add(new THREE.Vector3(0, -0.08, 0)) : S.st.hip.clone().add(new THREE.Vector3(0, 0.62, 0))).applyMatrix4(M)); continue; }
           M.makeTranslation(sp[0], sp[1], sp[2]).premultiply(OM);
-          S.meshes.forEach((im, g) => { im.setMatrixAt(S.n, this.hairM(p.id, S.groups[g].kind, M)); im.setColorAt(S.n, this.tint(p.id, S.groups[g].kind, false, C)); });
+          S.meshes.forEach((im, g) => { im.setMatrixAt(S.n, this.hairM(p.id, S.groups[g].kind, M, im.material)); im.setColorAt(S.n, this.tint(p.id, S.groups[g].kind, false, C)); });
           this.emitAcc(p.id, pm, M, false, true);
           this.onboardShapes.push({ pid: p.id, groups: S.groups, M: M.clone(), key: 'p' });
           S.n++;
@@ -2513,7 +2503,7 @@ reachPreview(pid, hasCard = true) {
         // ההרגל של הנוסע (מסתכל מהחלון / למטה) — עד שהפקח מתקרב (2 מ' — תנוחת ביניים, 1.6 מ' — מרים את הראש)
         const hb = hash(p.id + 17), habit = hb < 0.22 ? 'down' : hb < 0.5 ? (st[0] > 0 ? 'winL' : 'winR') : null;
         let BP = V.bus; if (habit && V.bus.alt?.[habit]) { const d = this.fpEye ? new THREE.Vector3(st[0], st[1] + 1.15, st[2]).applyMatrix4(OM).distanceTo(this.fpEye) : 9; const a = d > 2 ? V.bus.alt[habit] : d > 1.6 ? V.bus.alt[habit + '½'] : null; if (a && a.n < 24) BP = a; }
-        BP.meshes.forEach((im, g) => { im.setMatrixAt(BP.n, this.hairM(p.id, BP.groups[g].kind, M)); im.setColorAt(BP.n, this.tint(p.id, BP.groups[g].kind, false, C, true)); });
+        BP.meshes.forEach((im, g) => { im.setMatrixAt(BP.n, this.hairM(p.id, BP.groups[g].kind, M, im.material)); im.setColorAt(BP.n, this.tint(p.id, BP.groups[g].kind, false, C, true)); });
         this.emitAcc(p.id, bm, M, true);
         this.onboardShapes.push({ pid: p.id, groups: BP.groups, M: M.clone(), key: 's' + (BP === V.bus ? '' : habit + (BP === V.bus.alt[habit] ? 1 : 2)) });
         BP.n++;
@@ -2852,7 +2842,7 @@ reachPreview(pid, hasCard = true) {
       w = w || this.makeWalker(vi);
     }
     for (const [m, k, flat, base] of w.mats) { this.tint(id, k, flat, this.tmpC,false,false); if (this.tmpC.r > 9.5) m.color.copy(this.tmpC); else m.color.copy(base).multiply(this.tmpC); }
-    { const sc = ROLE.get(id) !== 'insp' && !!this.lookFor(id)?.acc.includes('scarf'); for (const [m, k] of w.mats) if (k === 'hair') m.visible = !sc; }
+    for (const [m, k] of w.mats) if (k === 'hair') m.visible = !this.coveredHair(id, m);
     for (const a of w.acc || []) a.visible = a.userData.on = ROLE.get(id) === 'insp';
     { const lk = ROLE.get(id) === 'insp' ? null : this.lookFor(id); for (const [t, m] of Object.entries(w.lookAcc || {})) { m.visible = !!lk?.acc.includes(t); if (m.visible) m.material.color.setHex(ACC_COLOR[t][Math.floor(hash(id + 41) * ACC_COLOR[t].length)]); } }
     this.setOpacity(w, 1);

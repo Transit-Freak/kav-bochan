@@ -1,72 +1,174 @@
 import * as THREE from 'three';
 import {fibreField,loadFibres} from './groom.js';
 
-// One indexed mesh in normalized head coordinates. Crossed bands lie over
-// the crown. Their ends tuck into a side knot just behind the left temple.
-export function scarfGeo(){
-  const pos=[],uv=[],col=[],index=[];
-  const pi=Math.PI,sin=Math.sin,cos=Math.cos;
-  function panel(cols,rows,fn){
+const {PI,sin,cos}=Math;
+const turn=2*PI;
+
+// Parametric cloth and hardware panels share one indexed draw per accessory.
+// Join the normals across the texture seam on closed rings.
+function surface(){
+  const pos=[],uv=[],col=[],index=[],seams=[];
+  function panel(cols,rows,fn,flip=false,closed=true){
     const start=pos.length/3;
     for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-      const [x,y,z,u,v,tone]=fn(i/cols,j/rows);
+      const [x,y,z,tone=1,u=i/cols,v=j/rows]=fn(i/cols,j/rows,j);
       pos.push(x,y,z);uv.push(u,v);col.push(tone,tone,tone);
+      const d=start+j*(cols+1)+i,b=d-cols-1;
+      if(closed&&i===cols)seams.push([d-cols,d]);
       if(i&&j){
-        const d=start+j*(cols+1)+i,b=d-cols-1;
-        index.push(b-1,b,d-1,d-1,b,d);
+        if(flip)index.push(b-1,d-1,b,d-1,d,b);
+        else index.push(b-1,b,d-1,d-1,b,d);
       }
     }
   }
-  const edge=(x,z)=>-.19+.34*x**6+.59*Math.max(z,0)**1.55+.035*x-.37*Math.max(-z,0);
-  // Pleats radiate out from the gathered end instead of concentric rings.
-  panel(56,24,(s,t)=>{
-    const a=2*pi*s,x=sin(a),z=cos(a);
-    const low=Math.asin(edge(x,z)),v=low+(pi/2-low)*t;
-    const wave=sin(8*a+4*t)+.65*cos(13*a-6*t);
-    const kink=sin(32*t+2.9*x+z+wave*.46);
-    const r=cos(v)*(1.02+.091*sin(pi*t)+.013*wave+.019*kink);
-    return [r*x,1.04*sin(v),r*z-.092*t,3*s,2+t,.96+.09*kink+.045*wave];
-  });
-  for(const side of [-1,1])panel(64,12,(s,t)=>{
-    const a=2*pi*s,x=sin(a),z=cos(a);
-    const low=Math.asin(edge(x,z))-.037+.117*side*x+.041*side*z;
-    const width=.305+.056*side*x+.065*z;
-    const v=low+width*t,crest=sin(pi*t);
-    const fold=sin(3*pi*t+.9*cos(2*a))*crest;
-    const r=cos(v)*(1.085+(side===1?.062:0)+.032*fold+.047*crest+.012*cos(6*a+3*t)
-      -(t===0?.103:0)-(t===1?.068:0));
-    return [r*x,sin(v),r*z-.019*t,4*s,t,1.16+.28*fold+.12*crest-(t===0||t===1?.36:0)];
-  });
-  // Wide pinched ends, tapered and curled back at the hem.
-  for(const side of [-1,1])panel(12,12,(s,t)=>{
-    const w=2*s-1,fold=sin(7*w+1.9*t);
-    const r=(.091+.092*sin(pi*t)+.022*t)*w;
-    const x=-1.01-.134*sin(pi*t)+.12*t*t+.061*fold-.067*side;
-    const y=.18-(.91+.125*side)*t+(side*w*.114+.055*w*w)*t*t;
-    const z=-.25-.27*t+side*.14*t+r;
-    return [x,y,z,t*1.38,s,.94+.19*fold+.13*side];
-  });
-  // Two overlapping loops and the cinch that holds them together.
-  for(const part of [-1,1,0])panel(22,12,(s,t)=>{
-    const a=2*pi*s,b=pi*(t-.5),r=cos(b);
-    const gather=.051*cos(5*a+3*b);
-    const x=-1.024+(.214+gather)*r*sin(a);
-    const y=.212+part*.112+sin(b)*(part?.152:.195)+part*.13*r*cos(a);
-    const z=-.185+part*.102+r*cos(a)*(part?.303:.135);
-    return [x-(part?0:.046),y,z,s,2+t,(part?1.14:1.38)+gather*3];
-  });
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
-  g.setIndex(index);g.computeVertexNormals();g.computeBoundingSphere();
-  return g;
+  function finish(){
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+    g.setIndex(index);g.computeVertexNormals();
+    const n=g.attributes.normal,p=new THREE.Vector3(),q=new THREE.Vector3();
+    for(const [a,b] of seams){
+      p.fromBufferAttribute(n,a).add(q.fromBufferAttribute(n,b)).normalize();
+      for(const i of [a,b])n.setXYZ(i,p.x,p.y,p.z);
+    }
+    g.computeBoundingSphere();
+    return g;
+  }
+  return {panel,finish};
 }
 
+// Use the line between the ears as the horizontal axis. A slight head
+// turn in the idle pose must not move one ear pad away from the skin.
+export function fitHeadgear(verts,head){
+  const v=new THREE.Vector3(),ears=[new THREE.Box3(),new THREE.Box3()];
+  for(const {o,P} of verts)if(/ears?/i.test(o.material?.name||'')){
+    for(let i=0;i<P.length;i+=3){
+      v.fromArray(P,i);
+      ears[Number(v.x>head.cx)].expandByPoint(v);
+    }
+  }
+  const [left,right]=ears.map(b=>b.getCenter(new THREE.Vector3()));
+  const span=right.distanceTo(left),measured=span>.105&&span<.22&&ears.every(b=>!b.isEmpty());
+  const centre=measured ? left.clone().lerp(right,.5) : new THREE.Vector3(head.cx,head.base-.066,head.cz);
+  const x=measured ? right.sub(left).normalize() : new THREE.Vector3(1,0,0);
+  const z=new THREE.Vector3().crossVectors(x,new THREE.Vector3(0,1,0)).normalize();
+  const y=new THREE.Vector3().crossVectors(z,x);
+  const basis=new THREE.Matrix4().makeBasis(x,y,z).setPosition(centre);
+  const local=basis.clone().invert(),crown=new THREE.Box3();
+  let rise=.09,half=.07,skin=.11,width=0;
+  for(const {o,kind,P} of verts){
+    if(kind!=='hair'&&kind!=='skin')continue;
+    for(let i=0;i<P.length;i+=3){
+      v.fromArray(P,i).applyMatrix4(local);
+      if(v.y<-.04)continue;
+      if(kind==='skin')skin=Math.max(skin,v.y);
+      if(measured&&/ears?/i.test(o.material.name))half=Math.max(half,Math.abs(v.x));
+      if(Math.abs(v.z)<.022){
+        rise=Math.max(rise,v.y);
+        if (v.y>.036)width=Math.max(width,Math.abs(v.x));
+      }
+      if((kind==='skin'||o.material.name==='hair_cap')&&v.y>.034 && v.z>-.127)crown.expandByPoint(v);
+    }
+  }
+  const size=crown.getSize(new THREE.Vector3()),mid=crown.getCenter(new THREE.Vector3());
+  const clamp=THREE.MathUtils.clamp;
+  const base=clamp(skin-.088,.04,.055);
+  const visor=basis.clone().multiply(new THREE.Matrix4().makeTranslation(mid.x,base,mid.z))
+    .scale(new THREE.Vector3(clamp(.5*size.x+.009,.086,.12),
+      clamp(crown.max.y-base+.009,.088,.136),clamp(.5*size.z+.008,.103,.14)));
+  const bandHalf=measured ? clamp(width*1.035,half,half*1.16) : .085;
+  const audio=basis.clone().scale(new THREE.Vector3(bandHalf,
+    clamp(rise+.004,.106,.183),.092));
+  return {audio,visor};
+}
+
+export function headphonesGeo(){
+  const {panel,finish}=surface();
+  // Padded headband with a flatter underside and short sliders.
+  panel(10,36,(s,t)=>{
+    const a=turn*s,b=PI*t,w=.117+.059*sin(b);
+    const r=1.092+.053*cos(a);
+    return [r*cos(b)*(1+.14*sin(b)**2),.218+(.79+.036*cos(a))*sin(b)*(1+.15*cos(b)**2),w*sin(a),.83+.26*cos(a)];
+  },true);
+  // Elliptical contact cushions, recessed housing and turned outer rim.
+  const shape=[[.795,.53,.32],[.768,.73,.53],[.821,.92,.74],[.916,1,.83],
+    [1.002,.99,.46],[1.023,.91,.28],[1.045,.937,1.18],[1.15,.939,1.23],
+    [1.207,.904,.88],[1.227,.81,1.97],[1.225,.77,.52],[1.244,.72,1.02],
+    [1.268,.54,1.28],[1.28,.001,1.17]];
+  for(const side of [-1,1]){
+    panel(28,shape.length-1,(s,t,j)=>{
+      const a=turn*s,[x,r,k]=shape[j];
+      return [side*(x+.045*r*sin(a)),.307*r*sin(a),.407*r*cos(a),k];
+    },side>0);
+    panel(10,3,(s,t,j)=>{
+      const a=turn*s;
+      return [side*(1.108+.047*cos(a)),.146+.177*t,.093*sin(a),[.6,.96,1.85,1.12][j]];
+    },side>0);
+  }
+  return finish();
+}
+
+export function visorGeo(){
+  const {panel,finish}=surface();
+  // Six stitched gores, a rolled sweatband, and the fabric-covered button.
+  const profile=[[.89,.012,.38],[.986,0,.55],[1,.025,.92],[1,.066,.87],
+    [1.002,.079,1.17],[1,.093,.9],[1,.28,1.02],[.986,.47,1.06],[.932,.65,1.1],
+    [.829,.78,1.06],[.641,.89,1],[.422,.957,.95],[.19,.993,.94],[.008,1,.87]];
+  panel(60,profile.length-1,(s,t,j)=>{
+    const a=turn*s,[r,h,k]=profile[j];
+    const seam=Math.pow(.5+.5*cos(6*a),17),v=r*(1-.012*seam);
+    const front=Math.max(0,cos(a));
+    return [v*sin(a),h+.06*cos(a)*(1-h),v*cos(a)+.04*front*h*(1-h),k*(1-.18*seam),s*6,h];
+  });
+  panel(16,5,(s,t)=>{
+    const b=t*PI*.6,r=.078*cos(b-.28);
+    return [r*sin(turn*s),.989+.053*sin(b-.28),r*cos(turn*s),1.07];
+  });
+  // A downturned bill with a curved leading edge, underside and piping.
+  const layers=[[0,0,.94],[.58,0,1],[.79,0,.95],[.82,.002,1.32],[.845,0,1],
+    [.9,0,1],[.927,.002,1.34],[.95,0,.96],[1,-.004,.87],[1,-.033,.62],
+    [.97,-.045,.38],[0,-.045,.37]];
+  panel(28,layers.length-1,(s,t,j)=>{
+    const u=2*s-1,[l,h,k]=layers[j],x=u*(.76-.018*l-.045*l**6);
+    const z=.96*Math.sqrt(1-x*x)*(1-l)+l*(1.55-.285*u*u-.22*u**6-.12*u**16);
+    return [x,.085-.135*l*l-.11*x*x*(.4+l)+h,z,k,s,l];
+  },true,false);
+  return finish();
+}
+
+// A continuous folded headcloth. Tuck the gathered ends under the
+// nape instead of leaving thin strips hanging behind the ear.
+export function scarfGeo(){
+  const {panel,finish}=surface();
+  const edge=(x,z)=>-.16+.246*x**6+.58*Math.max(z,0)**1.65-.065*x-.34*Math.max(-z,0);
+  panel(56,22,(s,t)=>{
+    const a=turn*s,x=sin(a),z=cos(a);
+    const low=Math.asin(edge(x,z)),b=low+(PI/2-low)*t;
+    const f=.6*cos(7*a+3*t)+.4*sin(11*a+4*t);
+    const fold=sin(28*t+1.8*x+z+.5*f);
+    const r=cos(b)*(1.01+.074*sin(PI*t)+.014*f+.013*fold);
+    return [r*x,1.01*sin(b),r*z-.072*t,.95+.13*fold+.052*f,3*s,2+t];
+  });
+  // One wide folded band follows the temples into the back gather.
+  panel(64,16,(s,t)=>{
+    const a=turn*s,x=sin(a),z=cos(a);
+    const b=Math.asin(edge(x,z))-.041+(.372+.083*x+.047*z)*t;
+    const fold=sin(PI*t)*sin(3.6*PI*t+.93*x-.51*z);
+    const r=cos(b)*(1.071+.046*sin(PI*t)+.02*fold-.129*(1-t)**12-.065*t**12);
+    return [x*r,sin(b),r*z-.015*t,1.1+.3*fold-.26*(1-t)**8-.28*t**11,4*s,t];
+  });
+  for(const side of [-1,1,0])panel(20,12,(s,t)=>{
+    const a=turn*s,b=PI*(t-.5),r=cos(b),gather=.03*cos(4*a+2*b);
+    return [-.25+.164*side+(.165+gather)*r*sin(a),-.205+sin(b)*(side?.224:.155)-.116*side*r*sin(a),
+      -.965-(side?0:.12)+(.175+gather)*r*cos(a),1.15+gather*5,s,2+t];
+  });
+  return finish();
+}
 export function accessoryMaterial(kind){
   const wrap=kind==='scarf';
   const m=new THREE.MeshLambertMaterial({
-    color:0xffffff,side:kind==='box'?THREE.FrontSide:THREE.DoubleSide,vertexColors:wrap
+    color:0xffffff,side:kind==='box'?THREE.FrontSide:THREE.DoubleSide,vertexColors:wrap||kind==='audio'||kind==='visor'
   });
   if(!wrap)return m;
   loadFibres();
@@ -88,6 +190,6 @@ export function accessoryMaterial(kind){
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.53,.25),fade*(.66*piping+.28*stitch));
     `);
   };
-  m.customProgramCacheKey=()=> 'woven-headwrap-1';
+  m.customProgramCacheKey=()=> 'woven-headwrap-2';
   return m;
 }

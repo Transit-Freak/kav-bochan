@@ -9,10 +9,39 @@ const cuts=[
   [.014,.003,1,0], [.008,.004,.2,1], [.017,.003,.76,0]
 ];
 
+// Sweep the auburn bob away from the part. The curved hairline turns
+// under at the temples and falls into shorter layers at the nape.
+function bobPoint(a,t){
+  const {sin,cos,PI}=Math;
+  const s=sin(a),c=cos(a),front=smooth(c,.31,.9);
+  const side=smooth(-s,-.25,.75);
+  const part=Math.exp(-Math.pow((s-.38)/.115,2))*front;
+  const wave=sin(10*a+2.9*t+.72*sin(5*a-4*t)),fine=cos(19*a+6*t+sin(6*a));
+  const lock=.62*wave+.24*fine+.14*sin(33*a-4*t);
+  const rim=smooth(t,.7,1);
+  const curtain=smooth(c,.29+.053*s,.978+.035*s);
+  const fringe=.050+.012*s+.004*part-.007*s*s+.004*wave+.0011*fine;
+  const hem=-.056-.013*s*s-.009*side+.005*lock+.003*sin(4*a);
+  const edge=THREE.MathUtils.lerp(hem,fringe,curtain);
+  const v=t*(PI/2-Math.asin(Math.max(0,edge)/.132));
+  const root=(1-t)**2, cascade=sin(PI*t);
+  const bend=.115*cascade*sin(2*a)-.34*cascade+.078*sin(4*a+5.6*t)*cascade;
+  const phi=a+bend;
+  const volume=.044*lock+.026*cos(5*a-4*t);
+  const extent=sin(v)*(1+volume-(.135+.104*(1-front))*rim-.042*part+.14*cascade);
+  const x=(.093+.002*side)*extent*sin(phi)+.018*root;
+  const depth=.106+.009*front;
+  const z=depth*extent*cos(phi)-.081-.005*root;
+  const y=.13*cos(v)+Math.min(0,edge)*smooth(t,.42,1)+.004*root
+    +(.006*lock+.014*side-.006*part)*cascade;
+  const light=(.91+.35*lock-.35*part+.04*sin(53*a+5*t))*(1-.22*rim-.18*root);
+  return [x,y,z,5*a/(2*PI)+.037*wave+.01*fine,1.14*t,light];
+}
+
 // The short silver cut follows the skull from an offset part to a rolled
 // hem at the nape. The strand coordinate follows the same curves as the
 // geometry. Bind the entire cut to the head, clear of the collar.
-function silverHair(root,fit,auburn=false){
+function shortHair(root,fit,auburn=false){
   let cap,fringe;
   root.traverse(o=>{
     if(o.material?.name==='hair_cap')cap=o;
@@ -24,29 +53,28 @@ function silverHair(root,fit,auburn=false){
   const count=96,rings=17;
   for(let j=0;j<=rings;j++)for(let k=0;k<=count;k++){
     const t=j/rings,a=2*Math.PI*k/count;
-    const s=Math.sin(a),c=Math.cos(a);
-    const wave=Math.sin(9*a+.8*Math.cos(6*a)+t*4.6);
-    const fine=Math.cos(23*a+2.1*Math.sin(5*a)+t*4.);
-    const layer=.53*wave+.33*fine+.14*Math.sin(35*a-3*t);
-    const front=smooth(c,.025,.68);
-    const edge=(auburn?-.084:-.055)+(auburn ? .134 : .101)*front+.015*s*front-.008*s*s*front
-      +.005*Math.sin(4*a+.61)+.0014*layer+(auburn?.01:.061)*smooth(Math.abs(s),.873,1)*smooth(s,-.8,.45);
-    const temple = auburn ? smooth(Math.abs(s),.55,.88)*smooth(c,.06,.40) : 0;
-    const v=t*Math.acos((edge-.012*temple)/.126);
-    const roll=smooth(t,.78,1);
-    const bend=.31*(1-t)*Math.sin(a-.53)+.29*Math.sin(5.55*t-.26)*(1-.10*front)+.12*Math.sin(8*t+2*a);
-    const r=Math.sin(v)*(1+.052*layer-(auburn ? .099 : .125)*roll);
-    // Looser waves around the temples and a raised side part, tapering
-    // into a soft edge instead of a straight cap across the forehead.
-    const sweep=auburn ? Math.sin(v)*(.75-.25*s)*(.5+.5*front) : 0;
-    const fullness=sweep*(1-.65*roll)*(.01+.005*wave)+temple*.002*roll+.009*(auburn?1:0)*(1-front)*smooth(t,.55,.92);
-    const x=(auburn?-1:1)*(((auburn ? .0925 : .094)*r+fullness)*Math.sin(a+bend)+(auburn ? .032 : .023)*(1-t)**2);
-    const z=.113*r*Math.cos(a+bend)-.081-.012*(1-t)-(auburn ? .005 : 0)*front*roll
-      +fullness*Math.cos(a+bend);
-    const y=.126*Math.cos(v)+.008*Math.sin(v)*(layer*(1-.83*roll)-.46*s)-.004*(1-t)
-      +(auburn ? .006*(1-t)+sweep*(.009+.003*wave)-.008*roll*front*(1-s)-.005*temple*roll : 0);
-    p.push(x,fit.eyeY+y,fit.eyeZ+z);
-    strand.push(5*k/count+.033*wave+.012*fine,1.15*t,.92+(auburn ? .28 : .18)*layer-.29*roll);
+    if(auburn){
+      const [x,y,z,u,v,tone]=bobPoint(a,t);
+      p.push(x,fit.eyeY+y,fit.eyeZ+z);
+      strand.push(u,v,tone);
+    }else{
+      const s=Math.sin(a),c=Math.cos(a);
+      const wave=Math.sin(9*a+.8*Math.cos(6*a)+t*4.6);
+      const fine=Math.cos(23*a+2.1*Math.sin(5*a)+t*4.);
+      const layer=.53*wave+.33*fine+.14*Math.sin(35*a-3*t);
+      const front=smooth(c,.025,.68);
+      const edge=-.055+.101*front+.015*s*front-.008*s*s*front
+        +.005*Math.sin(4*a+.61)+.0014*layer+.061*smooth(Math.abs(s),.873,1)*smooth(s,-.8,.45);
+      const v=t*Math.acos(edge/.126);
+      const roll=smooth(t,.78,1);
+      const bend=.31*(1-t)*Math.sin(a-.53)+.29*Math.sin(5.55*t-.26)*(1-.10*front)+.12*Math.sin(8*t+2*a);
+      const r=Math.sin(v)*(1+.052*layer-.125*roll);
+      const x=.094*r*Math.sin(a+bend)+.023*(1-t)**2;
+      const z=.113*r*Math.cos(a+bend)-.081-.012*(1-t);
+      const y=.126*Math.cos(v)+.008*Math.sin(v)*(layer*(1-.83*roll)-.46*s)-.004*(1-t);
+      p.push(x,fit.eyeY+y,fit.eyeZ+z);
+      strand.push(5*k/count+.033*wave+.012*fine,1.15*t,.92+.18*layer-.29*roll);
+    }
     bones.push(joint,0,0,0);weights.push(1,0,0,0);
     const i=j*(count+1)+k;
     if(k&&j){
@@ -62,15 +90,15 @@ function silverHair(root,fit,auburn=false){
     for(let j=1;j<=3;j++)for(let k=0;k<=count;k++){
       const i=rim+k, n=i+j*(count+1), t=j/3;
       const a=k*2*Math.PI/count, front=smooth(Math.cos(a),.12,.72);
-      const tuck=1-(1-.33*front)*.105*t*t;
+      const tuck=1-(1-.07*front)*.215*t*t;
       const y=p[3*i+1]-fit.eyeY;
-      p.push(p[3*i]*tuck,fit.eyeY+y-.006*Math.sin(Math.PI*t)+.004*t,
+      p.push(p[3*i]*tuck,fit.eyeY+y-.009*Math.sin(Math.PI*t)+.014*t,
         (p[3*i+2]-fit.eyeZ+.081)*tuck+fit.eyeZ-.081);
-      strand.push(strand[3*i],1.15+.045*t,strand[3*i+2]*(1-.61*t));
+      strand.push(strand[3*i],1.14+.045*t,strand[3*i+2]*(1-.61*t));
       bones.push(joint,0,0,0);weights.push(1,0,0,0);
       if(k)idx.push(n-count-2,n-1,n-count-1,n-1,n,n-count-1);
     }
-    idx.reverse();
+
   }
   g.setIndex(idx);
   g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
@@ -104,7 +132,7 @@ export function shapeHead(root,file){
   const {eyeY,eyeZ,mouthY}=fit;
   const [lift,wave,sweep,curl]=cut;
   const top=body.boundingBox.max.y-eyeY;
-  const silver=id===3&&silverHair(root,fit);
+  const silver=id===3&&shortHair(root,fit);
   root.traverse(o=>{
     if(!o.isSkinnedMesh)return;
     const name=o.material.name,cap=name==='hair_cap',hair=cap||/short0|bob0|ponytail|long0|afro/.test(name);
@@ -283,7 +311,7 @@ export function varyPortrait(root,source){
   root.traverse(o=>{if(o.material?.name==='Human.body')body=o;});
   const fit=body?.geometry.userData.portrait;
   if(!fit)return;
-  if(source===1)silverHair(root,fit,true);
+  if(source===1)shortHair(root,fit,true);
   root.traverse(o=>{
     if(!o.isSkinnedMesh)return;
     const name=o.material.name;
