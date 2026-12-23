@@ -1,3 +1,4 @@
+import { hasBay } from './access.js';
 // משחק הקווים — קריית מלאכי (אב-טיפוס): חיבור העולם, הסימולציה, התצוגה והממשק
 import { installRide } from './ride.js';
 import * as THREE from 'three';
@@ -960,6 +961,15 @@ function exchangeText(b) {
   const off = b.pax.filter(p => p.to === k || (last && !(p.wrap && b.goOn))).length;
   const full = b.pax.length - off >= b.cap, on = last || b.express ? 0 : (L.queues[k]?.length || 0);
   const walk = b.walking || 0, fOpen = (b.dF ?? 0) >= 1, anyOpen = fOpen || (b.dM ?? 0) >= 1;
+  if (b.access) return { k:'wait', t:b.access.exit ? 'ירידה בכיסא גלגלים · המתינו לסגירת הרמפה' : 'עלייה בכיסא גלגלים · המתינו לסגירת הרמפה' };
+  const needsRear = b.chair && (b.chair.to === k || last);
+  const queuedChair = hasBay(b.type) && !full && on && L.queues[k].some(p => p.wheelchair);
+  if ((needsRear || (!b.chair && queuedChair)) && !(b.dM >= 1))
+    return { k:'wait', t:'כיסא גלגלים · פתחו את הדלת האחורית' };
+  if (queuedChair && b.chair && !off && !walk && L.queues[k].every(p=>p.wheelchair))
+    return { k:'done', t:'המקום לכיסא גלגלים תפוס · אפשר לצאת' };
+  if (queuedChair && !b.chair && b.dM >= 1 && !off && (walk || L.queues[k][0].wheelchair || !fOpen))
+    return { k:'wait', t:'ממתינים לפינוי המעבר לכיסא גלגלים' };
   const cnt = [off ? `יורדים ${off}` : '', on ? `${full ? 'ממתינים' : 'עולים'} ${on}` : ''].filter(Boolean).join(' · ');
   if (off && !anyOpen) return { k: 'wait', t: `${cnt} — פתחו דלת` };
   if (on && !full && !fOpen) return { k: 'wait', t: `${cnt} — פתחו את הדלת הקדמית` };

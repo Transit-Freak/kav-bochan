@@ -2,6 +2,7 @@
 // התחנה, ומגיע בדיוק כשהסימולציה מוסיפה אותו לתור (sim.js מגריל את הנסיעה 4 דקות מראש — COMMUTE_LOOK). מי שיורד בסוף
 // הנסיעה ליד הבית או ליד מרכז מסחרי — הולך לשם. רק ליד המצלמה (NEAR) ועד MAX הולכים בבת אחת, בגלל הביצועים; רחוק מהמצלמה
 // הנוסע מופיע בתחנה כמו קודם. הסימולציה עצמה לא תלויה בזה. אותו מנגנון של הולכי הרגל (CrowdLayer.walk, מצב 'commute').
+import { usesChair } from './access.js';
 import * as THREE from 'three';
 import { offsetRight } from './graph.js';
 const NEAR = 300, MAX = 10, SPEED = 1.35, SIDE = 3.4, MAXLEN = 650;
@@ -42,7 +43,7 @@ export class Commuters {
     const { sim, people, camera } = this.g, R = this.g.residents(), H = this.g.homes(), cam = camera.getWorldPosition(new THREE.Vector3());
     const near = s => Math.hypot(s.x - cam.x, -s.y - cam.z) < NEAR && cam.y < 420;
     // מי שירד בסוף הנסיעה ליד הבית שלו או ליד מרכז מסחרי — הולך לשם (אחרי שירד מהאוטובוס)
-    if (R && H) for (const ev of sim.events) { if (ev.type !== 'alight' || !ev.p || ev.p.role || ev.p.wrap || ev.p.leg + 1 < (ev.p.legs?.length || 1) || !near(ev.stop) || this.act.length + this.later.length >= MAX) continue;
+    if (R && H) for (const ev of sim.events) { if (ev.type !== 'alight' || !ev.p || ev.p.wheelchair || ev.p.role || ev.p.wrap || ev.p.leg + 1 < (ev.p.legs?.length || 1) || !near(ev.stop) || this.act.length + this.later.length >= MAX) continue;
       const p = ev.p, home = p.who >= 0 && p.d === R.home[p.who] ? H.homeOf(p.who, p.d) : null, mall = home ? null : p.d >= 0 ? H.mallNear(p.d) : null, to = home || mall; if (!to) continue;
       this.later.push({ at: sim.time + 4, p, stop: ev.stop, to, home: !!home }); }
     this.t += dt; if (this.t < 0.4) return; this.t = 0;
@@ -55,7 +56,7 @@ export class Commuters {
     const U = sim.upcoming(); if (!U || !R || !H) return;
     for (let i = U.from; i < U.to && this.act.length < MAX; i++) { const e = U.S[i]; if (e[6]) continue;
       const who = e[3]; if (!(who >= 0) || R.home[who] !== e[1]) { e[6] = 1; continue; }
-      const legs = sim.preview(e); if (!legs) { e[6] = 1; continue; }
+      const legs = sim.preview(e); if (!legs || usesChair(e[5],legs)) { e[6] = 1; continue; }
       const stop = legs[0].L.stops[legs[0].from]; if (!stop || !near(stop)) continue;
       const home = H.homeOf(who, e[1]), pts = home && this.route(home.x, home.y, stop.x, stop.y, null, stop); if (!pts) { e[6] = 1; continue; }
       const due = U.base + e[0], L = Commuters.len(pts), left = due - sim.time; if (left > L / SPEED) continue;      // עוד לא יצא מהבית

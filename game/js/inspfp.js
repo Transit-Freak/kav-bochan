@@ -125,6 +125,7 @@ export class InspectorFP {
     // מי שעולה בוחר כמו באמת: קודם זוג מושבים ריק, ולא ליד מי שנראה בדיוק כמוהו (אותו דגם ואותם בגדים)
     const look = id => this.g.people.lookOf ? this.g.people.lookOf(id) : this.g.people.variantOf(id);
     const seatOf = id => {
+      if(bus.chair?.id===id)return -1;
       if (seat.has(id)) return seat.get(id);
       const who = new Map(); for (const [q, k] of seat) if (k >= 0) who.set(k, q);
       if (who.size >= SEATS.length) { seat.set(id, -1); return -1; }
@@ -134,9 +135,12 @@ export class InspectorFP {
         const sc = (pr ? 10 : 0) + (pr && look(who.get(PAIR[k])) === me ? 50 : 0) + NEAR[k].reduce((a, j) => a + (who.has(j) && look(who.get(j)) === me ? 5 : 0), 0);
         if (sc < bs) { bs = sc; best = k; } }
       seat.set(id, best); return best; };
-    const standOf = id => { if (!stand.has(id)) { const used = new Map(); for (const [q, j] of stand) used.set(j, q);
+    const standOf = id => {
+      const reserve=bus.chair||bus.access;
+      if(reserve&&stand.get(id)===0)stand.delete(id);
+      if (!stand.has(id)) { const used = new Map(); for (const [q, j] of stand) used.set(j, q);
       // מקום עמידה פנוי, לא צמוד למי שנראה בדיוק כמוהו (המקומות באותו צד זה ליד זה)
-      const can = i => { const V = this.g.people.variants?.[this.g.people.variantOf(id)]; return !V?.stand || !!V.stand[STANDS[i][3]]; };   // מגיע לידית?
+      const can = i => { if(reserve&&i===0)return false; const V = this.g.people.variants?.[this.g.people.variantOf(id)]; return !V?.stand || !!V.stand[STANDS[i][3]]; };   // מגיע לידית?
       let j = -1; for (const pass of [0, 1]) { for (let i = 0; i < STANDS.length && j < 0; i++) { if (used.has(i) || !can(i)) continue;
         if (!pass && [...used].some(([jj, q]) => look(q) === look(id) && Math.sign(STANDS[jj][0]) === Math.sign(STANDS[i][0]))) continue; j = i; } if (j >= 0) break; }
       stand.set(id, j); } return stand.get(id); };
@@ -436,6 +440,13 @@ export class InspectorFP {
     // (רק כשהשחקן לא הולך בעצמו — אחרת זה מושך אותו אחורה)
     if (blk && !user) { const P0 = this.pathAt(this.s), P1 = this.pathAt(Math.min(this.len, this.s + 0.2)); const away = (P1.x - P0.x) * (blk.x - P0.x) + (P1.z - P0.z) * (blk.z - P0.z) > 0 ? -1 : 1; ns = THREE.MathUtils.clamp(this.s + away * 0.8 * dt, this.sMin, this.len); }
     // המצלמה לא נכנסת בגוף: לא מתקרבים לפחות מ-40 ס"מ ממי שהולך במעבר, ולא לתוך תא תפוס
+    // Clear the entire pivot before the chair reaches the rear threshold.
+    if(b.access){
+      const z=this.pathAt(this.s).z, next=this.pathAt(ns).z;
+      const side=z<0?-1:1;
+      if(side*next<1.04)ns=this.sOfZ(side*Math.min(1.04,Math.abs(z)+dt*1.6));
+      this.v=0;
+    }
     const E = this.pathAt(ns), E0 = this.pathAt(this.s);
     const near = q => PL.walkers.some(w => w.obj.visible && w.mode !== 'ride' && !w.fpHold && (() => { const l = o.worldToLocal(w.obj.getWorldPosition(new THREE.Vector3())); return Math.hypot(l.x - q.x, l.z - q.z) < 0.4; })());
     // ולא מתקרבים לראש של נוסע יושב/עומד לפחות מ-35 ס"מ (במישור) — הפקח עומד במעבר, לא מעל הכתף של אף אחד

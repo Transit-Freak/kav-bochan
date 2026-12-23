@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {REAR_Z,DOOR_Z} from './access.js';
 import {keep} from './texkeep.js';
 
 // Bay opposite the middle doors in the full-size low-floor templates.
@@ -501,20 +502,58 @@ function fixture(deck){
 export function installBay(root,deck,drop){
   if(root.getObjectByName('Interior_AccessibleBay'))return;
   root.updateMatrixWorld(true);
-  const inverse=root.matrixWorld.clone().invert(),mat=new THREE.Matrix4(),p=V();
+  const rear=root.getObjectByName('Section_Rear');
+  if(rear)fitBay(rear,deck,REAR_Z-DOOR_Z,drop);
+  fitBay(root,deck,0);
+  const straps=root.getObjectByName('Straps');
+  straps?.userData.spots.forEach((q,i)=>{
+    if(q[0]<0||Math.abs(q[2]-.08)>.02)return;
+    q[0]=BAY.railX; q[1]-=drop; q[2]=BAY.strapZ;
+    const mat=new THREE.Matrix4().makeTranslation(...q);
+    for(const m of straps.children){m.setMatrixAt(i,mat);m.instanceMatrix.needsUpdate=true;}
+  });
+}
+
+// In the bendy bus the third doorway and its floor are in the rotating
+// section. Work in the same coordinates as the second doorway throughout.
+function fitBay(root,deck,offset,drop){
+  const inverse=new THREE.Matrix4().makeTranslation(0,0,-offset)
+    .multiply(root.matrixWorld.clone().invert()),mat=new THREE.Matrix4(),p=V();
   root.traverse(o=>{
     if(!o.isMesh||!o.material)return;
-    for(let q=o;q;q=q.parent)if(q.name==='Section_Rear')return;
+    for(let q=o;q&&q!==root;q=q.parent)if(q.name==='Section_Rear')return;
     const m=o.material.name;
     if(/^M_Sign(5|7|8)$/.test(m)){o.visible=false;return;}
+    if(offset && m==='M_Vinyl'){
+      mat.multiplyMatrices(inverse,o.matrixWorld);
+      const box=new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(mat);
+      const slab=(a,b,y0,y1)=>new THREE.BoxGeometry(box.max.x-box.min.x,y1-y0,b-a)
+        .translate((box.min.x+box.max.x)/2,(y0+y1)/2,(a+b)/2);
+      const {min,max}=box;
+      // Keep raised seating and the articulation landing at the old level.
+      o.geometry=mergeGeometries([slab(min.z,BAY.rear,min.y,max.y),
+        slab(BAY.front,max.z,min.y,max.y),slab(BAY.rear,BAY.front,deck-.03,deck),
+        slab(BAY.rear-.02,BAY.rear,deck,max.y),slab(BAY.front,BAY.front+.02,deck,max.y)])
+        .applyMatrix4(mat.clone().invert());
+      return;
+    }
     if(!/^M_(Pole|Trim|StopBtn|SeatFabric|Steel|USB)$/.test(m))return;
     mat.multiplyMatrices(inverse,o.matrixWorld);
-    const g=o.geometry,a=g.attributes.position;
+    let g=o.geometry,a=g.attributes.position;
     // Clear both intermediate posts across the mid-door path. Keep the two end posts.
     if(o.name.startsWith('SM_Pole')){
       const mid=new THREE.Box3().setFromBufferAttribute(a).applyMatrix4(mat).getCenter(p);
       if(Math.abs(mid.z+.36)<.01)o.visible=false;
       return;
+    }
+    if(offset && m==='M_Pole'){
+      const geom=g.clone(),v=geom.attributes.position,back=mat.clone().invert();
+      for(let i=0;i<v.count;i++){
+        p.fromBufferAttribute(v,i).applyMatrix4(mat);
+        if(p.x>-.74||Math.abs(p.z-DOOR_Z)>.66||Math.abs(p.y-deck-drop)>.009)continue;
+        p.y-=drop;p.applyMatrix4(back);v.setXYZ(i,p.x,p.y,p.z);
+      }
+      geom.computeBoundingBox();geom.computeBoundingSphere();o.geometry=g=geom;a=g.attributes.position;
     }
     if(!g.index)return;
     const remove=new Uint8Array(a.count);
@@ -535,12 +574,7 @@ export function installBay(root,deck,drop){
       o.geometry=g.clone();o.geometry.setIndex(keep);
     }
   });
-  const straps=root.getObjectByName('Straps');
-  straps?.userData.spots.forEach((q,i)=>{
-    if(q[0]<0||Math.abs(q[2]-.08)>.02)return;
-    q[0]=BAY.railX; q[1]-=drop; q[2]=BAY.strapZ;
-    mat.makeTranslation(...q);
-    for(const m of straps.children){m.setMatrixAt(i,mat);m.instanceMatrix.needsUpdate=true;}
-  });
-  root.add(fixture(deck));
+  const bay=fixture(deck);
+  bay.position.z=offset;
+  root.add(bay);
 }
