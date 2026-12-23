@@ -258,30 +258,61 @@ function fixture(deck){
     for(const dx of [-.019,.019])rod([a+dx,.943,.819],[a+dx,.943,.825],.0027,steel);
   }
 
-  // Stowed wall belt. The tail retracts into the cassette. Keep the
-  // short woven tab flat in its recess and the steel blade inside the catch.
-  const line=.518,hub=1.04;
-  const trim=0x38404a,recess=0x11161c;
-  block(1.132,hub,line,.025,.164,.103,black,.011);
-  block(1.112,hub,line,.037,.158,.098,trim,.015);
-  block(1.097,hub,line,.017,.142,.085,polymer,.008);
-  wall(1.0882,hub+.047,line,.036,.036,beltTile);
-  for(const dz of [-.032,.032]){
-    rod([1.087,hub+.045,line+dz],[1.09,hub+.045,line+dz],.0036,alloy);
-    block(1.0869,hub+.045,line+dz,.001,.001,.004,ink);
+  // Wall belt in its retracted position. The casing, exit and latch all
+  // share one datum: the lower lip where the belt leaves the retractor.
+  const line=.518,exit=1.016,beltX=1.120;
+  const trim=0x38404a,recess=0x101419;
+  block(1.132,exit+.059,line,.026,.106,.099,black,.010);
+  block(1.115,exit+.059,line,.039,.104,.094,trim,.017);
+  block(1.099,exit+.059,line,.021,.091,.085,polymer,.010);
+  wall(1.0882,exit+.064,line,.038,.038,beltTile);
+  for(const dz of [-.031,.031]){
+    rod([1.087,exit+.064,line+dz],[1.09,exit+.064,line+dz],.0036,alloy);
+    block(1.0869,exit+.064,line+dz,.001,.001,.004,ink);
   }
-  // Roller, webbing and keeper all overlap inside the face of the housing.
-  block(1.089,hub+.021,line,.011,.014,.063,recess,.004);
-  add(new THREE.BoxGeometry(.048,.038,.003).rotateY(-Math.PI/2)
-    .translate(1.0875,hub+.004,line),0xffffff,[846,201,68,38]);
-  rod([1.084,hub+.018,line-.028],[1.084,hub+.018,line+.028],.003,steel);
-  block(1.086,hub-.013,line,.014,.019,.063,black,.005);
-  rod([1.08,hub-.014,line-.022],[1.08,hub-.014,line+.022],.0025,alloy);
-  block(1.086,hub-.023,line,.006,.014,.051,steel,.002);
-  block(1.086,hub-.036,line,.005,.022,.031,alloy);
-  block(1.087,hub-.046,line,.022,.04,.067,recess,.007);
-  block(1.078,hub-.047,line,.009,.029,.054,trim,.004);
-  for(const dy of [-.006,0,.006])block(1.073,hub-.047+dy,line,.002,.002,.033,0x697079);
+  // The bottom guide overlaps the shell. In the stowed pose the grip
+  // touches the underside of the guide; no free length hangs below it.
+  block(beltX,exit+.008,line,.033,.016,.077,recess,.006);
+  block(beltX,exit-.011,line,.026,.022,.068,polymer,.005);
+  add(new THREE.BoxGeometry(.048,.017,.003).rotateY(-Math.PI/2)
+    .translate(beltX-.012,exit-.0065,line),0xffffff,[846,201,68,17]);
+  rod([beltX-.013,exit-.015,line-.026],[beltX-.013,exit-.015,line+.026],.0025,steel);
+
+  // The steel tongue sits directly under the webbing, in the same plane
+  // as the slot. Round the shoulders and nose around a through hole.
+  const bladeY=exit-.022;
+  const plate=new THREE.Shape();
+  plate.moveTo(-.025,.005);
+  plate.lineTo(.025,.005);
+  plate.lineTo(.025,-.002);
+  plate.quadraticCurveTo(.025,-.007,.019,-.007);
+  plate.quadraticCurveTo(.014,-.007,.014,-.011);
+  plate.lineTo(.014,-.030);
+  plate.quadraticCurveTo(.014,-.036,.008,-.036);
+  plate.lineTo(-.008,-.036);
+  plate.quadraticCurveTo(-.014,-.036,-.014,-.030);
+  plate.lineTo(-.014,-.011);
+  plate.quadraticCurveTo(-.014,-.007,-.019,-.007);
+  plate.quadraticCurveTo(-.025,-.007,-.025,-.002);
+  plate.closePath();
+  const slot=new THREE.Path();
+  slot.moveTo(-.0045,-.024);
+  slot.lineTo(.0045,-.024);
+  slot.absarc(.0045,-.020,.004,-Math.PI/2,Math.PI/2,false);
+  slot.lineTo(-.0045,-.016);
+  slot.absarc(-.0045,-.020,.004,Math.PI/2,3*Math.PI/2,false);
+  plate.holes.push(slot);
+  const tongue=new THREE.ExtrudeGeometry(plate,{depth:.003,bevelThickness:.0006,
+    bevelSize:.0006,bevelSegments:1,curveSegments:3});
+  // Merge with the other indexed parts and retain a brushed metal finish.
+  tongue.setIndex(Array.from({length:tongue.attributes.position.count},(_,i)=>i));
+  add(tongue.rotateY(-Math.PI/2).translate(beltX+.0015,bladeY,line),steel);
+  const {position:plateP,color:plateC}=tongue.attributes;
+  for(let i=0;i<plateP.count;i++){
+    const u=plateP.getZ(i)-line,v=plateP.getY(i)-bladeY;
+    const bright=.37+.43*Math.exp(-((u*112+v*32+.46)**2));
+    plateC.setXYZ(i,bright*.82,bright*.91,bright);
+  }
   // Lower the central rail and its loop together with the standing spot.
   rod([.5,deck,.75],[.5,.68,.75],.019,rail);
   rod([.5,deck,.75],[.5,deck+.047,.75],.035,ink);
