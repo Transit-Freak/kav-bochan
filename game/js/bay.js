@@ -4,10 +4,11 @@ import {keep} from './texkeep.js';
 
 // Bay opposite the middle doors in the full-size low-floor templates.
 // The rear standing spot and the heels of the next row stay on the plinth.
-export const BAY={rear:-.54,front:1.2,railX:.326,strapZ:-.04};
+export const BAY={rear:-.54,front:1.2,railX:.251,strapZ:-.04};
 const V=(...a)=>new THREE.Vector3(...a);
-const beltTile=[938,300,70,70];
-const floorTile=[6,6,530,302],signTile=[6,320,496,176],seatTile=[550,6,274,490],bellTile=[845,15,160,160],accessTile=[930,199,84,84];
+const floorTile=[6,6,530,302],signTile=[7,323,252,175],seatTile=[550,6,274,490];
+const chairTile=[275,322,128,128],pramTile=[407,322,128,128];
+const grilleTile=[845,15,160,160],accessTile=[930,199,84,84],portTile=[939,301,68,68];
 
 // Shared square stop key. The printed label is RTL, the four Braille
 // cells below it run left to right. Bake the dot relief into the atlas.
@@ -57,12 +58,32 @@ function bayMap(){
     const u=48+i*41;
     for(const x of [64,478])fill('#85a3b4',x,u+36,4,20,2);
   }
-  fill('#102837',4,318,500,180,15);
-  fill('#ecf2f3',10,324,488,168,12);
-  fill('#06569d',16,330,144,156,8);wheel(88,407,1.35,'white');
-  c.direction='rtl';c.textAlign='center';c.fillStyle='#153e61';
-  c.font='bold 44px DejaVu Sans, Arial, sans-serif';c.fillText('מקום שמור',326,398,310);
-  c.font='bold 31px DejaVu Sans, Arial, sans-serif';c.fillText('לכיסא גלגלים',326,448,310);
+  // Match the blue stickers below the handhold, including the stroller bay.
+  fill('#217bb7',2,318,262,185,9);
+  c.textAlign='center';c.direction='rtl';c.fillStyle='white';
+  c.font='bold 21px DejaVu Sans, Arial, sans-serif';
+  c.fillText('מקום זה שמור לאדם',133,354,234);
+  c.fillText('בכיסא גלגלים',133,380,234);
+  c.font='16px DejaVu Sans, Arial, sans-serif';
+  c.fillText('هذا المكان مخصص لمستخدم كرسي متحرك',133,414,239);
+  c.direction='ltr';c.font='bold 14px DejaVu Sans, Arial, sans-serif';
+  c.fillText('This place is reserved for a person',133,449,232);
+  c.fillText('in a wheelchair',133,470,229);
+  for(const u of [339,471]){
+    fill('#fff',u-64,322,128,128);
+    fill('#1869ab',u-60,326,120,120,60);
+  }
+  wheel(339,386,1.02,'white');
+  c.save();c.translate(471,386);c.lineWidth=4;
+  c.fillStyle=c.strokeStyle='white';c.lineCap='round';
+  c.beginPath();c.moveTo(-39,-5);c.lineTo(-1,-5);c.lineTo(-1,-32);
+  c.quadraticCurveTo(-35,-32,-39,-5);c.fill();
+  c.beginPath();c.arc(-4,-1,34,.02,Math.PI-.02);c.fill();
+  c.beginPath();c.moveTo(20,13);c.lineTo(31,-26);c.lineTo(40,-26);c.stroke();
+  for(const u of [-22,14]){
+    c.beginPath();c.arc(u,30,9,0,2*Math.PI);c.fillStyle='#1869ab';c.fill();c.stroke();
+  }
+  c.restore();
   const cloth=c.createLinearGradient(547,0,828,0);
   for(const [p,color] of [[0,'#101f30'],[.13,'#152f55'],[.5,'#183962'],[.87,'#152f55'],[1,'#101f30']])cloth.addColorStop(p,color);
   fill(cloth,545,0,284,508);
@@ -73,18 +94,45 @@ function bayMap(){
     fill('#102e51',x+10,y-5,4,6,1);
   }
   for(const x of [568,804])for(let j=9;j<492;j+=11)fill('#95afbd',x,j,1.7,6);
-  paintStop(c,925,95,160);
-  fill('#0d4277',926,195,92,92);wheel(970,241,.88,'white');
-  // Woven belt symbol on the retractor.
-  fill('#22272d',929,296,88,78);
-  c.save();c.translate(973,335);
-  c.fillStyle='#ecf0f2';c.beginPath();c.arc(0,-20,8,0,Math.PI*2);c.fill();
-  fill('#ecf0f2',-15,-10,30,36,9);
-  c.lineCap='round';c.lineJoin='round';
-  for(const [color,width] of [['#22272d',10],['#ffca45',5]]){
-    c.strokeStyle=color;c.lineWidth=width;
-    c.beginPath();c.moveTo(22,-18);c.lineTo(-21,17);c.lineTo(21,17);c.stroke();
+  // Recessed speaker holes with a bright lower lip.
+  fill('#b4b6b5',843,8,164,168);
+  for(let j=-3;j<=3;j++)for(let i=-2;i<=2;i++){
+    if(Math.abs(j)===3&&Math.abs(i)===2)continue;
+    const x=916+i*25,y=87+j*19;
+    fill('#eaebe9',x,y+2,17,9,4);
+    fill('#414444',x,y,17,9,4);fill('#151b20',x+1,y+1,15,5,2);
   }
+  fill('#145798',926,195,92,92);wheel(970,241,.88,'white');
+  const glow=c.createRadialGradient(973,335,4,973,335,34);
+  glow.addColorStop(0,'#c5daff');glow.addColorStop(.68,'#749cff');glow.addColorStop(1,'#3c49a9');
+  fill(glow,933,296,80,78);
+  for(const u of [959,978]){
+    fill('#272e56',u,317,10,36,3);fill('#10172d',u+2,319,6,29,1);
+  }
+  // Contact shadows baked into the free strip below the two round decals.
+  // The oblique band is aligned with the real end points in panel space.
+  c.save();
+  c.beginPath();c.rect(271,454,267,56);c.clip();
+  c.translate(277,505);c.scale(255/1.22,-47/.86);c.translate(.473,-.424);
+  const shade=c.createLinearGradient(0,.424,0,1.284);
+  shade.addColorStop(0,'#93999e');shade.addColorStop(.24,'#b6b9ba');
+  shade.addColorStop(.90,'#d2d1ce');shade.addColorStop(1,'#ababaa');
+  c.fillStyle=shade;c.fillRect(-.53,.32,1.43,1.1);
+  c.lineCap='round';
+  const shadow=(a,b,x,y,w,h,alpha)=>{
+    for(let i=1;i<=5;i++){
+      c.strokeStyle='rgba(22,26,33,'+alpha/5+')';
+      c.lineWidth=w+i*h;
+      c.beginPath();c.moveTo(a,b);c.lineTo(x,y);c.stroke();
+    }
+  };
+  shadow(.60,1.126,.452,.927,.042,.005,.37);
+  shadow(.654,1.110,.654,1.158,.095,.007,.42);
+  shadow(.344,1.081,.344,1.126,.102,.006,.25);
+  shadow(.242,1.082,.242,1.133,.043,.004,.28);
+  shadow(.171,1.103,.171,1.107,.052,.005,.28);
+  shadow(.065,.875,.675,.875,.013,.013,.145);
+  shadow(.038,.943,.038,1.32,.019,.012,.095);
   c.restore();
   // Black herringbone webbing, bound edges and inset running stitches.
   fill('#15191e',841,194,78,314);
@@ -142,9 +190,9 @@ function fixture(deck){
     }
     add(g.translate(x,y,z),color,tile);
   }
-  function rod(a,b,r,color){
+  function rod(a,b,r,color,segments=12){
     const axis=V(...b).sub(V(...a)),c=V(...a).lerp(V(...b),.5);
-    const g=new THREE.CylinderGeometry(r,r,axis.length(),12);
+    const g=new THREE.CylinderGeometry(r,r,axis.length(),segments);
     const q=new THREE.Quaternion().setFromUnitVectors(V(0,1,0),axis.normalize());
     add(g.applyQuaternion(q).translate(c.x,c.y,c.z),color);
   }
@@ -161,44 +209,109 @@ function fixture(deck){
     block(.77,.679,z,.804,.013,.019,rail);
     block(.77,deck+.015,z,.816,.028,.024,ink);
   }
-  // High-contrast double handhold, fixed to the wall at both ends.
-  block(1.176,.959,.137,.04,.613,1.233,0xa2adb9,.016);
-  block(1.149,.963,.137,.02,.571,1.197,0xd3d9db,.008);
-  for(const y of [.729,1.196])for(const z of [-.421,.696]){
-    rod([1.133,y,z],[1.142,y,z],.009,alloy);
-    block(1.132,y,z,.003,.002,.01,black);
+  // The side panel is the common mounting plane for the restraint,
+  // accessible bell, intercom and decals. +Z runs right along this wall.
+  const panelX=1.139;
+  block(1.172,.853,.137,.058,.878,1.233,0x989c9e,.008);
+  block(1.146,.854,.137,.014,.862,1.225,0xc7c8c5,.006);
+  block(1.156,1.294,.137,.052,.022,1.236,0xb1b4b4,.008);
+  block(1.153,1.307,.137,.042,.009,1.23,0xdadddc,.004);
+  wall(panelX-.00015,.854,.137,1.220,.860,[277,458,255,47]);
+  for(const y of [.457,1.247])for(const z of [-.442,.713]){
+    rod([1.137,y,z],[1.142,y,z],.0045,alloy);
+    block(1.1368,y,z,.0005,.001,.005,ink);
   }
-  for(const y of [.887,1.193]){
-    const path=new THREE.CurvePath();
-    const point=(x,z)=>V(x,y,z);
-    path.add(new THREE.QuadraticBezierCurve3(point(1.145,-.362),point(1.072,-.362),point(1.072,-.289)));
-    path.add(new THREE.LineCurve3(point(1.072,-.289),point(1.072,.532)));
-    path.add(new THREE.QuadraticBezierCurve3(point(1.072,.532),point(1.072,.605),point(1.145,.605)));
-    add(new THREE.TubeGeometry(path,22,.017,10,false),rail);
-    for(const z of [-.362,.605])rod([1.121,y,z],[1.147,y,z],.032,ink);
+  function disc(x,y,z,r,color,tile){
+    add(new THREE.CircleGeometry(r,32).rotateY(-Math.PI/2).translate(x,y,z),color,tile);
   }
-  // Raised stop button between the handrails. The icon, push surface
-  // and small indicator lens are distinct even at an oblique angle.
-  const call=.312;
-  block(1.128,1.04,call,.032,.223,.147,ink,.016);
-  block(1.113,1.04,call,.039,.216,.14,0x154579,.019);
-  block(1.097,1.04,call,.016,.204,.124,0x0d4277,.008);
-  wall(1.0886,1.111,call,.046,.046,accessTile);
-  for(const dz of [-.048,.048])for(const y of [.956,1.119]){
-    rod([1.087,y,call+dz],[1.09,y,call+dz],.0037,alloy);
-    block(1.0867,y,call+dz,.001,.0013,.0043,ink);
+  // A single bent tube runs from the lower wall socket to the upper clamp.
+  // Bake narrow light bands into its vertices to keep the shared bay material.
+  const rx=1.047,lo=.949,hi=1.437,left=.049,right=.72;
+  // Concentrate sections at the four bends. Long straight runs need only
+  // the two end rings, even in the close interior camera.
+  const sections=[];
+  function section(curve,steps){
+    for(let i=0;i<steps;i++)sections.push([curve,i/steps]);
   }
-  const buttonY=1.025;
-  block(1.089,buttonY,call,.014,.096,.096,0x091f37,.006);
-  block(1.082,buttonY,call,.011,.089,.089,0x12171e,.005);
-  block(1.075,buttonY,call,.015,.082,.082,0xf1aa0b,.004);
-  wall(1.0673,buttonY,call,.076,.076,bellTile);
-  block(1.088,.955,call,.007,.015,.043,black,.003);
-  block(1.084,.955,call,.005,.009,.035,0xa62e24,.002);
-  block(1.081,.957,call,.001,.002,.027,0xff7651);
-  // Window placard with a solid backing and the same chair symbol.
-  block(1.181,1.648,.126,.02,.241,.642,ink,.009);
-  wall(1.169,1.648,.126,.624,.221,signTile);
+  const p=(z,y,x=rx)=>V(x,y,z);
+  const straight=(a,b)=>section(new THREE.LineCurve3(a,b),1);
+  const bend=(a,b,c)=>section(new THREE.QuadraticBezierCurve3(a,b,c),12);
+  straight(p(.698,lo,panelX),p(.698,lo,rx+.052));
+  bend(p(.698,lo,rx+.052),p(.698,lo),p(.646,lo));
+  straight(p(.646,lo),p(left+.071,lo));
+  bend(p(left+.071,lo),p(left,lo),p(left,lo+.071));
+  straight(p(left,lo+.071),p(left,hi-.077));
+  bend(p(left,hi-.077),p(left,hi),p(left+.077,hi));
+  straight(p(left+.077,hi),p(right-.064,hi));
+  bend(p(right-.064,hi),p(right,hi),p(right,hi-.064));
+  straight(p(right,hi-.064),p(right,1.309));
+  sections.push([sections[sections.length-1][0],1]);
+  const steps=sections.length-1;
+  const path=new THREE.Curve();
+  path.getPointAt=(u,out)=>{
+    const [curve,t]=sections[Math.round(u*steps)];
+    return curve.getPoint(t,out);
+  };
+  path.getTangentAt=(u,out)=>{
+    const [curve,t]=sections[Math.round(u*steps)];
+    return curve.getTangent(t,out);
+  };
+  const handle=new THREE.TubeGeometry(path,steps,.017,20,false);
+  add(handle,alloy);
+  const {normal:hn,color:hc}=handle.attributes;
+  for(let i=0;i<hn.count;i++){
+    const a=hn.getY(i)+hn.getZ(i)*.73;
+    const t=.15+.11*a+.80*Math.exp(-((a-.37)**2)*45)+.37*Math.exp(-((a+.69)**2)*36);
+    hc.setXYZ(i,t*.99,t,t*1.03);
+  }
+  for(const [z,y] of [[left,1.104],[.698,lo]]){
+    rod([1.133,y,z],[1.15,y,z],.030,0x555758);
+    rod([1.124,y,z],[1.137,y,z],.027,0x9fa3a4);
+    if(y!==lo)rod([rx,y,z],[1.133,y,z],.016,alloy);
+  }
+  block(rx,1.324,right,.048,.077,.048,0xa1a5a6,.01);
+  rod([rx+.006,1.324,right],[1.082,1.324,.866],.016,alloy);
+  for(const dz of [-.011,.011]){
+    rod([rx-.026,1.324,right+dz],[rx-.023,1.324,right+dz],.0047,0x515456);
+    disc(rx-.0261,1.324,right+dz,.0025,0x9c9e9e);
+  }
+  // Twin illuminated outlets and the compact yellow wheelchair call unit.
+  const callY=1.115,port=.171,call=.243;
+  rod([1.129,callY,port],[1.142,callY,port],.033,0x25252a,28);
+  rod([1.125,callY,port],[1.130,callY,port],.029,0x343338,28);
+  disc(1.1248,callY,port,.017,0xffffff,portTile);
+  block(1.135,callY,call,.013,.102,.047,0xffbd15,.006);
+  // Sloped yellow ends meet the raised blue switch.
+  const body=new THREE.BoxGeometry(.027,.097,.044,1,4,1);
+  const pos=body.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    if(pos.getX(i)<0&&Math.abs(pos.getY(i))>.04)pos.setX(i,.006);
+  }
+  body.computeVertexNormals();
+  add(body.translate(1.121,callY,call),0xffca20);
+  for(const s of [-1,1]){
+    const cap=new THREE.CylinderGeometry(.0025,.003,.002,10)
+      .rotateZ(Math.PI/2-s*.69).translate(1.120,callY+s*.041,call);
+    add(cap,0x684a1c);
+  }
+  block(1.107,callY,call,.006,.039,.036,0x896814,.002);
+  block(1.104,callY,call,.006,.036,.033,0x184e94,.002);
+  wall(1.1008,callY,call,.032,.034,accessTile);
+  const intercom=.344;
+  block(1.136,callY,intercom,.010,.142,.116,0x9b9e9e,.004);
+  block(1.131,callY,intercom,.009,.127,.101,0xb5b7b7,.004);
+  wall(1.1263,callY+.016,intercom,.069,.069,grilleTile);
+  for(const dy of [-.054,.054])for(const dz of [-.042,.042]){
+    rod([1.125,callY+dy,intercom+dz],[1.128,callY+dy,intercom+dz],.0037,0x525456);
+    disc(1.1249,callY+dy,intercom+dz,.0022,0xcdcfcd);
+  }
+  disc(1.1262,callY-.036,intercom-.021,.0018,0x454342);
+  rod([1.124,callY-.036,intercom+.018],[1.128,callY-.036,intercom+.018],.008,alloy);
+  rod([1.121,callY-.036,intercom+.018],[1.125,callY-.036,intercom+.018],.006,0xad302a);
+  disc(1.1209,callY-.034,intercom+.016,.0018,0xff9483);
+  disc(panelX-.0004,.931,.177,.075,0xffffff,pramTile);
+  disc(panelX-.0004,.931,.333,.075,0xffffff,chairTile);
+  wall(panelX-.0004,.751,.255,.198,.147,signTile);
   // Backrest for a rearward-facing wheelchair. The single cushion has
   // a 0.87 m vertical span (UN R107, Annex 8, 3.8.6 example proportions).
   const x=.826,z=.866,bottom=deck+.43,top=deck+1.30;
@@ -258,29 +371,39 @@ function fixture(deck){
     for(const dx of [-.019,.019])rod([a+dx,.943,.819],[a+dx,.943,.825],.0027,steel);
   }
 
-  // Wall belt in its retracted position. The casing, exit and latch all
-  // share one datum: the lower lip where the belt leaves the retractor.
-  const line=.518,exit=1.016,beltX=1.120;
-  const trim=0x38404a,recess=0x101419;
-  block(1.132,exit+.059,line,.026,.106,.099,black,.010);
-  block(1.115,exit+.059,line,.039,.104,.094,trim,.017);
-  block(1.099,exit+.059,line,.021,.091,.085,polymer,.010);
-  wall(1.0882,exit+.064,line,.038,.038,beltTile);
-  for(const dz of [-.031,.031]){
-    rod([1.087,exit+.064,line+dz],[1.09,exit+.064,line+dz],.0036,alloy);
-    block(1.0869,exit+.064,line+dz,.001,.001,.004,ink);
+  // Wall belt parked diagonally across the panel. Its end points are
+  // fixed by the reel outlet and the clip behind the grab rail.
+  const reel=V(1.117,1.142,.599),catchAt=V(1.117,.960,.473);
+  const length=reel.distanceTo(catchAt);
+  const tilt=Math.atan2(reel.z-catchAt.z,reel.y-catchAt.y);
+  const graphite=0x3d3d40;
+  block(1.134,1.156,.657,.018,.128,.112,0x464749,.008);
+  block(1.109,1.155,.654,.058,.115,.104,0x333334,.017);
+  block(1.094,1.156,.651,.041,.11,.086,graphite,.018);
+  block(1.113,1.144,.605,.043,.069,.043,0x303033,.009);
+  for(const y of [1.112,1.198]){
+    rod([1.123,y,.701],[1.129,y,.701],.005,0x55575a);
   }
-  // The bottom guide overlaps the shell. In the stowed pose the grip
-  // touches the underside of the guide; no free length hangs below it.
-  block(beltX,exit+.008,line,.033,.016,.077,recess,.006);
-  block(beltX,exit-.011,line,.026,.022,.068,polymer,.005);
-  add(new THREE.BoxGeometry(.048,.017,.003).rotateY(-Math.PI/2)
-    .translate(beltX-.012,exit-.0065,line),0xffffff,[846,201,68,17]);
-  rod([beltX-.013,exit-.015,line-.026],[beltX-.013,exit-.015,line+.026],.0025,steel);
-
-  // The steel tongue sits directly under the webbing, in the same plane
-  // as the slot. Round the shoulders and nose around a through hole.
-  const bladeY=exit-.022;
+  // Construct the belt parts in belt coordinates, then rotate the
+  // whole assembly so the edges pass continuously through each guide.
+  const first=shapes.length;
+  block(0,0,0,.036,.033,.077,0x313235,.008);
+  block(0,-.015,0,.023,.012,.067,0x141519,.005);
+  add(new THREE.BoxGeometry(.055,length+.006,.005).rotateY(-Math.PI/2)
+    .translate(0,-length/2,0),0xffffff,webTile);
+  const weave=shapes[shapes.length-1].attributes.color;
+  for(let i=0;i<weave.count;i++)weave.setXYZ(i,2.2,2.15,2.10);
+  for(const edge of [-.026,.026]){
+    block(-.0025,-length/2,edge,.002,length-.012,.002,0x686469);
+  }
+  // The catch is attached to the wall. Its grip faces the aisle and
+  // its tongue seats in the wall socket behind the rail.
+  block(.015,-length-.014,0,.020,.078,.062,0x27282a,.009);
+  block(0,-length,0,.029,.044,.070,0x36363a,.011);
+  block(-.013,-length-.003,0,.009,.024,.056,graphite,.004);
+  block(-.012,-length+.012,0,.007,.005,.057,0x16171a,.002);
+  block(.002,-length-.056,0,.024,.022,.042,0x25272b,.007);
+  const bladeY=-length-.021;
   const plate=new THREE.Shape();
   plate.moveTo(-.025,.005);
   plate.lineTo(.025,.005);
@@ -306,12 +429,9 @@ function fixture(deck){
     bevelSize:.0006,bevelSegments:1,curveSegments:3});
   // Merge with the other indexed parts and retain a brushed metal finish.
   tongue.setIndex(Array.from({length:tongue.attributes.position.count},(_,i)=>i));
-  add(tongue.rotateY(-Math.PI/2).translate(beltX+.0015,bladeY,line),steel);
-  const {position:plateP,color:plateC}=tongue.attributes;
-  for(let i=0;i<plateP.count;i++){
-    const u=plateP.getZ(i)-line,v=plateP.getY(i)-bladeY;
-    const bright=.37+.43*Math.exp(-((u*112+v*32+.46)**2));
-    plateC.setXYZ(i,bright*.82,bright*.91,bright);
+  add(tongue.rotateY(-Math.PI/2).translate(.0015,bladeY,0),steel);
+  for(let i=first;i<shapes.length;i++){
+    shapes[i].rotateX(tilt).translate(reel.x,reel.y,reel.z);
   }
   // Lower the central rail and its loop together with the standing spot.
   rod([.5,deck,.75],[.5,.68,.75],.019,rail);
