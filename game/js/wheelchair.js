@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {chairPose, chairStart, beltMotion, lapFittings, DOOR_Z, REAR_Z, PIVOT, TRACK, RADIUS, TRAVEL} from './access.js';
-import {bridgeHeight} from './manualRamp.js';
+import {bridgeHeight, LIP, SILL} from './manualRamp.js';
 
 const V=(...a)=>new T.Vector3(...a);
 const half=Math.PI/2, dark=0x212832, rubber=0x191d23, metal=0xa3b3bd, blue=0x1473a2;
@@ -186,9 +186,23 @@ function fitBelt(belt,access,type,h){
 // changes of slope independently instead of passing through the floor.
 export function placeChair(rig,frame,access,lean,deck,shoeEnd,type,height=.747){
   const chair=rig.children[0];
-  const {x,z,yaw,d}=chairPose(access?access.t-chairStart(type,access.exit):TRAVEL,access?.exit);
+  const {x,z,yaw,d,curvature,pivot}=chairPose(access?access.t-chairStart(type,access.exit):TRAVEL,access?.exit);
 
-  const floor=x=>bridgeHeight(x,lean,deck);
+  // bridgeHeight runs through the centre of the plate. Roll up onto
+  // the anti-slip tread and over the round hinge, including the radius
+  // of the tyre in the run-up instead of popping up at each edge.
+  // The yellow threshold sits further in on the articulated rear deck.
+  const strip=type==='artic'?-.825:-1.215;
+  const floor=(x,r=RADIUS)=>{
+    const base=bridgeHeight(x,lean,deck);
+    if(x<LIP-.085||x>strip+.085)return base;
+    const sill=.003*(1-T.MathUtils.smoothstep(Math.abs(x-strip),.026,.071));
+    if(x>SILL+.10)return base+sill;
+    const tread=.0073*T.MathUtils.smoothstep(x,LIP-.064,LIP);
+    const crest=.0135-.5*(x-SILL)**2/(r+.013);
+    const top=x<=SILL?tread:tread*(1-T.MathUtils.smoothstep(x,SILL,SILL+.073));
+    return base+Math.max(top,crest,sill);
+  };
   const y=floor(x);
   const tilt=Math.atan2(floor(x+.215)-floor(x-.215),.43);
   rig.matrixAutoUpdate=false;rig.matrix.copy(frame);rig.matrixWorldNeedsUpdate=true;
@@ -204,8 +218,16 @@ export function placeChair(rig,frame,access,lean,deck,shoeEnd,type,height=.747){
     }
     const big=wheel.name==='Drive',r=big?RADIUS:.064;
     const dx=wheel.position.x*Math.cos(yaw)+(wheel.position.z-PIVOT)*Math.sin(yaw);
-    wheel.position.y=r+(floor(x+dx*Math.cos(tilt))-y-dx*Math.sin(tilt))/Math.cos(tilt);
-    wheel.rotation.x=(d-wheel.position.x*yaw)/r;
+    wheel.position.y=r+(floor(x+dx*Math.cos(tilt),r)-y-dx*Math.sin(tilt))/Math.cos(tilt);
+    const spin=(d-wheel.position.x*yaw)/r;
+    if(big)wheel.rotation.x=spin;
+    else{
+      // Front and rear casters follow opposite tangents about the axle.
+      const offset=wheel.position.z-PIVOT;
+      const path=Math.atan2(offset*curvature,1-wheel.position.x*curvature);
+      const swivel=Math.atan(-offset/wheel.position.x);
+      wheel.rotation.set(spin,path+(swivel-path)*pivot,0,'YXZ');
+    }
   }
   rig.updateMatrixWorld(true);
   return chair.matrixWorld;

@@ -33,7 +33,10 @@ export function cabMotion(clock,back=false){
   const ease=(a,b)=>smooth((pose-a)/(b-a));
   const grab=smooth((clock-.44)/.64)*(1-smooth((clock-2.28)/.73));
   const look=smooth((clock-.09)/.83)*(1-smooth((clock-2.55)/.92));
-  const door=smooth((clock-1.12)/1.10);
+  // Start with the weight of the gate, then take the speed off before
+  // the stop. Closing uses the opposite profile, still under the hand.
+  const u=Math.max(0,Math.min(1,(clock-1.12)/1.10));
+  const door=smooth(u+(back ? -.135 : .135)*u*(1-u));
   const swivel=back?ease(1.04,2.16):ease(1.21,2.35);
   const turn=back?ease(3.31,3.31+CAB_TURN):0;
   const delay=back?CAB_TURN:0;
@@ -71,8 +74,9 @@ export function bayStep(q,exit){
 export function beltMotion(t,exit,type){
   const elapsed=t-beltStart(exit,type);
   const local=exit?BELT_TIME-elapsed:elapsed;
+  const draw=Math.max(0,Math.min(1,(local-1.98)/1.18));
   return {local,active:elapsed>=0&&elapsed<BELT_TIME,
-    pull:smooth((local-1.98)/1.18),lock:smooth((local-3.19)/.22)};
+    pull:smooth(draw+.18*draw*(1-draw)),lock:smooth((local-3.19)/.22)};
 }
 // Chair-local metres. Only the metal tongue is free to travel. Settle
 // at the slot before the short final insertion, in reverse on release.
@@ -120,6 +124,102 @@ export function rampStance(local,fold){
   return {advance,dip,crouch,feet};
 }
 
+// Rear landing, in door coordinates. One timed path for the hips and
+// separate contacts for the shoes. Turning in place is a pair of steps.
+const H=Math.PI/2;
+const waiting=[-1.93,.99,-Math.PI+.20];
+const outPath=[
+  [0,DECK_READY,AISLE_Z,-H],[.45,-1.224,.121,-H],[.91,-1.829,.102,-H],
+  [1.34,-2.166,.198,-.93],[1.81,-2.166,.531,-.12],
+  [2.31,-2.067,.843,-.23],[2.84,-1.978,.998,-1.67],[CLEAR,...waiting]
+];
+const inPath=[
+  [0,...waiting],[.43,-2.086,.724,-2.772],[.89,-2.305,.166,-3.08],
+  [1.18,-2.381,-.03,-3.67],[APPROACH,CURB_START,-.1,-3*H]
+];
+function landingPoint(t,keys){
+  let i=0;
+  while(i<keys.length-2&&keys[i+1][0]<t)i++;
+  const a=keys[i],b=keys[i+1],dt=b[0]-a[0],s=Math.min(1,Math.max(0,(t-a[0])/dt));
+  const slope=(i,k)=>{
+    if(i===0||i===keys.length-1)return 0;
+    const a=keys[i-1],b=keys[i],c=keys[i+1];
+    const u=(b[k]-a[k])/(b[0]-a[0]),v=(c[k]-b[k])/(c[0]-b[0]);
+    return u*v>0?2*u*v/(u+v):0;
+  };
+  const at=k=>a[k]+(b[k]-a[k])*smooth(s)+dt*s*(1-s)*((1-s)*slope(i,k)-s*slope(i+1,k));
+  return {x:at(1),z:at(2),yaw:at(3)};
+}
+function standing([x,z,yaw],i){
+  const side=i?-.035:.067,forward=i?0:leftRest;
+  return [x+side*Math.cos(yaw)+forward*Math.sin(yaw),
+    z-side*Math.sin(yaw)+forward*Math.cos(yaw),yaw];
+}
+const startOut=[DECK_READY,AISLE_Z,-H],endIn=[CURB_START,-.1,-3*H];
+// End time, foot, ankle position and heading, swing height.
+const stepOut=[
+  [.47,1,-1.508,.014,-H,.082],[.937,0,-1.997,.235,-1.47,.066],
+  [1.369,1,-2.296,.194,-.81,.061],[1.84,0,-1.985,.687,.035,.062],
+  [2.27,1,-2.178,.873,-.63,.044],[2.71,0,-1.98,1.135,-1.62,.041],
+  [3.15,1,...standing(waiting,1),.04],[CLEAR,0,...standing(waiting,0),.036]
+];
+const stepIn=[
+  [.392,0,-2.319,.553,-2.753,.047],[.818,1,-2.18,.12,-3.224,.053],
+  [1.208,0,...standing(endIn,0),.047],[APPROACH,1,...standing(endIn,1),.038]
+];
+export function landingWalk(t,returning){
+  const path=returning?inPath:outPath,steps=returning?stepIn:stepOut;
+  const start=returning?waiting:startOut,duration=returning?APPROACH:CLEAR;
+  const {x,z,yaw}=landingPoint(t,path);
+  const feet=[standing(start,0),standing(start,1)];
+  let t0=0,swing=0;
+  for(const [end,i,x,z,heading,height] of steps){
+    const f=feet[i],m=smooth((t-t0)/(end-t0)),lift=arc(m);
+    const sweep=(i?-1:1)*.062*lift;
+    feet[i]=[f[0]+(x-f[0])*m+sweep*Math.cos(yaw),f[1]+(z-f[1])*m-sweep*Math.sin(yaw),f[2]+(heading-f[2])*m,height*lift];
+    if(t<=end){swing=(i?1:-1)*Math.cos(Math.PI*m);break;}
+    t0=end;
+  }
+  const plant=smooth(t/.14)*smooth((duration-t)/.14);
+  const walk=smooth(t/.32)*smooth((duration-t)/.34);
+  const look=landingPoint(t+.16,path).yaw-yaw;
+  return {x,z,yaw,feet,swing:swing*walk,look,plant,walk,
+    dip:(.047+.009*Math.abs(swing))*walk};
+}
+
+// Each half stride starts or ends with both shoes down. Use the same
+// time-independent contacts on short and articulated buses.
+export function aisleGait(phase,steps,stride,back){
+  const distance=steps*stride;
+  const at=(d,i)=>{
+    const rest=d===0||d===distance;
+    const turn=!back?smooth((d-distance+stride*1.04)/(stride*1.04)):0;
+    const side=rest?(i?-.035:.067):(i?-.07:.07);
+    const along=rest&&!i?leftRest:0;
+    const yaw=back?0:-Math.PI+H*turn;
+    const remaining=back?d:distance-d;
+    const cab=1-smooth((distance-remaining-.14)/.28);
+    const bay=1-smooth(remaining/stride);
+    return {x:-.047*cab+AISLE_X*bay+Math.cos(yaw)*side+Math.sin(yaw)*along,
+      z:AISLE_Z+remaining-Math.sin(yaw)*side+Math.cos(yaw)*along,yaw};
+  };
+  const feet=[];
+  for(let i=0;i<2;i++){
+    const step=2*Math.floor((phase+.5-i)/2)+i;
+    const start=Math.max(0,step-.5),end=Math.min(steps,step+.5);
+    const f=at(Math.min(steps,Math.max(0,step-1))*stride,i);
+    const g=at(Math.max(0,Math.min(steps,step+1))*stride,i);
+    const swing=step>steps?1:step<0?0:smooth((phase-start)/(end-start));
+    // Pass the support shoe before turning the toe toward the door.
+    const outside=!back&&step===steps-1;
+    const turn=outside?smooth((swing-.42)/.58):swing;
+    const sweep=outside ? .071 : !back&&step===1 ? .017 : 0;
+    feet.push({x:f.x+(g.x-f.x)*swing+sweep*arc(swing),z:f.z+(g.z-f.z)*swing,
+      yaw:f.yaw+(g.yaw-f.yaw)*turn,up:(step===0||step===steps ? .036:.064)*arc(swing)});
+  }
+  return feet;
+}
+
 // Four alternating steps from the curb to the aisle. The first pair
 // lands on the folded leaf and handle, the second on the level floor.
 export function rampReturn(u,drift){
@@ -150,9 +250,14 @@ export function rampMotion(t,exit,type) {
 export const PIVOT = .275, TRACK = .546, RADIUS = .167;
 export const WAIT_X = -2.79, WAIT_Z = -.98;
 const quarter = Math.PI/2, turnX = -.016, arcX = .34, radius = .30;
-const approachR = .49, entry = WAIT_X+approachR;
+const approachR = .41, entry = WAIT_X+approachR;
 const run = turnX-entry, arcStart = DOOR_Z-WAIT_Z-approachR;
 const approach = arcStart + approachR*quarter;
+
+// Round each tangent over a short distance. The derivative gives the
+// steering ramp. Outside this interval the straight and arc are exact.
+const rounded=d=>d<=-.08?0:d>=.08?d:(d+.08)**2/.32;
+const slope=d=>Math.min(1,Math.max(0,(d+.08)/.16));
 
 // Mid-wheel power chair. Drive to the unobstructed centre aisle,
 // turn on the spot, then reverse in an arc with the back to the pad.
@@ -161,30 +266,36 @@ export function chairPose(time,exit=false) {
   const departing=exit&&time>=TRAVEL-8.2;
   const t=departing?Math.max(0,Math.min(5.2,EXIT_TRAVEL-time)):
     Math.max(0,Math.min(TRAVEL,exit?TRAVEL-time:time));
-  let x,z,yaw,d;
+  let x,z,yaw,d,curvature=0,pivot=0;
   if(t<5.2||departing){
     // Smooth start and stop, constant speed over the sill.
     const u=t/5.2;
     d=(approach+run)*(u<.15 ? u*u/.30 : u>.85 ? .85-(1-u)**2/.30 : u-.075)/.85;
-    const theta=Math.min(quarter,Math.max(0,(d-arcStart)/approachR));
-    x=WAIT_X+approachR*(1-Math.cos(theta))+Math.max(0,d-approach);
-    z=WAIT_Z+Math.min(d,arcStart)+approachR*Math.sin(theta);
+    const arc=rounded(d-arcStart),straight=rounded(d-approach);
+    const theta=d>=approach+.08?quarter:(arc-straight)/approachR;
+    x=WAIT_X+approachR*(1-Math.cos(theta))+straight;
+    z=WAIT_Z+d-arc+approachR*Math.sin(theta);
+    curvature=(slope(d-arcStart)-slope(d-approach))/approachR;
+    if(!exit)pivot=smooth((t-4.85)/.35);
     yaw=theta;
     // Leave on the other side of the landing from the waiting chair.
     if(exit){ z=2*DOOR_Z-z; yaw=-theta; d=2*(approach+run)-d; }
   }else if(t<8.2){
     x=turnX;z=DOOR_Z;yaw=quarter-Math.PI*smooth((t-5.2)/3);
     d=approach+run;
+    pivot=1;
   }else{
     const straight=arcX-turnX;
     const back=(straight+radius*quarter)*smooth((t-8.2)/(TRAVEL-8.2));
-    const angle=Math.max(0,back-straight)/radius;
-    x=turnX+Math.min(straight,back)+radius*Math.sin(angle);
+    const arc=rounded(back-straight),angle=arc/radius;
+    curvature=slope(back-straight)/radius;
+    if(!exit)pivot=1-smooth((t-8.2)/.35);
+    x=turnX+back-arc+radius*Math.sin(angle);
     z=DOOR_Z+radius*(1-Math.cos(angle));
     yaw=-quarter-angle;
     d=approach+run-back;
   }
-  return {x,z,yaw,d};
+  return {x,z,yaw,d,curvature,pivot};
 }
 
 // Reserve the rear door and the complete turn envelope, including the

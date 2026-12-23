@@ -1,7 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
 import {Sim} from '../js/sim.js';
-import {usesChair, cabMotion, KNEEL_TIME, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, bayStep, BAY_ENTRY_Z, AISLE_X, AISLE_Z, BELT_TIME, lapFittings, assistPhase, LIFT, RETURN, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, rampStance, rampReturn, CURB_READY, CURB_START, DECK_READY, DOOR_Z} from '../js/access.js';
+import {usesChair, cabMotion, KNEEL_TIME, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, bayStep, BAY_ENTRY_Z, AISLE_X, AISLE_Z, BELT_TIME, lapFittings, assistPhase, LIFT, RETURN, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, rampStance, rampReturn, landingWalk, aisleGait, CLEAR, CURB_READY, CURB_START, DECK_READY, DOOR_Z} from '../js/access.js';
 
 function stop(type,manual=true) {
   const stops=[0,1,2].map(id=>({id}));
@@ -127,6 +127,40 @@ function footfalls(sample,duration){
     last=next;
   }
 }
+// Sample the actual contact targets between frames too. At a handoff
+// that straddles a sample both feet may move by a fraction of a mm.
+function stepsStayPlanted(sample,duration){
+  const n=Math.ceil(240*duration);
+  let prev=sample(0);
+  for(let j=1;j<=n;j++){
+    const next=sample(duration*j/n);
+    const [a,b]=next;
+    assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>.10,'shoes pass on separate tracks');
+    assert.ok(next.some((f,i)=>{
+      const p=prev[i];
+      return Math.hypot(f.x-p.x,f.z-p.z,f.up,p.up,.14*(f.yaw-p.yaw))<.0006;
+    }),'a support foot stays put during every swing');
+    for(const [i,f] of next.entries()){
+      const p=prev[i];
+      assert.ok(Math.hypot(f.x-p.x,f.z-p.z,f.up-p.up)<.019,'continuous step');
+      assert.ok(Math.abs(f.yaw-p.yaw)<.09,'no toe snap');
+    }
+    prev=next;
+  }
+}
+for(const back of [false,true]){
+  const length=back?APPROACH:CLEAR;
+  stepsStayPlanted(t=>landingWalk(t,back).feet.map(([x,z,yaw,up=0])=>({x,z,yaw,up})),length);
+  for(const n of [8,18]){
+    stepsStayPlanted(phase=>aisleGait(phase,n,.556,back),n);
+  }
+}
+const waitPose=landingWalk(CLEAR,false),resume=landingWalk(0,true);
+assert.ok(Math.hypot(waitPose.x-resume.x,waitPose.z-resume.z,waitPose.yaw-resume.yaw)<1e-8);
+for(let i=0;i<2;i++){
+  const f=waitPose.feet[i],g=resume.feet[i];
+  assert.ok(Math.hypot(f[0]-g[0],f[1]-g[1],f[2]-g[2],f[3])<1e-8);
+}
 for(const fold of [false,true]){
   footfalls(t=>rampStance(t,fold).feet,LIFT);
   const end=rampStance(LIFT,fold);
@@ -251,7 +285,11 @@ for(const exit of [false,true]){
       const queue=chairPose(0);
       assert.ok(Math.hypot(a.x-queue.x,a.z-queue.z)>1.06,'separate waiting and exit paths');
     }
+    assert.ok(Math.abs(a.curvature-prev.curvature)<.23,'smooth steering into each arc');
+    assert.ok(Math.abs(a.pivot-prev.pivot)<.07,'ease into and out of the pivot');
     if(a.x>=-2.29 && a.x<-.61){
+      assert.equal(a.curvature,0);
+      assert.equal(a.pivot,0);
       assert.ok(Math.abs(a.z-DOOR_Z)<1e-7,'centred on bridge');
       assert.ok(Math.abs(a.yaw-(exit?-1:1)*Math.PI/2)<1e-7,'facing direction of travel');
     }

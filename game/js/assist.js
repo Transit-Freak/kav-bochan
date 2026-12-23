@@ -3,7 +3,7 @@
 import * as T from 'three';
 import {DRIVER_RIG,CAB_DOOR,cabHandle,aim,turn,twoBone} from './driver.js';
 import {handInfo,FINGERS,poseFingers} from './fingers.js';
-import {cabMotion,arrival,serviceTime,chairEnd,rampMotion,rampStance,rampReturn,CURB_START,CURB_READY,DECK_READY,beltMotion,bayStep,BAY_ENTRY_Z,AISLE_X as aisle,AISLE_Z as baseZ,BELT_TIME,CAB_TIME,CAB_TURN,KNEEL_TIME,LIFT,CLEAR,APPROACH,RETURN,REAR_Z,DOOR_Z} from './access.js';
+import {cabMotion,arrival,serviceTime,chairEnd,rampMotion,rampStance,rampReturn,landingWalk,aisleGait,CURB_START,CURB_READY,DECK_READY,beltMotion,bayStep,BAY_ENTRY_Z,AISLE_X as aisle,AISLE_Z as baseZ,BELT_TIME,CAB_TIME,CAB_TURN,KNEEL_TIME,LIFT,CLEAR,APPROACH,RETURN,REAR_Z,DOOR_Z} from './access.js';
 import {bridgeHeight,curbHeight,SILL} from './manualRamp.js';
 
 const V=(...a)=>new T.Vector3(...a),W=o=>o.getWorldPosition(V());
@@ -23,8 +23,9 @@ function threshold(t,exit,type,deck,lean,handle){
   if(belt.active){
     const q=belt.local,place=bayStep(q,exit);
     return {...place.pose(place.move),floor:deck+.002,walk:0,place,
-      bend:68*smooth(q,.89,1.92)*(1-smooth(q,3.51,4.19)),
-      fasten:smooth(q,.92,1.85)*(1-smooth(q,3.5,4.18))};
+      dip:.055*smooth(q,.78,1.81)*(1-smooth(q,3.59,4.30)),
+      bend:63*smooth(q,.89,1.92)*(1-smooth(q,3.59,4.25)),
+      fasten:smooth(q,.99,1.89)*(1-smooth(q,3.54,4.13))};
   }
   const {fold,local}=rampMotion(t,exit,type);
   let p;
@@ -57,21 +58,20 @@ function threshold(t,exit,type,deck,lean,handle){
     }
     p.crossing=1;
     p.slim=smooth(u,0,.087)*(1-smooth(u,.43,.64));
-  }else if(fold){
-    p=path(local+APPROACH,[[0,-1.93,.99,-PI+.13],[1.08,CURB_START,-.1,-PI],[APPROACH,CURB_START,-.1,-3*H]]);
-  }else if(local<LIFT+CLEAR){
-    p=path(local-LIFT,[[0,DECK_READY,baseZ,-H],[1.32,-2.015,.095,-H],[1.68,-2.035,.19,-.14],[2.38,-1.93,.92,-.57],[CLEAR,-1.93,.99,-PI+.13]]);
-    p.crossing=-1;
-    p.slim=smooth(local,LIFT,LIFT+.22)*(1-smooth(local,LIFT+.88,LIFT+1.3));
+  }else if(fold||local<LIFT+CLEAR){
+    const q=fold?local+APPROACH:local-LIFT;
+    const landing=landingWalk(q,fold);
+    p={...landing,landing,slim:fold?0:smooth(q,0,.22)*(1-smooth(q,.88,1.3))};
+    if(!fold)p.crossing=-1;
   }else{
-    p={x:-1.93,z:.99,yaw:-PI+.13,walk:0};
+    p={x:-1.93,z:.99,yaw:-PI+.20,walk:0};
     p.watch=smooth(local,LIFT+CLEAR,LIFT+CLEAR+.4)*(1-smooth(t,chairEnd(exit,type)-.5,chairEnd(exit,type)));
   }
   // When the plate is moving, the driver must still be supported
   // by the pavement or the fixed interior floor.
   if(p.crossStep!=null)p.floor=mix(curbHeight(CURB_READY,lean),deck+.002,smooth(p.crossStep,.54,1.58));
   else if(fold&&local>=0)p.floor=mix(curbHeight(p.x,lean),deck+.002,smooth(p.x,-1.56,SILL));
-  else p.floor=bridgeHeight(p.x,lean,deck);
+  else p.floor=fold||p.watch!=null||p.landing&&p.z>.44?curbHeight(p.x,lean):bridgeHeight(p.x,lean,deck);
   return p;
 }
 
@@ -92,9 +92,14 @@ function route(t,v,b,deck,lean,handle) {
     const clear=smooth(q,3.64,4.06)*(1-smooth(q,4.48,5.08));
     // Clear the inside pull, then step slightly forward past the
     // first aisle seat. The return uses the opposite leading foot.
-    const inset=smooth(cab.pose,2.74,3.15)*(1-smooth(q,back?4.68:3.56,back?5.19:4.17));
+    const inset=back ? smooth(cab.pose,2.74,3.15)*(1-smooth(q,4.68,5.19)) :
+      smooth(cab.pose,2.22,2.56)*(1-smooth(q,3.56,4.17));
+    // Shift over the toes before standing. On return the hips reach
+    // the cushion before the shoulders settle against the backrest.
+    const weight=back?smooth(cab.pose,2.04,2.60)*(1-smooth(cab.pose,2.60,3.26)):
+      smooth(cab.pose,2.15,2.68)*(1-smooth(cab.pose,2.68,3.33));
     p={x,z:seatZ+.060*clear-.044*inset,yaw,seat:1-rise,walk:0,clock:cab.pose,back,q,
-      bend:back?14*Math.sin(PI*rise)+8*Math.sin(PI*step):19*Math.sin(PI*rise),
+      bend:(back?15:21)*weight+(back?8:3)*Math.sin(PI*step),weight,
       floor:deck+.315*(1-smooth(q,3.55,4.18)),
       cabReach:cab.grab,
       tuck:smooth(cab.pose,.08,.55)*(1-smooth(cab.pose,3.05,3.7)),
@@ -115,14 +120,15 @@ function route(t,v,b,deck,lean,handle) {
       .028*smooth(4.594-z,.19,.38)*(1-smooth(4.594-z,.7,.91))-
       .015*smooth(z,1.83,2.16)*(1-smooth(z,2.54,2.96)):0;
     // Finish the turn in the last step regardless of bus length.
-    const turnIn=smooth(clock-delay,a-.59,a);
+    const turnIn=smooth(clock-delay,a-.81,a);
     p={x:mix(-.047,0,smooth(4.594-z,.14,.42))+shoulderRoom-clearance+aisle*turnIn,z,
       narrow:smooth(4.594-z,.22,.74)*(1-smooth(4.594-z,3.24,3.72)),
       floor:deck+.338*joint,
-      stride:distance/steps,phase:steps*(back?1-r:r),back,
+      stride:distance/steps,phase:steps*(back?1-r:r),steps,back,offset,
+      plant:smooth(u,0,.043)*(1-smooth(u,.957,1)),
       slim:1-smooth(clock-delay,a-.64,a),
       yaw:back?0:-PI+H*turnIn,
-      walk:smooth(u,0,v0)*(1-smooth(u,1-v0,1))*(1-turnIn)};
+      walk:smooth(u,0,v0)*(1-smooth(u,1-v0,1))};
   }else {
     p=threshold(t,exit,type,deck,lean,handle);
     p.z+=offset;
@@ -184,6 +190,18 @@ const grips=Array.from({length:33},(_,i)=>{
     curl:a.curl.map((row,j)=>row.map((v,k)=>mix(v,b.curl[j][k],t)))};
 });
 const grasp=value=>grips[Math.round(32*smooth(value,.42,.98))];
+// Keep the ankle in ground orientation while the upper leg and knee
+// are solved. Ease into the neighbouring pose at the ends of a walk.
+function plantFoot(l,target,yaw,pitch,pole,weight){
+  const blend=weight<1?[l.up,l.knee,l.foot]:null;
+  const rest=blend?.map(b=>b.quaternion.clone());
+  const sole=l.foot.getWorldQuaternion(new T.Quaternion());
+  sole.premultiply(new T.Quaternion().setFromAxisAngle(X,pitch));
+  if(yaw)sole.premultiply(new T.Quaternion().setFromAxisAngle(Y,yaw));
+  twoBone(l.up,l.knee,l.foot,target,V(pole,0,1));
+  l.foot.quaternion.copy(l.foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(sole));
+  if(blend)blend.forEach((b,k)=>b.quaternion.slerp(rest[k],1-weight));
+}
 export function poseHelper(w,v,b,deck,lean,handle,chair){
   const t=b.access.t,p=route(t,v,b,deck,lean,handle);
   w.obj.visible=true;w.obj.matrix.identity();w.obj.updateMatrixWorld(true);
@@ -191,7 +209,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
   w.inner.position.set(0,0,0);
   // The aisle stride is solved below. Layering the full walking clip on
   // top of it also rocks the spine and doubles the shoulder motion.
-  const clipWeight=(p.stride||p.crossStep!=null)?0:p.walk;
+  const clipWeight=(p.stride||p.landing||p.crossStep!=null)?0:p.walk;
   w.idle.setEffectiveWeight(1-clipWeight);
   w.walkAct.setEffectiveWeight(clipWeight);
   w.mixer.setTime(t*1.24);
@@ -206,8 +224,8 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
   w.inner.updateMatrixWorld(true);
   const hip=W(w.hips),c=p.crouch||0;
   const phase=p.phase||0;
-  const height=p.stride?mix(hip.y,.929-.009*Math.cos(2*PI*phase),p.walk):
-    mix(hip.y,.555,p.seat||0)-.512*c-(p.stance?.dip||0);
+  const height=p.stride?mix(hip.y,.917+.012*Math.cos(2*PI*phase),p.walk):
+    mix(hip.y,.555,p.seat||0)-.512*c-(p.stance?.dip||p.dip||0);
   w.inner.position.set(-hip.x,height-hip.y,-hip.z);
   w.inner.updateMatrixWorld(true);
   const B=n=>w.bones.get(n);
@@ -221,26 +239,27 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     }
     turn(B('Neck'),X,-(p.handle ? .46 : .22)*p.bend);
     if(p.handle)turn(B('Head'),X,-.09*p.bend);
+    if(p.place)turn(B('Neck'),X,-.11*p.bend);
   }
-  if(p.stride&&p.walk){
-    // One half-cycle per step, measured in metres along the aisle.
-    // Keep the supporting foot still as the pelvis passes over it.
-    const swing=Math.cos(PI*phase)*p.walk;
-    const shift=.009*Math.sin(PI*phase)*p.walk;
+  if(p.stride){
+    // The outside foot follows the last turn. Keep shoulder motion in
+    // counterphase and let the eyes lead the turn toward the rear door.
+    const swing=Math.sin(PI*phase)*p.walk;
+    const shift=.0075*Math.sin(PI*phase)*p.walk;
     p.x+=Math.cos(p.yaw)*shift;
     p.z-=Math.sin(p.yaw)*shift;
-    const angle=p.narrow*p.walk*8;
-    turn(B('Spine'),Y,angle+3.5*swing);
-    turn(B('Neck'),Y,-angle*.9-3*swing);
+    const angle=p.narrow*p.walk*8.8;
+    const glance=p.back?0:Math.sin(PI*smooth(phase,p.steps-1.48,p.steps));
+    turn(B('Spine'),Y,angle+3.25*swing+5*glance);
+    turn(B('Spine'),X,2.1*p.walk);
+    turn(B('Neck'),Y,-angle*.9-3*swing+21*glance);
+    turn(B('Head'),X,5*glance);
+    const feet=aisleGait(phase,p.steps,p.stride,p.back);
     for(let i=0;i<2;i++){
-      const l=w.legs[i],side=i?-1:1,u=(phase+i)%2;
-      const flight=Math.max(0,u-1),roll=smooth(u,.72,1.08)*(1-smooth(u,1.08,1.65));
-      const forward=p.stride*(.5-u+2*smooth(flight,0,1));
-      const goal=V(side*.066-shift,(i ? .084 : .09)+.042*roll+.047*Math.sin(PI*flight)**2,forward+.023*roll);
-      const target=W(l.foot).lerp(goal,p.walk);
-      const dir=W(l.toe).sub(W(l.foot)).normalize().lerp(V(side*.048,-.24-.26*roll,1).normalize(),p.walk);
-      twoBone(l.up,l.knee,l.foot,target,V(side*.04,0,1));
-      aim(l.foot,l.toe,W(l.foot).add(dir));
+      const l=w.legs[i],f=feet[i],z=f.z+p.offset;
+      const level=p.offset ? .338*smooth(-z,2.36,2.785)*(1-smooth(-z,5.245,5.67)):0;
+      const goal=V(f.x-p.x,(i ? .091 : .095)+f.up+level+deck-p.floor,z-p.z).applyAxisAngle(Y,-p.yaw);
+      plantFoot(l,goal,f.yaw-p.yaw,0,i?-.04:.04,p.plant);
     }
   }
   if(!p.stride&&p.slim&&p.walk)turn(B('Spine'),Y,19*p.slim*p.walk);
@@ -267,7 +286,13 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     turn(B('Head'),Y,(-8+17*p.cab.door)*glance+9*lead);
     const lookAhead=Math.sin(PI*p.cab.pivot)*(p.back?1:-1);
     turn(B('Neck'),Y,-26*glance+18*lookAhead+(p.back?25*Math.sin(PI*p.cab.turn):0));
-    turn(B('Head'),X,9*glance+13*Math.sin(PI*p.cab.step));
+    // Lead the seat swivel with a glance into the opening, and look
+    // down at the step before transferring weight.
+    const scan=smooth(q,p.back?1.37:.90,p.back?2.07:1.48)*
+      (1-smooth(q,p.back?2.07:1.48,p.back?2.48:2.32));
+    turn(B('Neck'),Y,(p.back?15:-22)*scan);
+    turn(B('Head'),X,7*glance+6*scan+7*p.weight+13*Math.sin(PI*p.cab.step));
+    turn(B('Spine'),Y,(p.back?3:-4)*scan);
     for(let i=0;i<2;i++){
       const l=w.legs[i],side=i?-1:1;
       const plant=smooth(q,i ? .08 : .47,i ? .57 : .91)*(1-smooth(walk,4.55,5.21));
@@ -313,12 +338,27 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
       const u=first?smooth(move,0,.5):smooth(move,.5,1);
       const at=pose(u),angle=at.yaw-now.yaw;
       const goal=W(l.foot).applyAxisAngle(Y,angle);
-      goal.add(V(at.x-now.x,.046*Math.sin(PI*u),at.z-now.z).applyAxisAngle(Y,-now.yaw));
+      goal.add(V(at.x-now.x,p.dip+.046*Math.sin(PI*u),at.z-now.z).applyAxisAngle(Y,-now.yaw));
       const dir=W(l.toe).sub(W(l.foot)).applyAxisAngle(Y,angle);
       twoBone(l.up,l.knee,l.foot,goal,V(i?-.06:.06,0,1));
       aim(l.foot,l.toe,W(l.foot).add(dir));
     }
     turn(B('Neck'),Y,12*Math.sin(PI*move)*(lead?-1:1));
+  }
+  if(p.landing){
+    const {feet,look,swing}=p.landing;
+    turn(B('Neck'),Y,24*look);
+    turn(B('Spine'),Y,10*look-3*swing);
+    turn(B('Spine'),X,3*p.walk);
+    for(let i=0;i<2;i++){
+      const l=w.legs[i],side=i?-1:1;
+      const [x,z,yaw,up=0]=feet[i];
+      const level=(z>.44?curbHeight:bridgeHeight)(x,lean,deck)-p.floor;
+      const pad=z<.44&&x<SILL&&x>-2.14?(x<-1.9 ? .031 : .012):0;
+      const target=V(x-p.x,(i ? .091 : .095)+up+level+pad,z-p.landing.z).applyAxisAngle(Y,-p.yaw);
+      const slope=Math.atan2(bridgeHeight(x+.08,lean,deck)-bridgeHeight(x-.08,lean,deck),.16);
+      plantFoot(l,target,yaw-p.yaw,-slope*Math.sin(yaw),side*.05,p.plant);
+    }
   }
   if(p.stance){
     // Solve in the fixed ground frame. The pavement is level in world
@@ -332,15 +372,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
         const floor=mix(curbHeight(p.x+z,lean),deck+.002,board);
         target.y+=floor-p.floor;
       }else target.y-=z*Math.tan(tilt);
-      // Match the idle pose at the ends without changing the planted
-      // ankle orientation when the knee swings around it.
-      const blend=p.plant<1?[l.up,l.knee,l.foot]:null;
-      const rest=blend?.map(b=>b.quaternion.clone());
-      const sole=l.foot.getWorldQuaternion(new T.Quaternion());
-      sole.premultiply(new T.Quaternion().setFromAxisAngle(X,tilt+.63*roll));
-      twoBone(l.up,l.knee,l.foot,target,V(i?-.072-.185*roll:.072,0,1));
-      l.foot.quaternion.copy(l.foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(sole));
-      if(blend)blend.forEach((b,k)=>b.quaternion.slerp(rest[k],1-p.plant));
+      plantFoot(l,target,0,tilt+.63*roll,i?-.072-.185*roll:.072,p.plant);
     }
   }
   // Sample the animated soles on the landing and across the hinge.
@@ -353,11 +385,12 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
       mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
       const x=p.x+v.x*cos+v.z*sin;
       let surface=p.stance&&p.yaw>0?curbHeight(x,lean):p.floor;
-      if(p.crossing){
+      if(p.landing&&(!p.crossing||p.landing.z+v.z*cos-v.x*sin>.44))surface=curbHeight(x,lean);
+      else if(p.crossing){
         const d=p.crossing<0?SILL-x:x-SILL;
         surface=p.crossing<0?bridgeHeight(x,lean,deck):x>=SILL?deck+.002:curbHeight(x,lean);
         if(Math.abs(d)<.051)surface=deck+.021;
-        else if(d>=0&&d<.9)surface+=d>.68?.031:.01;
+        else if(d>=0&&d<.9)surface+=d>.68 ? .031 : .01;
       }
       lift=Math.max(lift,surface+.003-p.floor-v.y);
     }
@@ -380,16 +413,22 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     reach(w,'Left',W(B('LeftLeg')).add(V(.117,.128,.046)),c,true,V(.42,-.45,-.86),0,
       V(-.12,-.41,.81).normalize(),V(0,-1,0));
   }
-  if(p.tuck||p.slim||p.stride){
+  if(p.tuck||p.slim||p.stride||p.landing){
     const stride=.047*Math.sin(p.crossStep!=null?PI*p.crossStep:t*1.24*2*PI/w.walkAct.getClip().duration);
     for(const [side,k] of [['Left',1],['Right',-1]]){
       if(p.tuck){
         const release=k>0?p.leftRelease:p.tuck;
         const lift=Math.sin(PI*release)*(1-smooth(p.clock,.77,1));
         const settle=smooth(p.clock,.51,.94);
-        const lower=smooth(p.clock,k<0?2.27:2.36,3.34);
+        const lower=smooth(p.clock,k<0?2.13:2.36,3.34);
+        const rest=smooth(p.clock,k<0?1.12:.84,k<0?1.76:1.59)*(1-lower);
         const hand=V(k*(.166+.047*lift+.064*lower),height+.304+.203*lift-.100*settle-.227*lower,
           .207+.089*lift+.075*settle-.073*lower);
+        // Relax the free wrist during the swivel instead of holding
+        // the two hands level in mid-air.
+        hand.y-=rest*(k<0 ? .026 : .037);
+        hand.z+=rest*(k<0 ? -.009 : .022);
+        hand.x+=k*.028*rest;
         const dir=V(-k*.10,-.68+.52*settle-.79*lower,.74+.24*settle-.57*lower).normalize();
         if(k>0){
           // Bring the free hand back inside the rim without trapping
@@ -416,14 +455,24 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
         reach(w,side,hand,release,false,pole,0,dir,palm);
       }
       if(p.stride||p.clock!=null){
-        const swing=-k*Math.cos(PI*phase)*p.walk;
+        const swing=-k*Math.sin(PI*phase)*p.walk;
         const stepUp=k<0&&p.clock!=null&&p.back?smooth(p.q,3.44,3.86)*(1-smooth(p.q,4.15,4.47)):0;
+        // Keep a free hand clear of the high knee on the articulated
+        // platform, on both the ascent and the descent.
+        const overJoint=p.offset?Math.max(
+          smooth(-p.z,1.75,2.18)*(1-smooth(-p.z,2.89,3.35)),
+          smooth(-p.z,4.72,5.12)*(1-smooth(-p.z,5.81,6.26))):0;
         const atDoor=p.stride&&p.back?1-smooth(4.594-p.z,.04,.55):0;
         const pivot=Math.sin(PI*p.cab.turn);
-        const hand=V(k*.172,height+.028+.034*swing+.117*stepUp+.034*atDoor+.054*pivot,
-          .275+.067*swing-.056*atDoor*smooth(swing,-.3,.3)-.055*pivot);
-        const dir=V(-.17*k,-.75,.66+.14*swing).normalize();
-        reach(w,side,hand,Math.max(p.slim,p.walk),false,V(k*.055,-.32,-1),0,dir,V(-k,-.18,.08));
+        const balance=p.clock!=null?k*(p.back?-1:1)*Math.sin(PI*p.cab.step):0;
+        const hand=V(k*(.172+.021*p.walk),height+.028-.009*p.walk+.028*swing+.117*stepUp+.034*atDoor+.054*pivot+.023*balance+.145*overJoint,
+          .275+.060*swing+.043*balance-.056*atDoor*smooth(swing,-.3,.3)-.055*pivot);
+        const dir=V((-.17+.14*p.walk)*k,-.75,.66+.14*swing).normalize();
+        reach(w,side,hand,Math.max(p.slim,p.walk),false,V(k*(.055-.052*p.walk),-.32,-1),0,dir,V(-k,-.18,.08));
+      }else if(p.landing){
+        const hand=V(.292*k,height-.075,.115+.086*p.slim-.088*k*p.swing);
+        reach(w,side,hand,Math.max(p.walk,p.slim),true,V(k*.31,0,-1),0,
+          V(-k*.045,-1,.16).normalize(),V(-k,0,.1));
       }else if(p.slim){
         const clear=k>0&&p.crossStep!=null ? .043*(1-smooth(p.crossStep,.45,.96)) : 0;
         reach(w,side,V(k*(.25+clear),height-.096,.154+.045*p.walk+k*stride),p.slim,true,
@@ -440,8 +489,10 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     };
     if(p.fasten){
       const tongue=relative(chair.getObjectByName('Tongue'));
-      const lift=.157*(1-p.fasten);
-      tongue.add(V(.042,.034+lift,.018-lift*.35));
+      const lift=.161*(1-p.fasten);
+      // Arc around the thigh on reach and release. The tongue stays
+      // locked to the grip while the buckle is moving.
+      tongue.add(V(.042+.126*Math.sin(PI*p.fasten),.034+lift,.018-lift*.35));
       reach(w,'Left',tongue,p.fasten,true);
       // Keep the free hand on the outside of the working knee.
       reach(w,'Right',W(B('RightLeg')).add(V(-.152,.119,.101)),p.fasten,true,
