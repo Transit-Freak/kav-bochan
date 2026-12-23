@@ -143,6 +143,9 @@
 .s-stops li .cd{color:var(--s-sub);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .s-stops .empty{font-size:18px;color:var(--s-sub);padding-top:4px}
 .s-stops .extra{font-size:15px;color:var(--s-sub);margin-top:-8px}
+.s-stops .swp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 18px;margin-top:-10px;font-size:14px;line-height:1.25}
+.s-stops .swp>span{border-bottom:1px solid var(--s-line);padding:2px 0}
+.s-stops .swp .num{color:var(--s-sub);white-space:nowrap}
 
 /* ---- סיום ---- */
 .s-close{background:var(--s-band);color:var(--s-band-fg);padding:64px 72px;display:flex;flex-direction:column;justify-content:center;gap:28px}

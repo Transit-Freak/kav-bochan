@@ -632,6 +632,18 @@ var LCDeck = (function () {
     }).join('') + '</div>';
   }
 
+  /* התחנות שרק המספר שלהן השתנה: שם, המספר הישן והחדש (לפני: רק המספר שלהן בהערה) */
+  function swapList(d) {
+    var en = ENb();
+    return '<div class="swp">' + (d.swaps || []).map(function (x) {
+      return '<span><b>' + (en ? Eb(nE(x.name)) : E(x.name)) + '</b> <span class="num">' + (en ? XB.b_code : 'מק״ט ') + E(x.old) + (en ? ' → ' : ' ← ') + E(x.new) + '</span></span>';
+    }).join('') + '</div>';
+  }
+  /* אותיות גדולות כשהרשימות קצרות ונכנסות לגובה השקף (עם רשימת המספרים שהשתנו) */
+  function fewStops(r, a, d, last) {
+    var sw = last && d.swaps ? d.swaps.length : 0, room = 330 - (sw ? Math.ceil(sw / 3) * 28 + 26 : 0);
+    return r.length * 48 <= room && a.length * 36 <= room;
+  }
   var RR = 10, RA = 16;   // שורות בעמודה: תחנות שמבוטלות (שתי שורות לכל תחנה) / חדשות — "אותיות גדולות": פחות
   function stopsSlides(p, d, remS, addS, others) {
     NN_CUR = d._nn || '';
@@ -650,11 +662,11 @@ var LCDeck = (function () {
       if (i === n - 1) {
         if (d.moved.length) extra += '<p class="extra">תחנות שעוברות למקום קרוב: ' + d.moved.map(function (m) { return E(m.name) + ' (כ-' + m.m + ' מ׳)'; }).join(' · ') + '</p>';
         if (d.swaps && d.swaps.length) extra += '<p class="extra">' + plural(d.swaps.length, 'תחנה אחת נשארת', 'תחנות נשארות') +
-          ' באותו מקום ובאותו שם, ורק המספר שלהן השתנה.</p>';
+          ' באותו מקום ובאותו שם, ורק המספר שלהן השתנה:</p>' + swapList(d);
       }
       out.push({
         label: 'תחנות' + (tripOf(d, all.length > 1) ? ' · ' + tripOf(d, all.length > 1) : '') + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
-        html: '<div class="s-stops' + (r.length <= 5 && a.length <= 7 ? ' few' : '') + '"><div class="head">' + bdg + '<h2 class="hd">' +
+        html: '<div class="s-stops' + (fewStops(r, a, d, i === n - 1) ? ' few' : '') + '"><div class="head">' + bdg + '<h2 class="hd">' +
           E(all.length > 1 ? 'אותו שינוי ב-' + all.length + ' קווים' + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : trip(d) + altTxt(d)) + (i ? ' (המשך)' : '') + '</h2></div>' +
           '<div class="cols">' +
             '<div class="grp rem"><h3 class="hd">תחנות שמבוטלות' + (remS.length ? ' (' + remS.length + ')' : '') + '</h3>' +
@@ -676,11 +688,11 @@ var LCDeck = (function () {
       var extra = '';
       if (i === n - 1) {
         if (d.moved.length) extra += '<p class="extra">' + X.moved + d.moved.map(function (m) { return Eb(sN(m)) + X.about(m.m); }).join(' · ') + '</p>';
-        if (d.swaps && d.swaps.length) extra += '<p class="extra">' + X.swaps(d.swaps.length) + '</p>';
+        if (d.swaps && d.swaps.length) extra += '<p class="extra">' + X.swaps(d.swaps.length) + '</p>' + swapList(d);
       }
       out.push({
         label: (all.length > 1 ? X.label.replace(/ · $/, '') + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : X.label + trip(d)) + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
-        html: '<div class="s-stops' + (r.length <= 5 && a.length <= 7 ? ' few' : '') + '" dir="ltr" lang="en"><div class="head">' + bdg + '<h2 class="hd">' +
+        html: '<div class="s-stops' + (fewStops(r, a, d, i === n - 1) ? ' few' : '') + '" dir="ltr" lang="en"><div class="head">' + bdg + '<h2 class="hd">' +
           E(all.length > 1 ? XB.d_same(all.length) + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : trip(d) + altTxt(d)) + (i ? X.cont : '') + '</h2></div>' +
           '<div class="cols">' +
             '<div class="grp rem"><h3 class="hd">' + X.rem + (remS.length ? ' (' + remS.length + ')' : '') + '</h3>' +
