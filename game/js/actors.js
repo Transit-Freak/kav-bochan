@@ -162,22 +162,39 @@ function placeholderBus() {
 // (RoomEnvironment, ב-main.js) — בהירה יותר מהרחוב של הרינדור, לכן בזכוכית ובשחור המבריק ההחזרה חלשה יותר,
 // אחרת החלונות נראים אפורים
 const BUS_ENV = { M_Glass: 0.38, M_GlossBlack: 0.44, M_Plexi: 0.44, M_Silver: 1.15, M_RoofWhite: 0.8 };
-// חלונות הצד והאחור (M_Glass): מבחוץ כהים, ומבפנים (המצלמה בתוך הגוף — הפקח, הנהג, נוסע) — זכוכית בהירה ושקופה
-// (כ-20% הכהיה, אפור-כחלחל), כדי שרואים את הרחוב. ההחלטה בשיידר: המצלמה (בערכי הרשת) בתוך תיבת החלונות של הרשת הזו
+// Each replacement pane and each exported mesh has its own local origin.
+// Convert a single cabin envelope into that mesh's frame before comparing
+// the camera with it. A material-wide union of local bounds mixes frames.
 function glassInside(root) {
-  const box = new Map();
-  root.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m?.name === 'M_Glass') { o.geometry.computeBoundingBox(); const b = box.get(m) || new THREE.Box3(); b.union(o.geometry.boundingBox); box.set(m, b); } });
-  for (const [m, b] of box) { if (m.userData.inside) continue; m.userData.inside = true;
-    const lo = b.min.clone().addScalar(0.06), hi = b.max.clone().addScalar(-0.06), prev = m.onBeforeCompile;
-    // Blend the tint across the doorway as the camera crosses the shell.
-    m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); sh.uniforms.gLo = { value: lo }; sh.uniforms.gHi = { value: hi };
-      sh.vertexShader = 'uniform vec3 gLo; uniform vec3 gHi; varying float vIn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        { vec3 cl = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz; vec3 inset = min(cl-gLo, gHi-cl);
-          vIn = smoothstep(-0.05, 0.13, min(inset.x, min(inset.y, inset.z))); }`);
-      sh.fragmentShader = 'varying float vIn;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.55, 0.6, 0.66), 0.6 * vIn);
-        gl_FragColor.a = mix(gl_FragColor.a, 0.2, vIn);`); };
-    m.customProgramCacheKey = () => 'glassInside'; m.needsUpdate = true; }
+  root.updateMatrixWorld(true);
+  const panes=[], cabin=new THREE.Box3();
+  root.traverse(o=>{
+    if(!o.isMesh||o.material?.name!=='M_Glass')return;
+    o.geometry.computeBoundingBox();
+    cabin.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    panes.push(o);
+  });
+  if(!panes.length)return;
+  cabin.min.y=Math.min(cabin.min.y,.35);
+  for(const o of panes){
+    const m=o.material=o.material.clone();
+    const box=cabin.clone().applyMatrix4(o.matrixWorld.clone().invert());
+    const lo=box.min,hi=box.max;
+    m.transparent=true;m.depthWrite=false;
+    // Two transparent surfaces per pane. Keep the street visible under
+    // both daylight and night lighting without brightening the outside.
+    m.onBeforeCompile=sh=>{
+      sh.uniforms.gLo={value:lo};sh.uniforms.gHi={value:hi};
+      sh.vertexShader='uniform vec3 gLo; uniform vec3 gHi; varying float vIn;\n'+sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec3 cl = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+          vec3 inset = min(cl-gLo,gHi-cl);
+          vIn = smoothstep(-0.08,0.09,min(inset.x,min(inset.y,inset.z))); }`);
+      sh.fragmentShader='varying float vIn;\n'+sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.41,0.50,0.58), 0.38*vIn);
+        gl_FragColor.a = mix(gl_FragColor.a,0.065,vIn);`);
+    };
+    m.customProgramCacheKey=()=>'cabinGlass2';
+  }
 }
 function tuneBusMaterials(root, env,lit) {
   glassInside(root);
@@ -317,6 +334,44 @@ function soleSamples(geometry) {
 // The coach is cloned from the city bus, so replace (never mutate) shared
 // geometry. All coordinates are local to the bus, in metres.
 export const CITY_DECK = .36, COACH_DECK = .675, COACH_TREAD = .385;
+// Cap only the 10 cm of exposed rubber above the original .957 m ledge.
+// Each shell follows the tyre profile and moves with its own bus section.
+function finishArches(root){
+  const rear=root.getObjectByName('Section_Rear');
+  root.updateMatrixWorld(true);
+  for(const section of [root,rear]){
+    if(!section)continue;
+    const inv=section.matrixWorld.clone().invert(),parts=[],v=new THREE.Vector3();
+    section.traverse(o=>{
+      if(!o.isMesh||o.material?.name!=='M_Rubber'||!o.name.startsWith('Bus_Body'))return;
+      if(section!==rear&&rear)for(let p=o;p;p=p.parent)if(p===rear)return;
+      const m=inv.clone().multiply(o.matrixWorld),corners=[];
+      const a=o.geometry.attributes.position;
+      for(let i=0;i<a.count;i++){
+        v.fromBufferAttribute(a,i).applyMatrix4(m);
+        if(v.y<.94||v.y>1.08||Math.abs(v.x)<.7||Math.abs(v.x)>1.235)continue;
+        // On a minibus the rear axle straddles the model origin.
+        let box=corners.find(b=>b.min.x*v.x>0&&v.z>=b.min.z-1&&v.z<=b.max.z+1);
+        if(!box)corners.push(box=new THREE.Box3());
+        box.expandByPoint(v);
+      }
+      for(const {min:lo,max:hi} of corners){
+        if(hi.y<.99||hi.z-lo.z<.08)continue;
+        const side=Math.sign(lo.x),inset=Math.min(Math.abs(lo.x),Math.abs(hi.x))-.014;
+        const width=1.199-inset;
+        if(width<.06)continue;
+        const r=hi.y*.5,outer=r+.014,z=(hi.z+lo.z)/2;
+        const a=Math.asin((.944-r)/outer),shape=new THREE.Shape();
+        shape.absarc(0,r,outer,a,Math.PI-a,false);shape.closePath();
+        parts.push(new THREE.ExtrudeGeometry(shape,{depth:width,bevelEnabled:false,curveSegments:12})
+          .rotateY(Math.PI/2).translate(side<0?-1.199:inset,0,z));
+      }
+    });
+    if(!parts.length)continue;
+    const mesh=new THREE.Mesh(mergeGeometries(parts),new THREE.MeshStandardMaterial({color:0xd0d2d4,roughness:.83}));
+    mesh.name='Interior_WheelCovers';section.add(mesh);
+  }
+}
 function passengerDeck(root, mini, coach = false) {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert(), p = new THREE.Vector3();
@@ -569,6 +624,7 @@ export class BusLayer {
       doorTrim(asset.scene, kind === 'mini');
       try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
       finishCabin(asset.scene, kind);
+      finishArches(asset.scene);
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
       // השלטים האלקטרוניים בפנים העירוני (citysigns.js): מסכי מידע בקיר מעל החלונות ופס לד מקדימה, במקום המסך התלוי
       if (kind === 'std' || kind === 'elec') try { addCitySigns(asset.scene); } catch (e) { console.warn('city signs failed', e); }
@@ -1997,12 +2053,12 @@ export class PeopleLayer {
       qE.setFromAxisAngle(Y, THREE.MathUtils.degToRad(aisle * (EMPTY_TWIST[0] + EMPTY_TWIST[1] + EMPTY_TWIST[2]))); }
     const sh = W(arm), L = W(arm).distanceTo(W(fore)) + W(fore).distanceTo(W(hd));
     // בשורה הראשונה הפקח עומד מאחוריו (לא עובר את מחיצת הנהג): מושיטים הצידה ומעט אחורה, אל המעבר
-    const dirF = (slot.front ? new THREE.Vector3(aisle * (win ? 0.55 : 0.7), win ? 0.5 : -0.2, win ? -0.15 : -0.3) : win ? new THREE.Vector3(aisle * 0.5, -0.3, 0.75) : slot.kind === 'seat' ? new THREE.Vector3(aisle * 0.6, -0.55, 0.77) : new THREE.Vector3(aisle * standReach(slot.grip).dir[0], standReach(slot.grip).dir[1], standReach(slot.grip).dir[2])).normalize();   // מחזיק בעמוד: היד הפנויה לפני החזה, בגובה הכתף, אל הרווח שבין העמודים   // עומד: קדימה, לפני העמוד, ומעט אל המעבר
+    const dirF = (slot.front ? new THREE.Vector3(aisle * (win ? .81 : .7), win ? .4 : -.2, win ? -.51 : -.3) : win ? new THREE.Vector3(aisle * 0.5, -0.3, 0.75) : slot.kind === 'seat' ? new THREE.Vector3(aisle * 0.6, -0.55, 0.77) : new THREE.Vector3(aisle * standReach(slot.grip).dir[0], standReach(slot.grip).dir[1], standReach(slot.grip).dir[2])).normalize();   // מחזיק בעמוד: היד הפנויה לפני החזה, בגובה הכתף, אל הרווח שבין העמודים   // עומד: קדימה, לפני העמוד, ומעט אל המעבר
     // בלי כרטיס: כף היד עולה ויוצאת קדימה, פתוחה כלפי מעלה — "אין לי" שרואים מהמעבר. יושב: המרפק ליד הגוף והאמה קדימה (EMPTY_ELBOW, EMPTY_FORE)
     const ua = W(arm).distanceTo(W(fore)), fa = W(fore).distanceTo(W(hd)), eE = sh.clone().addScaledVector(new THREE.Vector3(aisle * EMPTY_ELBOW[0], EMPTY_ELBOW[1], EMPTY_ELBOW[2]).normalize(), ua);   // המרפק בצד הגוף (בלי הסיבוב — אחרת האמה נכנסת בגב)
     const full = empty ? (slot.kind === 'seat' ? eE.clone().addScaledVector(rE(new THREE.Vector3(aisle * EMPTY_FORE[0], EMPTY_FORE[1], EMPTY_FORE[2]).normalize()), fa * 0.97)
         : h0.clone().add(new THREE.Vector3(-aisle * 0.05, EMPTY_UP[1], EMPTY_FWD[1])))
-      : sh.clone().addScaledVector(dirF, L * (slot.front ? 0.62 : slot.kind === 'stand' ? standReach(slot.grip).len : win ? 0.8 : 0.68));   // היד והכרטיס ממשיכים עוד כ-20 ס"מ מפרק היד — לא מושיטים עד הסוף
+      : sh.clone().addScaledVector(dirF, L * (slot.front ? (win ? .96 : .62) : slot.kind === 'stand' ? standReach(slot.grip).len : win ? 0.8 : 0.68));   // היד והכרטיס ממשיכים עוד כ-20 ס"מ מפרק היד — לא מושיטים עד הסוף
     // קודם למעלה ואל המעבר, ורק בסוף קדימה (כך היד לא עוברת דרך המשענת שלפניו); ליד החלון ובעמידה — קודם קדימה, ורק אז אל המעבר
     const T = h0.clone().lerp(full, frac);
     if (win) { T.x = h0.x + (full.x - h0.x) * frac * frac; } else T.z = h0.z + (full.z - h0.z) * frac * frac;
@@ -2203,10 +2259,12 @@ reachPreview(pid, hasCard = true) {
     }
     return this.busSitters(seatH, depth);
   }
-  busSitter(V, vi, seatH, depth) {
-      if (V.busDone) return; V.busDone = true;
+  busSitter(V, vi, seatH, depth, neutralOnly=false) {
+      if (V.busDone || (neutralOnly&&V.bus)) return;
+        const inst = (groups, tag) => groups.map(gr => { const im = new THREE.InstancedMesh(gr.geo, gr.mat, 24); im.count = 0; im.frustumCulled = false; im.name = `crowd-${vi}-${tag}-${gr.kind}`; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); return im; });
       if (!V.gltf || !V.sit) return;
       try {
+        if(!V.bus){
         const [armPose, side, pushFore] = POSE_OF[V.gltf.userData.source ?? (vi % POSE_OF.length)];
         const key = `bus|${V.gltf.userData.file}|${armPose === 'phone' ? 'thighs' : armPose}|${side}|${pushFore ? 1 : 0}`;
         const S = buildSitter(V.gltf, skinVerts, seatH, depth, armPose === 'phone' ? 'thighs' : armPose, side, pushFore, (!NO_PRESETS && SIT_PRESETS[key]) || null); if (!S) return;
@@ -2218,8 +2276,12 @@ reachPreview(pid, hasCard = true) {
         try { (V.gltf.userData.unsink = V.gltf.userData.unsink || {}).bus = unsinkHands(S.root); } catch (e) { console.warn(e); }
         V.bus = { sit: S, groups: bakeVariant(V.gltf, S, V.cache), n: 0 };
         { const hb = S.root.getObjectByName('Head'); if (hb) V.bus.headP = hb.getWorldPosition(new THREE.Vector3()).sub(S.origin).add(new THREE.Vector3(0, -0.08, 0)); }   // הראש האמיתי (לסימן ✓ ולמבט), לא הערכה מהאגן
-        const inst = (groups, tag) => groups.map(gr => { const im = new THREE.InstancedMesh(gr.geo, gr.mat, 24); im.count = 0; im.frustumCulled = false; im.name = `crowd-${vi}-${tag}-${gr.kind}`; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); return im; });
+
         V.bus.meshes = inst(V.bus.groups, 'bus');
+        }
+        if(neutralOnly)return;
+        V.busDone=true;
+        const S=V.bus.sit;
         // לא כולם מסתכלים קדימה: יש מי שמסתכל מהחלון (ראש מסובב) ויש מי שמסתכל למטה (אל הטלפון או הברכיים). כשהפקח מתקרב
         // הם מרימים את הראש — לכן לכל הרגל גם תנוחת ביניים (½). אותה תנוחת גוף, רק הצוואר והראש
         V.bus.alt = {};
@@ -2559,13 +2621,90 @@ reachPreview(pid, hasCard = true) {
     }
     if(this.chairs)for(let j=this.chairCount;j<this.chairs.length;j++)this.chairs[j].visible=false;
   }
+  // The simulator validates one rider at a time. Approaching the bus is
+  // independent, with stable places along the curb, not through the bench.
+  approachBus(sim,busLayer){
+    const active=new Set(), queue=this.approaching ||= new Map();
+    for(const L of sim.lines)for(const b of L.buses){
+      if(b.state!=='dwell'||b.ph==='close'||b.express||b.walkround||L.visible===false||b.next>=L.stops.length-1)continue;
+      const q=L.queues[b.next];if(!q?.length)continue;
+      const path=this.doorPath(busLayer,b,'front');if(!path)continue;
+      if(this.camera&&this.camera.position.distanceToSquared(path.out)>75**2)continue;
+      const stop=L.stops[b.next],f=this.stopFrame(stop);
+      if(!f.slots.length||f.depth<1)continue;
+      const [a0]=frameAD(f,path.out.x,-path.out.z);
+      let rank=0;
+      for(const p of q){
+        if(rank>=Math.min(6,b.cap-b.pax.length)||this.walkers.length>=145)break;
+        if(p.role||p.wheelchair||active.has(p.id)||this.toSit?.has(p.id))continue;
+        const goal=frameV(f,a0-rank*.71,Math.min(.68,f.depth-.35),CURB_HEIGHT);
+        let w=queue.get(p.id);
+        if(!w){
+          if(this.walkers.some(o=>o.pid===p.id))continue;
+          const bk=this.benches.get(stop.id)?.get(p.id);
+          const seated=bk==null?null:this.variants[this.variantOf(p.id)].sit;
+          const i=this.seatOf(stop,p.id);
+          if(i>=f.slots.length&&!seated)continue;
+          const [x,y]=this.slot(stop,i);
+          const start=seated?seated.feet.clone().applyMatrix4(this.sitMatrix(stop,bk,p.id)):new THREE.Vector3(x,CURB_HEIGHT,-y);
+          const [a,d]=frameAD(f,start.x,-start.z);
+          const points=d>1.75?[start,frameV(f,a,1.31,CURB_HEIGHT),goal]:[start,goal];
+          w=this.walkP(p,points,'approach',null,this.personYaw(stop,i,p.id),null,null,seated);
+          if(!w)continue;
+          this.benches.get(stop.id)?.delete(p.id);
+          queue.set(p.id,w);
+        }else if(w.pts.at(-1).distanceToSquared(goal)>.01){
+          w.pts=[w.obj.position.clone(),goal];w.lens=[Math.max(.05,w.pts[0].distanceTo(goal))];
+          w.seg=w.d=0;w.total=w.lens[0];w.queuedIdle=false;this.setIdle(w,false);
+        }
+        active.add(p.id);w.queueFrame=f;w.queueBus=b;w.rank=rank++;w.speed=1.26;
+      }
+    }
+    for(const [id,w] of queue)if(!active.has(id)){
+      queue.delete(id);
+      const j=this.walkers.indexOf(w);if(j>=0&&w.mode==='approach')this.finish(w,j);
+    }
+  }
+  boardingClearance(w,dt){
+    const p=w.obj.position,next=w.pts[w.seg+1],dx=next.x-p.x,dz=next.z-p.z;
+    let move=1;
+    for(const other of this.walkers){
+      if(other===w||other.mode==='ride'||!other.obj.visible)continue;
+      if(other.mode!=='board'&&other.mode!=='approach'&&other.mode!=='alight')continue;
+      if(other.mode==='approach'&&(w.mode==='board'||w.rank<other.rank))continue;
+      if(other.mode==='board'&&w.mode==='board'&&other.order>w.order)continue;
+      const q=other.obj.position;
+      if((q.x-p.x)*dx+(q.z-p.z)*dz<=0)continue;
+      const dist=Math.hypot(q.x-p.x,q.z-p.z);
+      if(dist<1.1)move=Math.min(move,Math.max(0,(dist-.59)/Math.max(.32,dt*1.36)));
+    }
+    return move;
+  }
   update(sim, stops, simDt, busLayer) {
+    this.cabPassengers?.refresh();
     // 1. עולים ויורדים — לפני שמעדכנים את הממתינים, כדי שההולך יתחיל בדיוק מהמקום שבו עמד
     for (const ev of sim.events) {
       if(ev.p?.wheelchair)continue;
       if (ev.type === 'board') {
         const path = this.doorPath(busLayer, ev.bus, ev.p.door || 'front'); if (!path) continue;    // פקחים בקבוצה — כל אחד בדלת אחרת
         // היה בדרך לספסל (trySit): עוד הולך — ממשיך מהמקום שלו לדלת; כבר מתיישב — קם מהספסל כרגיל
+        const cabin=this.onboard||this.cabPassengers;
+        if(cabin?.bus===ev.bus&&!ev.p.role&&(!ev.p.door||ev.p.door==='front')&&ev.bus.type!=='mini'){
+          const at=(x,z)=>cabin.obj.localToWorld(new THREE.Vector3(x,ev.bus.type==='coach'?COACH_DECK:CITY_DECK,z));
+          const k=cabin.seatOf(ev.p.id),seat=cabin.seats[k];
+          const z=seat?Math.max(-4.62,Math.min(4.08,seat[2]+.33)):2.55;
+          path.toIn.push(at(-.20,4.84),at(0,4.38),at(0,z));
+          if(seat)path.toIn.push(at(Math.sign(seat[0])*.24,z));
+        }
+        const queued=this.approaching?.get(ev.p.id);
+        if(queued){
+          this.approaching.delete(ev.p.id);
+          const start=queued.obj.position.clone(),yaw=queued.obj.rotation.y;
+          this.finish(queued,this.walkers.indexOf(queued));
+          this.seats.get(ev.stop.id)?.delete(ev.p.id);
+          this.walkP(ev.p,[start,...path.toIn],'board',ev.bus,yaw,undefined,path.door);
+          continue;
+        }
         const tw = this.toSit?.get(ev.p.id);
         if (tw) {
           this.toSit.delete(ev.p.id);
@@ -2602,7 +2741,7 @@ reachPreview(pid, hasCard = true) {
         const w = this.walkP(ev.p, pts, 'drvwalk', null); if (w) { w.platform = this.stopFrame(ev.stop); w.platformFrom = 0; let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]); w.speed = Math.max(0.9, Math.min(1.8, len / Math.max(1, ev.dur))); }
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
-        const path = this.doorPath(busLayer, ev.bus, (insp || ev.drv) && ev.p.door ? ev.p.door : 'mid'); if (!path) continue;    // הנהג שמתחלף — בדלת הקדמית
+        const path = this.doorPath(busLayer, ev.bus, ev.door || ((insp || ev.drv) && ev.p.door ? ev.p.door : 'mid')); if (!path) continue;    // הנהג שמתחלף — בדלת הקדמית
         // פקח שנסע בתוך האוטובוס (ride): יוצא מהמקום שבו עמד
         const rw = insp && this.walkers.find(x => x.mode === 'ride' && x.pid === ev.p.id);
         const pre = rw ? [rw.obj.getWorldPosition(new THREE.Vector3())] : [];
@@ -2651,6 +2790,7 @@ reachPreview(pid, hasCard = true) {
     }
 
     // 2. קהל ממתין: לפי תחנה, כל אחד במקום הקבוע שלו
+    this.approachBus(sim,busLayer);
     const per = new Map();
     const rampStops=this.rampStops ||= new Map();
     rampStops.clear();
@@ -2685,7 +2825,7 @@ reachPreview(pid, hasCard = true) {
     const cw = lod ? this.camera.getWorldPosition(this._camW || (this._camW = new THREE.Vector3())) : null;
     for (const [stop, list] of per) {
       for (const p of list) {
-        if(p.wheelchair)continue;
+        if(p.wheelchair||this.approaching.has(p.id))continue;
         if (ni >= this.max) break;
         // בדרך לספסל (trySit) — מצויר כהולך, לא בתור (בלי כפילות)
         const tw = this.toSit?.get(p.id); if (tw) { if (tw.pid === p.id && tw.mode === 'sit' && !tw.sat && this.walkers.includes(tw)) continue; if (!tw.sat) this.toSit.delete(p.id); }
@@ -2768,11 +2908,12 @@ reachPreview(pid, hasCard = true) {
     const ob = this.onboard||this.cabPassengers;
     if (ob?.obj && ob.bus) {
       ob.refresh?.(this.walkers);
+      const boarding=new Set(this.walkers.filter(w=>w.bus===ob.bus&&w.mode==='board').map(w=>w.pid));
       cabinMotion(ob,simDt);
       const SG = ob.obj.userData.strapGrp || (ob.obj.userData.strapGrp = ob.obj.getObjectByName('Straps')); if (SG) SG.userData.held = new Set();   // הרצועות שמחזיקים בהן — לא מתנדנדות
       ob.obj.updateMatrixWorld(true); const OM = ob.obj.matrixWorld;   // המיקום של האוטובוס בפריים הזה (אחרת הנוסעים מפגרים פריים אחד — בנסיעה הם "שוקעים" במושבים)
       for (const p of ob.bus.pax) {
-        if (p.role || p.wheelchair) continue;
+        if (p.role || p.wheelchair || boarding.has(p.id)) continue;
         const V = this.variants[this.variantOf(p.id)], k = ob.seatOf(p.id);
         // מי שמגיש עכשיו רב-קו לפקח (this.reach מ-inspfp.js): בתנוחת ההגשה במקום התנוחה הרגילה
         const R = this.reach?.pid === p.id && this.reach.frac > 0 ? this.reach : null;
@@ -2780,7 +2921,18 @@ reachPreview(pid, hasCard = true) {
           pose.meshes.forEach((im, g) => { im.setMatrixAt(0, this.hairM(p.id, pose.groups[g].kind, M, im.material)); im.setColorAt(0, this.tint(p.id, pose.groups[g].kind, false, C, pose.seated)); im.count = 1; im.visible = true; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; this.reachShown.add(im); });
           if (R.card && pose.card) { this.card.matrix.multiplyMatrices(M, pose.card); this.card.matrixWorldNeedsUpdate = true; this.card.visible = true; this.cardWorld = new THREE.Vector3(0.012, 0, 0).applyMatrix4(this.card.matrix); }   // החלק של הכרטיס שבולט מהאצבעות — אליו מגיע המכשיר
           this.reachHandWorld = pose.hand.clone().applyMatrix4(M); this.reachHand2World = pose.hand2 ? pose.hand2.clone().applyMatrix4(M) : null; this.onboardShapes.push({ pid: p.id, groups: pose.groups, M: M.clone(), key: 'r' + R.frac + (R.card ? 'c' : 'e') + (R.look || 0) }); };
-        if(ob.driver&&k<0)continue;
+        if(ob.driver&&k<0){
+          const point=ob.standing(p.id);
+          if(point&&V.n<this.max){
+            M.makeTranslation(...point).premultiply(OM);
+            V.meshes.forEach((im,g)=>{
+              im.setMatrixAt(V.n,this.hairM(p.id,V.groups[g].kind,M,im.material));
+              im.setColorAt(V.n,this.tint(p.id,V.groups[g].kind,V.groups[g].flat,C));
+            });
+            V.n++;this.onboardPos.set(p.id,new THREE.Vector3(0,1.48,0).applyMatrix4(M));
+          }
+          continue;
+        }
         if (k < 0) {                          // אין מושב: עומד ליד הדלת האמצעית ומחזיק בעמוד
           const j = ob.standOf(p.id), sp0 = ob.stands[j], S = sp0 && V.stand?.[sp0[3]], sp = S ? [sp0[0] + S.st.shift.x, sp0[1], sp0[2] + S.st.shift.z, sp0[3]] : sp0;
           if (!S || S.n >= 24) continue;
@@ -2922,6 +3074,7 @@ reachPreview(pid, hasCard = true) {
       }
       // מטייל (stroll.js): הולך לאט, ובחלק מהפינות נעצר לכמה שניות ומסתכל סביב
       if (w.mode === 'stroll' && w.pause > 0) { w.pause -= simDt; slow = 0; w.obj.rotation.y += simDt * 0.5 * (hash(w.pid) > 0.5 ? 1 : -1); if (w.pause <= 0) this.setIdle(w, false); }
+      if(w.mode==='board'||w.mode==='approach')slow=Math.min(slow,this.boardingClearance(w,simDt));
       w.d += simDt * (w.speed || 1.35) * slow;
       if(w.mixer&&(slow<1||w.slowed)){
         const rate=w.mode==='stroll'?(w.strollRate||.6):w.running?1.65:1;
@@ -2964,8 +3117,29 @@ reachPreview(pid, hasCard = true) {
       // נעלמים בהדרגה ב-3 המטרים האחרונים של ההליכה (לא לפי האורך של הקטע האחרון — קטע קצר היה נעלם בבת אחת)
       if (w.mode === 'alight' || w.mode === 'stroll' || w.mode === 'commute') { let done = w.d; for (let j = 0; j < w.seg; j++) done += w.lens[j]; this.setOpacity(w, THREE.MathUtils.clamp((w.total - done) / 3, 0, 1)); }
       // פקח שעלה: לא נעלם — נשאר לעמוד ליד הדלת ובודק כרטיסים עד שהוא יורד
+      if(last&&k>=1&&w.mode==='approach'){
+        if(!w.queuedIdle){this.setIdle(w,true);w.queuedIdle=true;}continue;
+      }
       if (last && k >= 1 && w.mode === 'board' && ROLE.get(w.pid) === 'insp' && this.ride(w, busLayer)) continue;
       if (last && k >= 1) this.finish(w, i);
+    }
+    // Project unresolved near contacts back onto the platform. When two
+    // approach paths cross, yield to the boarding passenger, not the door.
+    if(this.approaching.size){
+      const line=this.walkers.filter(w=>w.mode==='board'||w.mode==='approach'||w.mode==='alight');
+      for(let pass=0;pass<4;pass++)for(const w of this.approaching.values()){
+        const p=w.obj.position;
+        for(const leader of line){
+          if(leader===w||leader.mode==='approach'&&w.rank<leader.rank)continue;
+          const q=leader.obj.position,dx=p.x-q.x,dz=p.z-q.z,d=Math.hypot(dx,dz);
+          if(d>=.60)continue;
+          const f=w.queueFrame;
+          if(d>.03){p.x+=dx*(.60-d)/d;p.z+=dz*(.60-d)/d;}
+          else {p.x-=f.tx*.6;p.z+=f.ty*.6;}
+          const [a,depth]=frameAD(f,p.x,-p.z);
+          frameV(f,a,THREE.MathUtils.clamp(depth,.34,Math.min(1.75,f.depth-.24)),CURB_HEIGHT,p);
+        }
+      }
     }
     // הדמויות הפשוטות של ההולכים הרחוקים (לא מי שבתוך האוטובוס, ולא מי שכמעט נעלם)
     if (lite) {
@@ -3236,6 +3410,7 @@ reachPreview(pid, hasCard = true) {
     this.releaseStep(w);
     this.setIdle(w, false, true); w.slowed=false; w.pause=0; w.lastSeg=undefined; w.waitFP=0; w.pid = id; w.running = false; if (w.mixer) w.mixer.timeScale = 1;
     w.seg = 0; w.d = 0; w.speed = 0; w.hold = 0; w.p = null; w.pax = null; w.sim = null; w.mode = mode; w.sat = false; w.turnT = 0; w.sitV = null; w.bus = bus; w.release = release; w.door = door || null; w.baseY = pts[0].y;
+    w.order=this.walkOrder=(this.walkOrder||0)+1;w.queueBus=null;w.queuedIdle=false;
     w.counted = !!bus; if (bus) bus.walking = (bus.walking || 0) + 1;
     w.body.scale.setScalar(this.personScale(id));
     w.obj.rotation.y = yaw0 ?? Math.atan2(w.pts[1].x - w.pts[0].x, w.pts[1].z - w.pts[0].z);

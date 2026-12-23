@@ -1,10 +1,13 @@
 // Driver-only visual seating. Simulation seats and the inspector's
 // occupancy map remain independent. Avoid the aisle and swivel envelope.
 export function driverSeats(bus,obj,layout){
-  const seats=layout.filter(([x,,z])=>z>1&&z<3.7&&Math.abs(x)>.7)
-    .concat(layout.filter(([x,,z])=>z>1&&z<3.7&&Math.abs(x)<.7));
+  const seats=layout.slice().sort((a,b)=>Number(Math.abs(a[0])<.7)-Number(Math.abs(b[0])<.7)||b[2]-a[2]);
+  const overflow=Array.from({length:12},(_,i)=>[0,bus.type==='coach'?.675:.36,3.42-.68*i])
+    .filter(([,y,z])=>Math.abs(z)>.94);
+  const waiting=new Map();
   const places=new Map();
   return {bus,obj,seats,driver:true,seatOf:id=>places.get(id)??-1,
+    standing(id){return overflow[waiting.get(id)];},
     partner(k){
       const [x,,z]=seats[k];
       for(const [id,j] of places)if(k!==j&&seats[j][2]===z&&seats[j][0]*x>0)return id;
@@ -14,10 +17,11 @@ export function driverSeats(bus,obj,layout){
       this.roster=bus.pax.slice();this.pending=false;this.list=bus.pax;this.n=bus.pax.length;this.last=bus.pax.at(-1);
       for(const id of places.keys())if(!bus.pax.some(p=>p.id===id))places.delete(id);
       const used=new Set(places.values());
+      waiting.clear();
       for(const p of bus.pax){
-        if(places.size>=seats.length)break;
+
         if(p.role||p.wheelchair||places.has(p.id))continue;
-        if(walkers.some(w=>w.pid===p.id&&w.mode==='board')){this.pending=true;continue;}
+        if(places.size>=seats.length){waiting.set(p.id,waiting.size);continue;}
         let k=0;while(used.has(k))k++;
         places.set(p.id,k);used.add(k);
       }

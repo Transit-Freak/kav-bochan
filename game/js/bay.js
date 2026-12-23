@@ -478,6 +478,9 @@ function fixture(deck){
   // Merge with the other indexed parts and retain a brushed metal finish.
   tongue.setIndex(Array.from({length:tongue.attributes.position.count},(_,i)=>i));
   add(tongue.rotateY(-Math.PI/2).translate(.0015,bladeY,0),steel);
+  // Only the cloth pays out. Leave the guides, sleeve, wall reel and
+  // red receiver at their real mounts. The metal tongue moves with its grip.
+  const moving=shapes.splice(first+2), web=moving.shift(), sleeve=moving.shift();
   for(let i=first;i<shapes.length;i++){
     shapes[i].rotateX(tilt).translate(reel.x,reel.y,reel.z);
   }
@@ -494,6 +497,13 @@ function fixture(deck){
   const material=new THREE.MeshStandardMaterial({name:'M_Bay',map:bayMap(),vertexColors:true,roughness:.72});
   template=new THREE.Mesh(mergeGeometries(shapes),material);
   template.name='Interior_AccessibleBay';
+  const belt=new THREE.Group();
+  belt.name='BayBelt';belt.position.copy(reel);belt.rotation.x=tilt;
+  const cloth=new THREE.Mesh(web,material);cloth.name='BayCloth';
+  const grip=new THREE.Mesh(mergeGeometries(moving),material);grip.name='BayTongue';
+  belt.userData={length,tilt};
+  belt.add(cloth,new THREE.Mesh(sleeve,material),grip);
+  template.add(belt);
   return template.clone();
 }
 

@@ -6,6 +6,10 @@ export const rearDoor = type => type === 'artic' ? 'rear' : 'mid';
 
 // Reuse existing demand, ticketing and destinations. Do not consume
 // the simulation PRNG or mark a rider who needs an inaccessible transfer.
+// Keep the unfinished rear-boarding rig out of live demand (including commuters).
+// Existing model, bay fixtures and isolated animation tests stay available.
+export const wheelchairEnabled=false;
+export const activeChair=(id,legs)=>wheelchairEnabled&&usesChair(id,legs);
 export const chairCandidate=id=>id>0&&id%71===17;
 export function usesChair(id,legs) {
   return chairCandidate(id) && legs?.length === 1 &&

@@ -378,7 +378,7 @@ function poseDriver(gltf, hip) {
     if (!hand || !fb) continue;
     const g = rimPoint(deg), r = g.clone().sub(WHEEL.c).normalize();
     const h = WHEEL.n.clone().multiplyScalar(-0.75).addScaledVector(WHEEL.v, 0.45).addScaledVector(r, -0.25).normalize();
-    const wrist = g.clone().addScaledVector(r, 0.035).addScaledVector(WHEEL.n, 0.025).addScaledVector(h, -0.08);
+    const wrist = g.clone().addScaledVector(r, 0.047).addScaledVector(WHEEL.n, 0.042).addScaledVector(h, -0.08);
     twoBone(B(s + 'Arm'), B(s + 'ForeArm'), hand, wrist, pole);
     aim(hand, fb, hand.getWorldPosition(new THREE.Vector3()).add(h));
     // הכף פונה אל מרכז ההגה ומעט למטה
@@ -419,7 +419,21 @@ function buildPedals(M, feet) {
 // אפייה: מחשבים את הקודקודים בתנוחה (כמו השיידר של השלד) ומאחדים לפי חומר
 function bake(root, portraitMaterial) {
   const byKey = new Map(), v = new THREE.Vector3(), n = new THREE.Vector3(), acc = new THREE.Matrix4(), full = new THREE.Matrix4(), nm = new THREE.Matrix3();
-  const all = [];
+  const all = [],radial=new THREE.Vector3(),delta=new THREE.Vector3();
+  // Keep the baked contact surface outside the circular rim. The wrist
+  // position does the main work. This corrects only the finger pads.
+  function clearRim(v){
+    radial.subVectors(v,WHEEL.c);
+    if(radial.lengthSq()>.12)return;
+    const h=radial.dot(WHEEL.n);
+    radial.addScaledVector(WHEEL.n,-h);
+    const d=radial.length()-WHEEL.r;
+    if(Math.hypot(d,h)>WHEEL.tube+.003)return;
+    radial.normalize();
+    delta.copy(radial).multiplyScalar(d).addScaledVector(WHEEL.n,h);
+    if(delta.lengthSq()<1e-10)delta.copy(WHEEL.n);
+    v.copy(WHEEL.c).addScaledVector(radial,WHEEL.r).add(delta.setLength(WHEEL.tube+.003));
+  }
   root.traverse(o => {
     if (!o.isMesh) return;
     const g = o.geometry, pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
@@ -433,7 +447,7 @@ function bake(root, portraitMaterial) {
         for (let j = 0; j < 4; j++) { const w = sw.getComponent(i, j); if (!w) continue; const b = si.getComponent(i, j) * 16; for (let k = 0; k < 16; k++) e[k] += w * bm[b + k]; }
         full.multiplyMatrices(o.matrixWorld, o.bindMatrixInverse).multiply(acc).multiply(o.bindMatrix);
       } else full.copy(o.matrixWorld);
-      v.fromBufferAttribute(pos, i).applyMatrix4(full); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
+      v.fromBufferAttribute(pos, i).applyMatrix4(full); clearRim(v); P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
       if (nor) { n.fromBufferAttribute(nor, i).applyMatrix3(nm.getNormalMatrix(full)).normalize(); N[i * 3] = n.x; N[i * 3 + 1] = n.y; N[i * 3 + 2] = n.z; }
     }
     const ng = new THREE.BufferGeometry();

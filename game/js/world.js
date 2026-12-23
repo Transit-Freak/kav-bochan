@@ -245,7 +245,11 @@ export function zebraMesh(list) {
     // מתחת לפסים — אספלט בגוון של הרחוב, כדי שקו ההפרדה של הנתיבים לא יעבור דרך המעבר
     const w = (c.w ?? 3) / 2;          // רוחב המעבר (אורך הפסים)
     quad(asph[Math.max(0, Math.min(3, c.k ?? 1))].pos, p(-w - 0.2, -c.h + 0.1), p(w + 0.2, -c.h + 0.1), p(w + 0.2, c.h - 0.1), p(-w - 0.2, c.h - 0.1));
-    for (let b = -c.h + 0.5; b + 0.5 <= c.h - 0.4; b += 1) quad(mark.pos, p(-w, b), p(w, b), p(w, b + 0.5), p(-w, b + 0.5));
+    const span=2*c.h-.44, count=Math.max(2,Math.round(span+.5)), pitch=(span-.5)/(count-1);
+    for(let i=0;i<count;i++){
+      const b=-c.h+.22+i*pitch;
+      quad(mark.pos,p(-w,b),p(w,b),p(w,b+.5),p(-w,b+.5));
+    }
   }
   const m = flatMesh([...asph, mark]);
   m.name = 'zebras'; m.receiveShadow = true; m.renderOrder = -8; m.frustumCulled = false;
@@ -515,7 +519,12 @@ function streamStreets(group, city, opts) {
     const p=b.pts;
     tile(p[0][0],p[0][1]).buildings.push(b);
   }
-  const clear=indexStreetLots(city,tile);
+  const free=indexStreetLots(city,tile), pads=[];
+  const clear=(x,y,r=0)=>free(x,y,r)&&clear.treeFree(x,y,r);
+  clear.treeFree=(x,y,r)=>!pads.some(f=>{
+    const a=(x-f.kx)*f.tx+(y-f.ky)*f.ty,d=(x-f.kx)*f.ux+(y-f.ky)*f.uy;
+    return a>=-12.5-r&&a<=3.4+r&&d>=-r&&d<=f.depth+r;
+  });
   const T=city.trees, S=city.solar;
   if(opts.trees!==false) for(let i=0;i<T.length;i+=4)
     tile(T[i]/10,T[i+1]/10).trees.push(T[i],T[i+1],T[i+2],T[i+3]);
@@ -538,6 +547,16 @@ function streamStreets(group, city, opts) {
   }
   if(far) far.computeBoundingSphere();
   let lastX=Infinity,lastY=Infinity,lastH=Infinity,queue=[];
+  group.reserveStop=f=>{
+    pads.push(f);
+    for(const [id,old] of pool){
+      const t=tiles.get(id);
+      if(Math.abs(t.x-f.kx)>size/2+26||Math.abs(t.y-f.ky)>size/2+26)continue;
+      if(active.has(id))show(t,false);
+      old.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();o.dispose?.();}});
+      pool.delete(id); lastX=Infinity;
+    }
+  };
   group.updateStreetDetail=(camera,target,darkness=0)=>{
     for (const t of active.values()) {
       const bulbs=pool.get(t.id).userData.bulbs;
@@ -686,6 +705,7 @@ function streetBlock(city,mobile,clear) {
   for (let i=0; i<city.trees.length; i+=4) {
     const x=city.trees[i]/10, y=city.trees[i+1]/10, k=city.trees[i+2]/100;
     if (leaves.length >= (mobile?140:480)) break;
+    if (!clear.treeFree(x,y,3.8*k)) continue;
     for (let j=0;j<(mobile?3:6);j++) {
       const a=j*2.4+i, r=k*(1.4+hash(a)*.6);
       leaves.push([x+Math.cos(a)*r,k*(4.6+hash(a+1)*2),-y+Math.sin(a)*r,

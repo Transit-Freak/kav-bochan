@@ -1,78 +1,90 @@
-import {continueService,hasBay} from './access.js';
-import {nextWalk,startWalk,walkStops} from './walkround.js';
+import {Raycaster,Vector2,Vector3} from 'three';
+import {hasBay} from './access.js';
+import {startWalk} from './walkround.js';
 
+export function pullBelt(belt,amount){
+  if(!belt)return;
+  const u=Math.min(.48,Math.max(0,amount)),{length,tilt}=belt.userData;
+  belt.getObjectByName('BayCloth').scale.y=1+u/length;
+  belt.getObjectByName('BayTongue').position.y=-u;
+  belt.rotation.set(tilt,0,-.85*u);
+}
 export function serviceControls(drive){
-  const root=drive.g.ui.root;
-  const menu=root.querySelector('#dcMenu');
-  const bar=document.createElement('div');
-  bar.className='service-actions';bar.hidden=true;
-  bar.setAttribute('role','group');bar.setAttribute('aria-label','פעולות הנהג');
-  root.append(bar);
-  function button(parent,label,act){
-    const el=document.createElement('button');
-    el.type='button';el.textContent=label;el.onclick=act;
-    parent.append(el);return el;
+  const {canvas,camera,ui}=drive.g,root=ui.root;
+  const tour=document.createElement('button');
+  tour.type='button';tour.textContent='הליכה באוטובוס';
+  root.querySelector('#dcMenu').append(tour);
+  const pad=document.createElement('div');
+  pad.className='walk-stick';pad.hidden=true;
+  pad.innerHTML='<span>קדימה</span><i></i><span>חזרה</span>';
+  root.append(pad);
+  let held=null,grab=null,belt=null;
+  const input=val=>{
+    const w=drive.bus?.walkround;
+    if(w?.manual)w.input=val;
+    pad.style.setProperty('--dy',(-val*39)+'px');
+  };
+  function release(){
+    held=grab=null;input(0);pullBelt(belt,0);
   }
-  function normalSpeed(){
-    if(drive.g.speed?.()>1)drive.g.setSpeed(1);
-  }
-  function showMode(){
-    const on=!!drive.bus?.ctl?.guided;
-    mode.setAttribute('aria-pressed',String(on));
-    mode.textContent=on?'סיוע ידני':'סיוע אוטומטי';
-    mode.classList.toggle('on',on);
-  }
-  const mode=button(menu,'סיוע אוטומטי',()=>{
-    const b=drive.bus;
-    if(!b?.ctl)return;
-    b.ctl.guided=!b.ctl.guided;
-    if(b.ctl.guided)normalSpeed();
-    showMode();drive.openMenu(false);
-    drive.g.toast(b.ctl.guided?'בסיוע הבא בחרו כל פעולה בתחתית המסך':'סיוע אוטומטי פעיל');
-  });
-  const tour=button(menu,'סיור במעבר',()=>{
+  tour.onclick=()=>{
     drive.openMenu(false);
-    if(!startWalk(drive.bus))return drive.g.toast('לסיור נדרשת עצירה בתחנה עם דלתות סגורות ומעבר פנוי');
-    normalSpeed();
-  });
-  const step=button(bar,'המשך',()=>{
-    const b=drive.bus;
-    if(!b)return;
-    normalSpeed();
-    if(b.walkround)nextWalk(b);
-    else continueService(b);
+    if(!startWalk(drive.bus,true))return drive.g.toast('עצרו בתחנה והמתינו למעבר פנוי ולסגירת הדלתות');
+    if(drive.g.speed?.()!==1)drive.g.setSpeed(1);
+    drive.g.toast('גררו את הידית לתנועה או השתמשו בחצים. גרירה על המסך מסובבת את המבט');
     refresh();
+  };
+  function steer(e){
+    if(e.pointerId!==held)return;
+    const box=pad.getBoundingClientRect();
+    const y=(box.top+box.height/2-e.clientY)/43;
+    input(Math.abs(y)<.09?0:Math.max(-1,Math.min(1,y)));
+  }
+  pad.addEventListener('pointerdown',e=>{
+    if(grab||held!==null)return;
+    held=e.pointerId;pad.setPointerCapture(held);steer(e);
   });
-  const auto=button(bar,'המשך אוטומטי',()=>{
-    const b=drive.bus;
-    if(b?.walkround)nextWalk(b,true);
-    else if(b?.ctl){b.ctl.guided=false;showMode();}
-    refresh();
-  });
+  pad.addEventListener('pointermove',steer);
+  for(const n of ['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(n,e=>{if(e.pointerId===held)release();});
+  for(const n of ['keydown','keyup'])addEventListener(n,e=>{
+    if(!drive.bus?.walkround?.manual||grab||held!==null)return;
+    const v=({KeyW:1,KeyS:-1,ArrowUp:1,ArrowDown:-1})[e.code];
+    if(!v)return;
+    e.preventDefault();e.stopImmediatePropagation();input(n==='keydown'?v:0);
+  },true);
+  addEventListener('blur',release);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+  // Direct picking on the metal fitting in the existing bay, in world space.
+  const ray=new Raycaster(),pointer=new Vector2();
+  canvas.addEventListener('pointerdown',e=>{
+    const walk=drive.bus?.walkround;
+    if(!belt||!walk?.manual||walk.input||grab||held!==null||!e.isPrimary)return;
+    const r=canvas.getBoundingClientRect();
+    pointer.set(2*(e.clientX-r.left)/r.width-1,1-2*(e.clientY-r.top)/r.height);
+    const p=belt.getObjectByName('BayTongue').getWorldPosition(new Vector3());
+    belt.updateWorldMatrix(true,true);ray.setFromCamera(pointer,camera);
+    const centre=belt.localToWorld(new Vector3(0,-belt.userData.length-.015,0));
+    if(camera.position.distanceTo(p)>1.65||ray.ray.distanceToPoint(centre)>.065)return;
+    grab={id:e.pointerId,x:e.clientX,y:e.clientY,scale:Math.min(r.width,r.height)};
+    e.stopImmediatePropagation();canvas.setPointerCapture(e.pointerId);
+  },true);
+  canvas.addEventListener('pointermove',e=>{
+    if(grab?.id!==e.pointerId)return;
+    e.stopImmediatePropagation();
+    pullBelt(belt,Math.hypot(e.clientX-grab.x,e.clientY-grab.y)/Math.max(1,grab.scale));
+  },true);
+  for(const n of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(n,e=>{
+    if(grab?.id===e.pointerId){e.stopImmediatePropagation();release();}
+  },true);
   function refresh(){
-    const b=drive.bus,w=b?.walkround,a=b?.access;
-    const engaged=!!(a||w);
-    if(engaged!==root.classList.contains('away')){
-      root.classList.toggle('away',engaged);
-      if(engaged)drive.openMenu(false);
-    }
-    const hide=!(w||a?.stops&&b.ctl?.guided);
-    if(bar.hidden!==hide)bar.hidden=hide;
-    if(hide)return;
-    const pending=w||a,wait=pending.t===pending.limit;
-    let text;
-    if(w){
-      const i=walkStops(b.type).indexOf(w.limit);
-      text=wait?['הליכה במעבר','המשך לדלת','פנייה חזרה','הליכה לתא','המשך לתא','חזרה למושב'][i]:w.returning?'חזרה לתא…':'בדרך…';
-    }else text=wait?a.stops[a.step][1]:'בביצוע…';
-    if(step.textContent!==text)step.textContent=text;
-    if(step.disabled===wait)step.disabled=!wait;
-    const label=w?'סיום הסיור':'המשך אוטומטי';
-    if(auto.textContent!==label)auto.textContent=label;
+    const on=!!drive.bus?.walkround?.manual;
+    if(!on&&!pad.hidden)release();
+    pad.hidden=!on;
+    root.classList.toggle('away',on);
   }
   return {refresh,attach(){
-    const available=hasBay(drive.bus.type)&&!!drive.obj.getObjectByName('DriverSeatPivot');
-    mode.hidden=tour.hidden=!available;
-    showMode();refresh();
+    release();belt=drive.obj.getObjectByName('BayBelt');
+    tour.hidden=!hasBay(drive.bus.type)||!drive.obj.getObjectByName('DriverSeatPivot');
+    refresh();
   }};
 }

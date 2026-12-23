@@ -2,7 +2,7 @@
 // התחנה, ומגיע בדיוק כשהסימולציה מוסיפה אותו לתור (sim.js מגריל את הנסיעה 4 דקות מראש — COMMUTE_LOOK). מי שיורד בסוף
 // הנסיעה ליד הבית או ליד מרכז מסחרי — הולך לשם. רק ליד המצלמה (NEAR) ועד MAX הולכים בבת אחת, בגלל הביצועים; רחוק מהמצלמה
 // הנוסע מופיע בתחנה כמו קודם. הסימולציה עצמה לא תלויה בזה. אותו מנגנון של הולכי הרגל (CrowdLayer.walk, מצב 'commute').
-import { usesChair } from './access.js';
+import { activeChair } from './access.js';
 import * as THREE from 'three';
 import { offsetRight } from './graph.js';
 const NEAR = 300, MAX = 10, SPEED = 1.35, SIDE = 3.4, MAXLEN = 650;
@@ -56,7 +56,7 @@ export class Commuters {
     const U = sim.upcoming(); if (!U || !R || !H) return;
     for (let i = U.from; i < U.to && this.act.length < MAX; i++) { const e = U.S[i]; if (e[6]) continue;
       const who = e[3]; if (!(who >= 0) || R.home[who] !== e[1]) { e[6] = 1; continue; }
-      const legs = sim.preview(e); if (!legs || usesChair(e[5],legs)) { e[6] = 1; continue; }
+      const legs = sim.preview(e); if (!legs || activeChair(e[5],legs)) { e[6] = 1; continue; }
       const stop = legs[0].L.stops[legs[0].from]; if (!stop || !near(stop)) continue;
       const home = H.homeOf(who, e[1]), pts = home && this.route(home.x, home.y, stop.x, stop.y, null, stop); if (!pts) { e[6] = 1; continue; }
       const due = U.base + e[0], L = Commuters.len(pts), left = due - sim.time; if (left > L / SPEED) continue;      // עוד לא יצא מהבית

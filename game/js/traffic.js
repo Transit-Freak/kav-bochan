@@ -1,4 +1,4 @@
-// Synthetic signal plans at separated three- and four-arm junctions on the directed graph.
+// Local car routes use three- and four-arm junctions. Signals require two crossing roads.
 // Private vehicles are local scenery. Only the clock-based lights affect buses.
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -33,7 +33,25 @@ function junctions(g) {
        arms.some(a=>a.axis===1&&Math.abs(a.u*main.u+a.v*main.v)>.44)||
        (arms.length===4&&arms.some(a=>a.opposite===-1)))continue;
     if(arms.length===3&&arms.some(a=>g.len(i,a.other)<15))continue;
-    list.push({x,y,arms,id:i,offset:i%50});
+    // Traffic sources may include T junctions. Only a full intersection
+    // with a continuous major road can request a signal.
+    const net=g.walkNet();
+    for(const a of arms){
+      const X=x+a.u*6,Y=y+a.v*6;
+      a.width=net.half(X,Y,a.u,a.v);
+      a.kind=net.kind(X,Y,a.u,a.v);
+      a.post=null;
+      for(let s=7;s<=13&&!a.post;s+=.5){
+        if(s>g.len(i,a.other)-.4)break;
+        const d=a.width+.52,X=x+a.u*s-a.v*d,Y=y+a.v*s+a.u*d;
+        if(!net.road(X,Y,.18))a.post=[X,Y];
+      }
+    }
+    const signal=arms.length===4&&net.nb[i].length===4&&
+      arms.every(a=>a.kind>0&&a.width>=2.7&&a.post&&a.opposite>=0)&&
+      arms.some(a=>a.kind>=2&&arms[a.opposite].kind>=2)&&
+      !list.some(j=>j.signal&&sq(j.x-x,j.y-y)<130**2);
+    list.push({x,y,arms,id:i,offset:i%50,signal});
   }
   return list;
 }
@@ -41,20 +59,25 @@ function junctions(g) {
 // Follow the straightest legal continuation on both sides of a crossing.
 function path(g,j,k) {
   function trace(a,reverse){
-    const pts=[g.xy(a.other)];
-    let prev=j.id,cur=a.other,u=a.u,v=a.v;
-    for(let n=0;n<30;n++){
+    const pts=[g.xy(a.other)],visited=new Set([j.id,a.other]);
+    let cur=a.other,u=a.u,v=a.v;
+    for(let n=0;n<65;n++){
       const [x,y]=g.xy(cur);
-      if(sq(x-j.x,y-j.y)>185**2||g.out[cur].length>2) break;
-      let best=.67,next;
+      if(sq(x-j.x,y-j.y)>335**2)break;
+      let best=-.16,next;
       for(const [to,len,e] of g.out[cur]){
-        if(to===prev||len<.1||g.lane[e]<1.2) continue;
-        if(reverse&&!g.out[to].some(b=>b[0]===cur)) continue;
+        if(visited.has(to)||len<.1||g.lane[e]<1.2)continue;
+        if(reverse&&!g.out[to].some(b=>b[0]===cur&&g.lane[b[2]]>=1.2))continue;
         const [X,Y]=g.xy(to),dx=(X-x)/len,dy=(Y-y)/len,score=u*dx+v*dy;
-        if(score>best){best=score;next={to,dx,dy};}
+        if(score>best){
+          const net=g.walkNet();
+          if(net.kind((x+X)/2,(y+Y)/2,dx,dy)<1)continue;
+          if(!net.road((x+X)/2,(y+Y)/2,-2.45))continue;
+          best=score;next={to,dx,dy};
+        }
       }
       if(!next)break;
-      prev=cur;cur=next.to;u=next.dx;v=next.dy;pts.push(g.xy(cur));
+      cur=next.to;visited.add(cur);u=next.dx;v=next.dy;pts.push(g.xy(cur));
     }
     return pts;
   }
@@ -63,7 +86,9 @@ function path(g,j,k) {
   const a=trace(arm,true).reverse(),b=trace(j.arms[arm.opposite],false);
   const p=new Polyline(offsetRight([...a,[j.x,j.y],...b],1.68));
   const stop=p.project(j.x,j.y)-9;
-  if(stop<18||p.length-stop<27)return null;
+  if(stop<42||p.length-stop<50)return null;
+  const net=g.walkNet();
+  for(let s=0;s<p.length;s+=2)if(!net.road(...p.at(s),-.89))return null;
   return {p,stop,j,axis:arm.axis,speed:speedProfile(p,[],10.5,2,2.6)};
 }
 
@@ -273,12 +298,13 @@ export class Traffic {
     this.nodes=junctions(graph);
     this.grid=new Map();
     for(const j of this.nodes){
+      if(!j.signal)continue;
       const k=Math.floor(j.x/80)+','+Math.floor(j.y/80);
       if(!this.grid.has(k)) this.grid.set(k,[]);
       this.grid.get(k).push(j);
     }
     this.cache=new WeakMap();
-    this.max=touch?3:6;this.touch=touch;this.acc=0;
+    this.max=touch?5:9;this.touch=touch;this.acc=0;
     this.active=[];
     this.group=new T.Group(); this.group.name='street-traffic'; scene.add(this.group);
     const batch=(geometry,n,unlit=false)=>{
@@ -287,7 +313,7 @@ export class Traffic {
       m.setColorAt(0,new T.Color());m.instanceColor.setUsage(T.DynamicDrawUsage);
       this.group.add(m);return m;
     };
-    this.capacity=touch?4:6;
+    this.capacity=touch?3:4;
     const n=this.max*4*this.capacity;
     this.models=[false,true].map(estate=>{
       const [panels,trim,lamps,farTrim,windows]=carGeometry(estate);
@@ -298,12 +324,15 @@ export class Traffic {
       return [batch(panels,n),fixed,batch(lamps,n,true),distant,glass];
     });
     this.carBatches=this.models.flat();
-    this.bulbs=batch(new T.SphereGeometry(1,8,5),this.max*4*3);
-    this.posts=batch(new T.BoxGeometry(),this.max*4*3);
+    this.signals=this.nodes.filter(j=>j.signal);
+    const count=Math.max(1,this.signals.length)*12;
+    this.bulbs=batch(new T.SphereGeometry(1,8,5),count);
+    this.posts=batch(new T.BoxGeometry(),count);
     this.colors=new Map();
     this.timer=1;this.last=undefined;
     this.markers=batch(new T.BoxGeometry(),this.max*4*18,true);
     this.beacons=batch(new T.BoxGeometry(),n*3,true);
+    this.placeSignals();
   }
   // Find all approaches once per polyline (including repeat visits on loop lines).
   gates(poly) {
@@ -350,20 +379,30 @@ export class Traffic {
   }
   select(focus) {
     const distance=j=>sq(j.x-focus.x,j.y+focus.z);
-    const list=this.nodes.filter(j=>distance(j)<320**2).sort((a,b)=>distance(a)-distance(b)).slice(0,this.max);
+    // Keep the owner of a visible vehicle active when a different
+    // junction becomes nearer to the moving camera.
+    const keep=new Set(this.active.filter(j=>j.routes?.some(r=>r.cars?.some(c=>sq(c.x-focus.x,c.y+focus.z)<92**2))));
+    const list=this.nodes.filter(j=>keep.has(j)||distance(j)<320**2)
+      .sort((a,b)=>Number(keep.has(b))-Number(keep.has(a))||distance(a)-distance(b)).slice(0,this.max);
     if(list.length===this.active.length&&list.every((j,i)=>this.active[i]===j)) return false;
+    for(const j of this.active)if(!list.includes(j))for(const r of j.routes)r.cars=undefined;
     this.active=list;
+    for(const j of list)j.routes??=j.arms.map((a,k)=>path(this.graph,j,k)).filter(Boolean);
+    return true;
+  }
+  // Visual lights and bus stop lines must stay in sync even if all vehicle
+  // slots belong to other intersections.
+  placeSignals(){
     this.posts.count=0;
-    for(const j of this.active) {
-      if(!j.routes) j.routes=j.arms.map((a,k)=>path(this.graph,j,k)).filter(Boolean);
+    for(const j of this.signals){
       for(const a of j.arms){
-        const x=j.x+a.u*7-a.v*4.7,y=j.y+a.v*7+a.u*4.7;
+        const [x,y]=a.post;
         this.part(this.posts,x,1.96,y,.12,3.92,.12,a.a,0x535963);
         this.part(this.posts,x,3.52,y,.35,1.48,.61,a.a,0x172129);
         this.part(this.posts,x,4.28,y,.62,.075,.68,a.a,0x27333d);
       }
     }
-    this.posts.instanceMatrix.needsUpdate=true;this.posts.instanceColor.needsUpdate=true;return true;
+    if(this.posts.count)this.flush(this.posts);
   }
   drawCar(c,brake,far=false){
     const {x,y,u,v}=c, a=Math.atan2(v,u);
@@ -412,13 +451,13 @@ export class Traffic {
     this.timer+=this.acc;this.acc=0;
     let changed=false;
     if(this.timer>=.4){changed=this.select(focus);this.timer=0;}
-    if(!changed&&this.last===t&&this.lastCars===(!this.lightweight&&sim.speed<=20&&camera.position.y<200))return;
+    if(!changed&&this.last===t&&this.lastCars===(sim.speed<=20&&camera.position.y<200))return;
     const lightsChanged=changed||Math.floor(this.last)!==Math.floor(t);
     if(lightsChanged)this.bulbs.count=0;
     this.markers.count=this.beacons.count=0;
     for(const batch of this.carBatches)batch.count=0;
     // At high fast-forward rates keep the traffic signals, omit scenery cars.
-    const cars=this.lastCars=!this.lightweight && sim.speed<=20 && camera.position.y<200;
+    const cars=this.lastCars=sim.speed<=20 && camera.position.y<200;
     const pressure=peakTraffic(t);
     const obstacles=[];
     if(cars&&this.active.length)for(const line of sim.lines)for(const b of line.buses){
@@ -427,14 +466,19 @@ export class Traffic {
         const [x,y]=line.poly.at(b.s-d);obstacles.push({x,y});
       }
     }
-    const step=Math.max(0,t-(this.last??t));this.last=t;
-    for(const j of this.active){
-      if(lightsChanged) j.arms.forEach((a,k)=>{
+    const step=Math.min(.4,Math.max(0,t-(this.last??t)));this.last=t;
+    const occupied=(x,y,rad)=>obstacles.some(p=>sq(p.x-x,p.y-y)<rad*rad);
+    const nearView=(x,y)=>sq(x-focus.x,y+focus.z)<62**2;
+    // Reserve current footprints before updating any approaches, including
+    // those shared by neighbouring signal plans.
+    if(cars)for(const j of this.active)for(const r of j.routes)for(const c of r.cars||[])
+      if(Number.isFinite(c.x))obstacles.push(c);
+    if(lightsChanged)for(const j of this.signals)j.arms.forEach(a=>{
         const p=phase(t,j,a.axis);
-        for(let n=0;n<3;n++)this.part(this.bulbs,j.x+a.u*7.2-a.v*4.7,4-n*.48,
-          j.y+a.v*7.2+a.u*4.7,.1,.183,.183,a.a,n===p?[0xff2812,0xffbf15,0x11ed85][n]:0x343c3e);
+        for(let n=0;n<3;n++)this.part(this.bulbs,a.post[0]+a.u*.2,4-n*.48,
+          a.post[1]+a.v*.2,.1,.183,.183,a.a,n===p?[0xff2812,0xffbf15,0x11ed85][n]:0x343c3e);
       });
-      if(!cars) continue;
+    if(cars)for(const j of this.active){
       for(const [i,r] of j.routes.entries()){
         if(r.works===undefined){
           r.works=0;
@@ -451,20 +495,26 @@ export class Traffic {
             if(sq(x-X,y-Y)<(h+2)**2)r.yieldAt=s-5;
           }
         }
-        if(!r.cars||t-r.last>2||t<r.last){
+        const cap=Math.min(this.capacity,1+Math.floor(pressure*(j.signal?2.5:1.3)));
+        const spawn=(s,v)=>{
+          const [x,y]=r.p.at(s);
+          if(nearView(x,y)||occupied(x,y,7))return;
+          const c={s,v,x,y};r.cars.push(c);obstacles.push(c);
+        };
+        if(!r.cars||t<r.last){
           r.cars=[];r.next=t+4;
-          const spacing=13-5*pressure;
-          for(let n=0;n<Math.min(this.capacity,2+Math.floor(pressure*3));n++)
-            if(r.stop>9+n*spacing)r.cars.push({s:r.stop-6-n*spacing,v:0});
+          for(let n=0;n<cap;n++){
+            const s=r.stop-12-32*n;
+            if(s>6)spawn(s,4);
+          }
         }
         r.last=t;
-        if(t>=r.next&&r.cars.length<Math.min(this.capacity,3+Math.floor(pressure*3))&&(r.cars.at(-1)?.s??30)>16-pressure*6){
-          r.cars.push({s:1,v:4});r.next=t+(6+(i+j.id)%6)*(1-.62*pressure);
+        if(t>=r.next&&r.cars.length<cap&&(r.cars.at(-1)?.s??30)>18){
+          spawn(2,4);r.next=t+(9+(i+j.id)%9)*(1-.4*pressure);
         }
         let ahead=Infinity;
         for(const c of r.cars){
-          const remaining=r.stop-c.s;
-          const red=remaining>=0&&phase(t,j,r.axis)!==2;
+          const lightGap=this.gap(r.p,c.s,t);
           if(c.pace==null){
             const seed=Math.abs(j.id*23+i*17+Math.floor(c.s*11)+Math.floor(t/5));
             c.pace=.84+(seed%11)*.022;
@@ -472,28 +522,33 @@ export class Traffic {
             c.rescue=seed%37===0;
           }
           const crossingGap=(r.yieldAt??Infinity)-c.s;
-          if(crossingGap<0&&crossingGap> -10){c.remove=true;continue;}
+
           const nearWorks=r.works&&Math.abs(c.s-r.works-5)<13;
-          const gap=Math.min(ahead-c.s-6.4-(1.06-c.pace)*4,red?remaining:Infinity,crossingGap<0?Infinity:crossingGap);
+          const gap=Math.min(ahead-c.s-6.4-(1.06-c.pace)*4,lightGap,crossingGap< -5?Infinity:Math.max(0,crossingGap));
           const desired=Math.min(nearWorks?3.4:Infinity,Math.max(2,r.speed.get(c.s)*c.pace*(1-.23*pressure)),Math.sqrt(5*Math.max(0,gap)));
           let v=Math.max(0,Math.min(desired,c.v+step*c.response));
-          const next=c.s+Math.min(v*Math.min(step,.4),Math.max(0,gap));
+          const next=Math.min(r.p.length-2.2,c.s+Math.min(v*step,Math.max(0,gap)));
           const [x,y]=r.p.at(next),[X,Y]=r.p.at(next+1.5);
-          if(next>r.p.length-3||obstacles.some(p=>sq(p.x-x,p.y-y)<11)){
+          if(next>=r.p.length-2.21&&!nearView(x,y)){
             c.remove=true;continue;
           }
           const len=Math.hypot(X-x,Y-y)||1,u=(X-x)/len,w=(Y-y)/len;
-          if(obstacles.some(p=>{const dx=p.x-x,dy=p.y-y,d=dx*u+dy*w;return d>0&&d<6.8&&Math.abs(dx*w-dy*u)<2.2;})){
+          if(obstacles.some(p=>{
+            if(p===c)return false;
+            const dx=p.x-x,dy=p.y-y,d=dx*u+dy*w;
+            if(d<0||d>7)return false;
+            return Math.abs(dx*w-dy*u)<2.25 && (d<5.8||p.v===undefined);
+          })){
             v=0;[c.x,c.y]=r.p.at(c.s);
           } else {c.s=next;c.x=x;c.y=y;}
 
           c.color??=[0xf6f4ee,0x7a8896,0xa74239,0x2e475f,0xc5c9cc][(j.id+i+Math.floor(c.s))%5];
           c.style??=(j.id+i+Math.floor(c.s))&1;
           const dist=sq(c.x-camera.position.x,c.y+camera.position.z)+camera.position.y**2;
-          const far=dist>(this.touch?42:67)**2;
+          const far=this.lightweight||dist>(this.touch?42:67)**2;
           if(c.rescue&&!far)this.emergency(c,Math.atan2(w,u),t);
           this.drawCar({x:c.x,y:c.y,u,v:w,color:c.rescue?0xf6f8ff:c.color,style:c.rescue?1:c.style},v<c.v||v<.1,far);
-          c.v=v;ahead=c.s;obstacles.push(c);
+          c.v=next===c.s&&next>=r.p.length-2.21?0:v;ahead=c.s;
         }
         r.cars=r.cars.filter(c=>!c.remove);
       }

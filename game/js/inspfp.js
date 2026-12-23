@@ -486,7 +486,7 @@ export class InspectorFP {
     const base = Math.atan2(dir.x, dir.z) + (this.s < 0.4 ? 0 : 0);
     // בבדיקה: המבט מסתובב אל החזה של הנוסע (בעדינות), כדי שהכרטיס והמכשיר ייפגשו לפניו ולא מעל הפנים
     if (this.anim && this.lookPid === this.anim.pid) { const hw = this.g.people.onboardPos?.get(this.anim.pid);
-      if (hw) { const cw = this.g.people.cardWorld, h = cw ? o.worldToLocal(cw.clone()).lerp(o.worldToLocal(hw.clone()), 0.45) : o.worldToLocal(hw.clone()), a = Math.atan2(h.x - P.x, h.z - P.z) - base, want = THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -1.4, 1.4); let d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); this.yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -2.4 * dt, 2.4 * dt); } }   // לא מסתובבים אל קדמת האוטובוס (מחיצת הנהג)
+      if (hw) { const cw = this.g.people.cardWorld, h = cw ? o.worldToLocal(cw.clone()).lerp(o.worldToLocal(hw.clone()), 0.45) : o.worldToLocal(hw.clone()), a = Math.atan2(h.x - P.x, h.z - P.z) - base, want = THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -Math.PI, Math.PI); let d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); this.yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -3.4 * dt, 3.4 * dt); } }   // לא מסתובבים אל קדמת האוטובוס (מחיצת הנהג)
     // אחרי בדיקה (ואחרי ההחלטה על קנס/אזהרה) המבט חוזר בהדרגה אל כיוון ההליכה (עד שגוררים את המבט ביד)
     if (this.yawHome && !this.anim && this.g.ui.decide.hidden) { this.yaw *= Math.exp(-dt * 3.5); if (Math.abs(this.yaw) < 0.01) { this.yaw = 0; this.yawHome = false; } }
     // בסוף המעבר (הקיר האחורי): המבט מסתובב בחזרה אל המעבר, ולא נשאר מול הקיר והחלון
@@ -637,14 +637,15 @@ export class InspectorFP {
         // כשהכרטיס של עומד צמוד לעמוד. בכל מקרה היד עצמה נבדקת בכל פריים ב-clearance)
         // maxA — הזווית בין כיוון ההליכה לנוסע: מולו (עד 60°), ואם אין מקום — באלכסון (עד 75°, וגם 18 ס"מ מהמרכז, בצד הרחוק של המעבר).
         // לא עומדים לצדו (מבט של 90°: המכשיר והיד יוצאים מהקצה של המסך) — אם אין מקום טוב, מוותרים על הבדיקה שלו (שלמה 15.11)
-        for (const [fr, tr, se, maxA] of [[0.1, 0.09, 0.1, 1.05], [0.06, 0.09, 0.1, 1.05], [0.06, 0.06, 0.18, 1.05], [0.06, 0.06, 0.18, 1.3], [0.04, 0.04, 0.25, 1.3]]) { if (best) break; for (let dz = -0.5; dz <= 1.2501; dz += 0.05) for (const lx of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18]) {
+        for (const [fr, tr, se, maxA] of [[0.1, 0.09, 0.1, 1.05], [0.06, 0.09, 0.1, 1.05], [0.06, 0.06, 0.18, 1.05], [0.06, 0.06, 0.18, 1.3], [0.04, 0.04, 0.25, 1.3], [0.06, 0.06, 0.15, 2.65], [0.04, 0.04, 0.22, 2.95]]) { if (best) break; for (let dz = maxA > 1.3 ? -1.05 : -0.5; dz <= 1.2501; dz += 0.05) for (const lx of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18]) {
           const E = new THREE.Vector3(lx, this.eyeLevel, h.z + dz); if (E.z > AISLE_Z1 || E.z < PATH[PATH.length - 1][1]) continue;
           const dh = Math.hypot(E.x - face.x, E.z - face.z); if (dh < 0.5 || dh > 1.25) continue;
           if (Math.atan2(Math.abs(face.x - E.x), E.z - face.z) > maxA) continue;
           if (heads.some(([q, v]) => q !== pid && Math.hypot(v.x - E.x, v.z - E.z) < 0.4) || this.occ.has(E.x, E.y, E.z) || this.occ.ring(E.x, E.z, 1.45, E.y, 0.17)) continue;
           if (this.occ.tube(E, face, fr, 0.14) || this.occ.blocked(E, face, face, 0.28)) continue;
           let cost = Math.abs(Math.atan2(E.x - face.x, E.z - face.z)) / (Math.PI / 2) + Math.abs(dh - 0.8) * 0.4 + Math.abs(lx) * 0.5;
-          if (card) { const d = E.distanceTo(card); if (d > 0.84 || d < 0.42) continue;
+          if(maxA>1.3 && card)cost+=1.5*Math.abs(card.x-E.x)+.5*Math.abs(card.z-E.z);
+          if (card) { const d = E.distanceTo(card); if (d > (maxA>1.3 ? .91 : .84) || d < 0.42) continue;
             // הכתף הימנית והמכשיר במנוחה — כשהמבט אל הכרטיס (ימין = קדימה × למעלה)
             const f = new THREE.Vector3(card.x - E.x, 0, card.z - E.z).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);
             const sh = E.clone().addScaledVector(r, 0.18).addScaledVector(f, -0.1).add(new THREE.Vector3(0, -0.32, 0)), rest = E.clone().addScaledVector(r, 0.09).addScaledVector(f, 0.32).add(new THREE.Vector3(0, -0.135, 0));
@@ -653,8 +654,10 @@ export class InspectorFP {
             if (this.occ.tube(sh, card, tr, se) || this.occ.tube(rest, card, tr, se) || this.occ.tube(E, card, 0.06, se) || this.occ.blocked(sh, card, card, 0.3)) continue;
             cost += Math.abs(d - 0.62) * 0.6; }
           if (cost < bs) { bs = cost; best = E; } } }
-        if (!best) { this.anim = null; this.g.people.reach = null; this.slideTo = null; this.latTo = 0; this.lookPid = null; this.stance = null; p.noReach = true;
-          this.reader.show('אין גישה לנוסע', 'אין מקום לעמוד מולו', 'warn'); this.g.toast('אין מקום לעמוד מול הנוסע הזה — ממשיכים הלאה'); return; }
+        // The front row is ahead of the standing limit. Scan from the side
+        // without moving through the partition. The normal per-frame reader
+        // clearance and card checks still run for a stationary inspection.
+        if (!best) { this.slideTo=null;this.latTo=0;this.stance=null; }
         p.noReach = false;
         if (best) { this.slideTo = THREE.MathUtils.clamp(this.sOfZ(best.z), this.sMin, this.len); this.latTo = best.x; }
         this.stance = best ? [+best.x.toFixed(2), +(best.z - h.z).toFixed(2), +bs.toFixed(2)] : null; }
@@ -718,7 +721,7 @@ export class InspectorFP {
     if (!A.done && card && A.down == null) {
       const face = this.reader.face.getWorldPosition(new THREE.Vector3()), d = face.distanceTo(card);
       // המכשיר נעצר לפני הכרטיס (מרפק כפוף, לא אל הפנים): קריאה מקרוב
-      if (d < 0.1 || (A.lim && (d < 0.3 || t > 2.4))) { A.done = true; const hw = PL.reachHandWorld; const hl = hw && this.obj ? this.obj.worldToLocal(hw.clone()) : null;
+      if (d < 0.1 || (A.lim && d < 0.3 && !this.lastHits)) { A.done = true; const hw = PL.reachHandWorld; const hl = hw && this.obj ? this.obj.worldToLocal(hw.clone()) : null;
         const f3 = v => v.toArray().map(x => +x.toFixed(2)), hh = PL.onboardPos?.get(A.pid);
         this.beeps.push({ pid: A.pid, t: +t.toFixed(2), cardDist: +d.toFixed(3), handAboveSeat: hl ? +(hl.y - (FLOOR + SEAT_H)).toFixed(3) : null,
           cam: f3(this.obj.worldToLocal(c.position.clone())), head: hh ? f3(this.obj.worldToLocal(hh.clone())) : null, card: f3(this.obj.worldToLocal(card.clone())) }); this.result(A.pid, true); A.down = t + 0.15; }

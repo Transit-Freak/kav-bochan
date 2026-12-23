@@ -9,9 +9,9 @@ export function canWalk(b){
     !(b.line?.queues?.[b.next]?.some(p=>p.wheelchair))&&!b.pax.some(p=>p.wheelchair)&&
     !b.ctl.gas&&!b.ctl.mid&&!b.ctl.front&&!b.door&&!b.dM&&!b.dF);
 }
-export function startWalk(b){
+export function startWalk(b,manual=false){
   if(!canWalk(b))return false;
-  b.walkround={t:0,limit:CAB_TIME};
+  b.walkround={t:0,limit:manual?walkStops(b.type).at(-1):CAB_TIME,manual,input:0};
   return true;
 }
 export function walkStops(type){
@@ -30,7 +30,9 @@ export function advanceWalk(b,h){
   if(!w.returning&&(!b.ctl?.drv||b.line?.queues?.[b.next]?.some(p=>p.wheelchair))){
     w.limit=end;w.returning=true;
   }
-  w.t=Math.min(w.limit,w.t+h);
+  const rate=w.manual&&!w.returning?Math.max(-1,Math.min(1,w.input||0)):1;
+  w.t=Math.max(0,Math.min(w.limit,w.t+h*rate));
+  if(w.t===0&&rate<0)b.walkround=null;
   if(w.t>=end)b.walkround=null;
 }
 export function walkSample(b){

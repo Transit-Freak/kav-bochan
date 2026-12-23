@@ -65,6 +65,7 @@
   </nav>
   <section data-pane="lines" class="pane on">
     <button id="newLine" class="primary wide">+ קו חדש</button>
+    <button id="newStop" type="button" class="wide">＋ תחנה חדשה</button>
     <div id="lineList"></div>
     <p id="emptyLines" class="hint">אין עדיין קווים. לחצו על "קו חדש", והקישו על תחנות במפה לפי הסדר — המסלול יחושב לאורך הרחובות.</p>
   </section>
@@ -140,6 +141,7 @@
   <div class="plan-txt" id="planTxt"><b>קו חדש</b> — הקישו על תחנות לפי הסדר <span id="planCount" class="pill">0 תחנות</span></div>
   <div id="planInfo" class="plan-info" hidden></div>
   <div id="planSel" class="plan-sel" hidden></div>
+  <select id="insertSlot" aria-label="מיקום תחנה במסלול" hidden></select>
   <div class="plan-btns">
     <button id="planBuild" type="button" aria-pressed="false">＋ הקמת תחנה</button>
     <button id="planUndo">בטל אחרונה</button>
@@ -199,6 +201,13 @@
   <div class="card">
     <h2>תחנה חדשה</h2>
     <p id="stopAskTxt"></p>
+    <label id="stopNameRow">שם התחנה <input id="stopName" maxlength="40" autocomplete="off"></label>
+    <div id="stopRoutes" hidden>
+      <b>קווים שיעצרו כאן</b>
+      <p class="hint">אפשר לבחור כמה קווים או לשייך אותם מאוחר יותר. לכל קו אפשר לשנות את מיקום התחנה במסלול.</p>
+      <div id="stopChoices"></div>
+    </div>
+    <p class="err" id="stopError" role="alert" hidden></p>
     <div class="row"><button type="button" id="stopAskOk" class="primary">להקים</button><button type="button" id="stopAskNo">ביטול</button></div>
   </div>
 </div>
