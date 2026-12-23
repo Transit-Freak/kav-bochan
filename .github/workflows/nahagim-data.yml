@@ -50,6 +50,7 @@ jobs:
             echo "GTFS server not responding; waiting 60s"; sleep 60
           done
           [ "$ok" = "1" ] || { echo "GTFS unreachable"; exit 1; }
+          python3 -I .github/actions/get-gtfs/legacy.py convert gtfs.zip  # פורמט חדש של המשרד → הפורמט הישן
           ls -la gtfs.zip
 
       - name: OSRM — פרופיל אוטובוס, מפת ישראל

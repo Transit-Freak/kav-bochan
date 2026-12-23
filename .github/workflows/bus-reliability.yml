@@ -115,6 +115,7 @@ jobs:
               echo "אין GTFS בארכיון ל-$d — מנסה gov.il"
               curl -fSL -A "Mozilla/5.0" --retry 5 --retry-delay 30 -o gtfs.zip "https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip"
             fi
+            python3 -I .github/actions/get-gtfs/legacy.py convert gtfs.zip  # פורמט חדש של המשרד → הפורמט הישן
             ls -la gtfs.zip | awk '{print "GTFS:", $5}'
             # SIRI: מ-00:00 בישראל של היום (21:00/22:00 UTC של אתמול) עד 02:59 UTC של מחר, 16 הורדות במקביל.
             # הרשימה מ-siri_hours ב-bus_reliability.py; התיקיות לפי שעת UTC (YYYYMMDDHH) כדי שהמיון יישאר כרונולוגי

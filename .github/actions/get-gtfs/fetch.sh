@@ -35,10 +35,18 @@ usable() {
   return 0
 }
 
+# קובץ בפורמט החדש של המשרד (בלי מק"ט ובלי calendar.txt) — מומר לפורמט הישן שכל האתר קורא
+legacy() {
+  local L; L="$(dirname "$0")/legacy.py"
+  [ -f "$L" ] || return 0
+  python3 -I "$L" convert "$1" "${LEGACY_MAP:-}" 2>&1 | while read -r x; do log "$x"; done
+}
+
 echo "### הורדת GTFS" >> "$SUMMARY"
 N=${MOT_ATTEMPTS:-3}; wait=60
 for i in $(seq 1 "$N"); do
   if curl -fsSLR --connect-timeout 20 --max-time 600 -A "$UA" -o "$OUT.part" "$MOT_URL"; then
+    legacy "$OUT.part"
     usable "$OUT.part"; u=$?
     if [ "$u" = 0 ]; then
       mv -f "$OUT.part" "$OUT"; echo mot > "$OUT.source"
