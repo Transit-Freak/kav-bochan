@@ -11,15 +11,46 @@ export function usesChair(id,legs) {
     hasBay(legs[0].L.def?.vtype || 'std');
 }
 
-// Time is simulation time, even if the camera is elsewhere. The ramp
-// must be clear at both ends before it can retract.
-export const EXTEND = .95, TRAVEL = 10.7, SERVICE = 2*EXTEND + TRAVEL;
-// On the way out the rider is already facing the door after the arc.
-export const EXIT_TRAVEL=TRAVEL-3+.4;
-export const serviceTime=exit=>exit?2*EXTEND+EXIT_TRAVEL:SERVICE;
+// The same simulation clock drives the driver's bones, hinged panel,
+// passenger and interlock, even if the camera changes during assistance.
 const smooth = x => x<=0?0:x>=1?1:x*x*(3-2*x);
-export function rampFraction(t,exit=false) {
-  return smooth(Math.min(t,serviceTime(exit)-t)/EXTEND);
+export const TRAVEL=10.7, EXIT_TRAVEL=TRAVEL-3+.4;
+export const CAB_TIME=2.85, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
+const aisleTime=type=>type==='artic'?8.65:3.75;
+export const arrival=type=>CAB_TIME+aisleTime(type);
+export const BELT_TIME=5;
+export const rampStart=(exit,type)=>arrival(type)+(exit?BELT_TIME:0);
+export const chairStart=(type,exit=false)=>rampStart(exit,type)+LIFT+CLEAR;
+export const chairEnd=(exit,type)=>chairStart(type,exit)+(exit?EXIT_TRAVEL:TRAVEL);
+export const serviceTime=(exit,type)=>chairEnd(exit,type)+APPROACH+LIFT+RETURN+arrival(type)+(exit?0:BELT_TIME);
+// Fasten only once the chair is parked and the driver is back inside.
+// On departure reverse the same motion before walking to the plate.
+export const beltStart=(exit,type)=>exit?arrival(type):serviceTime(false,type)-arrival(type)-BELT_TIME;
+export function beltMotion(t,exit,type){
+  const elapsed=t-beltStart(exit,type);
+  const local=exit?BELT_TIME-elapsed:elapsed;
+  return {local,active:elapsed>=0&&elapsed<BELT_TIME,
+    pull:smooth((local-1.98)/1.18),lock:smooth((local-3.19)/.22)};
+}
+export function assistPhase(t,exit,type){
+  const open=rampStart(exit,type),close=chairEnd(exit,type)+APPROACH;
+  if(t<arrival(type))return 'approach';
+  if(beltMotion(t,exit,type).active)return exit?'unbuckle':'buckle';
+  if(t<open+LIFT)return 'unfold';
+  if(t<chairStart(type,exit))return 'clear';
+  if(t<close-APPROACH)return 'cross';
+  if(t<close+LIFT)return 'fold';
+  if(!exit&&t<beltStart(exit,type))return 'enter';
+  return 'return';
+}
+// Lift the flush pull ring, follow the leaf past vertical, then let it
+// settle. The ring returns to its recess before the passenger crosses.
+export function rampMotion(t,exit,type) {
+  const fold=t>=chairEnd(exit,type);
+  const local=fold?t-chairEnd(exit,type)-APPROACH:t-rampStart(exit,type);
+  const lift=smooth((local-.94)/1.94);
+  const grip=smooth((local-.60)/.34)*(1-smooth((local-1.98)/.34));
+  return {fraction:fold?1-lift:lift,grip,fold,local};
 }
 export const PIVOT = .275, TRACK = .546, RADIUS = .167;
 export const WAIT_X = -2.79, WAIT_Z = -.98;
@@ -71,7 +102,7 @@ export function startAccess(bus,p,exit) {
 export function advanceAccess(bus,dt) {
   const a=bus.access;
   if(!a)return false;
-  const end=serviceTime(a.exit);
+  const end=serviceTime(a.exit,bus.type);
   a.t=Math.min(end,a.t+dt);
   if(a.t>=end)bus.access=null;
   return true;

@@ -1,4 +1,4 @@
-import { hasBay } from './access.js';
+import { hasBay, assistPhase } from './access.js';
 // משחק הקווים — קריית מלאכי (אב-טיפוס): חיבור העולם, הסימולציה, התצוגה והממשק
 import { installRide } from './ride.js';
 import * as THREE from 'three';
@@ -961,7 +961,21 @@ function exchangeText(b) {
   const off = b.pax.filter(p => p.to === k || (last && !(p.wrap && b.goOn))).length;
   const full = b.pax.length - off >= b.cap, on = last || b.express ? 0 : (L.queues[k]?.length || 0);
   const walk = b.walking || 0, fOpen = (b.dF ?? 0) >= 1, anyOpen = fOpen || (b.dM ?? 0) >= 1;
-  if (b.access) return { k:'wait', t:b.access.exit ? 'ירידה בכיסא גלגלים · המתינו לסגירת הרמפה' : 'עלייה בכיסא גלגלים · המתינו לסגירת הרמפה' };
+  if (b.access) {
+    const phase=assistPhase(b.access.t,b.access.exit,b.type);
+    const status={
+      approach:'הנהג בדרך לדלת האחורית',
+      unfold:'הנהג פותח את המשטח בידית',
+      clear:'הנהג מפנה את הפתח',
+      cross:b.access.exit?'נוסע בכיסא גלגלים יורד':'נוסע בכיסא גלגלים עולה',
+      fold:'הנהג מקפל את המשטח',
+      enter:'הנהג ניגש לעמדת הנגישות',
+      buckle:'הנהג חוגר את הנוסע',
+      unbuckle:'הנהג משחרר את החגורה',
+      return:'הנהג חוזר לתא הנהג'
+    };
+    return { k:'wait', t:status[phase]+' · יש להמתין' };
+  }
   const needsRear = b.chair && (b.chair.to === k || last);
   const queuedChair = hasBay(b.type) && !full && on && L.queues[k].some(p => p.wheelchair);
   if ((needsRear || (!b.chair && queuedChair)) && !(b.dM >= 1))

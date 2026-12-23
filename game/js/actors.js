@@ -5,8 +5,10 @@ import {fabricFunctions,fabricFinish} from './fabric.js';
 import {shapeHead,varyPortrait,fibreField,loadFibres} from './groom.js';
 import {scarfGeo,accessoryMaterial,fitKippah,kippahGeo,fitHeadgear,headphonesGeo,visorGeo} from './headwrap.js';
 import {levelWalk,preparePortrait,updatePortrait,faceUV,fitCheeks} from './portraits.js';
-import { REAR_Z, DOOR_Z, PIVOT, EXTEND, chairPose } from './access.js';
-import { FOOT, newChair, placeChair, chairFrame } from './wheelchair.js';
+import { REAR_Z, DOOR_Z, PIVOT, chairStart, chairPose, hasBay } from './access.js';
+import { installRamp, hingePose } from './manualRamp.js';
+import { makeHelper, poseHelper } from './assist.js';
+import { FOOT, newChair, placeChair, chairFrame, lapHeight } from './wheelchair.js';
 import { BAY, installBay } from './bay.js';
 import { finishCabin, deckUV, deckTexture } from './cabin.js';
 import { keep } from './texkeep.js';
@@ -610,6 +612,11 @@ export class BusLayer {
     if (LT) { const an = this.animOf.get(kind), statics = []; obj.traverse(o => { if (liteStatic(o, an) || o.name === 'Interior_AccessibleBay') statics.push(o); });
       const mk = (list, parent) => list.map(({ geo, mat }) => { const m = new THREE.Mesh(geo, mat); m.name = 'Lite'; m.visible = false; m.castShadow = LITE_SHADOW.test(mat.name); m.receiveShadow = false; parent.add(m); return m; });
       v.lite = { statics, meshes: [...mk(LT.root, obj), ...(v.rear ? mk(LT.rear, v.rear) : [])] }; }
+    if (hasBay(kind) && asset) {
+      installRamp(v,CITY_DECK);
+      v.gate=obj.getObjectByName('CabDoor');
+      v.cabDrv=obj.getObjectByName('Driver');
+    }
     this.map.set(bus.id, v); return v;
   }
   // simDt — זמן המשחק שעבר, dt — זמן אמיתי (לנדנוד הרצועות)
@@ -647,7 +654,8 @@ export class BusLayer {
       v.warn.visible = !!b.broken && L.visible !== false;
       // החלפת נהג (crew.js): בזמן שהנהג יורד והחדש עולה — הכיסא בתא ריק
       if (v.cabDrv === undefined) v.cabDrv = v.obj.getObjectByName('Driver') || null;
-      if (v.cabDrv && v.cabDrv.visible === !!b.noDrv) v.cabDrv.visible = !b.noDrv;
+      if(v.ramp)v.ramp.visible=!v.isLite;
+      if(v.cabDrv)v.cabDrv.visible=!(b.noDrv||v.assisting);
       if (dt && v.obj.visible && (v.kind === 'std' || v.kind === 'elec' || v.kind === 'artic')) swayStraps(v, b, p.yaw, simDt, dt);
       if (v.coach) coachTick(v.coach, b);
       if ((v.coach || v.city) && v.obj.visible && this.camera) { const d = this.camera.getWorldPosition(_camP).distanceTo(v.obj.position); if (d < 9 && (!monBus || d < monD)) { monBus = v; monD = d; monB = b; } }
@@ -2373,6 +2381,17 @@ reachPreview(pid, hasCard = true) {
       const palm=info.palm.clone().transformDirection(base.matrixWorld).setZ(0).normalize();
       turn(hand,forward,THREE.MathUtils.radToDeg(Math.atan2(palm.clone().cross(down).z,palm.dot(down))));
       root.userData.fingerPose={...fingers,Right:{curl:[[15,28,10],[18,32,10],[20,34,10],[22,36,12]],add:.75,thumb:15}};
+      // Leave both sides of the lap clear for the two belt fittings.
+      const left=n=>root.getObjectByName('Left'+n);
+      const rest=origin.clone().add(new THREE.Vector3(.265,.811-FOOT,.304-W(left('Hand')).distanceTo(W(left('HandFinger1')))));
+      twoBone(left('Arm'),left('ForeArm'),left('Hand'),rest,new THREE.Vector3(.16,-1,-.35));
+      aimBone(left('Hand'),left('HandFinger1'),W(left('Hand')).add(forward));
+      const other=handInfo(root,'Left');
+      if(other){
+        const lPalm=other.palm.clone().transformDirection(left('HandFinger1').matrixWorld).setZ(0).normalize();
+        turn(left('Hand'),forward,THREE.MathUtils.radToDeg(Math.atan2(lPalm.clone().cross(down).z,lPalm.dot(down))));
+      }
+      root.userData.fingerPose.Left=FINGERS.relaxed;
       root.updateMatrixWorld(true);
       const groups=bakeVariant(V.gltf,seat.sit,V.cache);
       const meshes=groups.map(g=>{
@@ -2406,12 +2425,13 @@ reachPreview(pid, hasCard = true) {
         for(let i=0;i<a.count;i++)if(a.getY(i)<.15)seat.toe=Math.max(seat.toe,a.getZ(i));
       }
     }
+    control.lapHeight ??= lapHeight(control.groups);
     const pool=this.chairs ||= [];
     const slot=this.chairCount++;
     if(!pool[slot]){pool[slot]=newChair();this.group.add(pool[slot]);}
     const rig=pool[slot];rig.visible=true;
     const action=waiting?{t:0}:bus.access;
-    const world=placeChair(rig,frame,action,waiting?0:travel(bus.kneel||0)*KNEEL.th,CITY_DECK,seat.toe);
+    const world=placeChair(rig,frame,action,waiting?0:travel(bus.kneel||0)*KNEEL.th,CITY_DECK,seat.toe,bus?.type,control.lapHeight);
     const M=new THREE.Matrix4().makeTranslation(0,FOOT,0).premultiply(world);
     const onboard=!waiting&&this.onboard?.bus===bus;
     const R=onboard&&!action&&this.reach?.pid===id&&this.reach.frac>0?this.reach:null;
@@ -2440,25 +2460,47 @@ reachPreview(pid, hasCard = true) {
         this.reachHand2World=reach.hand2?.clone().applyMatrix4(M)||null;
       }
     }
+    return rig.children[0];
   }
   drawChairs(sim,per,busLayer) {
     this.chairCount=0;
+    const helpers=this.helpers ||= [];
+    let drivers=0;
     const frame=this.chairSpace ||= new THREE.Matrix4();
     const eye=this.camera?.getWorldPosition(this.chairEye ||= new THREE.Vector3());
     for(const L of sim.lines)for(const bus of L.buses){
       const p=bus.access?.p||bus.chair;
-      if(!p)continue;
       const v=busLayer.map.get(bus.id);
-      if(!v?.obj.visible||v.isLite||L.visible===false||bus.state==='done')continue;
-      this.chairPassenger(p,chairFrame(v,frame),bus);
+      if(!v)continue;
+      const near=v.obj.visible&&!v.isLite&&L.visible!==false&&bus.state!=='done';
+      if(v.assisting&&(!bus.access||!near)){
+        v.assisting=false;
+        if(v.cabDrv)v.cabDrv.visible=!bus.noDrv;
+        if(v.gate)v.gate.rotation.y=0;
+        hingePose(v,{type:bus.type},0,CITY_DECK);
+      }
+      if(!p||!near)continue;
+      const chair=this.chairPassenger(p,chairFrame(v,frame),bus);
+      if(bus.access&&v.ramp){
+        const lean=travel(bus.kneel||0)*KNEEL.th;
+        const handle=hingePose(v,bus,lean,CITY_DECK);
+        const helper=helpers[drivers] ||= makeHelper(this);
+        v.assisting=true;
+        if(v.cabDrv)v.cabDrv.visible=!helper&&!bus.noDrv;
+        if(helper){
+          poseHelper(helper,v,bus,CITY_DECK,lean,handle,chair);
+          drivers++;
+        }
+      }
     }
+    for(let i=drivers;i<helpers.length;i++)if(helpers[i])helpers[i].obj.visible=false;
     for(const [stop,list] of per){
       if(!this.rampStops.has(stop.id))continue;
       const serving=this.rampStops.get(stop.id);
       let n=0;
       if(serving&&!serving.access.exit){
         // The next chair advances only after the landing is clear.
-        n=1-travel(Math.max(0,Math.min(1,(serving.access.t-EXTEND-2.4)/2.1)));
+        n=1-travel(Math.max(0,Math.min(1,(serving.access.t-chairStart(serving.type,serving.access.exit)-2.4)/2.1)));
       }
       for(const p of list){
         if(!p.wheelchair)continue;

@@ -1,14 +1,14 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {chairPose, EXTEND, DOOR_Z, REAR_Z, PIVOT, TRACK, RADIUS, TRAVEL, rampFraction} from './access.js';
-import {KERB_TOP} from './stops.js';
+import {chairPose, chairStart, beltMotion, DOOR_Z, REAR_Z, PIVOT, TRACK, RADIUS, TRAVEL} from './access.js';
+import {bridgeHeight} from './manualRamp.js';
 
 const V=(...a)=>new T.Vector3(...a);
 const half=Math.PI/2, dark=0x212832, rubber=0x191d23, metal=0xa3b3bd, blue=0x1473a2;
 const light=0x51bce3,amber=0xffb232, seat=0x36414e;
 const MAT=new T.MeshStandardMaterial({vertexColors:true,roughness:.63,metalness:.14});
 export const FOOT=.067;
-const SILL=-1.245, LIP=-2.13;
+
 let template;
 function model(){
   // Bake the nonmoving details together once. Wheels share their geometry.
@@ -47,17 +47,6 @@ function model(){
   function hub(x,r,d,c,n=20){
     add(new T.CylinderGeometry(r,r,d,n).rotateZ(half),x,0,0,c);
   }
-  // Telescoping bridge with non-slip running surface and raised edge guides.
-  box(0,-.013,0,1,.026,.817,0x67717a);
-  box(0,-.0025,0,.995,.005,.792,0x454d55);
-  for(let j=0;j<24;j++)box((j-11.5)/25,.0003,0,.007,.0006,.733,0x525d66);
-  for(const s of [-1,1]){
-    box(0,.009,s*.403,1,.04,.014,amber);
-    box(0,.001,s*.376,1,.002,.027,amber);
-    box(.469*s,.001,0,.035,.002,.747,amber);
-  }
-  const ramp=part('Rear_Ramp');
-
   // Power base, suspension and a central drive wheel on each side.
   box(0,.222,.254,.424,.198,.419,dark,.045);
   box(0,.268,.251,.45,.104,.44,blue,.031);
@@ -93,6 +82,12 @@ function model(){
   box(-.266,.784,.388,.031,.003,.012,light);
   bar([-.266,.777,.435],[-.266,.810,.435],.007,metal);
   add(new T.SphereGeometry(.010,10,8),-.266,.812,.435,rubber);
+  // Independent occupant belt. Its two guides are fixed to the chair
+  // frame, below the armrests. The wall restraints stay in the bus.
+  for(const s of [-1,1]){
+    box(s*.218,.615,.241,.036,.066,.067,rubber,.008);
+    box(s*.208,.672,.312,.031,.053,.166,dark,.01);
+  }
   const chair=part('PowerChair');
 
   // The footplate telescopes to the seated rider's actual shoe length.
@@ -122,7 +117,28 @@ function model(){
     }
   }
   chair.add(foot);
-  const rig=new T.Group();rig.name='AccessiblePassenger';rig.add(chair,ramp);
+  const belt=new T.Group();belt.name='LapBelt';chair.add(belt);
+  // Rescale only the woven portions. The tongue, release and receiver
+  // stay rigid as the two ends move independently.
+  box(0,0,0,1,.007,.049,0x181d23);
+  for(const s of [-1,1])box(0,.0038,s*.020,1,.001,.0015,0x6f7781);
+  const web=part('Webbing');
+  for(const s of [-1,1]){
+    box(0,0,0,.053,.027,.061,0x1e242e,.008);
+    if(s<0){
+      box(.032,0,0,.022,.005,.032,metal,.002);
+      box(.035,.002,0,.007,.002,.013,rubber);
+      box(0,.013,0,.03,.004,.043,0x525b69,.002);
+    }else{
+      box(-.014,0,0,.034,.032,.064,0x313944,.006);
+      box(-.011,.017,0,.032,.008,.042,0xe43b25,.003);
+      box(-.011,.021,0,.02,.001,.002,0xff8870);
+      box(.014,.014,0,.006,.002,.028,0x6bddad);
+    }
+    belt.add(part(s<0?'Tongue':'Receiver'),web.clone());
+  }
+  belt.add(web.clone(),web.clone());
+  const rig=new T.Group();rig.name='AccessiblePassenger';rig.add(chair);
   return rig;
 }
 export function newChair(){
@@ -130,30 +146,55 @@ export function newChair(){
   return template.clone();
 }
 
+// Fit once per seated model using the dressed thighs, not standing height.
+export function lapHeight(groups){
+  let h=.706;
+  for(const {geo,kind} of groups){
+    if(kind!=='cloth'&&kind!=='skin')continue;
+    const p=geo.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const x=Math.abs(p.getX(i)),z=p.getZ(i),y=p.getY(i)+FOOT;
+      if(x<.184&&z>.342&&z<.423&&y<.797)h=Math.max(h,y);
+    }
+  }
+  return h+.012;
+}
+function fitBelt(belt,access,type,h){
+  const {pull,lock}=access?beltMotion(access.t,access.exit,type):{pull:1,lock:1};
+  if(belt.userData.height===h&&belt.userData.pull===pull&&belt.userData.lock===lock)return;
+  Object.assign(belt.userData,{height:h,pull,lock});
+  const lift=.066*Math.sin(Math.PI*pull)+.018*(pull-lock);
+  for(let i=0;i<4;i+=2){
+    const s=i===0?-1:1,clasp=belt.children[i],strap=belt.children[i+1];
+    const x=.16-.119*pull-.014*lock;
+    clasp.position.set(s*x,h+.003+lift,.382);
+    // The web turns down outside the thigh, not through it.
+    const span=(mesh,x0,y0,x1,y1)=>{
+      mesh.position.set(s*(x0+x1)/2,(y0+y1)/2,.382);
+      mesh.scale.x=Math.hypot(x0-x1,y1-y0)+.005;
+      mesh.rotation.z=-s*Math.atan2(y1-y0,x0-x1);
+    };
+    span(belt.children[4+i/2],.214,.683,.187,h);
+    span(strap,.187,h,x,h+.003+lift);
+  }
+}
+
 // Wheel-ground contact on the sloped bridge, in the kneeling bus frame.
 // The deck pivot stays over the drive axle. The casters follow the two
 // changes of slope independently instead of passing through the floor.
-export function placeChair(rig,frame,access,lean,deck,shoeEnd){
-  const chair=rig.children[0],ramp=rig.children[1];
-  const {x,z,yaw,d}=chairPose(access?access.t-EXTEND:TRAVEL,access?.exit);
-  const slide=access?rampFraction(access.t,access.exit):0;
-  const curb=x=>(KERB_TOP+lean*1.25-x*Math.sin(lean))/Math.cos(lean);
-  const slope=(deck+.002-curb(LIP))/(SILL-LIP);
-  const floor=x=>x<LIP?curb(x):x<SILL?deck+.002+(x-SILL)*slope:deck+.002;
+export function placeChair(rig,frame,access,lean,deck,shoeEnd,type,height=.747){
+  const chair=rig.children[0];
+  const {x,z,yaw,d}=chairPose(access?access.t-chairStart(type,access.exit):TRAVEL,access?.exit);
+
+  const floor=x=>bridgeHeight(x,lean,deck);
   const y=floor(x);
   const tilt=Math.atan2(floor(x+.215)-floor(x-.215),.43);
   rig.matrixAutoUpdate=false;rig.matrix.copy(frame);rig.matrixWorldNeedsUpdate=true;
-  ramp.visible=slide>.001;
-  if(ramp.visible){
-    const l=(SILL-LIP)*slide,dy=l*slope;
-    ramp.rotation.z=Math.atan(slope);
-    ramp.scale.x=Math.hypot(l,dy);
-    ramp.position.set(SILL-l/2,deck+.002-dy/2,DOOR_Z);
-  }
   chair.rotation.set(0,yaw,tilt,'ZXY');
   const p=chair.position.set(0,0,-PIVOT).applyQuaternion(chair.quaternion);
   p.x+=x;p.y+=y;p.z+=z;
   for(const wheel of chair.children){
+    if(wheel.name==='LapBelt'){fitBelt(wheel,access,type,height);continue;}
     if(wheel.name==='Footplate'){
       const end=Math.min(.895,Math.max(.698,shoeEnd+.015));
       wheel.scale.z=end-.415;wheel.position.set(0,FOOT,(end+.415)/2);

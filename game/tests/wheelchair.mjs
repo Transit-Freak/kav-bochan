@@ -1,7 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
 import {Sim} from '../js/sim.js';
-import {usesChair, EXTEND, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampFraction, DOOR_Z} from '../js/access.js';
+import {usesChair, chairStart, chairEnd, rampStart, beltMotion, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
 
 function stop(type,manual=true) {
   const stops=[0,1,2].map(id=>({id}));
@@ -30,7 +30,7 @@ function stop(type,manual=true) {
     let count=0;
     while(b.access) {
       tick();
-      assert.ok(++count<132);
+      assert.ok(++count<=Math.ceil(serviceTime(exit,type)*10)+1);
       assert.equal(b.v,0);
       assert.equal(b.state,'dwell');
       assert.equal(b.dM??b.door,1);
@@ -110,12 +110,51 @@ for(const type of ['mini','emini','coach']){
 }
 for(const exit of [false,true]){
   const duration=exit?EXIT_TRAVEL:TRAVEL;
-  assert.equal(rampFraction(0,exit),0);
-  assert.equal(rampFraction(serviceTime(exit),exit),0);
+  for(const type of ['std','elec','artic']){
+    const start=chairStart(type,exit),end=chairEnd(exit,type),finish=serviceTime(exit,type);
+    const motion=t=>rampMotion(t,exit,type);
+    assert.ok(Math.abs(end-start-duration)<1e-8);
+    const phases=new Set();
+    let last=0;
+    for(let i=0;i<=Math.ceil(finish*60);i++){
+      const t=i/60,phase=assistPhase(t,exit,type);
+      phases.add(phase);
+      const {fraction,grip,fold}=motion(t);
+      assert.ok(grip>=0 && grip<=1 && fraction>=0 && fraction<=1);
+      assert.ok(Math.abs(fraction-last)<.014,'continuous hinge rotation');
+      assert.ok(fold?fraction<=last:fraction>=last);
+      const belt=beltMotion(t,exit,type);
+      if(phase==='cross'||phase==='clear'||phase==='fold'||phase==='unfold'){
+        assert.equal(belt.lock,0,'unbuckle before crossing');
+        assert.equal(belt.pull,0);
+      }
+      if(phase==='approach')assert.equal(belt.lock,exit?1:0);
+      if(phase==='return')assert.equal(belt.lock,exit?0:1);
+      if(belt.lock>0)assert.equal(belt.pull,1);
+      if(belt.active)assert.equal(phase,exit?'unbuckle':'buckle');
+      if(belt.active||phase==='approach'||phase==='enter'||phase==='return'){
+        assert.equal(fraction,0);
+        assert.equal(grip,0);
+      }
+      if(t>=rampStart(exit,type)+LIFT && t<end+APPROACH){
+        assert.equal(fraction,1);
+        assert.equal(grip,0,'grip flush before crossing');
+      }
+      last=fraction;
+    }
+    assert.deepEqual([...phases],exit?
+      ['approach','unbuckle','unfold','clear','cross','fold','return']:
+      ['approach','unfold','clear','cross','fold','enter','buckle','return']);
+    for(const at of [rampStart(exit,type),end+APPROACH]){
+      assert.ok(motion(at+.89).grip>.9,'driver lifts handle first');
+      assert.equal(motion(at+.89).fraction,at<start?0:1);
+      assert.ok(Math.abs(motion(at+1.91).fraction-.5)<1e-8);
+    }
+  }
   let prev=chairPose(0,exit);
   for(let i=1;i<=720;i++){
     const t=duration*i/720, a=chairPose(t,exit);
-    assert.ok(Math.abs(1-rampFraction(t+EXTEND,exit))<1e-8);
+    assert.ok(Math.abs(1-rampMotion(t+chairStart('std',exit),exit,'std').fraction)<1e-8);
     if(exit){
       const queue=chairPose(0);
       assert.ok(Math.hypot(a.x-queue.x,a.z-queue.z)>1.06,'separate waiting and exit paths');
@@ -130,4 +169,4 @@ for(const exit of [false,true]){
 }
 assert.deepEqual(chairPose(0,true),chairPose(TRAVEL));
 assert.ok(chairPose(EXIT_TRAVEL,true).z-chairPose(0).z>1.8);
-console.log('Rear door, boarding, alighting, queue, ramp and interlock checks passed');
+console.log('Driver, rear door, manual ramp, belt, passenger queue and interlock checks passed');
