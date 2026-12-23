@@ -1,3 +1,4 @@
+import {expressionFor,relaxFace} from './expressions.js';
 import {detailHair} from './groom.js';
 import * as THREE from 'three';
 
@@ -8,7 +9,8 @@ const smooth=THREE.MathUtils.smoothstep;
 
 // The nine passenger rigs share a forward-facing bind pose in metres.
 // Measure landmarks on each rig rather than assuming a common height.
-export function preparePortrait(root){
+export function preparePortrait(root,file){
+  const expression=expressionFor(file);
   const parts=[];
   root.traverse(o=>{
     if(o.isSkinnedMesh && /\.(body|lips|low-poly)$/i.test(o.material.name))parts.push(o);
@@ -45,16 +47,10 @@ export function preparePortrait(root){
     const geo=o.geometry;
     if(geo.userData.portrait)continue;
     const globe=o.material.name.endsWith('low-poly');
-    geo.userData.portrait={sockets,mouthY:lip.y,mouthX:lip.x,half:width,eyeY:eye.y,eyeZ:eyes.max.z,eyeX:eyes.max.x-.014,globe};
+    geo.userData.portrait={expression,sockets,mouthY:lip.y,mouthX:lip.x,half:width,eyeY:eye.y,eyeZ:eyes.max.z,eyeX:eyes.max.x-.014,globe};
     if(globe)continue;
-    // Move the lip seam and adjacent cheek together, fading out before the nose.
     const p=geo.attributes.position;
-    for(let i=0;i<p.count;i++){
-      const u=Math.abs(p.getX(i)-lip.x)/width,v=(p.getY(i)-lip.y)/height;
-      if(u>2.4 || Math.abs(v)>.6 || p.getZ(i)<lip.z-.048)continue;
-      const pull=Math.exp(-((u-1)**2)*3.1-v*v*15)*smooth(p.getZ(i),lip.z-.048,lip.z-.014);
-      p.setY(i,p.getY(i)+height*.054*pull);
-    }
+    if(expression)relaxFace(geo,geo.userData.portrait,expression);
     p.needsUpdate=true;
     geo.computeBoundingBox();geo.computeBoundingSphere();
   }
@@ -131,7 +127,9 @@ function closeGeometry(src){
     if(!globe){
       const u=(x-mouthX)/half,v=(pos.getY(i)-mouthY)/(eyeY-mouthY);
       const pull=Math.exp(-((Math.abs(u)-1)**2)*3-v*v*14)*smooth(z,-.025,.004);
-      smile.setXYZ(i,Math.sign(u)*.0015*pull,.0028*pull,-.001*pull);
+      const cheek=smooth(Math.abs(x),.017,.036)*(1-smooth(Math.abs(x),.045,.064))*
+        Math.exp(-(((y+.034)/.019)**2))*smooth(z,-.042,-.007);
+      smile.setXYZ(i,Math.sign(u)*.0012*pull,.0028*pull+.0016*cheek,.0006*cheek-.0007*pull);
     }
     if(globe){
       blink.setXYZ(i,0,-.56*y,-.004);
@@ -194,7 +192,9 @@ export function updatePortrait(w,near,time){
   const clock=time*(.91+seed*.15)+seed*13;
   const turn=clock%4.3;
   const gaze=(smooth(turn,.1,.23)-smooth(turn,.91,1.04))*(seed>.5 ? .56 : -.56)*(1-blink);
-  const smile=.22+.64*(.5+.5*Math.sin(.78*clock+seed*17));
+  // A small cheek movement accompanies the mouth, then settles at rest.
+  const expressionTime=(clock+seed*23)%8.6;
+  const smile=.18+.66*(smooth(expressionTime,.7,2.2)-smooth(expressionTime,3.2,5.4));
   for(const {mesh} of w.portrait){
     mesh.morphTargetInfluences[0]=blink;
     mesh.morphTargetInfluences[1]=gaze;
@@ -235,6 +235,9 @@ export function faceUV(g,file,out){
     const k=lip*(1-smooth(Math.abs(x),half,half*2.2));
     const dx=(x-k*mouthX)*(sx*(1-k)+lipWidth/(2*half)*k);
     let dy=t*(lipY-cy);
+    // Track the lifted commissures so the lip pigment follows the mouth.
+    const edge=Math.abs(x-mouthX)/half;
+    dy+=3.1*Math.exp(-((edge-1)**2)*4-((t-1)**2)*25);
     // Keep irises on the animated eyeballs. Only sample the eyelids on skin.
     const ex=Math.abs(Math.abs(dx)-sep*.5);
     if(ex<17 && Math.abs(dy)<10){
@@ -244,7 +247,8 @@ export function faceUV(g,file,out){
     const taper=smooth(dy,38,96);
     if(dy< -6){
       const inner=1-smooth(Math.abs(dx),8,43);
-      dy+=inner*3.5*smooth(-dy,5,11)*(1-smooth(-dy,20,38));
+      const ease=fit.expression?.brow||0;
+      dy+=inner*(3.8+ease)*smooth(-dy,6,15)*(1-smooth(-dy,22,40));
     }
     const a=(1-smooth(Math.abs(dx),42-18*taper,61-17*taper))*(1-smooth(-dy,49,71))*
       (1-smooth(dy,78,98))*smooth(z-eyeZ,-.055,-.014);
@@ -253,7 +257,8 @@ export function faceUV(g,file,out){
     // Reserve negative blend values for contact shading beneath the chin.
     const under=smooth(t,1.46,1.91)*(1-smooth(t,2.14,3.47))*
       (1-smooth(Math.abs(x),.037,.094))*smooth(z-eyeZ,-.145,-.041);
-    out[3*i+2]=a*.89-under*.56;
+    const furrow=(1-smooth(Math.abs(dx),6,13))*smooth(-dy,5,14)*(1-smooth(-dy,26,39));
+    out[3*i+2]=a*(.89-.7*furrow)-under*.56;
   }
 }
 

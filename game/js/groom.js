@@ -26,7 +26,7 @@ export function shapeHead(root,file){
     const g=o.geometry,p=g.attributes.position;
     // Ear shells share a cut edge with the face. Transform both copies
     // identically so changing the cheeks cannot open a seam at the ear.
-    if(!hair&&g!==body&&name!=='Human.ears')return;
+    if(!hair&&g!==body&&name!=='Human.ears'&&name!=='Human.lips')return;
     for(let i=0;i<p.count;i++){
       const x=p.getX(i), y=p.getY(i)-eyeY,z=p.getZ(i)-eyeZ;
       if(hair){

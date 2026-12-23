@@ -24,6 +24,7 @@ export function measureSockets(geometry){
 export function makeEyes(source,compact=false){
   const fit=source.userData.portrait;
   const {sockets,lidTint}=fit;
+  const lid=fit.expression?.lid||0;
   const src=source.attributes, steps=compact?10:24,angles=compact?[0,.27,.46,.8,1.29,2.04,Math.PI]:[0,.13,.25,.36,.445,.54,.69,.9,1.14,1.42,1.8,2.28,2.72,Math.PI];
   const cols=compact?8:20,rows=compact?2:5;
   const pos=[],uv=[],weights=[],joints=[],detail=[],tris=[],glance=[],blink=[];
@@ -44,7 +45,7 @@ export function makeEyes(source,compact=false){
           weights.push(src.skinWeight.getComponent(anchor,h));
         }
         // Gentle convergence; both pupils follow the same world-space glance.
-        detail.push((x+side*.00043)/.00615,(y+.00085)/.00615,pigment);
+        detail.push((x+side*.00028)/.00605,(y+.00053)/.00605,pigment);
         glance.push(.105*z,0,-.105*x);
         blink.push(-.14*x,-.08*y,-.00095);
         if(i===0)continue;
@@ -63,7 +64,7 @@ export function makeEyes(source,compact=false){
         const x=u*r.x*.995, arch=Math.max(0,1-u*u);
         const corner=-.00055+.00044*u*side;
         const line=corner-.00115*arch;
-        const rim=corner+sign*arch*(upper ? .00305 : .00358);
+        const rim=corner+sign*arch*(upper ? .00305+.00048*lid : .00326);
         const far=corner+sign*.0112*Math.sqrt(arch);
         const open=rim+(far-rim)*t;
         const closed=line+(far-line)*t-sign*.00072*(1-t);

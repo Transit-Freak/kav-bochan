@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {poseEyes,eyeAnimation} from './crowdEyes.js';
 import {fabricFunctions,fabricFinish} from './fabric.js';
 import {shapeHead,fibreField,loadFibres} from './groom.js';
+import {scarfGeo,accessoryMaterial} from './headwrap.js';
 import {levelWalk,preparePortrait,updatePortrait,faceUV} from './portraits.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -35,7 +36,7 @@ const NO_PRESETS = typeof location !== 'undefined' && new URLSearchParams(locati
 const passengerSeconds={value:0};
 function fitHeight(g) {
   levelWalk(g);
-  preparePortrait(g.scene);
+  preparePortrait(g.scene,g.userData.file);
   shapeHead(g.scene,g.userData.file);
   if(/person_[0-8]$/.test(g.userData.file||''))g.scene.traverse(o=>{
     if(o.isMesh && /brow/i.test(o.material.name))o.material.userData.atlasBrow=true;
@@ -801,18 +802,23 @@ function gameMaterial(m, kind) {
           float r=length(xy);
           float blur=clamp(fwidth(r)*.45,.04,.44);
           float rays=sin(atan(xy.y,xy.x+.00001)*34.+r*3.);
-          vec3 iris=mix(vec3(.063,.031,.015),vec3(.24,.138,.068),vDetail.z);
+          vec3 iris=mix(vec3(.038,.018,.012),vec3(.155,.084,.044),vDetail.z);
           iris*=.84-.34*xy.y+.13*rays*(1.-smoothstep(.04,.21,blur));
           iris=mix(vec3(.005,.004,.003),iris,smoothstep(.39-blur,.39+blur,r));
           iris*=1.-.68*smoothstep(.76,.97,r);
-          vec3 sclera=vec3(.44,.40,.38)*(1.-.48*smoothstep(-.18,.72,xy.y));
+          vec3 sclera=vec3(.39,.36,.345)*(1.-.48*smoothstep(-.18,.72,xy.y));
           vec3 eye=mix(iris,sclera,smoothstep(1.-blur,1.+blur,r));
           float spark=1.-smoothstep(.04,.19+blur*.35,length(xy-vec2(-.24,.30)));
-          diffuseColor.rgb=mix(eye,vec3(.85),spark*(1.-smoothstep(.1,.42,blur)));
+          diffuseColor.rgb=mix(eye,vec3(.67),spark*(1.-smoothstep(.1,.42,blur)));
         }
+      `).replace('#include <specularmap_fragment>',`
+        #include <specularmap_fragment>
+        // The lids share the globe material but have a matte skin response.
+        if(vDetail.z<0.)specularStrength*=.025;
+        else specularStrength*=.54;
       `);
     };
-    out.customProgramCacheKey=()=> 'passenger-iris-v3';
+    out.customProgramCacheKey=()=> 'passenger-iris-v5';
   }
   if(kind==='brow'){
     if(/brow/i.test(m.name) && m.userData?.atlasBrow){
@@ -1088,32 +1094,6 @@ function skinColor(groups) {
 // הכובע (כיפה ומצחייה, פונה ל-‎+z) ומכשיר הבדיקה: גאומטריות משותפות
 // מטפחת (טישל) ביחידות של הראש (רדיוס 1, המרכז בגובה האוזניים): מכסה את הקודקוד, המצח עד קו השיער, הצדדים עד
 // מתחת לאוזניים והעורף; בעורף — קשר עם נפח. השפה התחתונה נמוכה מאחור וגבוהה מלפנים (לפי הכיוון)
-function scarfGeo() {
-  // Sweep cloth from a tucked hem to the crown, with two overlapping folds.
-  const pos=[], index=[], steps=48, rows=32;
-  for(let j=0;j<=rows;j++) for(let i=0;i<steps;i++){
-    const a=i*Math.PI*2/steps,x=Math.sin(a),z=Math.cos(a),t=j/rows;
-    const edge=-.29+.53*Math.pow(x,6)+.73*Math.pow(Math.max(z,0),1.4)+.045*x-.39*Math.max(-z,0);
-    const v=Math.asin(edge)+(Math.PI/2-Math.asin(edge))*t;
-    const band=t+.104*x*Math.sin(Math.PI*t)+.017*Math.sin(3*a+4*t);
-    const pleat=(c,w)=>Math.exp(-(((band-c)/w)**2));
-    const fold=.057*pleat(.08,.04)+.049*pleat(.2,.044)-.023*pleat(.14,.027)
-      +.031*pleat(.31,.039)+.026*pleat(.47,.045)+.022*pleat(.58,.05);
-    const radius=Math.cos(v)*(1+.082*Math.sin(Math.PI*t)+fold+.014*Math.sin(7*a+5*t)*(1-t)-(j===0 ? .075 : 0));
-    pos.push(x*radius,Math.sin(v),z*radius-.055*t);
-    if(j<rows){
-      const k=j*steps+i,n=j*steps+(i+1)%steps;
-      index.push(k,n,k+steps,n,n+steps,k+steps);
-    }
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  g.setIndex(index);g.computeVertexNormals();
-  const knot=new THREE.SphereGeometry(.34,16,10).scale(1.27,.91,.86).translate(0,-.32,-.98);
-  const ends=[-1,1].map(d=>new THREE.SphereGeometry(.19,12,8).scale(.9,1.95,.56)
-    .rotateZ(d*.34).translate(d*.14,-.65,-.96));
-  return mergeGeometries([g,knot,...ends].map(part=>{part.deleteAttribute('uv');return part.toNonIndexed();}),false);
-}
 // שקית ניילון (במטרים, הראשית בנקודת האחיזה): גוף שמתרחב למטה, וידיות מהשקית אל היד
 function shopGeo() {
   const body = new THREE.BoxGeometry(0.25, 0.27, 0.1, 4, 4, 2), P = body.attributes.position;
@@ -1550,7 +1530,7 @@ export class PeopleLayer {
     for (const im of [this.caps, this.readers, this.bags]) { im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.name = 'crowd-insp'; this.group.add(im); }
     // אביזרי הנוסעים (LOOKS) בקהל, בישיבה ובאוטובוס של הפקח — InstancedMesh לכל צורה, הצבע לכל אחד
     this.accIM = {};
-    for (const k of Object.keys(ACC_GEO)) { const im = new THREE.InstancedMesh(ACC_GEO[k], new THREE.MeshLambertMaterial({ color: 0xffffff, side: k === 'box' ? THREE.FrontSide : THREE.DoubleSide }), 512); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.name = 'crowd-acc-' + k; this.group.add(im); this.accIM[k] = im; }
+    for (const k of Object.keys(ACC_GEO)) { const im = new THREE.InstancedMesh(ACC_GEO[k], accessoryMaterial(k), 512); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); im.name = 'crowd-acc-' + k; this.group.add(im); this.accIM[k] = im; }
     if (!this.fromGlb) { this.gltfs = []; this.variants.push({ gltf: null, groups: proceduralPerson() }); }
     // לכל דגם ולכל חומר — InstancedMesh אחד
     for (const [vi, V] of this.variants.entries()) {
@@ -2687,7 +2667,7 @@ reachPreview(pid, hasCard = true) {
     w.lookAcc = {};
     for (const [t, a] of Object.entries(V.insp?.acc || {})) {
       const b = bones?.get(a.bone); if (!b) continue;
-      const m = new THREE.Mesh(ACC_GEO[ACC_KIND[t]], new THREE.MeshLambertMaterial({ color: 0xffffff, side: ACC_KIND[t] === 'box' ? THREE.FrontSide : THREE.DoubleSide }));
+      const m = new THREE.Mesh(ACC_GEO[ACC_KIND[t]], accessoryMaterial(ACC_KIND[t]));
       m.name = 'acc-' + t; m.matrixAutoUpdate = false; m.matrix.copy(a.local); m.visible = false; m.frustumCulled = false; b.add(m); w.lookAcc[t] = m;
     }
     if (w.legs && mixer) {
