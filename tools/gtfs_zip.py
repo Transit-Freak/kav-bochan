@@ -12,6 +12,7 @@ import os
 import struct
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 import zlib
@@ -25,7 +26,40 @@ def archive_url(d):
     return f'{S3}/gtfs_archive/{d:%Y}/{d:%m}/{d:%d}/israel-public-transportation.zip'
 
 
+# הארכיון של דאטאבוס ב-S3 נסגר ב-23.12.2026 (403 לכולם). לקובץ של יום מהימים האחרונים יש עותק בשחרור
+# gtfs-shared של הקו הבוחן (gtfs_publish.sh, שלושה ימים אחורה), ושם הוא נקרא במקום.
+SHARED = 'https://github.com/Transit-Freak/kav-bochan/releases/download/gtfs-shared'
+_ARCH = re.compile(r'/gtfs_archive/(\d{4})/(\d{2})/(\d{2})/israel-public-transportation\.zip$')
+_RESOLVED = {}
+
+
+def _probe(url):
+    req = urllib.request.Request(url, headers={'User-Agent': UA, 'Range': 'bytes=0-0'})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            r.read()
+        return True
+    except urllib.error.HTTPError as e:
+        return e.code not in (403, 404)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def resolve(url):
+    """כתובת ארכיון S3 שנחסמה → העותק של אותו יום בשחרור gtfs-shared, אם יש. אחרת הכתובת כמו שהיא."""
+    m = _ARCH.search(str(url))
+    if not m or url.startswith(SHARED):
+        return url
+    if url not in _RESOLVED:
+        alt = f'{SHARED}/gtfs-{m[1]}-{m[2]}-{m[3]}.zip'
+        _RESOLVED[url] = url if _probe(url) else (alt if _probe(alt) else url)
+        if _RESOLVED[url] != url:
+            print(f'  הארכיון סגור — העותק המשותף: {alt}', file=sys.stderr)
+    return _RESOLVED[url]
+
+
 def http(url, rng=None, tries=4):
+    url = resolve(url)
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers={'User-Agent': UA})
@@ -35,6 +69,8 @@ def http(url, rng=None, tries=4):
                 return r.read(), r.headers
         except Exception as e:  # noqa: BLE001
             print(f'  retry {attempt + 1}: {e}', file=sys.stderr)
+            if isinstance(e, urllib.error.HTTPError) and e.code in (403, 501):
+                break   # חסום, או טווח שהשרת לא מקבל — ניסיון נוסף לא ישנה
             time.sleep(6 * (attempt + 1))
     raise OSError(f'HTTP failed: {url}')
 
@@ -51,7 +87,13 @@ def central_dir(url):
             raise OSError(f'no such file: {url}')
         with zipfile.ZipFile(url) as z:
             return {i.filename: i.compress_size for i in z.infolist()}
-    tail, h = http(url, 'bytes=-66000')
+    try:
+        tail, h = http(url, 'bytes=-66000', tries=1)
+    except OSError:
+        # השחרורים של GitHub לא מקבלים טווח מהסוף ("-66000") — קודם הגודל, ואז טווח רגיל
+        _, h0 = http(url, 'bytes=0-0')
+        size = int((h0.get('Content-Range') or '/0').rsplit('/', 1)[-1])
+        tail, h = http(url, f'bytes={max(0, size - 66000)}-{size - 1}')
     total = int((h.get('Content-Range') or '/0').rsplit('/', 1)[-1])
     i = tail.rfind(b'PK\x05\x06')
     if i < 0:
@@ -97,6 +139,7 @@ def stream_member(url, members, name, cb):
                     break
                 cb(b)
         return
+    url = resolve(url)
     lho, csize, method = members[name]
     lh, _ = http(url, f'bytes={lho}-{lho + 29}')
     n2, x2 = struct.unpack('<HH', lh[26:30])
