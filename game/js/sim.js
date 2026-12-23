@@ -366,8 +366,14 @@ export class Sim {
   // בלי b.ctl (כל האוטובוסים האחרים) — הכל כרגיל.
   moveBus(L, b, ahead, h) {
     const c = b.ctl?.drv ? b.ctl : null;      // (b.ctl של אוטובוס עם מבקר סמוי הוא הנוסע — ops.js — לא שליטה)
-    // כריעה: רק בעמידה; בנסיעה האוטובוס עולה
-    if (c || b.kneel) { const want = c?.kneel && b.v < 0.1 ? 1 : 0; b.kneel = Math.max(0, Math.min(1, (b.kneel || 0) + Math.sign(want - (b.kneel || 0)) * h / 1.5)); }
+    // בנהיגה ידנית הכפתור נשאר בידי הנהג. בעירוני אוטומטי המתלים
+    // יורדים עם פתיחת הדלתות וחוזרים לגובה הנסיעה בזמן הסגירה.
+    const autoLower = !c && b.type !== 'coach' && b.state === 'dwell' && b.ph !== 'close';
+    if (c || b.kneel || autoLower) {
+      const lower = b.v < 0.1 && (c ? c.kneel : autoLower);
+      const step = h / (c ? 1.5 : BUS.doorTime);
+      b.kneel = Math.max(0, Math.min(1, (b.kneel || 0) + (lower ? step : -step)));
+    }
     if (b.state === 'drive' && c?.hands) { this.handDrive(L, b, ahead, h, c); return; }
     if (b.state === 'drive') {
       let target = L.stopS[b.next];

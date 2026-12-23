@@ -15,7 +15,7 @@ import { BUS, parkAxles } from './sim.js';
 import { TYPES } from './fleet.js';
 import { useBitmapTextures } from './texfix.js';
 import { addCab, turn } from './driver.js';
-import { stopFrame, frameV, frameAD, BENCH, CURB_HEIGHT } from './stops.js';
+import { stopFrame, frameV, frameAD, BENCH, CURB_HEIGHT, KERB_TOP, platformHeight } from './stops.js';
 import { buildSitter, PHONE } from './sitting.js';
 import { SIT_PRESETS } from './sitpresets.js';
 import { addStraps, swayStraps } from './straps.js';
@@ -267,6 +267,25 @@ function doorScreens(root) {
   const fr = new THREE.Mesh(mergeGeometries(gf), frame || wall); fr.name = 'DoorScreenFrame'; root.add(fr);
   if (gw.length) { const q = new THREE.Mesh(mergeGeometries(gw), wall); q.name = 'DoorScreenWall'; root.add(q); }
 }
+// A few sole samples per shoe, shared across walkers. A heel can dip
+// below the step even when the animated ankle reaches the exact target.
+const soles = new WeakMap();
+function soleSamples(geometry) {
+  if (soles.has(geometry)) return soles.get(geometry);
+  const pos=geometry.attributes.position, samples=new Map();
+  let min=Infinity;
+  for (let i=0;i<pos.count;i++) min=Math.min(min,pos.getY(i));
+  for (let i=0;i<pos.count;i++) {
+    if (pos.getY(i)>min+.022) continue;
+    const cell=32*Math.floor(pos.getX(i)/.032)+Math.floor(pos.getZ(i)/.032);
+    const prev=samples.get(cell);
+    if (prev===undefined || pos.getY(i)<pos.getY(prev)) samples.set(cell,i);
+  }
+  const indices=[...samples.values()];
+  soles.set(geometry,indices);
+  return indices;
+}
+
 // The city aisle runs at the height of the door sill. The original
 // full-width vinyl sheet is retained as raised plinths under the seats.
 // The coach is cloned from the city bus, so replace (never mutate) shared
@@ -2175,7 +2194,7 @@ reachPreview(pid, hasCard = true) {
     const k = free.reduce((m, j) => Math.abs(BENCH.seats[j] - a) < Math.abs(BENCH.seats[m] - a) ? j : m, free[0]);
     const feet = V.sit.feet.clone().applyMatrix4(this.sitMatrix(stop, k, p.id)), [fa] = frameAD(f, feet.x, -feet.z);
     // מי שעומד בתוך הסככה או בצדדים — יוצא קודם קדימה, ונכנס אל מול המקום (לא דרך הדופן או הספסל)
-    const pts = [new THREE.Vector3(x, 0.12, -y), ...(d > 1.8 ? [frameV(f, a, 1.15, 0.12)] : []), frameV(f, fa, 1.15, 0.12), feet];
+    const pts = [new THREE.Vector3(x, CURB_HEIGHT, -y), ...(d > 1.8 ? [frameV(f, a, 1.15, CURB_HEIGHT)] : []), frameV(f, fa, 1.15, CURB_HEIGHT), feet];
     b.set(p.id, k); this.seats.get(stop.id)?.delete(p.id);
     const w = this.walkP(p, pts, 'sit', null, this.personYaw(stop, i, p.id));
     if (!w) { b.delete(p.id); return false; }
@@ -2213,7 +2232,7 @@ reachPreview(pid, hasCard = true) {
   // המיקום של היושב: הגב צמוד לקיר הרפפות, פונה לכביש. הגובה לא משתנה עם personScale (האגן על המושב, הרגליים על הקרקע)
   sitMatrix(stop, k, pid, out = new THREE.Matrix4()) {
     const f = this.stopFrame(stop), s = this.personScale(pid);
-    const p = frameV(f, BENCH.seats[k] + (hash(pid + 41) - 0.5) * 0.06, BENCH.wall - SIT_GAP, 0.12);
+    const p = frameV(f, BENCH.seats[k] + (hash(pid + 41) - 0.5) * 0.06, BENCH.wall - SIT_GAP, CURB_HEIGHT);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-f.ux, f.uy));
     return out.compose(p, q, new THREE.Vector3(s, 1, s));
   }
@@ -2266,7 +2285,7 @@ reachPreview(pid, hasCard = true) {
             if (!tw.rise && !tw.sat) {
               const start = tw.obj.position.clone(), yaw = tw.obj.rotation.y, f = this.stopFrame(ev.stop), [a, d] = frameAD(f, start.x, -start.z);
               this.finish(tw, this.walkers.indexOf(tw)); this.benches.get(ev.stop.id)?.delete(ev.p.id); this.seats.get(ev.stop.id)?.delete(ev.p.id);
-              this.walkP(ev.p, [start, ...(d > 1.8 ? [frameV(f, a, 1.15, 0.12)] : []), ...path.toIn], 'board', ev.bus, yaw, undefined, path.door);
+              this.walkP(ev.p, [start, ...(d > 1.8 ? [frameV(f, a, 1.15, CURB_HEIGHT)] : []), ...path.toIn], 'board', ev.bus, yaw, undefined, path.door);
               continue;
             }
             this.finish(tw, this.walkers.indexOf(tw));
@@ -2278,21 +2297,21 @@ reachPreview(pid, hasCard = true) {
           bm.delete(ev.p.id);
           const V = this.variants[this.variantOf(ev.p.id)], f = this.stopFrame(ev.stop), M = this.sitMatrix(ev.stop, bk, ev.p.id);
           const start = V.sit.feet.clone().applyMatrix4(M), [a] = frameAD(f, start.x, -start.z);
-          this.walkP(ev.p, [start, frameV(f, a, 1.15, 0.12), ...path.toIn], 'board', ev.bus, Math.atan2(-f.ux, f.uy), undefined, path.door, V.sit);
+          this.walkP(ev.p, [start, frameV(f, a, 1.15, CURB_HEIGHT), ...path.toIn], 'board', ev.bus, Math.atan2(-f.ux, f.uy), undefined, path.door, V.sit);
           continue;
         }
         const i = this.seatOf(ev.stop, ev.p.id), [x, y, , d, a] = this.slot(ev.stop, i);
         this.seats.get(ev.stop.id).delete(ev.p.id);
-        const start = new THREE.Vector3(x, 0.12, -y);
+        const start = new THREE.Vector3(x, CURB_HEIGHT, -y);
         // מי שעומד בתוך הסככה או בצדדים — קודם יוצא קדימה, אל מול הסככה, ורק אז הולך לדלת (לא דרך הדופן או הספסל)
-        const via = d > 1.8 ? [frameV(this.stopFrame(ev.stop), a, 1.15, 0.12)] : [];
+        const via = d > 1.8 ? [frameV(this.stopFrame(ev.stop), a, 1.15, CURB_HEIGHT)] : [];
         this.walkP(ev.p, [start, ...via, ...path.toIn], 'board', ev.bus, this.personYaw(ev.stop, i, ev.p.id), undefined, path.door);
       } else if (ev.type === 'drvWalk') {
         // נהג שבא ברגל להחליף נהג (crew.js): הולך על המדרכה מהרחוב שליד אל המקום שלו בתחנה
         const along = this.graph.walkAlong?.(ev.stop, hash(ev.p.id) > 0.5 ? 1 : -1, 6, 6 + ev.dur * 1.35); if (!along || along.length < 2) continue;
         const i = this.seatOf(ev.stop, ev.p.id), [x, y] = this.slot(ev.stop, i);
-        const pts = along.reverse().map(([a, b]) => new THREE.Vector3(a, 0.07, -b)); pts.push(new THREE.Vector3(x, 0.12, -y));
-        const w = this.walkP(ev.p, pts, 'drvwalk', null); if (w) { let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]); w.speed = Math.max(0.9, Math.min(1.8, len / Math.max(1, ev.dur))); }
+        const pts = along.reverse().map(([a, b]) => new THREE.Vector3(a, 0.07, -b)); pts.push(new THREE.Vector3(x, CURB_HEIGHT, -y));
+        const w = this.walkP(ev.p, pts, 'drvwalk', null); if (w) { w.platform = this.stopFrame(ev.stop); w.platformFrom = 0; let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]); w.speed = Math.max(0.9, Math.min(1.8, len / Math.max(1, ev.dur))); }
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
         const path = this.doorPath(busLayer, ev.bus, (insp || ev.drv) && ev.p.door ? ev.p.door : 'mid'); if (!path) continue;    // הנהג שמתחלף — בדלת הקדמית
@@ -2305,24 +2324,25 @@ reachPreview(pid, hasCard = true) {
         // יורדים אל הרצועה שליד השפה, הולכים לאורכה עד קצה התחנה (לפני העמוד או אחרי הסככה), ומשם מתרחקים
         const toOut = path.toIn.slice().reverse(), o = toOut[toOut.length - 1], [ad] = frameAD(f, o.x, -o.z);
         const end = dir > 0 ? Math.max(ad + 0.8, 2.8) : Math.min(ad - 0.8, -7.9);
-        const curb = frameV(f, ad + dir * 0.6, 0.5, 0.12), edge = frameV(f, end, 0.5, 0.12);
+        const curb = frameV(f, ad + dir * 0.6, 0.5, CURB_HEIGHT), edge = frameV(f, end, 0.5, CURB_HEIGHT);
         // מעבר לקו אחר: הולך מהדלת אל התחנה של הקו הבא — ברחובות, על המדרכה (graph.walkPath), ומצטרף שם לממתינים כשהוא מגיע
         if (ev.xfer && this.walkers.reduce((n, w) => n + (w.mode === 'xfer'), 0) < XFER_MAX) {
           const g = this.stopFrame(ev.xfer);
-          const pts = [...toOut, frameV(f, ad, 0.9, 0.12)];
-          if (ev.xfer === ev.stop) pts.push(frameV(f, -2.2 + (hash(ev.p.id) - 0.5) * 3, 1.5, 0.12));
+          const pts = [...toOut, frameV(f, ad, 0.9, CURB_HEIGHT)];
+          if (ev.xfer === ev.stop) pts.push(frameV(f, -2.2 + (hash(ev.p.id) - 0.5) * 3, 1.5, CURB_HEIGHT));
           else {
-            const A = frameV(f, ad, 1.0, 0.12), B = frameV(g, 0.6, 1.0, 0.12), Bk = frameV(g, -2.5 + (hash(ev.p.id) - 0.5) * 3, 1.5, 0.12);
+            const A = frameV(f, ad, 1.0, CURB_HEIGHT), B = frameV(g, 0.6, 1.0, CURB_HEIGHT), Bk = frameV(g, -2.5 + (hash(ev.p.id) - 0.5) * 3, 1.5, CURB_HEIGHT);
             const R = this.graph.walkPath?.(ev.stop, ev.xfer), mid = R ? R.map(([x, y]) => new THREE.Vector3(x, 0.07, -y)) : [A.clone().lerp(B, 0.15).setY(0.07), A.clone().lerp(B, 0.85).setY(0.07)];
             let wl = 0; for (let j = 0; j + 1 < mid.length; j++) wl += mid[j].distanceTo(mid[j + 1]);
             // רחוק (או סיבוב ארוך ברחובות): הולכים 60 מ' בדרך ונעלמים בהדרגה
-            if (wl > 450 || wl > A.distanceTo(B) * 2.5 + 60) { pts.push(A, ...cutV(mid, 60)); this.walkP(ev.p, pts, 'alight', ev.bus, undefined, toOut.length, path.door); continue; }
+            if (wl > 450 || wl > A.distanceTo(B) * 2.5 + 60) { pts.push(A, ...cutV(mid, 60)); const w = this.walkP(ev.p, pts, 'alight', ev.bus, undefined, toOut.length, path.door); if (w) { w.platform = f; w.platformFrom = toOut.length - 1; } continue; }
             pts.push(A, ...mid, B, Bk);
           }
           let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]);
           // הקצב: כך שיגיע בערך כשהסימולציה מכניסה אותו לתור (בין הליכה איטית לזריזה); אם הקדים — מחכה במקום
           const left = Math.max(1, ev.at - sim.time - 1);
           const w = this.walkP(ev.p, pts, 'xfer', ev.bus, undefined, toOut.length, path.door); if (!w) continue;
+          w.platform = f; w.toPlatform = g; w.platformFrom = toOut.length - 1;
           w.speed = THREE.MathUtils.clamp(len / left, 0.9, 1.8); w.p = ev.p; w.sim = sim;
           continue;
         }
@@ -2337,7 +2357,8 @@ reachPreview(pid, hasCard = true) {
             const fl = ob.floor, dz = ob.obj.worldToLocal(path.in.clone()).z, P = (x, z) => ob.obj.localToWorld(new THREE.Vector3(x, fl, z));
             pre.push(P(Math.sign(sp[0]) * 0.12, sp[2] + 0.42), P(0, sp[2] + 0.42 + Math.sign(dz - sp[2]) * 0.3), P(0, dz)); }
         }
-        this.walkP(ev.p, [...pre, ...toOut, curb, edge, ...away], 'alight', ev.bus, undefined, toOut.length + pre.length, path.door);
+        const w = this.walkP(ev.p, [...pre, ...toOut, curb, edge, ...away], 'alight', ev.bus, undefined, toOut.length + pre.length, path.door);
+        if (w) { w.platform = f; w.platformFrom = pre.length + toOut.length - 1; }
       }
     }
 
@@ -2405,10 +2426,10 @@ reachPreview(pid, hasCard = true) {
       }
       const i = items[j].i, [x, y] = this.slot(stop, i);
       Q.setFromAxisAngle(up, this.personYaw(stop, i, p.id));
-      P.set(x, 0.12, -y); S.setScalar(this.personScale(p.id));
+      P.set(x, CURB_HEIGHT, -y); S.setScalar(this.personScale(p.id));
       M.compose(P, Q, S);
-      this.waitPos.set(p.id, { p, pos: new THREE.Vector3(x, 1.45, -y) });
-      B.makeTranslation(x, 0.135, -y); this.blobs.setMatrixAt(n, B);
+      this.waitPos.set(p.id, { p, pos: new THREE.Vector3(x, CURB_HEIGHT + 1.33, -y) });
+      B.makeTranslation(x, CURB_HEIGHT + .015, -y); this.blobs.setMatrixAt(n, B);
       n++;
       if (far) { this.liteEmit(p.id, V, M, false); continue; }
       V.meshes.forEach((im, g) => { im.setMatrixAt(V.n, this.hairM(p.id, V.groups[g].kind, M)); im.setColorAt(V.n, this.tint(p.id, V.groups[g].kind, V.groups[g].flat, C)); });
@@ -2558,6 +2579,11 @@ reachPreview(pid, hasCard = true) {
       const a = w.pts[w.seg], b = w.pts[w.seg + 1], L = w.lens[w.seg];
       const k = Math.min(1, w.d / L);
       w.obj.position.lerpVectors(a, b, k);
+      if (w.platform && w.seg >= w.platformFrom) {
+        const p = w.obj.position;
+        p.y = platformHeight(w.platform, p.x, p.z);
+        if (w.toPlatform && p.y < CURB_HEIGHT) p.y = Math.max(p.y, platformHeight(w.toPlatform, p.x, p.z));
+      }
       // בדרך לספסל: הגיע מול המקום — מסתובב אל הכביש ומתיישב (קימה הפוכה, rising)
       if (w.mode === 'sit' && w.seg === w.pts.length - 2 && k >= 1) {
         let dy = w.sitYaw - w.obj.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -2779,8 +2805,7 @@ reachPreview(pid, hasCard = true) {
     }
     return bad;
   }
-  // מסלול הדלת, מבחוץ פנימה: מול הדלת על המדרכה ← עלייה למדרגה (0.34 מ') ← עלייה לרצפה (0.66 מ') ← פנימה.
-  // הנקודות קרובות זו לזו, כך שכל עלייה היא צעד קצר למעלה ולא שיפוע
+  // מהמשטח המוגבה בתחנה לסף הדלת ולמעבר. מדרגת ביניים רק בבין־עירוני.
   doorPath(busLayer, bus, which) {
     const v = busLayer.map.get(bus.id); if (!v) return null;
     const a = v.anchors[which]; if (!a) return null;
@@ -2799,6 +2824,7 @@ reachPreview(pid, hasCard = true) {
     // התיישב (או באמצע התיישבות): העצמות חוזרות לעמידה לפני שההולך חוזר למאגר
     const r = w.unsit || (w.rise?.back ? w.rise : null); w.unsit = null; if (w.rise?.back) w.rise = null;
     if (r?.q0) { for (const [name, q] of r.q0) w.bones.get(name)?.quaternion.copy(q); if (r.orig) for (const [name, sc] of r.orig) w.bones.get(name)?.scale.copy(sc); }
+    w.platform = w.toPlatform = null;
     w.obj.visible = false; this.setOpacity(w, 1);
     if (w.obj.parent !== this.group) this.group.add(w.obj);
     this.pools[w.vi].push(w); this.walkers.splice(i, 1);
@@ -2855,7 +2881,7 @@ reachPreview(pid, hasCard = true) {
     return w;
   }
   makeWalker(vi) {
-    const V = this.variants[vi], mats = [], portrait=[];
+    const V = this.variants[vi], mats = [], portrait=[], shoes=[];
     const obj = new THREE.Group(), body = new THREE.Group(); obj.add(body);
     let mixer = null, inner = null, hips = null, clip = null;
     if (V.gltf) {
@@ -2869,6 +2895,7 @@ reachPreview(pid, hasCard = true) {
         let m = cache.get(o.material);
         if (!m) { m = gameMaterial(o.material, kind); cache.set(o.material, m); mats.push([m, kind, false, m.color.clone()]); }
         o.material = m; o.frustumCulled = false;
+        if (kind==='shoes' && o.isSkinnedMesh) shoes.push({ mesh:o, indices:soleSamples(o.geometry) });
         if(o.geometry.userData.portrait && o.geometry.index) portrait.push({mesh:o,base:o.geometry});
       });
       clip = V.gltf.animations.find(a => /walk/i.test(a.name));
@@ -2884,7 +2911,7 @@ reachPreview(pid, hasCard = true) {
     const legs = inner && ['Left', 'Right'].map(sd => ({ up: inner.getObjectByName(sd + 'UpLeg'), knee: inner.getObjectByName(sd + 'Leg'),
       foot: inner.getObjectByName(sd + 'Foot'), toe: inner.getObjectByName(sd + 'ToeBase') }));
     const bones = inner && new Map(); if (inner) inner.traverse(o => { if (o.isBone) bones.set(o.name, o); });
-    const w = { portrait, obj, body, mixer, mats, inner, hips, blob, vi, bones, legs: legs && legs.every(l => l.up && l.knee && l.foot && l.toe) ? legs : null,
+    const w = { portrait, shoes, obj, body, mixer, mats, inner, hips, blob, vi, bones, legs: legs && legs.every(l => l.up && l.knee && l.foot && l.toe) ? legs : null,
       walkAct: walkAct || null, idleClip: V.gltf?.animations.find(a => /idle/i.test(a.name)) || null };
     // פקח: כובע על עצם הראש ומכשיר ביד ימין (מוסתרים, ומופיעים רק לפקח); וצבע העור לאמה
     for (const [m] of mats) { const U = m.userData.insp; if (!U) continue; if (V.skin) U.skinC.value.copy(V.skin); if (V.insp) U.vTop.value = V.insp.vTop; }
@@ -2960,9 +2987,9 @@ reachPreview(pid, hasCard = true) {
         const front = k === lead;
         // Plant the ball of the supporting foot, then transfer weight.
         // The coach has a second rise. The city aisle stays level.
-        const a = front ? smooth(.116,.465) : smooth(.526,.897);
+        const a = front ? smooth(.116,.465) : smooth(.455,.897);
         const b = front ? smooth(.848,1.244) : 0;
-        const center = front ? mix(mix(.085,.765,a),1.407,b) : mix(.395,1.125,a);
+        const center = front ? mix(mix(.085,.765,a),1.407,b) : mix(.249,1.125,a);
         const lift = front ? smooth(.163,.316) : smooth(.425,.571);
         const plane = front ? mix(mix(curb,first,lift),ground,coach ? smooth(.808,.921) : b)
           : mix(curb,coach ? mix(first,ground,smooth(.563,.703)) : ground,lift);
@@ -2981,6 +3008,24 @@ reachPreview(pid, hasCard = true) {
         const goal = A.clone().addScaledVector(fwd,Math.sqrt(Math.max(0,len*len-(ankle-toe)**2)));
         goal.y += toe-ankle;
         aimBone(leg.foot,leg.toe,T.lerp(goal,contact));
+      }
+      // The door origin is .325 m behind the kerb. The gap between
+      // kerb and sill provides no support. Account for body roll at
+      // each sample, including the horizontal shift of the threshold.
+      let lift=-Infinity;
+      for (const {mesh,indices} of w.shoes) for (const i of indices) {
+        mesh.getVertexPosition(i,T).applyMatrix4(mesh.matrixWorld);
+        const d=(T.x-o.x)*u.x+(T.z-o.z)*u.z;
+        // Include one sample cell of clearance at the edge of the paving.
+        if (d>.357 && d<.586-kn*KNEEL.th*CITY_DECK) continue;
+        const surface=d<=.357 ? curb+(KERB_TOP-CURB_HEIGHT) :
+          (coach && d<.96-kn*KNEEL.th*COACH_DECK ? COACH_TREAD : top)-drop(d);
+        lift=Math.max(lift,surface-T.y);
+      }
+      if (Number.isFinite(lift)) {
+        const correction=THREE.MathUtils.clamp(lift+.002,-.012,.019)*Math.min(1,contact*3);
+        w.baseY+=correction;
+        w.obj.position.y=w.baseY;
       }
     }
     if(w.door.coach&&advance>.12&&advance<1.82){
