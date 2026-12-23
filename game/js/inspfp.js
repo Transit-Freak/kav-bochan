@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { CURB_HEIGHT } from './stops.js';
 import { FINE } from './ops.js';
 import { dayOf } from './fleet.js';
+import { BAY } from './bay.js';
 import { CITY_DECK, STAND_POLE, STRAP, REACH_FR } from './actors.js';
 import { FINGERS } from './fingers.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -39,18 +40,20 @@ const ROWS = [3.7, 2.9, 2.1, 1.3, -1.9, -2.7, -3.5, -4.3, -5.1], SIDES = { 3.7: 
 export const SEAT_H = 1.14 + 0.012 - FLOOR, SEAT_DEPTH = 0.37;   // 1.2 ס"מ מעל הכרית (הבד נמעך קצת — בלי לשקוע בתוכה)
 // Seat pairs have 49.5 cm between hip centres, with space for both sets of elbows.
 // העמודים האנכיים בשפת המעבר (z): ליד חלון שיש עמוד 30–80 ס"מ לפניו — היד מושטת יותר למעלה ופחות קדימה (מעל העמוד, לא דרכו)
-const POLES_Z = [5.65, 4.5, 2.84, 1.24, 0.75, -0.36, -0.7, -1.96, -3.56, -5.16];
+const POLES_Z = [5.65, 4.5, 2.84, 1.24, 0.75, -0.7, -1.96, -3.56, -5.16];
 const SEATS = ROWS.flatMap(z => [0.872, 0.578, -0.578, -0.872].filter(x => !SIDES[z] || SIDES[z].includes(Math.sign(x))).map(x => [x + Math.sign(x) * (Math.abs(x) > 0.7 ? 0.092 : -0.109), FLOOR, z + 0.137,
   Math.abs(x) > 0.7 && POLES_Z.some(pz => pz - (z + 0.125) > 0.25 && pz - (z + 0.125) < 0.85) ? 1 : 0]));
 // השכן באותו זוג מושבים, ומושבים בשורות הסמוכות באותו צד
 const PAIR = SEATS.map(a => SEATS.findIndex(b => b !== a && b[2] === a[2] && Math.sign(b[0]) === Math.sign(a[0])));
 const NEAR = SEATS.map(a => SEATS.map((b, k) => k).filter(k => SEATS[k] !== a && Math.sign(SEATS[k][0]) === Math.sign(a[0]) && Math.abs(SEATS[k][2] - a[2]) < 0.9));
 // מקום העמידה בעמוד ליד הדלת האמצעית: מאחורי העמוד האנכי שבשפת המעבר (x = 0.50, z = -0.70)
-// מימין, מול הדלת, יש משענת מתקפלת ב-z ≈ -0.4 — שם עומדים מאחוריה, ליד העמוד של z = -0.70),
 // פונים קדימה, והיד שבצד המעבר על העמוד (STAND_POLE ב-actors.js). [x, הרצפה, z של האגן, היד]
-// העומדים הראשונים מחזיקים ברצועה תלויה (straps.js, x = ±0.50, z = 0.08 — בין העמודים ליד הדלת); מי שבא אחריהם, ומי שנמוך
-// ולא מגיע לרצועה (STRAP ב-actors.js) — בעמוד של z = -0.70. בלי עומד לפני מי שמחזיק ברצועה: היד שמושיטה כרטיס יוצאת קדימה
-const STRAPS = [[1, 0.08], [-1, -1.16]].map(([sx, rz]) => [sx * (0.5 + STRAP.dx), FLOOR, rz - STRAP.dz, sx > 0 ? 'StrapR' : 'StrapL']);
+// הלולאה בשטח השמור תלויה במוט נמוך מעל הרצפה העירונית. מי שלא מגיע
+// ללולאה נאחז בעמוד על הבמה שמאחורי השטח השמור.
+const STRAPS = [
+  [BAY.railX + STRAP.dx, CITY_DECK, BAY.strapZ - STRAP.dz, 'StrapR'],
+  [-.5 - STRAP.dx, FLOOR, -1.16 - STRAP.dz, 'StrapL']
+];
 const STANDS = [...STRAPS, ...[[1, -0.70]].map(([sx, pz]) => [sx * (0.5 + (sx > 0 ? STAND_POLE.dx : STAND_POLE.dxL)), FLOOR, pz - (sx > 0 ? STAND_POLE.dz : STAND_POLE.dzL), sx > 0 ? 'Right' : 'Left'])];
 const hash = i => { const x = Math.sin(i * 77.7 + 3.1) * 43758.5453; return x - Math.floor(x); };
 const W12 = o => o.matrixWorld.elements.slice(12, 15).map(v => v.toFixed(3)).join(',');

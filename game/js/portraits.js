@@ -56,6 +56,48 @@ export function preparePortrait(root,file){
   }
 }
 
+// Depth in mm relative to the line through the eyes. The arch of the
+// cheek sits just below the socket and turns inward towards the jaw.
+function relief(x,y){
+  const bump=(u,v)=>Math.exp(-u*u-v*v);
+  const rise=5.8*bump((x-35)/22,(y+31+.15*(35-x))/21);
+  const hollow=.7*bump((x-46)/17,(y+60)/16);
+  const bridge=1.85*bump(x/10,(y+26)/18);
+  const brow=1.15*bump((x-28)/20,(y-18)/13);
+  const socket=smooth(Math.hypot(x-29,y),12,21);
+  return ((rise-hollow+brow)*socket+bridge)*(1-smooth(x,55,71))*
+    smooth(y,-88,-63)*(1-smooth(y,27,43));
+}
+
+export function fitCheeks(root){
+  root.traverse(o=>{
+    if(!o.isSkinnedMesh||!/^Human\.(body|lips)$/.test(o.material.name))return;
+    const g=o.geometry,fit=g.userData.portrait;
+    if(!fit||fit.relief)return;
+    const {position:p,normal:n,vest}=g.attributes;
+    const axis=new THREE.Vector3();
+    for(let i=0;i<p.count;i++){
+      const x=1000*Math.abs(p.getX(i)),y=1000*(p.getY(i)-fit.eyeY);
+      const z=1000*(p.getZ(i)-fit.eyeZ);
+      if(x>=71||z<=-60||y>=43||y<=-88)continue;
+      const fade=smooth(z,-60,-19),d=relief(x,y);
+      p.setZ(i,p.getZ(i)+.001*d*fade);
+      // Use the same continuous slope across UV seams, preserving
+      // the authored normals of the nose, lids and mouth.
+      const dx=(relief(x+.5,y)-relief(x-.5,y))*Math.sign(p.getX(i))*fade;
+      const dy=(relief(x,y+.5)-relief(x,y-.5))*fade;
+      const dz=d*(smooth(z+.5,-60,-19)-smooth(z-.5,-60,-19));
+      const nz=n.getZ(i)/(1+dz);
+      axis.set(n.getX(i)-dx*nz,n.getY(i)-dy*nz,nz).normalize();
+      n.setXYZ(i,axis.x,axis.y,axis.z);
+    }
+    g.userData.portrait={...fit,relief:true};
+    p.needsUpdate=n.needsUpdate=true;
+    if(vest){faceUV(g,'people/person_1',vest.array);vest.needsUpdate=true;}
+    g.computeBoundingBox();g.computeBoundingSphere();
+  });
+}
+
 // Split only internal rigid head edges. Preserve seams, UVs and bone indices.
 // Midpoints follow the two endpoint tangent planes, with a 0.9 mm safety limit.
 function closeGeometry(src){
@@ -236,28 +278,40 @@ export function faceUV(g,file,out){
     let dy=t*(lipY-cy);
     // Track the lifted commissures so the lip pigment follows the mouth.
     const edge=Math.abs(x-mouthX)/half;
-    dy+=3.1*Math.exp(-((edge-1)**2)*4-((t-1)**2)*25);
+    if(index===3){
+      // The atlas seam is at row 189, while the closed lip edge is
+      // ~4 mm below the source mouth landmark. Follow it through the corners.
+      const zone=(1-smooth(edge,1.02,1.72))*smooth(t,.76,1.012)*(1-smooth(t,1.19,1.51));
+      dy-=(4.45+1.25*smooth(edge,.18,.86))*zone;
+    }else dy+=3.1*Math.exp(-((edge-1)**2)*4-((t-1)**2)*25);
     // Keep irises on the animated eyeballs. Only sample the eyelids on skin.
     const ex=Math.abs(Math.abs(dx)-sep*.5);
     if(ex<17 && Math.abs(dy)<10){
       const rim=6.8*Math.sqrt(1-(ex/17)**2);
       dy=Math.sign(dy||1)*Math.max(Math.abs(dy),rim);
     }
+    const full=fit.relief||index===3;
     const taper=smooth(dy,38,96);
     if(dy< -6){
       const inner=1-smooth(Math.abs(dx),8,43);
       const ease=fit.expression?.brow||0;
-      dy+=inner*(3.8+ease)*smooth(-dy,6,15)*(1-smooth(-dy,22,40));
+      dy+=inner*((fit.relief?5.7:3.8)+ease)*smooth(-dy,6,15)*(1-smooth(-dy,22,40));
     }
-    const a=(1-smooth(Math.abs(dx),42-18*taper,61-17*taper))*(1-smooth(-dy,49,71))*
+    const a=full ? (1-smooth(Math.abs(dx),47-11*taper,68-15*taper))*(1-smooth(-dy,44,66))*
+      (1-smooth(dy,87,105))*smooth(z-eyeZ,-.067,-.02)
+      : (1-smooth(Math.abs(dx),42-18*taper,61-17*taper))*(1-smooth(-dy,49,71))*
       (1-smooth(dy,78,98))*smooth(z-eyeZ,-.055,-.014);
-    out[3*i]=(index%3*300+cx+Math.max(-57+16*taper,Math.min(57-16*taper,dx)))/900;
-    out[3*i+1]=(Math.floor(index/3)*300+cy+Math.max(-64,Math.min(92,dy)))/900;
+    // Ease into the atlas margin instead of stretching one row of the
+    // lower lip across the front of the chin.
+    const limit=full ? 62-12*taper : 57-16*taper;
+    const row=full&&dy>78 ? 78+.81*(dy-78) : dy;
+    out[3*i]=(index%3*300+cx+Math.max(-limit,Math.min(limit,dx)))/900;
+    out[3*i+1]=(Math.floor(index/3)*300+cy+Math.max(-64,Math.min(full?101:92,row)))/900;
     // Reserve negative blend values for contact shading beneath the chin.
     const under=smooth(t,1.46,1.91)*(1-smooth(t,2.14,3.47))*
       (1-smooth(Math.abs(x),.037,.094))*smooth(z-eyeZ,-.145,-.041);
     const furrow=(1-smooth(Math.abs(dx),6,13))*smooth(-dy,5,14)*(1-smooth(-dy,26,39));
-    out[3*i+2]=a*(.89-.7*furrow)-under*.56;
+    out[3*i+2]=a*((full ? .92 : .89)-.7*furrow)-under*.56;
   }
 }
 

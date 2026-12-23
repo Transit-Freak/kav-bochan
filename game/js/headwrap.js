@@ -176,12 +176,57 @@ export function scarfGeo(){
   });
   return finish();
 }
+// Lay the knitted top over the back of the crown. Each fit is computed
+// once on the idle pose, then kept in head-bone space for all animations.
+export function fitKippah(head,pts){
+  const centre=new THREE.Vector3(head.cx,head.top,head.cz-.026);
+  const half=THREE.MathUtils.clamp(head.rad*.49,.051,.056);
+  const length=half*1.14;
+  const p=new THREE.Vector3();
+  let back=-Infinity,front=-Infinity;
+  for(let i=0;i<pts.length;i+=3){
+    p.fromArray(pts,i).sub(centre);
+    if(Math.abs(p.x)>.02||Math.abs(Math.abs(p.z)-.042)>.009)continue;
+    if(p.z<0)back=Math.max(back,p.y);else front=Math.max(front,p.y);
+  }
+  const slope=THREE.MathUtils.clamp(Number.isFinite(front-back)?(front-back)/.084:.21,.1,.34);
+  const tilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.atan(slope));
+  const local=tilt.clone().invert();
+  const drop=half*.31;
+  let high=-Infinity;
+  for(let i=0;i<pts.length;i+=3){
+    p.fromArray(pts,i).sub(centre).applyQuaternion(local);
+    const r2=(p.x/half)**2+(p.z/length)**2;
+    if(r2>1)continue;
+    high=Math.max(high,p.y+drop*kippahDrop(r2,p.x/half,p.z/length));
+  }
+  centre.add(new THREE.Vector3(0,(Number.isFinite(high)?high:0)+.0022,0).applyQuaternion(tilt));
+  return new THREE.Matrix4().compose(centre,tilt,new THREE.Vector3(half,drop,length));
+}
+
+function kippahDrop(r2,x,z){
+  return r2*(.70+.21*r2)+.20*x*x+.38*Math.max(0,-z)**4;
+}
+
+export function kippahGeo(){
+  const {panel,finish}=surface();
+  // A continuous, softly turned hem meets the hair around the sides.
+  const rings=[[.001,0,1],[.22,0,1],[.42,0,1],[.59,0,1],[.73,0,1],
+    [.84,0,1],[.93,0,1],[.982,.035,.95],[1,.12,.87],[1.003,.29,.79],
+    [.993,.45,.71],[.95,.65,.57],[.87,1.03,.35]];
+  panel(40,rings.length-1,(s,t,i)=>{
+    const [r,h,tone]=rings[i],x=sin(s*turn)*r,z=cos(s*turn)*r;
+    return [x,-kippahDrop(r*r,x,z)-h,z,tone,s,r+.4*h];
+  },true);
+  return finish();
+}
+
 export function accessoryMaterial(kind){
-  const wrap=kind==='scarf';
+  const wrap=kind==='scarf',knit=kind==='kippah';
   const m=new THREE.MeshLambertMaterial({
-    color:0xffffff,side:kind==='box'?THREE.FrontSide:THREE.DoubleSide,vertexColors:wrap||kind==='audio'||kind==='visor'
+    color:0xffffff,side:kind==='box'?THREE.FrontSide:THREE.DoubleSide,vertexColors:knit||wrap||kind==='audio'||kind==='visor'
   });
-  if(!wrap&&kind!=='visor')return m;
+  if(!knit&&!wrap&&kind!=='visor')return m;
   loadFibres();
   m.onBeforeCompile=shader=>{
     shader.uniforms.scarfThread=fibreField;
@@ -192,7 +237,24 @@ export function accessoryMaterial(kind){
       vec2 weave=texture2D(scarfThread,wrapUV*vec2(2.5,.68)).rg;
       float fibre=.86+dot(weave,vec2(.19,.09));
       float v=wrapUV.y;
-      ${wrap ? `
+      ${knit ? `
+      // Radial rows of alternating stitches. Filter them before the
+      // projected yarn becomes narrower than a pixel.
+      float aa=max(.0001,fwidth(v));
+      float row=v*21.;
+      float loop=cos(6.28318*(row+.19*cos(6.28318*wrapUV.x*72.)));
+      float closeUp=(1.-smoothstep(.01,.029,aa))*smoothstep(.02,.22,v);
+      float seam=abs(v-.884);
+      float border=1.-smoothstep(.059,.064+aa,seam);
+      float piping=1.-smoothstep(.008,.016+aa,min(abs(v-.741),abs(v-.997)));
+      float light=dot(diffuseColor.rgb,vec3(.3,.5,.2));
+      vec3 binding=light>.38?vec3(.035,.081,.17):vec3(.64,.53,.35);
+      float dash=.5+.5*cos(6.28318*48.*wrapUV.x);
+      float inlay=1.-smoothstep(.008,.021+aa,abs(seam-.042*dash));
+      float band=border*(.15+.74*mix(.32,inlay,closeUp))+.8*piping;
+      diffuseColor.rgb=mix(diffuseColor.rgb,binding,band*(1.-smoothstep(.035,.13,aa)));
+      diffuseColor.rgb*=fibre*(1.+.155*loop*closeUp);
+      ` : wrap ? `
       float aa=clamp(fwidth(v)*.65,.003,.08);
       float line=min(abs(v-.18),abs(v-.253));
       float piping=1.-smoothstep(.007,.012+aa,line);
@@ -210,6 +272,6 @@ export function accessoryMaterial(kind){
       `}
     `);
   };
-  m.customProgramCacheKey=()=> wrap ? 'woven-headwrap-2' : 'cotton-visor-1';
+  m.customProgramCacheKey=()=> knit ? 'knitted-kippah-1' : wrap ? 'woven-headwrap-2' : 'cotton-visor-1';
   return m;
 }

@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import {poseEyes,eyeAnimation} from './crowdEyes.js';
 import {fabricFunctions,fabricFinish} from './fabric.js';
 import {shapeHead,varyPortrait,fibreField,loadFibres} from './groom.js';
-import {scarfGeo,accessoryMaterial,fitHeadgear,headphonesGeo,visorGeo} from './headwrap.js';
-import {levelWalk,preparePortrait,updatePortrait,faceUV} from './portraits.js';
+import {scarfGeo,accessoryMaterial,fitKippah,kippahGeo,fitHeadgear,headphonesGeo,visorGeo} from './headwrap.js';
+import {levelWalk,preparePortrait,updatePortrait,faceUV,fitCheeks} from './portraits.js';
+import { BAY, installBay } from './bay.js';
 import { finishCabin, deckUV, deckTexture } from './cabin.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -337,7 +338,11 @@ function passengerDeck(root, mini, coach = false) {
       slab(-.9, max.x, min.z, max.z, .645, deck);
     } else {
       slab(-.875, max.x, min.z, max.z, .33, deck);
-      slab(AISLE_HALF, max.x, min.z, max.z, deck, COACH_DECK);
+      if(mini)slab(AISLE_HALF, max.x, min.z, max.z, deck, COACH_DECK);
+      else {
+        slab(AISLE_HALF, max.x, min.z, BAY.rear, deck, COACH_DECK);
+        slab(AISLE_HALF, max.x, BAY.front, max.z, deck, COACH_DECK);
+      }
       // Driver's pedestal, out of the passenger path.
       slab(.005, AISLE_HALF, 4.46, max.z, deck, COACH_DECK);
     }
@@ -497,6 +502,7 @@ export class BusLayer {
     this.tune('std', this.asset);
     const scene = this.asset.scene.clone(true);
     // הפסים בשפת המעבר: בבין-עירוני יש מושבים לכל האורך גם בצד הנהג (מול הדלת האמצעית)
+    scene.getObjectByName('Interior_AccessibleBay')?.removeFromParent();
     passengerDeck(scene, false, true);
     try { for (const n of ['FloorNosing', 'FloorStripe']) { const o = scene.getObjectByName(n); if (o) o.parent.remove(o); } busFloor(scene, COACH_FLOOR_STRIPES); } catch (e) { console.warn('coach floor failed', e); }
     try { buildCoach(scene, TYPES.coach?.tint ?? 0x8fb3d9); } catch (e) { console.warn('coach failed', e); }
@@ -512,6 +518,7 @@ export class BusLayer {
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
       if(kind==='std'||kind==='elec'||kind==='artic')cutDoorPanels(asset.scene,kind==='std');
       passengerDeck(asset.scene, kind === 'mini');
+      if(kind==='std'||kind==='elec'||kind==='artic')installBay(asset.scene,CITY_DECK,COACH_DECK-CITY_DECK);
       finishCabin(asset.scene, kind);
       doorTrim(asset.scene, kind === 'mini');
       try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
@@ -570,7 +577,7 @@ export class BusLayer {
     if (kind === 'emini') eminiClone(obj, bus);
     // הגרסה הממוזגת (לא לדגם הרגיל עם גג צבוע — שם החומרים שונים לכל אוטובוס)
     const LT = asset && !(T?.tint && kind === 'std') ? this.liteOf.get(kind) : null;
-    if (LT) { const an = this.animOf.get(kind), statics = []; obj.traverse(o => { if (liteStatic(o, an)) statics.push(o); });
+    if (LT) { const an = this.animOf.get(kind), statics = []; obj.traverse(o => { if (liteStatic(o, an) || o.name === 'Interior_AccessibleBay') statics.push(o); });
       const mk = (list, parent) => list.map(({ geo, mat }) => { const m = new THREE.Mesh(geo, mat); m.name = 'Lite'; m.visible = false; m.castShadow = LITE_SHADOW.test(mat.name); m.receiveShadow = false; parent.add(m); return m; });
       v.lite = { statics, meshes: [...mk(LT.root, obj), ...(v.rear ? mk(LT.rear, v.rear) : [])] }; }
     this.map.set(bus.id, v); return v;
@@ -1241,20 +1248,7 @@ function markInsp(gltf) {
     const fitted=fitHeadgear(verts,Hf);
     put('visor','Head',fitted.visor);
     put('audio','Head',fitted.audio);
-    // כיפה סרוגה: עיגול קטן ושטוח על החלק האחורי-עליון של הראש
-    // Support the tilted dome on the actual crown, not the highest
-    // point of the bangs. Reuse the fitted transform in every pose.
-    const tilt=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.37);
-    const up=new THREE.Vector3(0,1,0).applyQuaternion(tilt);
-    const pivot=new THREE.Vector3(Hf.cx,Hf.top,Hf.cz-.032);
-    let support=-Infinity;
-    for(let i=0;i<hd.pts.length;i+=3){
-      const q=skullPoint.fromArray(hd.pts,i).sub(pivot);
-      const h=q.dot(up),r2=q.lengthSq()-h*h;
-      if(r2<.054**2)support=Math.max(support,h-.029*Math.sqrt(1-r2/.056**2));
-    }
-    pivot.addScaledVector(up,Number.isFinite(support)?support+.003:-.016);
-    put('kippah','Head',new THREE.Matrix4().compose(pivot,tilt,new THREE.Vector3(.056,.029,.056)));
+    put('kippah','Head',fitKippah(Hf,hd.pts));
     // מטפחת: מכסה את השיער מעל המצח ועד העורף (כיפה עמוקה שנוטה לאחור)
     // Hair is hidden under the wrap. Fit bare skin above the ears, excluding ponytails.
     const crown=new THREE.Box3();
@@ -1345,7 +1339,7 @@ const ACC_GEO = {
     padded(.77,.034,.043,.013).translate(0,-.054,-.49),
     new THREE.TorusGeometry(.125,.025,5,12,Math.PI).translate(0,.47,0)
   ]),
-  kippah: new THREE.SphereGeometry(1, 16, 5, 0, Math.PI * 2, 0, Math.PI * 0.5),
+  kippah: kippahGeo(),
   scarf: scarfGeo(),
   box:joinParts([padded(.93,1,1,.103),padded(.12,.42,.99,.052).translate(.47,.27,0),
     padded(.13,.19,.11,.026).translate(.54,.04,0)]),
@@ -1775,6 +1769,8 @@ export class PeopleLayer {
     this.variants = [];
     for (const g of this.gltfs) {
       const cache = new Map();
+      // The bob and ponytail share a source rig. Fit the latter after cloning the former.
+      if(g.userData.source==null&&g.userData.file==='people/person_1')fitCheeks(g.scene);
       let IM = null; try { IM = markInsp(g); } catch (e) { console.warn('inspector look failed', e); }
       try { this.variants.push({ gltf: g, groups: bakeVariant(g, null, cache), age: AGE[(g.userData.file || '').replace(/^.*\//, '')] || '', insp: IM, cache }); }
       catch (e) { console.warn('bake person failed', e); continue; }

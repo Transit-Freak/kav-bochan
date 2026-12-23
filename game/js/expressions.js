@@ -7,7 +7,7 @@ const rest=[
   {brow:3.3,lid:1.55,depth:1.3,corner:4.65},
   {brow:1.1,lid:-.78,depth:5.4,corner:3.8},
   {brow:1.3,lid:.35,depth:5.5,corner:4.0},
-  {brow:1.1,lid:-.5,depth:2.6,corner:2.05},
+  {brow:1.1,lid:-.5,depth:4.2,corner:1.9},
   {brow:3.7,lid:2.05,depth:.5,corner:3.1},
   {brow:1.4,lid:-.8,depth:1.6,corner:2.9},
   {brow:1.7,lid:-.3,depth:2.1,corner:3.1},
@@ -44,7 +44,10 @@ export function relaxFace(geo,fit,profile){
       smooth(dy,-.015,-.008)*(1-smooth(dy,-.005,-.002))*front;
     const cheek=smooth(ax,.017,.038)*(1-smooth(ax,.044,.064))*
       Math.exp(-(((dy+.035)/.019)**2))*front;
-    const lift=(corner+.95)*corners+brow*ridge+lid*lidWeight+.65*lower+1.25*cheek;
+    // The silver-haired rig has its left corner higher than its right.
+    // Level the adjoining cheek together with the outer lip loop.
+    const balance=profile===rest[3] ? .95*(x-mouthX)/half : 0;
+    const lift=(corner+.95+balance)*corners+brow*ridge+lid*lidWeight+.65*lower+1.25*cheek;
     // Soften the baked furrow and the deep shadow under the brow without
     // washing out the rest of the forehead or the age lines at the temples.
     const soften=front*(1-smooth(ax,.011,.049))*smooth(dy,.001,.009)*
@@ -75,7 +78,7 @@ export function relaxFace(geo,fit,profile){
 // corners in mm. Keep each portrait's individual profile in repose.
 const lipShape=[
   [-1.1,5,3.8,15.8],[-2.3,4.2,2.7,11.3],[-1.6,6.7,4.7,14.8],
-  [-4.9,4.2,2.6,13.5], [.3,4.8,3,13], [-2.5,4.6,3.5,12.8],
+  [-4.45,4.25,2.5,11.9], [.3,4.8,3,13], [-2.5,4.6,3.5,12.8],
   [-2.5,4.7,3.5,14.7], [2,6.3,4.8,9.4],[-2.6,4.9,3.3,16.2]
 ];
 
@@ -168,9 +171,13 @@ export function closeLips(geo,fit){
       const y=baseY+d*(fit.mouthY-baseY+.001*center+.00042*Math.cos(7*u));
       const z=baseZ+d*.001*projection;
       const height=band<0 ? -.001*lower : band>0 ? .001*upper : 0;
-      const depth=band<0 ? .00025 : band>0 ? .0025 : 0;
+      // Keep a soft lower roll beneath a shallow closed seam.
+      const depth=id===3 ? (band<0 ? .00069 : band>0 ? .00115 : 0)
+        : (band<0 ? .00025 : band>0 ? .0025 : 0);
       p.setXYZ(k,x,y+height*d,z+depth*d);
-      const nx=.59*u,ny=(band===0 ? -.56 : band>0 ? -.28 : .025)*d;
+      const nx=.59*u;
+      const ny=id===3 ? (band===0 ? -.31 : band>0 ? -.145 : .14)*d
+        : (band===0 ? -.56 : band>0 ? -.28 : .025)*d;
       n.setXYZ(k,nx,ny,Math.sqrt(1-nx*nx-ny*ny));
       uv.setXY(k,.911-band*.006,.517-.022*u);
       skinWeight.copyAt(k,skinWeight,start);skinIndex.copyAt(k,skinIndex,start);
