@@ -15,21 +15,28 @@ export function usesChair(id,legs) {
 // passenger and interlock, even if the camera changes during assistance.
 const smooth = x => x<=0?0:x>=1?1:x*x*(3-2*x);
 export const TRAVEL=10.7, EXIT_TRAVEL=TRAVEL-3+.4;
-export const CAB_TIME=5.25, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
+// Reserve a seated interval to operate the swing gate in each direction.
+export const GATE_TIME=1.8;
+export const CAB_TIME=5.25+GATE_TIME, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
 // On return climb facing the cab, then take two extra steps to turn
 // on the platform. Leave the gate on its open stop while away.
 export const CAB_TURN=1.24;
 export function cabMotion(clock,back=false){
-  const ease=(a,b)=>smooth((clock-a)/(b-a));
+  // On the way back the service clock counts down. Only restart the
+  // steering and seat motion once the hand is clear of the handle.
+  const pose=clock-Math.min(GATE_TIME,Math.max(0,clock-.86));
+  const ease=(a,b)=>smooth((pose-a)/(b-a));
+  const grab=smooth((clock-.52)/.56)*(1-smooth((clock-2.28)/.64));
+  const door=smooth((clock-1.12)/1.10);
   const swivel=back?ease(1.04,2.16):ease(1.21,2.35);
   const turn=back?ease(3.31,3.31+CAB_TURN):0;
   const delay=back?CAB_TURN:0;
   return {
     column:back?ease(.42,1.02):ease(.54,1.19),
-    door:back?ease(.72,2.12):ease(.78,1.83),
+    pose,grab,door,
     swivel,seatZ:4.56+.034*swivel+.012*Math.sin(Math.PI*swivel),
     rise:back?ease(2.25,3.27):ease(2.39,3.34),turn,
-    step:ease(3.4+delay,4.53+delay),pivot:ease(4.54+delay,CAB_TIME+delay)
+    step:ease(3.4+delay,4.53+delay),pivot:ease(4.54+delay,CAB_TIME-GATE_TIME+delay)
   };
 }
 // Keep a similar cadence in the single and articulated bus.

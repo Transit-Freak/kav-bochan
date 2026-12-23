@@ -165,7 +165,7 @@ function buildBackWall(M) {
 // הדלת של תא הנהג (בצד המעבר, בין המחיצה האחורית לקונסולה): פח למטה, פרספקס למעלה, מסגרת שחורה.
 // ציר אנכי בקצה הקדמי; סגורה — לאורך ‎-Z, פתוחה — מסתובבת החוצה אל אזור הדלת הקדמית (rotation.y חיובי), כך שהמעבר נשאר פנוי.
 // כל אוטובוס מקבל עותק משלו (בשכפול), עם אותה גאומטריה
-export const CAB_DOOR = { x: 0.345, z: 4.914, w: 0.584, open: 1.675, handle: { y: 0.95, back: 0.524, out: 0.055 } };
+export const CAB_DOOR = { x: 0.345, z: 4.914, w: 0.584, open: 1.628, handle: { y: 1.08, back: 0.168, out: 0.051 } };
 // הידית של דלת התא במערכת האוטובוס, כשהדלת פתוחה בזווית th (רדיאנים). side: ‎+1 — מצד התא, ‎-1 — מצד המעבר
 export function cabHandle(th, side = 1, out = new THREE.Vector3()) {
   const x = side * CAB_DOOR.handle.out, z = -CAB_DOOR.handle.back, c = Math.cos(th), s = Math.sin(th);
@@ -183,7 +183,13 @@ function buildCabDoor(M) {
   add(M.trim, at(box(0.036, 1.30, 0.035), 0, 0.840, -W + 0.0175));            // צד הידית
   // פרספקס חלבי (לא שקוף כמו חלון), כדי שייראה כמו דלת
   add(M.frost, at(box(0.008, 0.66, W - 0.07), 0, 1.105, -W / 2));
-  for (const sx of [-1, 1]) add(M.steel, at(rbox(0.022, 0.12, 0.022, 0.008, 1), sx * CAB_DOOR.handle.out, CAB_DOOR.handle.y, -CAB_DOOR.handle.back)); // ידיות משני הצדדים
+  // The seated driver can reach the inside pull throughout its arc.
+  const {out, y, back} = CAB_DOOR.handle;
+  add(M.steel, at(new THREE.CylinderGeometry(.011, .011, .166, 12), out, y, -back));
+  for (const dy of [-.076, .076]) {
+    add(M.steel, at(rbox(out, .018, .021, .006, 1), out/2, y+dy, -back));
+    add(M.trim, at(box(.01, .033, .036), .008, y+dy, -back));
+  }
   for (const y of [0.28, 1.25]) add(M.steel, at(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 8), 0, y, 0));   // צירים
   g.add(mergeParts(parts, 'CabDoorParts'));
   return g;
