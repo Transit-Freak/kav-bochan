@@ -543,7 +543,7 @@ export class BusLayer {
     if (this.tunedSet.has(kind)) return;
     if (kind !== 'coach') {   // הבין-עירוני — עותק של הרגיל אחרי ההכנה הזו (coachAsset)
       // תא הנהג והנהג היושב (js/driver.js) — פעם אחת לדגם, וכל השכפולים חולקים אותם
-      try { addCab(asset.scene, this.people); } catch (e) { console.warn('cab failed', e); }
+      try { addCab(asset.scene, this.people, driverPortrait); } catch (e) { console.warn('cab failed', e); }
       // רצועות האחיזה (js/straps.js) — בדגם הרגיל ובחשמלי (אותו פנים). במפרקי הרצועות מותקנות בחלק הקדמי בלבד
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { doorScreens(asset.scene); } catch (e) { console.warn('door screens failed', e); }
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
@@ -927,6 +927,12 @@ function addPortraitCoord(shader){
     vDetail=vest;
   `);
   shader.fragmentShader='varying vec3 vDetail;\n'+shader.fragmentShader;
+}
+// The bus layer can be created before the pedestrian pool. Compute
+// the same cached face coordinates in either initialization order.
+function driverPortrait(gltf){
+  markInsp(gltf);
+  return gameMaterial;
 }
 function gameMaterial(m, kind) {
   const card = kind === 'hair' || kind === 'brow';   // שיער, גבות וריסים — שקיפות חתוכה של 0.5

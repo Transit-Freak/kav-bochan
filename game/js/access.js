@@ -32,7 +32,8 @@ export function cabMotion(clock,back=false){
     step:ease(3.4+delay,4.53+delay),pivot:ease(4.54+delay,CAB_TIME+delay)
   };
 }
-const aisleTime=type=>type==='artic'?8.65:3.75;
+// Keep a similar cadence in the single and articulated bus.
+const aisleTime=type=>type==='artic'?10.24:4.56;
 export const arrival=type=>CAB_TIME+aisleTime(type);
 export const BELT_TIME=5;
 export const rampStart=(exit,type)=>arrival(type)+(exit?BELT_TIME:0);

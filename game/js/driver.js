@@ -411,7 +411,7 @@ function buildPedals(M, feet) {
 }
 
 // אפייה: מחשבים את הקודקודים בתנוחה (כמו השיידר של השלד) ומאחדים לפי חומר
-function bake(root) {
+function bake(root, portraitMaterial) {
   const byKey = new Map(), v = new THREE.Vector3(), n = new THREE.Vector3(), acc = new THREE.Matrix4(), full = new THREE.Matrix4(), nm = new THREE.Matrix3();
   const all = [];
   root.traverse(o => {
@@ -436,8 +436,15 @@ function bake(root) {
     ng.setAttribute('uv', uv ? uv.clone() : new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
     if (g.index) ng.setIndex(g.index.clone());
     if (!nor) ng.computeVertexNormals();
-    const m = o.material, kind = partKind(m.name + ' ' + o.name), key = (m.map?.source?.uuid || m.uuid) + '|' + kind;
-    let e = byKey.get(key); if (!e) byKey.set(key, e = { geos: [], m, kind });
+    const m = o.material, name = m.name + ' ' + o.name;
+    const kind = portraitMaterial && /brow|lash/i.test(name) ? 'brow' : partKind(name);
+    const portrait = portraitMaterial && kind !== 'shoes' && kind !== 'cloth';
+    // Preserve the fitted skin, iris and hair coordinates on the static
+    // mesh. Keep the driver's baked body and its shared draw calls.
+    if (portrait) ng.setAttribute('vest', g.attributes.vest?.clone() ||
+      new THREE.BufferAttribute(new Float32Array(P.length), 3));
+    const key = (m.map?.source?.uuid || m.uuid) + '|' + kind;
+    let e = byKey.get(key); if (!e) byKey.set(key, e = { geos: [], m, kind, portrait });
     e.geos.push(ng); all.push([P, kind]);
   });
   const group = new THREE.Group(); group.name = 'Driver';
@@ -445,7 +452,8 @@ function bake(root) {
     const geo = e.geos.length > 1 ? mergeGeometries(e.geos, false) : e.geos[0];
     if (!geo) continue;
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, driverMaterial(e.m, e.kind)); mesh.name = 'Driver_' + e.kind; group.add(mesh);
+    const make = e.portrait ? portraitMaterial : driverMaterial;
+    const mesh = new THREE.Mesh(geo, make(e.m, e.kind)); mesh.name = 'Driver_' + e.kind; group.add(mesh);
   }
   return { group, all };
 }
@@ -474,7 +482,7 @@ function pickDriver(people) {
 export let DRIVER_RIG = null;
 export { bake as bakePosed, partKind as personPart, driverMaterial };
 
-export function addCab(busRoot, people) {
+export function addCab(busRoot, people, preparePortrait) {
   if (!busRoot || busRoot.getObjectByName('Cab')) return;
   const M = busMaterials(busRoot);
   removeCabSidePanel(busRoot);
@@ -485,11 +493,14 @@ export function addCab(busRoot, people) {
   let seat = { seatY: HIP.y - 0.1, back: { z0: HIP.z - 0.16, angle: 0.17 } };
   if (gltf) {
     try {
+      let portraitMaterial;
+      try { portraitMaterial = preparePortrait?.(gltf); }
+      catch (error) { console.warn('Using fallback driver material', error); }
       const posed = poseDriver(gltf, HIP);
       if (posed) {
         const quats = new Map(); posed.root.traverse(o => { if (o.isBone) quats.set(o.name, o.quaternion.clone()); });
         DRIVER_RIG = { gltf, quats, rootPos: posed.root.position.clone(), hip: HIP.clone(), feet: posed.feet };
-        const { group, all } = bake(posed.root);
+        const { group, all } = bake(posed.root, portraitMaterial);
         parts.push(...buildPedals(M, posed.feet));
         const m = measure(all);
         if (isFinite(m.seatY)) seat.seatY = m.seatY + 0.008;

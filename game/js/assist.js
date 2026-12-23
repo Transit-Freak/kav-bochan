@@ -46,6 +46,12 @@ function threshold(t,exit,type,deck,lean,handle){
     // Once folded the driver steps across the small gap to the low floor.
     const u=(local-LIFT)/RETURN;
     p=path(u,[[0,-1.599,-.1,H],[.78,aisle,baseZ,H],[1,aisle,baseZ,0]]);
+    // The last key only turns in place. Playing a forward stride here
+    // would kick the parked chair's drive wheel during the turn.
+    if(u>=.78){
+      p.walk=0;
+      p.pivot=1-p.yaw/H;
+    }
     p.crossing=1;
     p.slim=smooth(u,0,.14)*(1-smooth(u,.43,.64));
   }else if(fold){
@@ -90,22 +96,27 @@ function route(t,v,b,deck,lean,handle) {
       slim:smooth(clock,3.14,3.78)};
   }else if(clock<=a+delay){
     const u=(clock-delay-CAB_TIME)/(a-CAB_TIME);
-    const v0=.105;
+    const v0=.395/(a-CAB_TIME);
     const r=(u<v0?u*u/(2*v0):u>1-v0?1-v0-(1-u)**2/(2*v0):u-v0/2)/(1-v0);
     const z=mix(4.594,offset+baseZ,r);
     const distance=4.594-offset-baseZ,steps=2*Math.round(distance/1.13);
     // Start the step up before the leading toe reaches the turntable.
     const joint=offset?smooth(-z,2.36,2.785)*(1-smooth(-z,5.245,5.67)):0;
+    // Give the aisle-side shoulder a centimetre of clearance on
+    // both passes. Blend it into the approach to the next row.
+    const clearance=.01*smooth(z,1.13,1.55)*(1-smooth(z,1.84,2.25));
     const shoulderRoom=back?
       .028*smooth(4.594-z,.19,.38)*(1-smooth(4.594-z,.7,.91))-
       .015*smooth(z,1.83,2.16)*(1-smooth(z,2.54,2.96)):0;
-    p={x:mix(-.047,0,smooth(4.594-z,.14,.42))+shoulderRoom+aisle*smooth(u,.87,1),z,
-      narrow:smooth(4.594-z,.41,.8)*(1-smooth(4.594-z,3.06,3.6)),
+    // Finish the turn in the last step regardless of bus length.
+    const turnIn=smooth(clock-delay,a-.59,a);
+    p={x:mix(-.047,0,smooth(4.594-z,.14,.42))+shoulderRoom-clearance+aisle*turnIn,z,
+      narrow:smooth(4.594-z,.22,.74)*(1-smooth(4.594-z,3.24,3.72)),
       floor:deck+.338*joint,
       stride:distance/steps,phase:steps*(back?1-r:r),
-      slim:1-smooth(u,.84,1),
-      yaw:back?0:-PI+H*smooth(u,.84,1),
-      walk:smooth(u,0,v0)*(1-smooth(u,1-v0,1))};
+      slim:1-smooth(clock-delay,a-.64,a),
+      yaw:back?0:-PI+H*turnIn,
+      walk:smooth(u,0,v0)*(1-smooth(u,1-v0,1))*(1-turnIn)};
   }else {
     p=threshold(t,exit,type,deck,lean,handle);
     p.z+=offset;
@@ -172,13 +183,12 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
   w.obj.visible=true;w.obj.matrix.identity();w.obj.updateMatrixWorld(true);
   for(const [bone,q] of w.restPose)bone.quaternion.copy(q);
   w.inner.position.set(0,0,0);
-  w.idle.setEffectiveWeight(1-p.walk);
-  w.walkAct.setEffectiveWeight(p.walk);
-  if(p.stride){
-    w.walkAct.time=((p.phase*.5+.09)%1)*w.walkAct.getClip().duration;
-    w.idle.time=(t*1.24)%w.idle.getClip().duration;
-    w.mixer.update(0);
-  }else w.mixer.setTime(t*1.24);
+  // The aisle stride is solved below. Layering the full walking clip on
+  // top of it also rocks the spine and doubles the shoulder motion.
+  const clipWeight=p.stride?0:p.walk;
+  w.idle.setEffectiveWeight(1-clipWeight);
+  w.walkAct.setEffectiveWeight(clipWeight);
+  w.mixer.setTime(t*1.24);
   for(const [bone,q] of w.restPose)q.copy(bone.quaternion);
   // The steering grip also curls the three legacy finger joints.
   // Release those before moving the wrists off the rim.
@@ -190,7 +200,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
   w.inner.updateMatrixWorld(true);
   const hip=W(w.hips),c=p.crouch||0;
   const phase=p.phase||0;
-  const height=p.stride?mix(hip.y,.937-.016*Math.cos(2*PI*phase),p.walk):
+  const height=p.stride?mix(hip.y,.929-.009*Math.cos(2*PI*phase),p.walk):
     mix(hip.y,.555,p.seat||0)-.586*c;
   w.inner.position.set(-hip.x,height-hip.y,-hip.z);
   w.inner.updateMatrixWorld(true);
@@ -210,14 +220,17 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     // One half-cycle per step, measured in metres along the aisle.
     // Keep the supporting foot still as the pelvis passes over it.
     const swing=Math.cos(PI*phase)*p.walk;
-    const angle=p.narrow*p.walk*27;
-    turn(B('Spine'),Y,angle+5*swing);
-    turn(B('Neck'),Y,-angle*.76-4*swing);
+    const shift=.009*Math.sin(PI*phase)*p.walk;
+    p.x+=Math.cos(p.yaw)*shift;
+    p.z-=Math.sin(p.yaw)*shift;
+    const angle=p.narrow*p.walk*8;
+    turn(B('Spine'),Y,angle+3.5*swing);
+    turn(B('Neck'),Y,-angle*.9-3*swing);
     for(let i=0;i<2;i++){
       const l=w.legs[i],side=i?-1:1,u=(phase+i)%2;
       const flight=Math.max(0,u-1),roll=smooth(u,.72,1.08)*(1-smooth(u,1.08,1.65));
       const forward=p.stride*(.5-u+2*smooth(flight,0,1));
-      const goal=V(side*.073,.094+.046*roll+.069*Math.sin(PI*flight)**2,forward+.023*roll);
+      const goal=V(side*.066-shift,(i ? .084 : .09)+.042*roll+.047*Math.sin(PI*flight)**2,forward+.023*roll);
       const target=W(l.foot).lerp(goal,p.walk);
       const dir=W(l.toe).sub(W(l.foot)).normalize().lerp(V(side*.048,-.24-.26*roll,1).normalize(),p.walk);
       twoBone(l.up,l.knee,l.foot,target,V(side*.04,0,1));
@@ -225,6 +238,19 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     }
   }
   if(!p.stride&&p.slim&&p.walk)turn(B('Spine'),Y,19*p.slim*p.walk);
+  if(p.pivot){
+    // Plant the outside foot, set the inside foot, then follow with
+    // the other one. The ankle and toes turn together in deck space.
+    for(let i=0;i<2;i++){
+      const l=w.legs[i],step=i?smooth(p.pivot,.4,1):smooth(p.pivot,0,.6);
+      const yaw=H*(p.pivot-step);
+      const goal=W(l.foot).applyAxisAngle(Y,yaw);
+      goal.y+=.033*Math.sin(PI*step);
+      const dir=W(l.toe).sub(W(l.foot)).applyAxisAngle(Y,yaw);
+      twoBone(l.up,l.knee,l.foot,goal,V(i?-.05:.05,0,1));
+      aim(l.foot,l.toe,W(l.foot).add(dir));
+    }
+  }
   if(p.clock!=null){
     const q=p.clock,walk=p.q;
     const glance=smooth(q,.22,.75)*(1-smooth(q,1.23,1.94));
@@ -333,9 +359,9 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
       }
       if(p.stride||p.clock!=null){
         const swing=-k*Math.cos(PI*phase)*p.walk;
-        const hand=V(k*.192,height-.093+.027*swing*swing,.063+.158*swing);
-        const dir=V(-.045*k,-1,.24+.23*swing).normalize();
-        reach(w,side,hand,Math.max(p.slim,p.walk),false,V(k*.14,0,-1),0,dir,V(-k,0,.14));
+        const hand=V(k*.192,height-.093+.014*swing*swing,.063+.104*swing);
+        const dir=V(-.045*k,-1,.24+.14*swing).normalize();
+        reach(w,side,hand,Math.max(p.slim,p.walk),false,V(k*.04,0,-1),0,dir,V(-k,0,.14));
       }else if(p.slim)reach(w,side,V(k*.16,height-.161,.145+.045*p.walk+k*stride),p.slim,true);
     }
   }
