@@ -121,3 +121,19 @@ def test_load_line_types(tmp_path):
                  encoding='utf-8')
     assert L.load_line_types(str(p)) == {'36011': 'u', '32012': 'r', '11464': 'i'}
     assert L.load_line_types(str(tmp_path / 'none.json')) == {}
+
+
+def test_swap_needs_disjoint_days():
+    """שתי תחנות באותו שם ובאותו מקום שמשרתות נסיעות באותו יום — שתי תחנות (צדי הכביש), לא החלפת מק"ט."""
+    import datetime
+    d = datetime.date(2027, 1, 3)
+    o = {'code': '63293', 'name': 'הרב פנחס לוין/נתיבות שלום', 'll': (32.159813, 35.143144), 'city': ''}
+    n = {'code': '63294', 'name': 'הרב פנחס לוין/נתיבות שלום', 'll': (32.159777, 35.143046), 'city': ''}
+    L.SERVED.clear()
+    res, _ = L.compare([o], [n], {o['code']: o}, {n['code']: n}, [], [])
+    assert res['swaps'] and not res['removed']
+    L.SERVED['63293'].add(d)
+    L.SERVED['63294'].add(d)
+    res, _ = L.compare([o], [n], {o['code']: o}, {n['code']: n}, [], [])
+    assert not res['swaps'] and len(res['removed']) == 1 and len(res['added']) == 1
+    L.SERVED.clear()

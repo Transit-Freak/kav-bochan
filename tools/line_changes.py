@@ -407,6 +407,7 @@ class Feed:
             self.trip_pat[tid] = pid
             note_np(pid, buf)
         print(f'  {len(self.trip_pat)} נסיעות עם תחנות · {len(self.pat_list)} רצפים שונים', flush=True)
+        note_served(self)
 
     def load_shapes(self, ids):
         ids = {i.encode() for i in ids if i}
@@ -572,6 +573,7 @@ class BaseFeed(Feed):
                     self.trip_dep[t] = f.trip_dep.get(tid)
                     self.trip_end[t] = f.trip_end.get(tid)
         print(f'  השבוע שעבר: {len(self.trips)} נסיעות · {len(self.pat_list)} רצפים שונים', flush=True)
+        note_served(self)
 
     def load_shapes(self, ids):
         """כל שרטוט — מהחלק החדש ביותר שיש בו אותו (קודם הפרוסות המקומיות; הארכיון ב-S3 רק למה שחסר)"""
@@ -762,6 +764,30 @@ def stop_rec(st):
             'city': st['city']}
 
 
+# מק"ט → הימים שבהם תחנה עם המק"ט הזה משרתת נסיעה כלשהי (כל הקווים, בכל הקבצים שנקראו). שתי תחנות באותו שם
+# שמשרתות נסיעות באותו יום הן שתי תחנות שונות — בדרך כלל משני צדי הכביש — ולא החלפת מק"ט
+# (389 בעמנואל, 1.1.2027: הקו נוסע בכיוון ההפוך, ו-6 התחנות הוצגו כ"רק המספר השתנה")
+SERVED = defaultdict(set)
+
+
+def note_served(feed):
+    pat_days = defaultdict(set)
+    svc = getattr(feed, 'svc_set', None) or {}
+    for tid, t in (getattr(feed, 'trips', None) or {}).items():
+        pid = feed.trip_pat.get(tid)
+        if pid is not None and isinstance(t, tuple) and len(t) > 1:
+            pat_days[pid] |= svc.get(t[1], set())
+    for pid, days in pat_days.items():
+        for sid in feed.pat_list[pid]:
+            st = feed.stops.get(sid.decode() if isinstance(sid, bytes) else sid)
+            if st:
+                SERVED[st['code']] |= days
+
+
+def same_day(c1, c2):
+    return bool(SERVED.get(c1, set()) & SERVED.get(c2, set()))
+
+
 def compare(old_codes, new_codes, old_stops, new_stops, old_shape, new_shape):
     """מחזיר (שינויים משמעותיים, שינויים קטנים שסוננו)."""
     oc, nc = [s['code'] for s in old_codes], [s['code'] for s in new_codes]
@@ -773,7 +799,8 @@ def compare(old_codes, new_codes, old_stops, new_stops, old_shape, new_shape):
     swaps = []
     for r in list(removed):
         for a in added:
-            if norm_name(a['name']) == norm_name(r['name']) and dist_m(a['ll'], r['ll']) <= SWAP_M:
+            if norm_name(a['name']) == norm_name(r['name']) and dist_m(a['ll'], r['ll']) <= SWAP_M \
+                    and not same_day(r['code'], a['code']):
                 swaps.append((r, a))
                 removed.remove(r)
                 added.remove(a)
