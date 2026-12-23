@@ -762,25 +762,62 @@ function gameMaterial(m, kind) {
   if (kind === 'hair') {
     out.normalMap=null;
     loadFibres();
-    // Bind-space coordinates keep fibre patterns attached to moving heads.
+    const comb=new THREE.Vector3().fromArray(m.userData.comb||[0,0,0]);
+    if(out.map)out.alphaTest=comb.z>.5 ? .45 : .54;
+    // Use the existing two-channel fibre map for both the long strands
+    // and the short curls. No separate geometry or draw per strand.
     out.onBeforeCompile=shader=>{
       addPortraitCoord(shader);
       shader.uniforms.groom=fibreField;
-      shader.fragmentShader='uniform sampler2D groom;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.uniforms.hairCut={value:comb};
+      shader.fragmentShader='uniform sampler2D groom; uniform vec3 hairCut;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         vec3 hairBase=diffuseColor.rgb;
         #include <map_fragment>
-        vec2 grain=texture2D(groom,vDetail.xy).rg;
-        float lock=mix(grain.r,grain.g,vDetail.z);
-        float light=0.36+1.28*lock;
-        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.16)*light;
+        vec3 p=vDetail;
+        float density=hairCut.y;
+        float lift=smoothstep(-.05,.09,p.y);
+        float sweep=hairCut.x;
+        float wave=.026*sin(46.*p.y+14.*p.x+19.*p.z);
+        // Integer repeats keep the back seam continuous even for tight curls.
+        float repeatCount=density>.6 ? 11. : 5.;
+        float around=atan(p.x,p.z+.00001)*repeatCount*.15915494;
+        float flow=around+sweep*lift*.36+wave+.17*p.x*lift;
+        vec2 st=vec2(flow,(5.+10.*density)*p.y-1.2*p.z);
+        vec2 dx=dFdx(st),dy=dFdy(st);
+        dx.x-=repeatCount*round(dx.x/repeatCount);
+        dy.x-=repeatCount*round(dy.x/repeatCount);
+        float tail=hairCut.z*(1.-smoothstep(-.18,-.097,p.z));
+        vec2 crown=vec2(p.x*9.-sweep*5.*p.z+wave,p.z*5.5);
+        vec2 cut=mix(crown,vec2(8.*p.x+wave,p.y*5.),tail)*(1.+density);
+        vec2 dcx=dFdx(cut),dcy=dFdy(cut);
+        // Fade to the averaged field before omitting both close-up samples.
+        float proximity=1.-smoothstep(16.,64.,dot(vViewPosition,vViewPosition));
+        float lock=.5;
+        if(proximity>0.){
+          vec2 grain=textureGrad(groom,st,dx,dy).rg;
+          vec2 detail=textureGrad(groom,cut,dcx,dcy).rg;
+          float top=smoothstep(.027,.089,p.y)*(1.-smoothstep(.044,.098,length(p.xz)));
+          grain=mix(grain,detail,max(top,tail));
+          lock=mix(.5,mix(grain.r,grain.g,density),proximity);
+        }
+        float light=(.43+1.14*lock)*(.86+.14*lift);
+        diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.17)*light;
+      `).replace('#include <normal_fragment_begin>',`
+        #include <normal_fragment_begin>
+        // The underside of a folded card still uses the outward scalp normal.
+        #ifdef DOUBLE_SIDED
+          normal*=faceDirection;
+        #endif
       `).replace('#include <opaque_fragment>',`
         float rim=1.-abs(dot(normal,normalize(vViewPosition)));
-        float sheen=(.08+.23*rim*rim)*(.31+lock);
+        // A broad highlight breaks up the flat cap on the darker cuts.
+        float band=max(0.,1.-abs(normal.y-.38)*2.15);
+        float sheen=(.048+.13*rim*rim+.13*band*band)*(.13+1.24*lock)*(.79+.44*lift);
         outgoingLight+=sqrt(max(outgoingLight,vec3(0.)))*sheen;
         #include <opaque_fragment>
       `);
     };
-    out.customProgramCacheKey=()=> 'hair-comb-v2';
+    out.customProgramCacheKey=()=> 'hair-comb-v3';
   }
   if(kind==='eyes'){
     out.specular.setHex(0x707276);
@@ -2617,7 +2654,7 @@ reachPreview(pid, hasCard = true) {
     return w;
   }
   makeWalker(vi) {
-    const V = this.variants[vi], mats = [], portrait=[], hairParts=[];
+    const V = this.variants[vi], mats = [], portrait=[];
     const obj = new THREE.Group(), body = new THREE.Group(); obj.add(body);
     let mixer = null, inner = null, hips = null, clip = null;
     if (V.gltf) {
@@ -2631,7 +2668,6 @@ reachPreview(pid, hasCard = true) {
         let m = cache.get(o.material);
         if (!m) { m = gameMaterial(o.material, kind); cache.set(o.material, m); mats.push([m, kind, false, m.color.clone()]); }
         o.material = m; o.frustumCulled = false;
-        if(kind==="hair")hairParts.push(o);
         if(o.geometry.userData.portrait && o.geometry.index) portrait.push({mesh:o,base:o.geometry});
       });
       clip = V.gltf.animations.find(a => /walk/i.test(a.name));
@@ -2651,13 +2687,6 @@ reachPreview(pid, hasCard = true) {
       walkAct: walkAct || null, idleClip: V.gltf?.animations.find(a => /idle/i.test(a.name)) || null };
     // פקח: כובע על עצם הראש ומכשיר ביד ימין (מוסתרים, ומופיעים רק לפקח); וצבע העור לאמה
     for (const [m] of mats) { const U = m.userData.insp; if (!U) continue; if (V.skin) U.skinC.value.copy(V.skin); if (V.insp) U.vTop.value = V.insp.vTop; }
-    const cap=hairParts.find(o=>o.material.name==='hair_cap');
-    const outer=hairParts.find(o=>o!==cap && o.geometry.attributes.vest);
-    const fit=portrait.find(part=>part.mesh.material.name==='Human.body')?.base.userData.portrait;
-    const cut=Number(/person_([0-8])$/.exec(V.gltf?.userData.file)?.[1]);
-    if(cap?.geometry.attributes.vest && outer && fit && Number.isInteger(cut)){
-      w.hairDetail={mesh:cap,base:cap.geometry,outer:outer.geometry,id:cut,fit};
-    }
     w.acc = [];
     for (const [bn, geo, L] of [['Head', capGeo, V.insp?.capLocal], ['RightHand', readerGeo, V.insp?.readerLocal], ['Hips', bagGeo, V.insp?.bagLocal]]) {
       const b = bones?.get(bn); if (!b || !L) continue;

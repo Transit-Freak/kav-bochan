@@ -4,7 +4,7 @@ const smooth=THREE.MathUtils.smoothstep;
 // Dimensions in metres. Offsets are relative to the bind-pose eyes.
 const cuts=[
   // crown lift, wave, part direction, curl
-  [.019,.004,.45,1], [.009,.002,-.2,0], [.009,.003,.1,1],
+  [.015,.003,.45,.38], [.009,.002,-.2,0], [.009,.003,.1,.79],
   [.011,.002,.85,0], [.014,.003,-.8,0], [.011,.002,0,0],
   [.014,.003,1,0], [.008,.004,.2,1], [.017,.003,.76,0]
 ];
@@ -34,7 +34,7 @@ export function shapeHead(root,file){
         const front=smooth(z,-.114,.014);
         const crest=.66+.23*Math.cos(31*x+sweep*1.45)+.11*Math.cos(z*88+x*51);
         const lock=Math.sin(x*286+z*121+y*53)*Math.cos(y*181-z*127);
-        const vol=crown*(cap ? .12 : 1)*(lift*crest+wave*lock);
+        const vol=crown*(cap ? .12 : 1)*(lift*crest+.5*wave*lock);
         const width=1+crown*(cap ? .01 : .095);
         // Pull long bangs above the eyelids while keeping the sides behind the ears.
         const fringe=id===6 ?
@@ -67,6 +67,71 @@ export function shapeHead(root,file){
           px*=1+.051*curlEdge;
           py+=.0025*curlEdge*Math.sin(124*x-73*z);
         }
+        if(cap){
+          // Cover the temples just above the ears, without lowering the fringe.
+          const side=smooth(Math.abs(x),.047,.07)*smooth(y,-.016,.025);
+          px+=Math.sign(x)*.0023*side;
+          // Recess the solid hairline slightly behind the textured ends.
+          // Keep the sweeping bob and long fringe in their fitted position.
+          if(id!==3&&id!==5&&id!==6){
+            const line=smooth(z,-.042,-.005)*(1-smooth(y,top*.7,top));
+            py+=line*(id===0||id===2||id===7 ? .008 : .004);
+            pz-=.0016*line;
+          }
+          py+=.0012*crown;
+        }else{
+          // Ease pointed tips back into a rounded crown. Only touch the
+          // upper silhouette so tied hair and the sides keep their volume.
+          const curlLift=id===7 ? .034 : id===4 ? .012 : .017;
+          const limit=top+curlLift-(id===7 ? 3.45 : 4.8)*(px*px+.73*(pz+.084)**2);
+          const high=smooth(y,.063,.099);
+          py-=.87*Math.max(0,py-limit)*high;
+          if(id===0||id===4||id===8){
+            // Tuck unsupported tufts at the back into the underlying cap.
+            const back=smooth(-pz,.138,.181);
+            const arc=.194-.53*Math.max(0,py-.032)-2.65*px*px;
+            pz+=back*smooth(y,.018,.071)*Math.max(0,-pz-arc);
+            px*=1-.058*high;
+          }
+        }
+        if(id===0){
+          // Blend the notched temples into the sideburn, then taper the nape.
+          const side=smooth(Math.abs(x),.049,.062)*(1-smooth(y,.055,.075));
+          const edge=-.051+.255*y;
+          if(cap){
+            const tip=(1-smooth(y,.001,.016))*smooth(z,-.077,-.069);
+            py+=tip*Math.max(0,.002-y);
+            px*=1+.069*smooth(y,.025,.073);
+            px+=Math.sign(x)*.003*(1-smooth(y,-.005,.015))*smooth(z,-.082,-.062);
+            pz+=side*smooth(z,-.063,-.049)*smooth(y,.006,.022)*(edge-z);
+          }else{
+            pz-=side*Math.max(0,pz-edge+.004);
+            py+=.020*smooth(-y,.046,.065)*smooth(-z,.114,.142);
+            px*=1-.18*smooth(-y,.003,.027)*smooth(z,-.096,-.071);
+            py+=.008*smooth(-y,0,.007)*smooth(z,-.089,-.072);
+            px*=1-smooth(y,.035,.076)*(.127-.065*smooth(z,-.11,-.048));
+            pz+=smooth(-z,.147,.18)*smooth(-y,-.042,.029)*.018;
+          }
+        }else if(id===2&&!cap){
+          px*=.952;
+          py-=.006*crown;
+          pz-=.005*front;
+        }else if(id===3){
+          // Round the short edge of the asymmetric part above the brow.
+          const part=smooth(z,-.028,0)*smooth(y,.022,.051)*(1-smooth(y,.06,.087));
+          py-=part*Math.max(0,py-.047-.09*x);
+        }
+        if(id===4||id===8){
+          // On the close cut both layers need clearance over the temples.
+          const temple=smooth(Math.abs(x),.052,.069)*smooth(y,.005,.034)*
+            (1-smooth(y,.05,.082))*(1-smooth(Math.abs(z+.099),.018,.046));
+          px+=Math.sign(x)*.005*temple;
+          if(!cap){
+            const nape=(1-smooth(y,-.035,-.012))*smooth(-z,.08,.118);
+            px*=1-.058*nape;
+            pz-=nape*Math.max(0,pz+.133);
+          }
+        }
         p.setXYZ(i,px,eyeY+py,eyeZ+pz);
       }else{
         if(y>.048||y<-.153||z<-.105||Math.abs(x)>.09)continue;
@@ -83,20 +148,21 @@ export function shapeHead(root,file){
     p.needsUpdate=true;
     g.computeBoundingBox();g.computeBoundingSphere();
     if(!hair)return;
-    // Store a continuous comb direction across the cap and overlying cards.
-    const uv=new Float32Array(p.count*3);
+    // Comb both surfaces in the same head space. A continuous normal
+    // across overlapping cards prevents black flecks and wedges at the roots.
+    const uv=new Float32Array(p.count*3),norm=g.attributes.normal;
+    const n=new THREE.Vector3(),axis=n.clone();
+    const long=id===1||id===3||id===5;
+    o.material.userData.comb=[sweep,curl,long?1:0];
     for(let i=0;i<p.count;i++){
-      const x=p.getX(i), y=p.getY(i)-eyeY,z=p.getZ(i)-eyeZ;
-      const flow=smooth(y,-.05,.085);
-      // Project the temple along the back of the head. A planar X projection
-      // folds back on itself here, creating artificial rings around the ears.
-      const side=smooth(Math.abs(x),.024,.066);
-      const part=x*(1-.24*flow)-sweep*(y*.48+z*.28)*flow+z*.18;
-      const back=Math.sign(x)*(.071-.68*(z+.035)+y*(id===3||id===5 ? .08 : .38));
-      const u=part+(back-part)*side+.003*Math.sin(41*y+13*z+25*x);
-      const v=y-z*(.48+flow*.54);
-      uv.set([u*8,v*5,curl],i*3);
+      const x=p.getX(i), y=p.getY(i)-eyeY,z=p.getZ(i)-eyeZ+.085;
+      uv.set([x,y,z],i*3);
+      axis.set(x*1.14,(y-.008)*.93,z*.92).normalize();
+      const scalp=long?smooth(y,-.105,.046)*(1-smooth(-z,.08,.14)):1;
+      n.fromBufferAttribute(norm,i).lerp(axis,.92*scalp).normalize();
+      norm.setXYZ(i,n.x,n.y,n.z);
     }
+    norm.needsUpdate=true;
     g.setAttribute('vest',new THREE.BufferAttribute(uv,3));
   });
 }
@@ -114,84 +180,4 @@ export function loadFibres(){
     t.flipY=false;
     fibreField.value=t;
   },undefined,()=>{requested=false;});
-}
-
-// Tapered locks are attached to the existing hair cap. They share its
-// material, head bone and draw call. Build once per cut only for close walkers.
-const styles=new WeakMap(),queued=new WeakSet();
-export function detailHair(w,near){
-  const h=w.hairDetail;
-  if(!h)return;
-  if(!near||!h.mesh.material.visible){h.mesh.geometry=h.base;return;}
-  if(!styles.has(h.base)){
-    if(typeof window==='undefined')styles.set(h.base,makeLocks(h));
-    else{
-      if(!queued.has(h.base)){
-        queued.add(h.base);
-        const build=()=>{styles.set(h.base,makeLocks(h));queued.delete(h.base);};
-        if(typeof requestIdleCallback==='function')requestIdleCallback(build,{timeout:1600});
-        else setTimeout(build,80);
-      }
-      return;
-    }
-  }
-  h.mesh.geometry=styles.get(h.base);
-}
-function makeLocks({base,outer,id,fit}){
-  const attr=base.attributes,p=attr.position,src=outer.attributes.position;
-  const candidates=[],head=fit.eyeY,center=fit.eyeZ-.085;
-  const [, ,sweep,curl]=cuts[id];
-  let seed=2026+id;
-  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-  let anchor=0;
-  for(let i=1;i<p.count;i++)if(p.getY(i)>p.getY(anchor))anchor=i;
-  for(let i=0;i<src.count;i++){
-    const y=src.getY(i)-head,x=src.getX(i),z=src.getZ(i)-center;
-    if(y>.038 && Math.abs(x)<.108 && z>-.1 && (z<.045||y>.084))candidates.push(i);
-  }
-  if(!candidates.length||!base.index)return base;
-  const locks=curl?184:136,segments=curl?6:4,stride=(segments+1)*2;
-  const g=new THREE.BufferGeometry(),count=p.count+locks*stride;
-  for(const [name,a] of Object.entries(attr)){
-    const b=new THREE.BufferAttribute(new a.array.constructor(count*a.itemSize),a.itemSize,a.normalized);
-    for(let i=0;i<p.count;i++)b.copyAt(i,a,i);
-    g.setAttribute(name,b);
-  }
-  const indices=Array.from(base.index.array),dst=g.attributes;
-  const root=new THREE.Vector3(),normal=root.clone(),along=root.clone(),cross=root.clone(),v=root.clone();
-  for(let k=0;k<locks;k++){
-    const sample=candidates[Math.floor(rnd()*candidates.length)];
-    root.fromBufferAttribute(src,sample);
-    normal.set(root.x,(root.y-head)*.8,root.z-center).normalize();
-    const sign=root.x<0?-1:1;
-    along.set(.8*sweep+sign*.16,-.55+(id===1 ? .63 : 0),-.68+.22*rnd()).projectOnPlane(normal);
-    if(along.lengthSq()<.001)along.set(1,0,0).projectOnPlane(normal);
-    along.normalize();
-    cross.crossVectors(normal,along).normalize();
-    const phase=rnd()*6.283, length=(curl ? .008+.007*rnd() : .012+.014*rnd())*(normal.z>.5 ? .58 : 1);
-    const width=.00032+.0009*rnd(), arch=.0017+.0027*rnd();
-    const u=outer.attributes.vest.getX(sample),v0=outer.attributes.vest.getY(sample);
-    const start=p.count+k*stride;
-    for(let j=0;j<=segments;j++){
-      const t=j/segments,curve=Math.sin(Math.PI*t),theta=phase+6.28*t;
-      const out=arch*curve-.0035*(1-t)-.004*t*t+(curl ? .0015*curve*Math.sin(theta):0);
-      const side=curl ? .0021*curve*Math.cos(theta):.002*curve*Math.sin(phase);
-      for(let q=0;q<2;q++){
-        const i=start+j*2+q;
-        v.copy(root).addScaledVector(normal,out).addScaledVector(along,length*t)
-          .addScaledVector(cross,side+(2*q-1)*width*(1-.96*t));
-        dst.position.setXYZ(i,v.x,v.y,v.z);
-        v.copy(normal).addScaledVector(cross,(q-.5)*.6).normalize();
-        dst.normal.setXYZ(i,v.x,v.y,v.z);
-        dst.vest.setXYZ(i,u+q*.014,v0+t*.14,curl);
-        dst.skinIndex.copyAt(i,attr.skinIndex,anchor);
-        dst.skinWeight.copyAt(i,attr.skinWeight,anchor);
-        if(dst.uv)dst.uv.copyAt(i,attr.uv,anchor);
-      }
-      const i=start+j*2;
-      if(j)indices.push(i-2,i,i-1,i-1,i,i+1);
-    }
-  }
-  g.setIndex(indices);g.computeBoundingSphere();
-  return g;
 }

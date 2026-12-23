@@ -1,5 +1,4 @@
-import {expressionFor,relaxFace} from './expressions.js';
-import {detailHair} from './groom.js';
+import {expressionFor,relaxFace,closeLips} from './expressions.js';
 import * as THREE from 'three';
 
 import {measureSockets,makeEyes,fairFace} from './facialMesh.js';
@@ -51,6 +50,7 @@ export function preparePortrait(root,file){
     if(globe)continue;
     const p=geo.attributes.position;
     if(expression)relaxFace(geo,geo.userData.portrait,expression);
+    if(o.material.name==='Human.lips')closeLips(geo,geo.userData.portrait);
     p.needsUpdate=true;
     geo.computeBoundingBox();geo.computeBoundingSphere();
   }
@@ -175,7 +175,6 @@ export function updatePortrait(w,near,time){
     }
     if(!ready){scheduleDetail();return;}
   }
-  detailHair(w,near);
   if(near!==!!w.closeFace){
     for(const part of w.portrait){
       part.mesh.geometry=near?closeGeometry(part.base):part.base;
