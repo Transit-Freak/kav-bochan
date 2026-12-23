@@ -121,6 +121,113 @@ function shortHair(root,fit,auburn=false){
   return true;
 }
 
+// A baseball cap hides the long hair cards. The exposed crop needs its
+// own continuous hairline. Sample the bind-pose scalp once, following
+// the brow, the sideburn and the notch above each ear down to the nape.
+function fittedCrop(o,body,fit,id,top){
+  const joint=o.skeleton?.bones.findIndex(b=>b.name==='Head');
+  if(!(joint>=0)||!body.index)return false;
+  const {sin,cos,abs,PI}=Math;
+  const centre=new THREE.Vector3(0,fit.eyeY+.007,fit.eyeZ-.085);
+  const dir=new THREE.Vector3(),hit=dir.clone(),ray=new THREE.Ray(centre,dir);
+  const neck=o.skeleton.bones.findIndex(b=>b.name==='Neck');
+  const neck1=o.skeleton.bones.findIndex(b=>b.name==='Neck1');
+  const src=body.attributes.position,index=body.index.array;
+  const faces=[],vertices=[];
+  function point(k){
+    return vertices[k] ||= new THREE.Vector3().fromBufferAttribute(src,k);
+  }
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i],b=index[i+1],c=index[i+2];
+    if(Math.max(src.getY(a),src.getY(b),src.getY(c))<fit.eyeY-.071)continue;
+    const p=point(a),q=point(b),r=point(c);
+    // Skip the internal mouth, nose and the eye sockets.
+    if(Math.min(p.y,q.y,r.y)<fit.eyeY+.018 && Math.min(p.z,q.z,r.z)>fit.eyeZ-.043)continue;
+    faces.push([p,q,r,Math.min(p.x,q.x,r.x),Math.max(p.x,q.x,r.x),Math.min(p.z,q.z,r.z),Math.max(p.z,q.z,r.z)]);
+  }
+  const cols=72,rings=[0,.025,.071,.15,.24,.32,.40,.48,.56,.64,.72,.80,.88,.95,1];
+  const outer=[],crown=[],flow=[],pos=[],idx=[],strand=[],normal=[],bones=[],weights=[];
+  for(let k=0;k<=cols;k++){
+    const a=2*PI*k/cols-PI,u=abs(a),s=sin(a),c=cos(a);
+    const section=faces.filter(f=>(s>0?f[4]>=0:f[3]<=0)&&(c>0?f[6]>=centre.z:f[5]<=centre.z));
+    const temple=id===6?1.17:1.23;
+    let line=(id===6 ? .462 : .523)+.041*s+.029*cos(6*a)+.008*sin(10*a);
+    line+=(.092-line)*smooth(u,.61,temple);
+    line-=.138*(1-smooth(abs(u-temple),.049,.198));
+    line-=.65*smooth(u,id===6?1.69:1.78,2.24)+(id===6 ? .09 : .036)*smooth(u,2.23,2.91);
+    line+=.005*sin(17*a)+.004*cos(29*a);
+    for(let j=0;j<rings.length;j++){
+      const t=rings[j],b=line+(PI/2-line)*t;
+      dir.set(s*cos(b),sin(b),c*cos(b));
+      let radius=0;
+      for(const tri of section){
+        if(ray.intersectTriangle(tri[0],tri[1],tri[2],false,hit))
+          radius=Math.max(radius,hit.distanceTo(centre));
+      }
+      // A separate ear mesh can leave a small opening in the scalp.
+      const estimate=1/Math.hypot(dir.x/.072,dir.y/.099,dir.z/.094);
+      radius=THREE.MathUtils.clamp(radius,estimate*.78,estimate*1.30);
+      const wave=sin(16*a+3*t+sin(4*a)),roll=smooth(t,0,.135);
+      const r=radius+.0018+.002*smooth(u,1.63,2.42)*(1-t)+roll*(.004+.0006*wave)*(1-.50*t);
+      pos.push(centre.x+r*dir.x,centre.y+r*dir.y,centre.z+r*dir.z);
+      normal.push(dir.x,dir.y,dir.z);
+      strand.push(6*k/cols+.22*t+.136*sin(a)*t+.018*wave+.024*sin(7*a-2*t),
+        (b-line)*.59,(.945+.128*wave)*(.70+.30*roll));
+      // Match the neck blend on the skin below the occiput. The hair
+      // above the ears stays rigidly attached to the skull.
+      const nape=neck>=0&&neck1>=0 ? smooth(u,1.78,2.37)*smooth(-r*dir.y,.002,.066) : 0;
+      bones.push(joint,Math.max(neck,0),Math.max(neck1,0),0);
+      weights.push(1-.69*nape,.42*nape,.27*nape,0);
+      if(top){
+        // Sweep the top back in one continuous piece. Start inside the
+        // short cut and keep the hairline, UVs and skinning in register.
+        const front=smooth(c,-.83,.91);
+        const lift=smooth(t,.052,.368)*smooth(r*dir.y,-.022,.080);
+        const form=1/Math.hypot(dir.x/.084,dir.y/.120,dir.z/.121);
+        const curl=.55*wave+.45*sin(7*a+5*t);
+        const volume=(.009*front+.003*sin(4*a-2*t)+.002*curl)*(1-t);
+        const gap=.007*t*dir.x+.003*dir.z;
+        const root=THREE.MathUtils.lerp(r-.0018,Math.max(form+volume,r+.0025-gap),lift);
+        crown.push(centre.x+root*dir.x+.007*lift*t,
+          centre.y+root*dir.y,centre.z+root*dir.z+.003*lift);
+        flow.push(strand.at(-3)+smooth(lift,.31,1)*(.10*s+.196*t+.032*curl),
+          strand.at(-2),strand.at(-1)*(1+.26*lift*curl));
+      }
+      const d=k*rings.length+j,h=d-rings.length;
+      if(k&&j){
+        if(top&&j>1){
+          outer.push(h-1,d-1,h);
+          if(j<rings.length-1)outer.push(h,d-1,d);
+        }
+        if(j>4&&j%2)continue;
+        const step=j>4?2:1;
+        idx.push(h-step,d-step,h);
+        if(j<rings.length-1)idx.push(h,d-step,d);
+      }
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setIndex(idx);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(normal,3));
+  g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(bones,4));
+  g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+  g.setAttribute('vest',new THREE.Float32BufferAttribute(strand,3));
+  if(top){
+    top.geometry=g.clone();
+    top.geometry.setIndex(outer);
+    top.geometry.setAttribute('position',new THREE.Float32BufferAttribute(crown,3));
+    top.geometry.setAttribute('vest',new THREE.Float32BufferAttribute(flow,3));
+    top.material=o.material.clone();
+    top.material.name='Human.short01';
+    top.material.userData.comb=[0,0,-2];
+  }
+  o.material=o.material.clone();
+  o.material.userData.comb=[0,0,-2];
+  o.geometry=g;
+  return true;
+}
+
 export function shapeHead(root,file){
   const id=Number(/person_(\d+)$/.exec(file)?.[1]),cut=cuts[id];
   if(!cut)return;
@@ -133,10 +240,17 @@ export function shapeHead(root,file){
   const [lift,wave,sweep,curl]=cut;
   const top=body.boundingBox.max.y-eyeY;
   const silver=id===3&&shortHair(root,fit);
+  let crop,topLayer;
+  if(id===6||id===8)root.traverse(o=>{
+    if(o.material?.name==='hair_cap')crop=o;
+    if(id===8&&o.material?.name==='Human.short01')topLayer=o;
+  });
+  const trimmed=crop&&fittedCrop(crop,body,fit,id,topLayer);
   root.traverse(o=>{
     if(!o.isSkinnedMesh)return;
     const name=o.material.name,cap=name==='hair_cap',hair=cap||/short0|bob0|ponytail|long0|afro/.test(name);
     if(silver&&hair)return;
+    if(trimmed&&(o===crop||o===topLayer))return;
     const g=o.geometry,p=g.attributes.position;
     // Ear shells share a cut edge with the face. Transform both copies
     // identically so changing the cheeks cannot open a seam at the ear.
@@ -245,6 +359,16 @@ export function shapeHead(root,file){
             px*=1-.058*nape;
             pz-=nape*Math.max(0,pz+.133);
           }
+        }
+        if(!cap&&id===6&&trimmed){
+          // The crown keeps its volume, the tips merge into the crop
+          // before they can project from the back of the head.
+          const back=smooth(-pz,.08,.153);
+          const taper=1-smooth(py,.006,.059+.031*back);
+          const blend=taper*smooth(-pz,.047,.104);
+          px*=1-.22*blend;
+          pz+=blend*.028;
+          py+=blend*.014;
         }
         p.setXYZ(i,px,eyeY+py,eyeZ+pz);
       }else{

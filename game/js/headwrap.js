@@ -113,27 +113,38 @@ export function visorGeo(){
   const {panel,finish}=surface();
   // Six stitched gores, a rolled sweatband, and the fabric-covered button.
   const profile=[[.89,.012,.38],[.986,0,.55],[1,.025,.92],[1,.066,.87],
-    [1.002,.079,1.17],[1,.093,.9],[1,.28,1.02],[.986,.47,1.06],[.932,.65,1.1],
-    [.829,.78,1.06],[.641,.89,1],[.422,.957,.95],[.19,.993,.94],[.008,1,.87]];
+    [1.002,.079,1.17],[1,.093,.9],[1,.28,1.02],[.988,.47,1.06],[.969,.565,1.08],[.932,.65,1.1],[.889,.72,1.08],
+    [.829,.78,1.06],[.742,.842,1.03],[.641,.89,1],[.536,.927,.98],[.422,.957,.95],[.31,.979,.95],[.19,.993,.94],[.008,1,.87]];
   panel(60,profile.length-1,(s,t,j)=>{
     const a=turn*s,[r,h,k]=profile[j];
     const seam=Math.pow(.5+.5*cos(6*a),17),v=r*(1-.012*seam);
     const front=Math.max(0,cos(a));
-    return [v*sin(a),h+.06*cos(a)*(1-h),v*cos(a)+.04*front*h*(1-h),k*(1-.18*seam),s*6,h];
+    return [v*sin(a),h+.06*cos(a)*(1-h),v*cos(a)+.04*front*h*(1-h),k*(1-.18*seam),s*6,-1-h];
   });
   panel(16,5,(s,t)=>{
     const b=t*PI*.6,r=.078*cos(b-.28);
-    return [r*sin(turn*s),.989+.053*sin(b-.28),r*cos(turn*s),1.07];
+    return [r*sin(turn*s),.989+.053*sin(b-.28),r*cos(turn*s),1.07,s,-1-t];
   });
-  // A downturned bill with a curved leading edge, underside and piping.
-  const layers=[[0,0,.94],[.58,0,1],[.79,0,.95],[.82,.002,1.32],[.845,0,1],
-    [.9,0,1],[.927,.002,1.34],[.95,0,.96],[1,-.004,.87],[1,-.033,.62],
-    [.97,-.045,.38],[0,-.045,.37]];
-  panel(28,layers.length-1,(s,t,j)=>{
-    const u=2*s-1,[l,h,k]=layers[j],x=u*(.76-.018*l-.045*l**6);
-    const z=.96*Math.sqrt(1-x*x)*(1-l)+l*(1.55-.285*u*u-.22*u**6-.12*u**16);
-    return [x,.085-.135*l*l-.11*x*x*(.4+l)+h,z,k,s,l];
-  },true,false);
+  // Both faces and the entire edge use the same boundary. The curved
+  // roots overlap the sweatband at both temples, even viewed from below.
+  const cols=32,rows=6;
+  function bill(s,t,h){
+    const a=(s-.5)*PI,u=sin(a),c=Math.max(0,cos(a));
+    const x=u*(.794-.047*t*t),r=Math.sqrt(1-x*x);
+    const end=.80+.61*c+.15*c*c;
+    const z=.942*r*(1-t)+end*t;
+    const y=.113-.068*x*x-(.034+.067*x*x)*t-.063*t*t;
+    return [x,y+h,z];
+  }
+  panel(cols,rows,(s,t)=>[...bill(s,t,0),1.06-.25*(1-t)**4,s,t],true,false);
+  panel(cols,rows,(s,t)=>[...bill(s,t,-.037),.43,s,-1],false,false);
+  const perimeter=2*(cols+rows);
+  panel(perimeter,3,(s,t,j)=>{
+    const i=Math.round(s*perimeter);
+    const [u,v]=i<=cols ? [i/cols,0] : i<=cols+rows ? [1,(i-cols)/rows]
+      : i<=2*cols+rows ? [(2*cols+rows-i)/cols,1] : [0,(perimeter-i)/rows];
+    return [...bill(u,v,[0,-.008,-.029,-.037][j]),[1.13,.95,.69,.45][j],s,-1];
+  });
   return finish();
 }
 
@@ -170,7 +181,7 @@ export function accessoryMaterial(kind){
   const m=new THREE.MeshLambertMaterial({
     color:0xffffff,side:kind==='box'?THREE.FrontSide:THREE.DoubleSide,vertexColors:wrap||kind==='audio'||kind==='visor'
   });
-  if(!wrap)return m;
+  if(!wrap&&kind!=='visor')return m;
   loadFibres();
   m.onBeforeCompile=shader=>{
     shader.uniforms.scarfThread=fibreField;
@@ -181,6 +192,7 @@ export function accessoryMaterial(kind){
       vec2 weave=texture2D(scarfThread,wrapUV*vec2(2.5,.68)).rg;
       float fibre=.86+dot(weave,vec2(.19,.09));
       float v=wrapUV.y;
+      ${wrap ? `
       float aa=clamp(fwidth(v)*.65,.003,.08);
       float line=min(abs(v-.18),abs(v-.253));
       float piping=1.-smoothstep(.007,.012+aa,line);
@@ -188,8 +200,16 @@ export function accessoryMaterial(kind){
       float fade=1.-smoothstep(.016,.085,aa);
       diffuseColor.rgb*=fibre*1.26;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.53,.25),fade*(.66*piping+.28*stitch));
+      ` : `
+      diffuseColor.rgb*=fibre;
+      float d=min(abs(v-.80),abs(v-.91));
+      float aa=max(.005,fwidth(v));
+      float dash=smoothstep(-.85,-.3,cos(235.62*wrapUV.x));
+      float thread=(1.-smoothstep(.005,.011+aa,d))*(1.-smoothstep(.012,.052,aa));
+      diffuseColor.rgb*=1.+.49*thread*dash;
+      `}
     `);
   };
-  m.customProgramCacheKey=()=> 'woven-headwrap-2';
+  m.customProgramCacheKey=()=> wrap ? 'woven-headwrap-2' : 'cotton-visor-1';
   return m;
 }

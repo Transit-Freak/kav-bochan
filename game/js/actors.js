@@ -944,6 +944,11 @@ function gameMaterial(m, kind) {
         }
         float light=(.43+1.14*lock)*(.86+.14*lift);
         if(swept)light*=vDetail.z;
+        if(hairCut.z < -1.5 && vDetail.y < .028){
+          float tip=.021*proximity*clamp(1.15-1.4*lock,0.,1.);
+          if(vDetail.y<tip)discard;
+          light*=.8+.2*smoothstep(0.,.028,vDetail.y);
+        }
         diffuseColor.rgb=mix(hairBase,diffuseColor.rgb,.17)*light;
       `).replace('#include <normal_fragment_begin>',`
         #include <normal_fragment_begin>
@@ -960,7 +965,7 @@ function gameMaterial(m, kind) {
         #include <opaque_fragment>
       `);
     };
-    out.customProgramCacheKey=()=> 'hair-comb-v4';
+    out.customProgramCacheKey=()=> 'hair-comb-v5';
   }
   if(kind==='eyes'){
     out.specular.setHex(0x707276);
