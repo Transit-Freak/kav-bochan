@@ -1,7 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
 import {Sim} from '../js/sim.js';
-import {usesChair, chairStart, chairEnd, rampStart, beltMotion, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
+import {usesChair, cabMotion, CAB_TIME, chairStart, chairEnd, rampStart, beltMotion, lapFittings, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
 
 function stop(type,manual=true) {
   const stops=[0,1,2].map(id=>({id}));
@@ -119,6 +119,16 @@ for(const exit of [false,true]){
     for(let i=0;i<=Math.ceil(finish*60);i++){
       const t=i/60,phase=assistPhase(t,exit,type);
       phases.add(phase);
+      const clock=Math.min(t,finish-t),cab=cabMotion(clock);
+      if(cab.swivel>0)assert.equal(cab.column,1,'clear steering wheel before rotating');
+      if(cab.rise>0)assert.equal(cab.swivel,1,'stand facing the opening');
+      if(cab.step>0)assert.equal(cab.rise,1,'stand before stepping down');
+      if(cab.pivot>0)assert.equal(cab.step,1,'both feet down before turning');
+      if(cab.rise>0 && clock<CAB_TIME+.7)assert.equal(cab.door,1,'keep the gate open while crossing');
+      if(clock>CAB_TIME){
+        assert.equal(cab.swivel,1,'no seat snap while the driver is away');
+        assert.ok(Math.abs(cab.seatZ-4.594)<1e-8);
+      }
       const {fraction,grip,fold}=motion(t);
       assert.ok(grip>=0 && grip<=1 && fraction>=0 && fraction<=1);
       assert.ok(Math.abs(fraction-last)<.014,'continuous hinge rotation');
@@ -130,7 +140,15 @@ for(const exit of [false,true]){
       }
       if(phase==='approach')assert.equal(belt.lock,exit?1:0);
       if(phase==='return')assert.equal(belt.lock,exit?0:1);
-      if(belt.lock>0)assert.equal(belt.pull,1);
+      const fit=lapFittings(belt.pull,belt.lock);
+      assert.equal(fit.receiver,.154,'red release stays bolted to the chair');
+      assert.ok(fit.tongue>=-.16 && fit.tongue<=fit.receiver-.053);
+      if(!belt.pull)assert.equal(fit.tongue,-.16);
+      if(belt.lock>0){
+        assert.equal(belt.pull,1);
+        assert.ok(Math.abs(fit.lift)<1e-8,'aligned before insertion');
+      }
+      if(belt.lock===1)assert.ok(fit.tongue+.045>fit.receiver-.031,'tongue enters socket');
       if(belt.active)assert.equal(phase,exit?'unbuckle':'buckle');
       if(belt.active||phase==='approach'||phase==='enter'||phase==='return'){
         assert.equal(fraction,0);

@@ -373,7 +373,7 @@ function passengerDeck(root, mini, coach = false) {
         slab(AISLE_HALF, max.x, BAY.front, max.z, deck, COACH_DECK);
       }
       // Driver's pedestal, out of the passenger path.
-      slab(.005, AISLE_HALF, 4.46, max.z, deck, COACH_DECK);
+      slab(mini ? .005 : .167, AISLE_HALF, 4.46, max.z, deck, COACH_DECK);
     }
     const end = coach ? -.9 : -AISLE_HALF;
     const side = (a,b) => slab(min.x, end, a, b, .35, COACH_DECK);
@@ -615,6 +615,8 @@ export class BusLayer {
     if (hasBay(kind) && asset) {
       installRamp(v,CITY_DECK);
       v.gate=obj.getObjectByName('CabDoor');
+      v.column=obj.getObjectByName('SteeringPivot');
+      v.driverSeat=obj.getObjectByName('DriverSeatPivot');
       v.cabDrv=obj.getObjectByName('Driver');
     }
     this.map.set(bus.id, v); return v;
@@ -2477,6 +2479,8 @@ reachPreview(pid, hasCard = true) {
         v.assisting=false;
         if(v.cabDrv)v.cabDrv.visible=!bus.noDrv;
         if(v.gate)v.gate.rotation.y=0;
+        if(v.column)v.column.rotation.x=0;
+        if(v.driverSeat){v.driverSeat.rotation.y=0;v.driverSeat.position.z=4.56;}
         hingePose(v,{type:bus.type},0,CITY_DECK);
       }
       if(!p||!near)continue;

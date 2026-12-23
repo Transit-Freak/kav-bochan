@@ -78,7 +78,7 @@ function busMaterials(root) {
   };
 }
 
-function buildCab(M) {
+function buildCab(M,cab) {
   const parts = [];                               // [geometry, material]
   const add = (m, g) => { if (m && g) parts.push([g, m]); };
   // לוח המחוונים בצד הנהג: מתחת לשמשה (עד גובה 1.25), ומעליו מכסה השעונים מאחורי ההגה. מתחתיו גומחה לרגליים
@@ -101,6 +101,8 @@ function buildCab(M) {
   add(M.dash, at(rbox(1.16, 0.34, 0.24, 0.04), -0.56, FL + 0.43, 5.83));
   add(M.trim, at(rbox(1.18, 0.05, 0.26, 0.02), -0.56, FL + 0.62, 5.83));
   // ההגה: טבעת, טבור ושלושה חישורים, עמוד הגה עד הלוח
+  // Park the adjustable steering column forward before turning out.
+  const wheelStart=parts.length;
   const ring = new THREE.TorusGeometry(WHEEL.r, WHEEL.tube, 10, 40);
   ring.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), WHEEL.n));
   add(M.rubber, ring.translate(WHEEL.c.x, WHEEL.c.y, WHEEL.c.z));
@@ -109,35 +111,46 @@ function buildCab(M) {
   add(M.trim, hub.translate(WHEEL.c.x, WHEEL.c.y, WHEEL.c.z));
   for (const deg of [0, 180, 270]) add(M.trim, rod(WHEEL.c, rimPoint(deg), 0.014, 8));
   // עמוד ההגה יורד מהטבור קדימה ולמטה, אל מתחת ללוח השעונים (כך המסך שבאמצע נראה מעל הטבור)
-  const col0 = WHEEL.c.clone().addScaledVector(WHEEL.n, -0.03), col1 = WHEEL.c.clone().add(new THREE.Vector3(0, -0.32, 0.12));
+  const col0 = WHEEL.c.clone().addScaledVector(WHEEL.n, -0.03), col1 = WHEEL.c.clone().add(new THREE.Vector3(0, -0.32, 0.191));
   add(M.dash, rod(col0, col1, 0.055, 14));
-  add(M.trim, rod(col1, col1.clone().add(new THREE.Vector3(0, -0.05, 0.12)), 0.075, 14));
+  const column=mergeParts(parts.splice(wheelStart),'SteeringPivot');
+  column.position.copy(col1);
+  for(const mesh of column.children)mesh.position.copy(col1).negate();
+  cab.add(column);
+  add(M.trim, rod(col1, col1.clone().add(new THREE.Vector3(0, -0.05, 0.082)), 0.075, 14));
   return parts;
 }
 
 // מושב הנהג, לפי מידות הנהג אחרי הישיבה (seatY — גובה הריפוד, back — המשענת)
-function buildSeat(M, seatY, back) {
+function buildSeat(M, seatY, back, fixed) {
   const parts = [], add = (m, g) => { if (m && g) parts.push([g, m]); };
   const cz = HIP.z + 0.05;                                                              // הריפוד נגמר לפני הברכיים (השוקיים לא נכנסות בו)
   add(M.seat, at(rbox(0.5, 0.11, 0.44, 0.045), DX, seatY - 0.075, cz, -0.03));           // ריפוד (קצת מתחת לירכיים)
   add(M.trim, at(rbox(0.42, 0.06, 0.3, 0.02), DX, seatY - 0.155, cz - 0.06));             // מסגרת (מאחורי השוקיים)
   // משענת: נוטה לאחור, צמודה לגב של הנהג
   const bh = 0.62, ba = back.angle, bz = back.z0;
-  const bg = rbox(0.5, bh, 0.11, 0.045); bg.translate(0, bh / 2, -0.055);
+  const bg = rbox(0.46, bh, 0.062, 0.03); bg.translate(0, bh / 2, -0.031);
   add(M.seat, at(bg, DX, seatY + 0.02, bz, -ba));
-  const hr = rbox(0.3, 0.2, 0.09, 0.04); hr.translate(0, bh + 0.16, -0.06);              // משענת ראש
-  add(M.seat, at(hr, DX, seatY + 0.02, bz - 0.01, -ba));
+  const hr = rbox(0.272, 0.2, 0.051, 0.023); hr.translate(0, bh + 0.16, -0.025);              // משענת ראש
+  add(M.seat, at(hr, DX, seatY + 0.02, bz + 0.009, -ba));
   for (const sx of [-0.09, 0.09]) {                                                     // מוטות משענת הראש
-    const r = rod(new THREE.Vector3(sx, bh - 0.02, -0.06), new THREE.Vector3(sx, bh + 0.07, -0.06), 0.008, 6);
-    add(M.steel, at(r, DX, seatY + 0.02, bz - 0.01, -ba));
+    const r = rod(new THREE.Vector3(sx, bh - 0.02, -0.025), new THREE.Vector3(sx, bh + 0.07, -0.025), 0.008, 6);
+    add(M.steel, at(r, DX, seatY + 0.02, bz + 0.009, -ba));
   }
   // משענת יד בצד המעבר
-  add(M.seat, at(rbox(0.07, 0.06, 0.32, 0.025), DX - 0.31, seatY + 0.2, cz - 0.02));
-  add(M.trim, rod(new THREE.Vector3(DX - 0.31, seatY + 0.17, cz - 0.15), new THREE.Vector3(DX - 0.27, seatY - 0.1, cz - 0.2), 0.012, 6));
+  add(M.seat, at(rbox(0.055, 0.056, 0.285, 0.025), DX - 0.281, seatY + 0.2, cz - 0.02));
+  add(M.trim, rod(new THREE.Vector3(DX - 0.281, seatY + 0.17, cz - 0.15), new THREE.Vector3(DX - 0.247, seatY - 0.1, cz - 0.2), 0.012, 6));
+  // The cushion, back and armrest swivel as a unit. The pedestal
+  // remains bolted to the cab floor.
+  const pivot=mergeParts(parts,'DriverSeatPivot');
+  pivot.position.set(DX,0,HIP.z);
+  for(const mesh of pivot.children)mesh.position.set(-DX,0,-HIP.z);
+  parts.length=0;
   // רגל המושב: בולם אוויר (גומי) על בסיס
   add(M.rubber, new THREE.CylinderGeometry(0.11, 0.11, seatY - 0.17 - (FL + 0.12), 18).translate(DX, (seatY - 0.17 + FL + 0.12) / 2, cz));
-  add(M.trim, at(rbox(0.4, 0.12, 0.42, 0.02), DX, FL + 0.06, cz));
-  return parts;
+  add(M.trim, at(rbox(0.35, 0.12, 0.365, 0.02), DX, FL + 0.06, cz));
+  fixed.push(...parts);
+  return pivot;
 }
 
 // מחיצה מאחורי הנהג: פח בחלק התחתון, פרספקס למעלה (השלטים לנוסעים כבר מודבקים עליה בדגם)
@@ -152,7 +165,7 @@ function buildBackWall(M) {
 // הדלת של תא הנהג (בצד המעבר, בין המחיצה האחורית לקונסולה): פח למטה, פרספקס למעלה, מסגרת שחורה.
 // ציר אנכי בקצה הקדמי; סגורה — לאורך ‎-Z, פתוחה — מסתובבת החוצה אל אזור הדלת הקדמית (rotation.y חיובי), כך שהמעבר נשאר פנוי.
 // כל אוטובוס מקבל עותק משלו (בשכפול), עם אותה גאומטריה
-export const CAB_DOOR = { x: 0.345, z: 4.95, w: 0.62, open: 1.45, handle: { y: 0.95, back: 0.56, out: 0.055 } };
+export const CAB_DOOR = { x: 0.345, z: 4.914, w: 0.584, open: 1.675, handle: { y: 0.95, back: 0.524, out: 0.055 } };
 // הידית של דלת התא במערכת האוטובוס, כשהדלת פתוחה בזווית th (רדיאנים). side: ‎+1 — מצד התא, ‎-1 — מצד המעבר
 export function cabHandle(th, side = 1, out = new THREE.Vector3()) {
   const x = side * CAB_DOOR.handle.out, z = -CAB_DOOR.handle.back, c = Math.cos(th), s = Math.sin(th);
@@ -163,11 +176,11 @@ function buildCabDoor(M) {
   g.position.set(CAB_DOOR.x, FL, CAB_DOOR.z);
   const W = CAB_DOOR.w, parts = [], add = (m, geo) => { if (m && geo) parts.push([geo, m]); };
   add(M.panel, at(box(0.02, 0.72, W - 0.04), 0, 0.38, -W / 2));
-  add(M.trim, at(box(0.03, 0.035, W), 0, 0.03, -W / 2));                      // מסגרת תחתונה
+  add(M.trim, at(box(0.03, 0.035, W), 0, 0.046, -W / 2));                      // מסגרת תחתונה
   add(M.trim, at(box(0.034, 0.04, W), 0, 0.76, -W / 2));                      // אמצע
   add(M.trim, at(box(0.034, 0.035, W), 0, 1.45, -W / 2));                     // עליונה
-  add(M.trim, at(box(0.036, 1.47, 0.035), 0, 0.735, -0.0175));                // צד הציר
-  add(M.trim, at(box(0.036, 1.47, 0.035), 0, 0.735, -W + 0.0175));            // צד הידית
+  add(M.trim, at(box(0.036, 1.47, 0.035), 0, 0.755, -0.0175));                // צד הציר
+  add(M.trim, at(box(0.036, 1.47, 0.035), 0, 0.755, -W + 0.0175));            // צד הידית
   // פרספקס חלבי (לא שקוף כמו חלון), כדי שייראה כמו דלת
   add(M.frost, at(box(0.008, 0.66, W - 0.07), 0, 1.105, -W / 2));
   for (const sx of [-1, 1]) add(M.steel, at(rbox(0.022, 0.12, 0.022, 0.008, 1), sx * CAB_DOOR.handle.out, CAB_DOOR.handle.y, -CAB_DOOR.handle.back)); // ידיות משני הצדדים
@@ -466,8 +479,8 @@ export function addCab(busRoot, people) {
   const M = busMaterials(busRoot);
   removeCabSidePanel(busRoot);
   clearerGlass(busRoot);
-  const parts = [...buildCab(M), ...buildBackWall(M)];
   const cab = new THREE.Group(); cab.name = 'Cab';
+  const parts = [...buildCab(M,cab), ...buildBackWall(M)];
   const gltf = pickDriver(people || []);
   let seat = { seatY: HIP.y - 0.1, back: { z0: HIP.z - 0.16, angle: 0.17 } };
   if (gltf) {
@@ -489,7 +502,7 @@ export function addCab(busRoot, people) {
       }
     } catch (e) { console.warn('driver failed', e); }
   }
-  parts.push(...buildSeat(M, seat.seatY, seat.back));
+  cab.add(buildSeat(M, seat.seatY, seat.back,parts));
   cab.add(mergeParts(parts, 'CabParts'));
   cab.add(buildCabDoor(M));
   cab.add(buildMirrors(M));

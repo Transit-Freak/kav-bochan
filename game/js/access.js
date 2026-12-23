@@ -15,7 +15,19 @@ export function usesChair(id,legs) {
 // passenger and interlock, even if the camera changes during assistance.
 const smooth = x => x<=0?0:x>=1?1:x*x*(3-2*x);
 export const TRAVEL=10.7, EXIT_TRAVEL=TRAVEL-3+.4;
-export const CAB_TIME=2.85, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
+export const CAB_TIME=5.25, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
+// Use the same clearance sequence in reverse when the driver returns.
+// The seat stays facing the aisle while the driver is outside the cab.
+export function cabMotion(clock){
+  const ease=(a,b)=>smooth((clock-a)/(b-a));
+  const swivel=ease(1.21,2.35);
+  return {
+    column:ease(.54,1.19),
+    door:ease(.78,1.64)*(1-ease(CAB_TIME+.74,CAB_TIME+1.64)),
+    swivel,seatZ:4.56+.034*swivel+.012*Math.sin(Math.PI*swivel),
+    rise:ease(2.39,3.34),step:ease(3.4,4.53),pivot:ease(4.54,CAB_TIME)
+  };
+}
 const aisleTime=type=>type==='artic'?8.65:3.75;
 export const arrival=type=>CAB_TIME+aisleTime(type);
 export const BELT_TIME=5;
@@ -31,6 +43,12 @@ export function beltMotion(t,exit,type){
   const local=exit?BELT_TIME-elapsed:elapsed;
   return {local,active:elapsed>=0&&elapsed<BELT_TIME,
     pull:smooth((local-1.98)/1.18),lock:smooth((local-3.19)/.22)};
+}
+// Chair-local metres. Only the metal tongue is free to travel. Settle
+// at the slot before the short final insertion, in reverse on release.
+export function lapFittings(pull,lock){
+  const receiver=.154;
+  return {receiver,tongue:-.16+.236*pull+.024*lock,lift:.066*Math.sin(Math.PI*pull)};
 }
 export function assistPhase(t,exit,type){
   const open=rampStart(exit,type),close=chairEnd(exit,type)+APPROACH;

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {chairPose, chairStart, beltMotion, DOOR_Z, REAR_Z, PIVOT, TRACK, RADIUS, TRAVEL} from './access.js';
+import {chairPose, chairStart, beltMotion, lapFittings, DOOR_Z, REAR_Z, PIVOT, TRACK, RADIUS, TRAVEL} from './access.js';
 import {bridgeHeight} from './manualRamp.js';
 
 const V=(...a)=>new T.Vector3(...a);
@@ -118,22 +118,23 @@ function model(){
   }
   chair.add(foot);
   const belt=new T.Group();belt.name='LapBelt';chair.add(belt);
-  // Rescale only the woven portions. The tongue, release and receiver
-  // stay rigid as the two ends move independently.
+  // Keep the socket and red release button together on the fixed side.
   box(0,0,0,1,.007,.049,0x181d23);
   for(const s of [-1,1])box(0,.0038,s*.020,1,.001,.0015,0x6f7781);
   const web=part('Webbing');
   for(const s of [-1,1]){
     box(0,0,0,.053,.027,.061,0x1e242e,.008);
     if(s<0){
-      box(.032,0,0,.022,.005,.032,metal,.002);
-      box(.035,.002,0,.007,.002,.013,rubber);
+      // Steel tongue with an open catch, visible until inserted.
+      for(const side of [-1,1])box(.034,0,.012*side,.023,.005,.009,0xe2e7ec,.001);
+      box(.043,0,0,.005,.005,.016,metal,.001);
+      box(.028,0,0,.006,.005,.016,metal,.001);
       box(0,.013,0,.03,.004,.043,0x525b69,.002);
     }else{
       box(-.014,0,0,.034,.032,.064,0x313944,.006);
       box(-.011,.017,0,.032,.008,.042,0xe43b25,.003);
       box(-.011,.021,0,.02,.001,.002,0xff8870);
-      box(.014,.014,0,.006,.002,.028,0x6bddad);
+      box(-.031,0,0,.002,.009,.037,0x080a10);
     }
     belt.add(part(s<0?'Tongue':'Receiver'),web.clone());
   }
@@ -163,11 +164,12 @@ function fitBelt(belt,access,type,h){
   const {pull,lock}=access?beltMotion(access.t,access.exit,type):{pull:1,lock:1};
   if(belt.userData.height===h&&belt.userData.pull===pull&&belt.userData.lock===lock)return;
   Object.assign(belt.userData,{height:h,pull,lock});
-  const lift=.066*Math.sin(Math.PI*pull)+.018*(pull-lock);
+  const fit=lapFittings(pull,lock);
   for(let i=0;i<4;i+=2){
     const s=i===0?-1:1,clasp=belt.children[i],strap=belt.children[i+1];
-    const x=.16-.119*pull-.014*lock;
-    clasp.position.set(s*x,h+.003+lift,.382);
+    const x=i===0?-fit.tongue:fit.receiver;
+    const y=h+.003+(i===0?fit.lift:0);
+    clasp.position.set(s*x,y,.382);
     // The web turns down outside the thigh, not through it.
     const span=(mesh,x0,y0,x1,y1)=>{
       mesh.position.set(s*(x0+x1)/2,(y0+y1)/2,.382);
@@ -175,7 +177,7 @@ function fitBelt(belt,access,type,h){
       mesh.rotation.z=-s*Math.atan2(y1-y0,x0-x1);
     };
     span(belt.children[4+i/2],.214,.683,.187,h);
-    span(strap,.187,h,x,h+.003+lift);
+    span(strap,.187,h,x,y);
   }
 }
 
