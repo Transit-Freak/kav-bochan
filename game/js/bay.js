@@ -6,28 +6,29 @@ import {keep} from './texkeep.js';
 // The rear standing spot and the heels of the next row stay on the plinth.
 export const BAY={rear:-.54,front:1.2,railX:.326,strapZ:-.04};
 const V=(...a)=>new THREE.Vector3(...a);
+const beltTile=[938,300,70,70];
 const floorTile=[6,6,530,302],signTile=[6,320,496,176],seatTile=[550,6,274,490],bellTile=[845,15,160,160],accessTile=[930,199,84,84];
 
-// Stop symbol on the face of the push button. Keep the type large
-// enough to read on the pole-mounted version.
+// Shared square stop key. The printed label is RTL, the four Braille
+// cells below it run left to right. Bake the dot relief into the atlas.
 export function paintStop(c,x,y,size){
   c.save();
   c.translate(x,y);c.scale(size/160,size/160);
-  const face=c.createLinearGradient(0,-80,0,80);
-  face.addColorStop(0,'#ffe784');face.addColorStop(.52,'#ffd344');face.addColorStop(1,'#ffc128');
+  const face=c.createLinearGradient(-38,-80,30,80);
+  face.addColorStop(0,'#ffe16a');face.addColorStop(.19,'#ffd03a');face.addColorStop(1,'#f2ac0a');
   c.fillStyle=face;c.fillRect(-82,-82,164,164);
-  c.fillStyle=c.strokeStyle='#132842';
-  c.lineCap='round';c.lineJoin='round';c.lineWidth=6;
-  c.beginPath();c.moveTo(-26,-17);c.bezierCurveTo(-13,-30,-26,-52,0,-52);
-  c.bezierCurveTo(26,-52,13,-30,26,-17);c.closePath();c.fill();
-  for(const [v,r] of [[-54,5],[-13,6]]){
-    c.beginPath();c.arc(0,v,r,0,2*Math.PI);c.fill();
-  }
-  for(const s of [-1,1]){
-    c.beginPath();c.moveTo(27*s,-52);c.quadraticCurveTo(36*s,-46,35*s,-34);c.stroke();
-  }
-  c.direction='rtl';c.textAlign='center';c.font='bold 40px DejaVu Sans, Arial, sans-serif';
-  c.fillText('עצור',0,33,106);
+  c.fillStyle='#1d1710';c.direction='rtl';c.textAlign='center';
+  c.font='bold 57px DejaVu Sans, Arial, sans-serif';
+  c.fillText('עצור',0,-4,128);
+  const cells=['1246','2346','2456','1235'];
+  cells.forEach((dots,n)=>{
+    for(const dot of dots){
+      const u=(n-1.5)*32+(dot>3?6.5:-6.5),v=20+(dot-1)%3*13;
+      const shine=c.createLinearGradient(u-1,v-5,u+2,v+5);
+      shine.addColorStop(0,'#ffed9d');shine.addColorStop(.5,'#ffce48');shine.addColorStop(1,'#bc7509');
+      c.fillStyle=shine;c.beginPath();c.arc(u,v,4.5,0,Math.PI*2);c.fill();
+    }
+  });
   c.restore();
 }
 
@@ -74,6 +75,17 @@ function bayMap(){
   for(const x of [568,804])for(let j=9;j<492;j+=11)fill('#95afbd',x,j,1.7,6);
   paintStop(c,925,95,160);
   fill('#0d4277',926,195,92,92);wheel(970,241,.88,'white');
+  // Woven belt symbol on the retractor.
+  fill('#22272d',929,296,88,78);
+  c.save();c.translate(973,335);
+  c.fillStyle='#ecf0f2';c.beginPath();c.arc(0,-20,8,0,Math.PI*2);c.fill();
+  fill('#ecf0f2',-15,-10,30,36,9);
+  c.lineCap='round';c.lineJoin='round';
+  for(const [color,width] of [['#22272d',10],['#ffca45',5]]){
+    c.strokeStyle=color;c.lineWidth=width;
+    c.beginPath();c.moveTo(22,-18);c.lineTo(-21,17);c.lineTo(21,17);c.stroke();
+  }
+  c.restore();
   // Black herringbone webbing, bound edges and inset running stitches.
   fill('#15191e',841,194,78,314);
   for(let x=0;x<62;x++){
@@ -177,18 +189,10 @@ function fixture(deck){
     block(1.0867,y,call+dz,.001,.0013,.0043,ink);
   }
   const buttonY=1.025;
-  const disc=(x,r,d,color)=>{
-    add(new THREE.CylinderGeometry(r,r,d,32).rotateZ(Math.PI/2)
-      .translate(x,buttonY,call),color);
-  };
-  disc(1.089,.057,.009,0x0b1e33);
-  disc(1.083,.053,.008,0x63748a);
-  disc(1.079,.050,.008,0x141924);
-  disc(1.075,.045,.011,0xd37b0e);
-  add(new THREE.TorusGeometry(.0395,.005,8,32).rotateY(-Math.PI/2)
-    .translate(1.07,buttonY,call),0xffbd22);
-  add(new THREE.CircleGeometry(.0396,32).rotateY(-Math.PI/2)
-    .translate(1.065,buttonY,call),0xffffff,bellTile);
+  block(1.089,buttonY,call,.014,.096,.096,0x091f37,.006);
+  block(1.082,buttonY,call,.011,.089,.089,0x12171e,.005);
+  block(1.075,buttonY,call,.015,.082,.082,0xf1aa0b,.004);
+  wall(1.0673,buttonY,call,.076,.076,bellTile);
   block(1.088,.955,call,.007,.015,.043,black,.003);
   block(1.084,.955,call,.005,.009,.035,0xa62e24,.002);
   block(1.081,.957,call,.001,.002,.027,0xff7651);
@@ -254,55 +258,30 @@ function fixture(deck){
     for(const dx of [-.019,.019])rod([a+dx,.943,.819],[a+dx,.943,.825],.0027,steel);
   }
 
-  // The wall belt runs straight down the panel, behind the lower grab
-  // rail. Its metal tongue clips into a fixed pocket below the rail.
-  const line=.518;
-  block(1.119,1.053,line,.054,.135,.095,black,.019);
-  block(1.094,1.052,line,.019,.106,.079,polymer,.009);
-  for(let i=-1;i<=1;i++)block(1.084,1.066+i*.008,line,.003,.003,.042,0x424952);
-  block(1.125,.989,line,.028,.018,.061,0x101316,.004);
-  add(new THREE.BoxGeometry(.048,.302,.005).rotateY(-Math.PI/2)
-    .translate(1.135,.845,line),0xffffff,webTile);
-  block(1.13,.693,line,.019,.042,.064,black,.008);
-  block(1.119,.696,line,.007,.023,.054,polymer,.003);
-  rod([1.115,.702,line-.022],[1.115,.702,line+.022],.003,alloy);
-  // One stamped plate with shoulders, a rounded nose and a through-slot.
-  const plate=new THREE.Shape();
-  plate.moveTo(-.026,.006);
-  plate.lineTo(.026,.006);
-  plate.lineTo(.026,-.005);
-  plate.quadraticCurveTo(.026,-.011,.02,-.011);
-  plate.lineTo(.015,-.011);
-  plate.lineTo(.015,-.044);
-  plate.quadraticCurveTo(.015,-.05,.009,-.05);
-  plate.lineTo(-.009,-.05);
-  plate.quadraticCurveTo(-.015,-.05,-.015,-.044);
-  plate.lineTo(-.015,-.011);
-  plate.lineTo(-.02,-.011);
-  plate.quadraticCurveTo(-.026,-.011,-.026,-.005);
-  plate.closePath();
-  const slot=new THREE.Path();
-  slot.moveTo(-.005,-.033);
-  slot.lineTo(.005,-.033);
-  slot.absarc(.005,-.029,.004,-Math.PI/2,Math.PI/2,false);
-  slot.lineTo(-.005,-.025);
-  slot.absarc(-.005,-.029,.004,Math.PI/2,3*Math.PI/2,false);
-  plate.holes.push(slot);
-  const tongue=new THREE.ExtrudeGeometry(plate,{depth:.003,bevelThickness:.00065,
-    bevelSize:.00065,bevelSegments:1,curveSegments:4});
-  // The rest of the fixture is indexed, including this small extrusion.
-  tongue.setIndex(Array.from({length:tongue.attributes.position.count},(_,i)=>i));
-  // Slight directional highlights on the bevel and pressed steel.
-  add(tongue.rotateY(-Math.PI/2).translate(1.126,.673,line),0xb1bac7);
-  const {position:plateP,color:plateC}=tongue.attributes;
-  for(let i=0;i<plateP.count;i++){
-    const a=plateP.getZ(i)-line,b=plateP.getY(i)-.65;
-    const bright=.69+.57*Math.exp(-((a*95+b*26)**2));
-    plateC.setXYZ(i,bright*.84,bright*.89,bright*.94);
+  // Stowed wall belt. The tail retracts into the cassette. Keep the
+  // short woven tab flat in its recess and the steel blade inside the catch.
+  const line=.518,hub=1.04;
+  const trim=0x38404a,recess=0x11161c;
+  block(1.132,hub,line,.025,.164,.103,black,.011);
+  block(1.112,hub,line,.037,.158,.098,trim,.015);
+  block(1.097,hub,line,.017,.142,.085,polymer,.008);
+  wall(1.0882,hub+.047,line,.036,.036,beltTile);
+  for(const dz of [-.032,.032]){
+    rod([1.087,hub+.045,line+dz],[1.09,hub+.045,line+dz],.0036,alloy);
+    block(1.0869,hub+.045,line+dz,.001,.001,.004,ink);
   }
-  block(1.163,.64,line,.072,.102,.066,ink,.009);
-  block(1.13,.618,line,.033,.034,.057,black,.007);
-  block(1.113,.619,line,.007,.018,.036,polymer,.003);
+  // Roller, webbing and keeper all overlap inside the face of the housing.
+  block(1.089,hub+.021,line,.011,.014,.063,recess,.004);
+  add(new THREE.BoxGeometry(.048,.038,.003).rotateY(-Math.PI/2)
+    .translate(1.0875,hub+.004,line),0xffffff,[846,201,68,38]);
+  rod([1.084,hub+.018,line-.028],[1.084,hub+.018,line+.028],.003,steel);
+  block(1.086,hub-.013,line,.014,.019,.063,black,.005);
+  rod([1.08,hub-.014,line-.022],[1.08,hub-.014,line+.022],.0025,alloy);
+  block(1.086,hub-.023,line,.006,.014,.051,steel,.002);
+  block(1.086,hub-.036,line,.005,.022,.031,alloy);
+  block(1.087,hub-.046,line,.022,.04,.067,recess,.007);
+  block(1.078,hub-.047,line,.009,.029,.054,trim,.004);
+  for(const dy of [-.006,0,.006])block(1.073,hub-.047+dy,line,.002,.002,.033,0x697079);
   // Lower the central rail and its loop together with the standing spot.
   rod([.5,deck,.75],[.5,.68,.75],.019,rail);
   rod([.5,deck,.75],[.5,deck+.047,.75],.035,ink);

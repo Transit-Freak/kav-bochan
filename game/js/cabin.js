@@ -178,17 +178,40 @@ function mapPanels(mesh,local,shellBack){
   g.setAttribute('uv',coords);
 }
 
-// Replace each flat insert with a raised button. The face, rim, grille
-// and lamp share one atlas and the original draw call per section.
-function callButtons(o,local){
-  const map=texture('call',256,256,c=>{
-    paintStop(c,100,100,192);
-    rect(c,'#152533',209,0,47,128);
-    rect(c,'#ce382b',209,128,47,128);
-    rect(c,'#e29b16',0,210,256,46);
-  });
+// Cross-sections in millimetres. At the ends the housing is a round
+// collar on the 38 mm pole. In the middle it flares out to a flat key bed.
+function stopShell(){
+  const vertices=[],indices=[];
+  const rows=[[25,25,52,1],[33,25,51.5,1],[41,25,47,.93],[50,24,36,.73],
+    [57,23,26,.32],[61,23,23,0],[64,22,22,0],[65,18.5,18.5,0]];
+  const profile=rows.slice().reverse().map(([h,...rest])=>[-h,...rest]).concat(rows);
+  const ring=16;
+  for(const [j,[h,r,front,mix]] of profile.entries()){
+    for(let i=0;i<ring;i++){
+      const a=i*2*Math.PI/ring,s=Math.sin(a),c=Math.cos(a);
+      const u=THREE.MathUtils.lerp(s,Math.sign(s)*Math.pow(Math.abs(s),.31),c>0?mix:0);
+      const v=c>0?front*THREE.MathUtils.lerp(c,Math.pow(c,.23),mix):c*r;
+      vertices.push(u*r/1000,h/1000,v/1000);
+      if(j){
+        const a=(j-1)*ring+i,b=(j-1)*ring+(i+1)%ring;
+        indices.push(a,b,a+ring,b,b+ring,a+ring);
+      }
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(vertices.length/3*2),2));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Keep the same two batches per bus section. Both source centres are
+// measured after moving the buttons away from the ticket validators.
+function callButtons(o,local,housing){
   const p=o.geometry.attributes.position,batch=[];
-  const bounds=new THREE.Box3(),pt=new THREE.Vector3();
+  const bounds=new THREE.Box3(),pt=new THREE.Vector3(),size=new THREE.Vector3();
+  const shell=housing?stopShell():null;
   function tint(g,u,v){
     const a=g.attributes.uv;
     for(let i=0;i<a.count;i++)a.setXY(i,u,v);
@@ -197,19 +220,41 @@ function callButtons(o,local){
   for(const group of islands(o.geometry)){
     bounds.makeEmpty();
     for(const i of group)bounds.expandByPoint(pt.fromBufferAttribute(p,i).applyMatrix4(local));
+    bounds.getSize(size);
+    if(size.y<.001)continue; // unreferenced corners of removed wall hardware
     const {x,y,z}=bounds.getCenter(pt);
-    tint(new THREE.CylinderGeometry(.021,.021,.006,20).rotateX(Math.PI/2).translate(x,y,z-.001),.9,.22);
-    tint(new THREE.CylinderGeometry(.0165,.018,.005,20,1,true).rotateX(Math.PI/2).translate(x,y,z+.004),.5,.9);
-    const cap=new THREE.CircleGeometry(.0165,20).translate(x,y,z+.0065),uv=cap.attributes.uv;
-    for(let i=0;i<uv.count;i++)uv.setXY(i,(4+uv.getX(i)*192)/256,(4+(1-uv.getY(i))*192)/256);
-    batch.push(cap);
-    tint(new THREE.BoxGeometry(.023,.009,.004).translate(x,y-.036,z-.002),.9,.22);
-    tint(new THREE.BoxGeometry(.018,.004,.003).translate(x,y-.036,z+.001),.9,.7);
-    for(const h of [.029,.033,.037])tint(new THREE.BoxGeometry(.018,.0018,.002).translate(x,y+h,z-.002),.9,.22);
+    if(housing){
+      // Preserve the small rectangular rear wall units in the original batch.
+      batch.push((size.y<.1?new THREE.BoxGeometry(size.x,size.y,size.z):shell.clone())
+        .translate(x,y,size.y<.1?z:z-.030));
+      continue;
+    }
+    const cy=y-.010,pole=z-.054,button=cy-.007;
+    for(const side of [-1,1]){
+      const recess=new THREE.CylinderGeometry(.0042,.0052,.0025,12);
+      tint(recess.rotateX(Math.PI/2-side*.96).translate(x,cy+side*.05595,pole+.02655),.9,.22);
+    }
+    tint(new THREE.BoxGeometry(.034,.035,.0025).translate(x,button,pole+.0524),.9,.22);
+    const key=new THREE.BoxGeometry(.031,.032,.003);
+    const a=key.attributes.uv,n=key.attributes.normal;
+    for(let i=0;i<a.count;i++){
+      if(n.getZ(i)>.99)a.setXY(i,(4+a.getX(i)*192)/256,(4+(1-a.getY(i))*192)/256);
+      else a.setXY(i,.5,.9);
+    }
+    batch.push(key.translate(x,button,pole+.0544));
   }
   if(!batch.length)return;
   o.geometry=mergeGeometries(batch).applyMatrix4(local.clone().invert());
-  o.material=new THREE.MeshStandardMaterial({name:'M_StopFace',map,roughness:.44});
+  if(housing){
+    o.material=new THREE.MeshStandardMaterial({name:'M_StopBtn',color:0x1248ad,roughness:.28});
+  }else{
+    const map=texture('call',256,256,c=>{
+      paintStop(c,100,100,192);
+      rect(c,'#0b172a',209,0,47,190);
+      rect(c,'#d59013',0,210,256,46);
+    });
+    o.material=new THREE.MeshStandardMaterial({name:'M_StopFace',map,roughness:.4});
+  }
 }
 
 export function finishCabin(root,kind){
@@ -219,11 +264,9 @@ export function finishCabin(root,kind){
   root.traverse(o=>{
     const m=o.material;
     if(!o.isMesh||!m)return;
-    if(m.name==='M_StopBtn'){
-      m.color.setHex(0x185297);m.roughness=.46;return;
-    }
-    if(m.name==='M_StopFace'){
-      callButtons(o,mat.multiplyMatrices(inverse,o.matrixWorld));return;
+    if(m.name==='M_StopBtn'||m.name==='M_StopFace'){
+      callButtons(o,mat.multiplyMatrices(inverse,o.matrixWorld),m.name==='M_StopBtn');
+      return;
     }
     if(m.name==='M_Pole'){
       m.roughness=.33;m.metalness=.19;

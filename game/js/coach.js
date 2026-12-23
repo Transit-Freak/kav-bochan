@@ -138,7 +138,7 @@ function dropTris(o, root, kill) {
   o.geometry = g.clone(); o.geometry.setIndex(keepI);
 }
 // העמודים שנשארים: ליד הדלת הקדמית וליד הדלת האמצעית (בצד הדלתות). כל השאר — ומה שעליהם (כפתורי עצירה) — יוצאים
-const KEEP_POLES = [[-0.5, 5.65], [-0.5, 4.5], [-0.5, 0.75], [-0.5, -0.36], [-0.5, -0.7]];
+const KEEP_POLES = [[-0.5, 4.5], [-0.5, -0.7]];
 const GONE_POLES = [[-0.5, 2.84], [0.5, 2.84], [-0.5, 1.24], [0.5, 1.24], [0.5, 0.75], [0.5, -0.36], [0.5, -0.7], [-0.5, -1.96], [0.5, -1.96], [-0.5, -3.56], [0.5, -3.56], [-0.5, -5.16], [0.5, -5.16]];
 const HIDE_MATS = /^M_(SeatFabric|SeatShell|USB|Sign5|Sign7|Sign8|Sign15|LCD)$/;   // מושבים עירוניים, שקעים בקיר, שלטי כסא הגלגלים, השלט שמעל המעבר, מסך הקו הישן
 function stripCity(root) {
@@ -147,7 +147,17 @@ function stripCity(root) {
   const list = []; root.traverse(o => list.push(o));
   for (const o of list) {
     if (o.name === 'CitySigns' || o.name === 'Straps' || /^SM_StrapRing/.test(o.name) || /^SM_Seat/.test(o.name)) { o.visible = false; continue; }
-    if (/^SM_Pole/.test(o.name)) { const p = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()); if (!near(p, KEEP_POLES, 0.12)) o.visible = false; continue; }
+    if (/^SM_Pole/.test(o.name)) {
+      // The bent ceiling return shifts the box centre away from the
+      // vertical shaft. Match the foot of each stop-button pole instead.
+      const p = o.geometry.attributes.position, foot = new THREE.Box3(), q = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        q.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        if (q.y < FL + .04) foot.expandByPoint(q);
+      }
+      if (foot.isEmpty() || !near(foot.getCenter(q), KEEP_POLES)) o.visible = false;
+      continue;
+    }
     if (!o.isMesh || Array.isArray(o.material)) continue;
     const n = o.material.name;
     if (HIDE_MATS.test(n)) { o.visible = false; continue; }
