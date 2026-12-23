@@ -1,0 +1,36 @@
+name: wa-history
+
+# בדיקה ידנית: נגישות לכיסא גלגלים של חלופות שכבר לא פועלות (tools/wa_history.py).
+# לא משנה שום קובץ באתר; התוצאה בלוג ובקובץ שמצורף לריצה.
+
+on:
+  workflow_dispatch:
+    inputs:
+      rds:
+        description: 'חלופות (מק"ט-כיוון-חלופה), מופרדות ברווחים'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools
+            line-history/data/lines.json
+          sparse-checkout-cone-mode: false
+
+      - name: Read accessibility from the archive
+        env:
+          RDS: ${{ github.event.inputs.rds }}
+        run: python3 tools/wa_history.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wa-history
+          path: wa-history.json
