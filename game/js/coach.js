@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { keep } from './texkeep.js';
+import { upholstery } from './cabin.js';
 
 const FL = 0.675;                    // רצפת הנוסעים
 const CUSH = 1.14;                   // גובה הכרית — כמו באוטובוס הרגיל (sitting.js / sitpresets.js מחושבים לגובה הזה)
@@ -50,28 +51,11 @@ class Parts {
 }
 
 // ---------- טקסטורות (קנבס קטן)
-const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(20261117);
 function canvasTex(w, h, draw, repeat = false) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = keep(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
-}
-// ריפוד: בד בהיר עם משיכות מכחול קצרות בשחור, צהוב, אדום וכחול (דוגמה שלנו, מקרית)
-function fabricTex() {
-  return canvasTex(256, 256, (x, w, h) => {
-    x.fillStyle = '#ece6d8'; x.fillRect(0, 0, w, h);
-    const cols = ['#1d1d1f', '#1d1d1f', '#f2b705', '#d7261e', '#1f4fa8', '#1f4fa8', '#e86f1c'];
-    x.lineCap = 'round';
-    for (let i = 0; i < 300; i++) {
-      const cx = rnd() * w, cy = rnd() * h, a = rnd() * Math.PI, L = 7 + rnd() * 14, c = cols[Math.floor(rnd() * cols.length)];
-      x.strokeStyle = c; x.lineWidth = 2.5 + rnd() * 3; x.globalAlpha = 0.85;
-      for (const [ox, oy] of [[0, 0], [w, 0], [-w, 0], [0, h], [0, -h]]) {     // נמשך מעבר לקצה — בלי תפר בחזרה
-        x.beginPath(); x.moveTo(cx + ox - Math.cos(a) * L / 2, cy + oy - Math.sin(a) * L / 2);
-        x.quadraticCurveTo(cx + ox + (rnd() - 0.5) * 6, cy + oy + (rnd() - 0.5) * 6, cx + ox + Math.cos(a) * L / 2, cy + oy + Math.sin(a) * L / 2); x.stroke(); }
-    }
-    x.globalAlpha = 1;
-  }, true);
 }
 // כיס רשת בגב המושב
 function netTex() {
@@ -178,13 +162,19 @@ function stripCity(root) {
 }
 
 // ---------- המושב: מקום אחד, הראשית במרכז הכרית על הרצפה, פונה ל-‎+Z. aisle — הכיוון אל המעבר (‎±1)
+function cushion(w,h,d,r){
+  const g=rbox(w,h,d,r),{position:p,uv}=g.attributes;
+  for(let i=0;i<p.count;i++)
+    uv.setXY(i,.5+p.getX(i)/w,.5+(h<d?p.getZ(i)/d:-p.getY(i)/h));
+  return g;
+}
 function seatParts(P, M, x, z, aisle) {
   const T = (g) => g.translate(x, FL, z);
   const recl = -0.2, back = new THREE.Matrix4().makeRotationX(recl), bz = -0.205, by = CUSH - FL + 0.01;
   const B = (g, ly, lz, lx = 0) => { g.translate(lx, ly, lz); g.applyMatrix4(back); return T(g.translate(0, by, bz)); };
-  P.add(M.fabric, T(at(rbox(0.42, 0.11, 0.45, 0.04), 0, CUSH - FL - 0.055, 0.015)));                 // כרית
-  P.add(M.fabric, B(rbox(0.42, 0.66, 0.09, 0.035), 0.36, 0));                                      // משענת
-  P.add(M.fabric, B(rbox(0.38, 0.2, 0.11, 0.045), 0.79, 0.008));                                   // משענת ראש
+  P.add(M.fabric, T(at(cushion(0.42, 0.11, 0.45, 0.04), 0, CUSH - FL - 0.055, 0.015)));                 // כרית
+  P.add(M.fabric, B(cushion(0.42, 0.66, 0.09, 0.035), 0.36, 0));                                      // משענת
+  P.add(M.fabric, B(cushion(0.38, 0.2, 0.11, 0.045), 0.79, 0.008));                                   // משענת ראש
   P.add(M.shell, B(rbox(0.44, 0.92, 0.05, 0.02), 0.46, -0.06));                                    // מעטפת הפלסטיק מאחור
   P.add(M.shell, B(box(0.03, 0.66, 0.1), 0.36, -0.01, -aisle * 0.205));                             // שוליים בצד החלון
   P.add(M.net, B(box(0.32, 0.22, 0.012), 0.36, -0.09));                                             // כיס רשת
@@ -404,7 +394,7 @@ export function buildCoach(root, tint) {
   // החומרים
   const byName = new Map(); root.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m && !byName.has(m.name)) byName.set(m.name, m); });
   const std = (name, o) => new THREE.MeshStandardMaterial({ name, roughness: 0.6, metalness: 0, ...o });
-  const fab = fabricTex(); fab.repeat.set(3.2, 3.2);
+  const fab = upholstery('coach');
   const M = {
     fabric: std('M_CoachFabric', { map: fab, roughness: 0.92 }),
     shell: std('M_CoachShell', { color: 0x3b4842, roughness: 0.55 }),

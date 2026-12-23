@@ -5,6 +5,7 @@ import {fabricFunctions,fabricFinish} from './fabric.js';
 import {shapeHead,varyPortrait,fibreField,loadFibres} from './groom.js';
 import {scarfGeo,accessoryMaterial,fitHeadgear,headphonesGeo,visorGeo} from './headwrap.js';
 import {levelWalk,preparePortrait,updatePortrait,faceUV} from './portraits.js';
+import { finishCabin, deckUV, deckTexture } from './cabin.js';
 import { keep } from './texkeep.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -25,7 +26,10 @@ import { addCitySigns, cityClone, cityDisplays, cityData, EMINI_SIGNS } from './
 import { applyFingers, poseFingers, legacyBone, fingerPoint, thumbPoint, fingerDirs, handInfo, FINGERS } from './fingers.js';
 // כריעה: הצד של הדלתות יורד (סיבוב קטן סביב הציר האורכי, הצד השני ‎x = far‏ נשאר). bus.kneel — 0..1 (כפתור במבט נהג)
 export const KNEEL = { th: 0.0304, far: 1.25 };
-export const kneelDrop = (k, x) => k * KNEEL.th * (KNEEL.far - x);
+// Ease just the visible travel. Opening times and passenger release
+// remain tied to the simulation, with independent front and middle doors.
+const travel = x => THREE.MathUtils.smoothstep(x,0,1);
+export const kneelDrop = (k, x) => travel(k) * KNEEL.th * (KNEEL.far - x);
 
 // גובה אמיתי לכל דמות (13.11): [הגובה של הדגם כמו שיוצא מ-Blender, הגובה הרצוי], במטרים, מכף הרגל עד קודקוד הראש.
 // הדגמים יצאו בגבהים לא אמיתיים (צעיר של 1.97 מ', אישה של 1.50) — מתקנים במקום אחד, בטעינה: קנה המידה של השלד.
@@ -176,36 +180,20 @@ function tuneBusMaterials(root, env) {
   });
 }
 
-// רצפת האוטובוס (M_Vinyl — בדגם לבנה): ויניל נגד החלקה אפור-פחם עם נקודות זעירות צפופות (לבן, אפור בהיר, מעט תכלת וכחול
-// כהה), במעבר עצמו — הנקודות מעט חלשות יותר. הטקסטורה קטנה (קנבס 256, חוזרת כל 60 ס"מ), וה-UV לפי המקום ברצפה. ובשפת המעבר, לאורך שורות המושבים —
-// פס אלומיניום דק ופס צהוב (אזהרה) בצד המעבר (stripes: [x, z0, z1] במערכת האוטובוס)
-const FLOOR_UV = 0.6, AISLE_HALF = 0.36;
-let vinylTex = null;
-function vinylTexture() {
-  if (vinylTex) return vinylTex;
-  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), img = x.createImageData(256, 256), d = img.data;
-  let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 256 * 256; i++) { const v = 66 + (rnd() - 0.5) * 10; d[i * 4] = v; d[i * 4 + 1] = v + 2; d[i * 4 + 2] = v + 5; d[i * 4 + 3] = 255; }
-  x.putImageData(img, 0, 0);
-  // נקודות צפופות: בעיקר לבן ואפור בהיר, מעט תכלת וכמה כחול כהה
-  const cols = [['#f2f3f5', 0.42], ['#b9bdc3', 0.3], ['#8fc3e6', 0.17], ['#24356b', 0.11]];
-  for (let i = 0; i < 3200; i++) { let r0 = rnd(), c = cols[0][0]; for (const [cc, w] of cols) { if (r0 < w) { c = cc; break; } r0 -= w; }
-    x.fillStyle = c; x.globalAlpha = 0.6 + rnd() * 0.35; const r = 0.5 + rnd() * 0.8; x.beginPath(); x.arc(rnd() * 256, rnd() * 256, r, 0, Math.PI * 2); x.fill(); }
-  vinylTex = new THREE.CanvasTexture(c); vinylTex.wrapS = vinylTex.wrapT = THREE.RepeatWrapping; vinylTex.colorSpace = THREE.SRGBColorSpace; vinylTex.anisotropy = 4;
-  return vinylTex;
-}
-function busFloor(root, stripes = []) {
-  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), q = new THREE.Vector3(); let top = -Infinity;
-  root.traverse(o => {
-    const m = o.isMesh && [].concat(o.material)[0]; if (!m || m.name !== 'M_Vinyl' || !m.isMeshStandardMaterial) return;
-    const P = o.geometry.attributes.position, uv = new Float32Array(P.count * 2), M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(M); uv[i * 2] = q.x / FLOOR_UV; uv[i * 2 + 1] = q.z / FLOOR_UV; top = Math.max(top, q.y); }
-    o.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    if (m.userData.vinyl) return; m.userData.vinyl = true;
-    m.map = vinylTexture(); m.color.setRGB(0.5, 0.5, 0.52); m.roughness = 0.82; m.metalness = 0;   // (הפנים מוארים חזק — הצבע מוחשך כדי שייראה פחם)
-    m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-      { float ax = abs(vMapUv.x * ${FLOOR_UV.toFixed(2)}); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.026, 0.028, 0.03), (1.0 - smoothstep(${(AISLE_HALF - 0.03).toFixed(2)}, ${AISLE_HALF.toFixed(2)}, ax)) * 0.2); }`); };
-    m.needsUpdate = true;
+// Map the vinyl and riser trim in bus coordinates. Stripes are [x, z0, z1].
+const AISLE_HALF = .36;
+function busFloor(root,stripes=[]){
+  root.updateMatrixWorld(true);
+  const inv=root.matrixWorld.clone().invert(),M=new THREE.Matrix4();
+  let top=-Infinity;
+  root.traverse(o=>{
+    const m=o.material;
+    if(!o.isMesh||m?.name!=='M_Vinyl'||!m.isMeshStandardMaterial)return;
+    top=Math.max(top,deckUV(o.geometry,M.multiplyMatrices(inv,o.matrixWorld)));
+    if(m.userData.vinyl)return;
+    m.userData.vinyl=true;
+    m.map=deckTexture();m.color.setHex(0xffffff);m.roughness=.82;m.metalness=0;
+    m.needsUpdate=true;
   });
   if (!isFinite(top) || !stripes.length) return;
   const al = new THREE.MeshStandardMaterial({ name: 'M_FloorNosing', color: 0xb9bdc3, metalness: 0.7, roughness: 0.35 }), ye = new THREE.MeshStandardMaterial({ name: 'M_FloorStripe', color: 0xf0c000, roughness: 0.6 });
@@ -524,6 +512,7 @@ export class BusLayer {
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
       if(kind==='std'||kind==='elec'||kind==='artic')cutDoorPanels(asset.scene,kind==='std');
       passengerDeck(asset.scene, kind === 'mini');
+      finishCabin(asset.scene, kind);
       doorTrim(asset.scene, kind === 'mini');
       try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
@@ -601,23 +590,28 @@ export class BusLayer {
       else if (v.rear) { const j = atExt(L.poly, b.s - ARTIC_JOINT, [0, 0]), r = atExt(L.poly, b.s - ARTIC_REAR, [0, 0]), yr = Math.atan2(j[0] - r[0], -(j[1] - r[1]));
         let d = yr - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.rear.rotation.y = Math.max(-0.9, Math.min(0.9, d)); }
       // כריעה: הצד של הדלתות יורד, הצד השני נשאר
-      const kn = b.kneel ? b.kneel * KNEEL.th : 0;
+      const kn = travel(b.kneel || 0) * KNEEL.th;
       v.obj.position.set(p.x, -kn * KNEEL.far, -p.y); v.obj.rotation.set(0, p.yaw, kn);
       v.obj.visible = b.state !== 'done' || !!b.park || b.t < 1.2;
       // רחוק מהמצלמה — הגרסה הממוזגת (עם מרווח בין הספים, כדי שלא יתחלף הלוך ושוב)
       if (v.lite && this.camera && v.obj.visible) { const d = this.camera.getWorldPosition(_camP).distanceTo(v.obj.position), want = v.isLite ? d > LITE_NEAR : d > LITE_FAR;
         if (want !== v.isLite) { v.isLite = want; for (const m of v.lite.statics) m.layers.set(want ? 1 : 0); for (const m of v.lite.meshes) m.visible = want; } }
-      if (v.action) { const [aF, aM] = v.action, d = aF.getClip().duration * 0.999; aF.time = (b.dF ?? b.door) * d; aM.time = (b.dM ?? b.door) * d; v.mixer.update(0); }
+      if(v.action){
+        const [front,mid]=v.action;
+        front.time=travel(b.dF??b.door??0)*front.getClip().duration*.999;
+        mid.time=travel(b.dM??b.door??0)*mid.getClip().duration*.999;
+        v.mixer.update(0);
+      }
       else for (const d of v.doors) { // placeholder: יציאה החוצה והחלקה
-        d.o.position.x = d.x0 - 0.1 * Math.min(1, b.door * 3);
-        d.o.position.z = d.z0 + d.k * 0.55 * Math.max(0, b.door * 1.2 - 0.2);
+        d.o.position.x = d.x0 - 0.1 * travel(b.door * 3);
+        d.o.position.z = d.z0 + d.k * 0.55 * travel(b.door * 1.2 - 0.2);
       }
       v.label.visible = L.visible !== false && !this.hideLabels;
       v.warn.visible = !!b.broken && L.visible !== false;
       // החלפת נהג (crew.js): בזמן שהנהג יורד והחדש עולה — הכיסא בתא ריק
       if (v.cabDrv === undefined) v.cabDrv = v.obj.getObjectByName('Driver') || null;
       if (v.cabDrv && v.cabDrv.visible === !!b.noDrv) v.cabDrv.visible = !b.noDrv;
-      if (dt && v.obj.visible && (v.kind === 'std' || v.kind === 'elec')) swayStraps(v, b, p.yaw, simDt, dt);
+      if (dt && v.obj.visible && (v.kind === 'std' || v.kind === 'elec' || v.kind === 'artic')) swayStraps(v, b, p.yaw, simDt, dt);
       if (v.coach) coachTick(v.coach, b);
       if ((v.coach || v.city) && v.obj.visible && this.camera) { const d = this.camera.getWorldPosition(_camP).distanceTo(v.obj.position); if (d < 9 && (!monBus || d < monD)) { monBus = v; monD = d; monB = b; } }
     }
@@ -1717,6 +1711,50 @@ function blobTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return keep(t);
 }
 
+// The existing straight, half-turn and full-turn poses share topology.
+// Upload only the two deltas of a gaze that is actually used. The face,
+// hair and eyes use the same weights, while rigid clothing needs no targets.
+function seatedBlend(base,mid,end){
+  const weights={morphTargetInfluences:[0,0]};
+  const meshes=base.meshes.map((im,i)=>{
+    const src=base.groups[i].geo,half=mid.groups[i].geo,full=end.groups[i].geo;
+    const g=new THREE.BufferGeometry();
+    g.setIndex(src.index);
+    for(const [name,attr] of Object.entries(src.attributes))g.setAttribute(name,attr);
+    if(['skin','eyes','brow','hair'].includes(base.groups[i].kind)){
+      g.morphTargetsRelative=true;
+      for(const name of ['position','normal']){
+        const from=src.attributes[name];
+        if(!from)continue;
+        g.morphAttributes[name]=[half,full].map(to=>{
+          const target=to.attributes[name].array,delta=new Float32Array(from.array.length);
+          for(let j=0;j<delta.length;j++)delta[j]=target[j]-from.array[j];
+          return new THREE.BufferAttribute(delta,3);
+        });
+      }
+    }
+    const m=new THREE.InstancedMesh(g,im.material,im.instanceMatrix.count);
+    if(g.morphAttributes.position)m.setMorphAt(0,weights); // allocate at capacity
+    m.name=im.name+'-turn';m.frustumCulled=false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.setColorAt(0,new THREE.Color());
+    m.count=0;im.parent.add(m);
+    return m;
+  });
+  return {meshes,weights,accessories:{},n:0};
+}
+
+// The same affine blend also moves ear pads, caps and glasses with the
+// animated head. Never reuse the neutral head transform on a turned pose.
+function headAccessories(out,from,to,t){
+  for(const key of ACC_HEAD){
+    if(!from[key]||!to[key])continue;
+    const a=from[key].elements,b=to[key].elements;
+    const e=(out[key] ||= new THREE.Matrix4()).elements;
+    for(let j=0;j<16;j++)e[j]=a[j]+(b[j]-a[j])*t;
+  }
+  return out;
+}
+
 export class PeopleLayer {
   // מבט מבפנים (inspfp.js קובע את onboard): בבין-עירוני — המושבים שלו (coach.js), בלי מקומות עמידה
   get onboard() { return this._onboard; }
@@ -2113,7 +2151,12 @@ reachPreview(pid, hasCard = true) {
           if (nk && hd) for (const [tag, yaw, pitch] of [['down', 0, 26], ['winL', 42, 2], ['winR', -42, 2]]) for (const k of [1, 0.5]) {
             const q0 = [nk.quaternion.clone(), hd.quaternion.clone()];
             turn(nk, Y, yaw * 0.45 * k); turn(nk, X, pitch * 0.5 * k); turn(hd, Y, yaw * 0.55 * k); turn(hd, X, pitch * 0.5 * k); S.root.updateMatrixWorld(true);
-            const groups = bakeVariant(V.gltf, S, V.cache); V.bus.alt[tag + (k === 1 ? '' : '½')] = { groups, meshes: inst(groups, 'bus-' + tag + (k === 1 ? '' : 'h')), n: 0 };
+            const name=tag+(k===1?'':'½');
+            V.bus.alt[name]={
+              groups:bakeVariant(V.gltf,S,V.cache),
+              acc:this.accPose(V,'seat-'+name,S.root,S.origin),
+              headP:hd.getWorldPosition(new THREE.Vector3()).sub(S.origin).add(new THREE.Vector3(0,-.08,0))
+            };
             nk.quaternion.copy(q0[0]); hd.quaternion.copy(q0[1]); S.root.updateMatrixWorld(true); } }
         // עומדים ליד הדלת האמצעית: יד אחת על העמוד שלפניהם, בצד המעבר (STAND_POLE)
         V.stand = {};
@@ -2462,7 +2505,7 @@ reachPreview(pid, hasCard = true) {
     for (const im of this.reachShown || []) { im.count = 0; im.visible = false; }
     this.reachShown = new Set(); if (this.card) this.card.visible = false;
     this.cardWorld = null; this.reachHandWorld = null; this.reachHand2World = null; this.onboardShapes = [];
-    for (const V of this.variants) { if (V.bus) { V.bus.n = 0; for (const A of Object.values(V.bus.alt || {})) A.n = 0; } for (const S of Object.values(V.stand || {})) S.n = 0; }
+    for (const V of this.variants) { if (V.bus) { V.bus.n = 0; for (const A of Object.values(V.bus.alt || {})) if(A.blend)A.blend.n=0; } for (const S of Object.values(V.stand || {})) S.n = 0; }
     const ob = this.onboard;
     if (ob?.obj && ob.bus) {
       const SG = ob.obj.userData.strapGrp || (ob.obj.userData.strapGrp = ob.obj.getObjectByName('Straps')); if (SG) SG.userData.held = new Set();   // הרצועות שמחזיקים בהן — לא מתנדנדות
@@ -2505,17 +2548,55 @@ reachPreview(pid, hasCard = true) {
         const bm = V.bus?.sit?.root ? this.accPose(V, 'bus', V.bus.sit.root, V.bus.sit.origin) : null;
         if (pose) { show(pose, st[0], st[1], st[2], sxN); this.emitAcc(p.id, pose.acc, M, true); this.onboardPos.set(p.id, (pose.head ? pose.head.clone().add(new THREE.Vector3(0, -0.08, 0)) : V.bus.sit.hip.clone().add(new THREE.Vector3(0, 0.62, 0.02))).applyMatrix4(M)); continue; }
         M.makeScale(sxN, 1, 1).setPosition(st[0], st[1], st[2]).premultiply(OM);
-        // ההרגל של הנוסע (מסתכל מהחלון / למטה) — עד שהפקח מתקרב (2 מ' — תנוחת ביניים, 1.6 מ' — מרים את הראש)
-        const hb = hash(p.id + 17), habit = hb < 0.22 ? 'down' : hb < 0.5 ? (st[0] > 0 ? 'winL' : 'winR') : null;
-        let BP = V.bus; if (habit && V.bus.alt?.[habit]) { const d = this.fpEye ? new THREE.Vector3(st[0], st[1] + 1.15, st[2]).applyMatrix4(OM).distanceTo(this.fpEye) : 9; const a = d > 2 ? V.bus.alt[habit] : d > 1.6 ? V.bus.alt[habit + '½'] : null; if (a && a.n < 24) BP = a; }
-        BP.meshes.forEach((im, g) => { im.setMatrixAt(BP.n, this.hairM(p.id, BP.groups[g].kind, M, im.material)); im.setColorAt(BP.n, this.tint(p.id, BP.groups[g].kind, false, C, true)); });
-        this.emitAcc(p.id, bm, M, true);
-        this.onboardShapes.push({ pid: p.id, groups: BP.groups, M: M.clone(), key: 's' + (BP === V.bus ? '' : habit + (BP === V.bus.alt[habit] ? 1 : 2)) });
-        BP.n++;
-        this.onboardPos.set(p.id, (V.bus.headP ? V.bus.headP.clone() : V.bus.sit.hip.clone().add(new THREE.Vector3(0, 0.62, 0.02))).applyMatrix4(M));
+        // Ease from an individual idle gaze towards the inspector over a distance band.
+        const hb=hash(p.id+17),habit=hb<.22?'down':hb<.5?(st[0]>0?'winL':'winR'):null;
+        const seat=V.bus,fullTurn=seat.alt?.[habit],halfTurn=seat.alt?.[habit+'½'];
+        let batch=seat,shape=seat,acc=bm;
+        const head=(seat.headP||seat.sit.hip).clone();
+        if(!seat.headP)head.y+=.62;
+        if(fullTurn&&halfTurn){
+          const blend=fullTurn.blend ||= seatedBlend(seat,halfTurn,fullTurn);
+          const pos=this._seatPos ||= new THREE.Vector3();
+          const d=this.fpEye?pos.set(st[0],st[1]+1.15,st[2]).applyMatrix4(OM).distanceTo(this.fpEye):9;
+          const phase=this.faceClock*(.55+hb*.51)+p.id*2.39996;
+          const goal=THREE.MathUtils.smoothstep(d,1.42,2.28)*(.89+.11*Math.sin(phase));
+          const turns=this._turns ||= new WeakMap();
+          const prev=turns.get(p)??goal;
+          const f=prev+(goal-prev)*(-Math.expm1(-Math.min(.1,simDt)*8));
+          turns.set(p,f);
+          if(f>.001&&blend.n<24){
+            batch=blend;
+            const w=batch.weights.morphTargetInfluences;
+            w[0]=1-Math.abs(2*f-1);w[1]=Math.max(0,2*f-1);
+            const a=f<.5?seat:halfTurn,b=f<.5?halfTurn:fullTurn,t=f<.5?2*f:2*f-1;
+            acc=headAccessories(batch.accessories,a===seat?bm:a.acc,b.acc,t);
+            head.copy(a.headP).lerp(b.headP,t);
+            // Keep the inspector's collision grid on its nearest cached pose.
+            shape=t<.5?a:b;
+          }
+        }
+        batch.meshes.forEach((im,g)=>{
+          if(im.morphTexture)im.setMorphAt(batch.n,batch.weights);
+          const kind=seat.groups[g].kind;
+          im.setMatrixAt(batch.n,this.hairM(p.id,kind,M,im.material));
+          im.setColorAt(batch.n,this.tint(p.id,kind,false,C,true));
+        });
+        this.emitAcc(p.id,acc,M,true);
+        this.onboardShapes.push({pid:p.id,groups:shape.groups,M:M.clone(),key:'s'+(shape===seat?'':habit+(shape===fullTurn?1:2))});
+        batch.n++;
+        this.onboardPos.set(p.id,head.applyMatrix4(M));
       }
     }
-    for (const V of this.variants) if (V.bus) for (const BP of [V.bus, ...Object.values(V.bus.alt || {})]) for (const im of BP.meshes) { im.visible = BP.n > 0; flushIM(im, BP.n); }
+    for(const V of this.variants)if(V.bus){
+      for(const pose of [V.bus,...Object.values(V.bus.alt||{})]){
+        const batch=pose===V.bus?pose:pose.blend;
+        if(!batch)continue;
+        for(const im of batch.meshes){
+          im.visible=batch.n>0;flushIM(im,batch.n);
+          if(batch.n&&im.morphTexture)im.morphTexture.needsUpdate=true;
+        }
+      }
+    }
     for (const V of this.variants) for (const S of Object.values(V.stand || {})) for (const im of S.meshes) { im.visible = S.n > 0; flushIM(im, S.n); }
     flushIM(this.phones, np);
     for (const [k, im] of Object.entries(this.accIM)) { flushIM(im, this.accN[k]); }
@@ -2554,7 +2635,8 @@ reachPreview(pid, hasCard = true) {
       if (w.mode === 'xfer' && !w.running && w.sim?.pending.some(x => x.p === w.p && x.run)) { w.running = true; w.speed = Math.min(3.4, (w.speed || 1.35) * 1.8); if (w.mixer) w.mixer.timeScale = 1.65; }
       // בדלת: צעדים קצרים ואיטיים במדרגה (בלי "לעוף" מהרצפה למדרכה), ואז שוב בקצב הליכה
       let slow = 1;
-      if (w.door && w.legs) { const { o, u } = w.door, P = w.obj.position, dx = (P.x - o.x) * u.x + (P.z - o.z) * u.z; if (dx > 0.2 && dx < 1.2) slow = 0.38; }
+      if (w.door && w.legs) { const { o, u } = w.door, P = w.obj.position, dx = (P.x - o.x) * u.x + (P.z - o.z) * u.z; const pace=THREE.MathUtils.smoothstep(dx,.038,.303)*(1-THREE.MathUtils.smoothstep(dx,1.074,1.358));
+        slow=1-.62*pace; }
       // במבט הפקח: מי שהולך במעבר לא נכנס בפקח — מחכה מולו (inspfp.js זז הצידה במעבר)
       if (this.fpEye && this.onboard && w.bus === this.onboard.bus) {
         const P0 = w.obj.position, nx = w.pts[w.seg + 1], ex = this.fpEye.x - P0.x, ez = this.fpEye.z - P0.z, d = Math.hypot(ex, ez);
@@ -2567,7 +2649,10 @@ reachPreview(pid, hasCard = true) {
       // מטייל (stroll.js): הולך לאט, ובחלק מהפינות נעצר לכמה שניות ומסתכל סביב
       if (w.mode === 'stroll' && w.pause > 0) { w.pause -= simDt; slow = 0; w.obj.rotation.y += simDt * 0.5 * (hash(w.pid) > 0.5 ? 1 : -1); if (w.pause <= 0) this.setIdle(w, false); }
       w.d += simDt * (w.speed || 1.35) * slow;
-      if (w.mixer && slow < 1) w.mixer.timeScale = slow === 0 ? 0.05 : (w.running ? 1.65 : 1) * 0.6; else if (w.mixer && w.slowed) w.mixer.timeScale = w.mode === 'stroll' ? (w.strollRate || 0.6) : w.running ? 1.65 : 1;
+      if(w.mixer&&(slow<1||w.slowed)){
+        const rate=w.mode==='stroll'?(w.strollRate||.6):w.running?1.65:1;
+        w.mixer.timeScale=slow===0?(w.pause>0?1:.05):rate*(1-(1-slow)*.4/.62);
+      }
       w.slowed = slow < 1;
       while (w.seg < w.pts.length - 2 && w.d > w.lens[w.seg]) { w.d -= w.lens[w.seg]; w.seg++; }
       if (w.mode === 'stroll' && w.seg !== w.lastSeg) { w.lastSeg = w.seg; if (hash(w.pid + w.seg * 7.3) < 0.6) { w.pause = 2 + hash(w.pid + w.seg * 3.1) * 4; this.setIdle(w, true); } }
@@ -2595,7 +2680,7 @@ reachPreview(pid, hasCard = true) {
       // מסתובבים בהדרגה לכיוון ההליכה
       const want = Math.atan2(b.x - a.x, b.z - a.z);
       let dy = want - w.obj.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-      if (!(w.mode === 'stroll' && w.pause > 0)) w.obj.rotation.y += dy * Math.min(1, simDt * 8);
+      if (!(w.mode === 'stroll' && w.pause > 0)) w.obj.rotation.y += dy * -Math.expm1(-9*simDt);
       if (w.mixer) { if (!w.lodFar) { w.mixer.update(simDt); this.centre(w); if (w.door && w.legs) this.stairs(w); } }
       else w.body.position.y = Math.abs(Math.sin(w.d * 6.7)) * 0.05;
       const last = w.seg === w.pts.length - 2;
@@ -2732,20 +2817,31 @@ reachPreview(pid, hasCard = true) {
     v.obj.updateMatrixWorld(true); v.obj.attach(w.obj);
     w.obj.position.y = v.kind==='coach' ? COACH_DECK : CITY_DECK; w.mode = 'ride'; w.rideT = hash(w.pid + 5) * 10;
     w.rideYaw = w.door && w.obj.position.z > 2 ? Math.PI : (hash(w.pid) < 0.5 ? 0 : Math.PI);     // ליד הדלת הקדמית — פונה אחורה
-    w.obj.rotation.set(0, w.rideYaw, 0); this.setIdle(w, true);
+    const facing=new THREE.Vector3(0,0,1).applyQuaternion(w.obj.quaternion);
+    w.obj.rotation.set(0,Math.atan2(facing.x,facing.z),0);
+    if(w.mixer)w.mixer.timeScale=1;
+    this.setIdle(w,true);
     return true;
   }
   riding(w, i, dt, busLayer) {
     const v = busLayer?.map.get(w.bus.id);
     if (!v || w.obj.parent !== v.obj || w.bus.state === 'done' || w.bus.state === 'gone') { this.finish(w, i); return; }
     w.rideT += dt;
-    w.obj.rotation.y = w.rideYaw + 0.55 * Math.sin(w.rideT * 0.45);
+    const yaw=w.rideYaw+.32*Math.sin(w.rideT*.45)-w.obj.rotation.y;
+    w.obj.rotation.y+=Math.atan2(Math.sin(yaw),Math.cos(yaw)) * -Math.expm1(-5*dt);
     if (w.mixer && !w.lodFar) { w.mixer.update(dt); this.centre(w); }
   }
-  setIdle(w, on) {
-    if (!w.mixer || !w.walkAct) return;
-    if (on && w.idleClip) { w.idleAct = w.idleAct || w.mixer.clipAction(w.idleClip); w.walkAct.stop(); w.idleAct.reset().play(); }
-    else { w.idleAct?.stop(); if (!w.walkAct.isRunning()) w.walkAct.reset().play(); }
+  setIdle(w,on,reset=false){
+    if(!w.mixer||!w.walkAct||!w.idleClip)return;
+    // A pooled walker's last fade must never leak into the next passenger.
+    if(reset){
+      w.idleAct?.stop();
+      w.walkAct.reset().setEffectiveWeight(1).play();
+      return;
+    }
+    const idle=w.idleAct ||= w.mixer.clipAction(w.idleClip);
+    const from=on?w.walkAct:idle,to=on?idle:w.walkAct;
+    to.reset().setEffectiveWeight(1).play().crossFadeFrom(from,.26,false);
   }
 
   // בדיקה (לבדיקות ולקונסולה): כל מי שמצויר יושב או עומד בתחנה — נוסע שנמצא עכשיו בתור באותה תחנה. מחזיר את החריגים
@@ -2861,7 +2957,7 @@ reachPreview(pid, hasCard = true) {
     w.total = w.lens.reduce((a, l) => a + l, 0);
     if (w.obj.parent !== this.group) this.group.add(w.obj);
     this.releaseStep(w);
-    this.setIdle(w, false); w.pid = id; w.running = false; if (w.mixer) w.mixer.timeScale = 1;
+    this.setIdle(w, false, true); w.slowed=false; w.pause=0; w.lastSeg=undefined; w.waitFP=0; w.pid = id; w.running = false; if (w.mixer) w.mixer.timeScale = 1;
     w.seg = 0; w.d = 0; w.speed = 0; w.hold = 0; w.p = null; w.pax = null; w.sim = null; w.mode = mode; w.sat = false; w.turnT = 0; w.sitV = null; w.bus = bus; w.release = release; w.door = door || null; w.baseY = pts[0].y;
     w.counted = !!bus; if (bus) bus.walking = (bus.walking || 0) + 1;
     w.body.scale.setScalar(this.personScale(id));
@@ -3012,9 +3108,9 @@ reachPreview(pid, hasCard = true) {
         mesh.getVertexPosition(i,T).applyMatrix4(mesh.matrixWorld);
         const d=(T.x-o.x)*u.x+(T.z-o.z)*u.z;
         // Include one sample cell of clearance at the edge of the paving.
-        if (d>.357 && d<.586-kn*KNEEL.th*CITY_DECK) continue;
+        if (d>.357 && d<.586-travel(kn)*KNEEL.th*CITY_DECK) continue;
         const surface=d<=.357 ? curb+(KERB_TOP-CURB_HEIGHT) :
-          (coach && d<.96-kn*KNEEL.th*COACH_DECK ? COACH_TREAD : top)-drop(d);
+          (coach && d<.96-travel(kn)*KNEEL.th*COACH_DECK ? COACH_TREAD : top)-drop(d);
         lift=Math.max(lift,surface-T.y);
       }
       if (Number.isFinite(lift)) {
@@ -3068,7 +3164,7 @@ reachPreview(pid, hasCard = true) {
   rising(w, dt) {
     const r = w.rise; r.t += dt;
     // back — התיישבות: אותו מעבר בכיוון ההפוך (מהצעד אל הישיבה)
-    const k0 = r.back ? Math.max(0, 1 - r.t / r.dur) : Math.min(1, r.t / r.dur), k = k0 * k0 * (3 - 2 * k0);
+    const k0 = r.back ? Math.max(0, 1 - r.t / r.dur) : Math.min(1, r.t / r.dur), k = k0*k0*k0*(10+k0*(6*k0-15));
     w.mixer.setTime(r.t0);
     const T = this.tmpQ;
     if (r.back && !r.q0) { r.q0 = new Map(); for (const [name] of r.sit.quats) { const b = w.bones.get(name); if (b) r.q0.set(name, b.quaternion.clone()); } }

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { keep } from './texkeep.js';
+import { upholstery } from './cabin.js';
 
 // מידות המיניבוס (bus_variants.md): חזית z = 6.0, אחור ‎-2.615, רוחב 2.55, גג 2.90, סרנים 3.35 ו-‎-0.015, דלת אחת z 4.565–5.735 בצד ‎-X
 const HW = 1.275, FZ = 6.0, RZ = -2.615, ROOF = 2.9, AX = [3.35, -0.015], WR = 0.53, DOOR = [4.565, 5.735];
@@ -39,27 +40,11 @@ class Parts {
 }
 
 // ---------- טקסטורות (קנבס קטן)
-const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(20261122);
 function canvasTex(w, h, draw, repeat = false) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = keep(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
-}
-// ריפוד: כחול כהה מאוד, עם משיכות כחולות בהירות מתפתלות וריבועים קטנים פזורים (דוגמה שלנו)
-function fabricTex() {
-  return canvasTex(256, 256, (x, w, h) => {
-    x.fillStyle = '#0b1636'; x.fillRect(0, 0, w, h);
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    for (let i = 0; i < 70; i++) {
-      x.strokeStyle = rnd() < 0.6 ? '#2f5fd6' : '#1d3f9e'; x.lineWidth = 1.5 + rnd() * 2.5;
-      let px = rnd() * w, py = rnd() * h; x.beginPath(); x.moveTo(px, py);
-      for (let k = 0; k < 4; k++) { px += (rnd() - 0.5) * 30; py += (rnd() - 0.5) * 30; x.lineTo(px, py); }
-      x.stroke();
-    }
-    x.strokeStyle = '#5b7fe0'; x.lineWidth = 1;
-    for (let i = 0; i < 90; i++) { const s = 3 + rnd() * 3; x.strokeRect(Math.round(rnd() * w) + 0.5, Math.round(rnd() * h) + 0.5, s, s); }
-  }, true);
 }
 // "אוטובוס חשמלי" — לבן על כחול, לצד הגוף
 function sideTextTex() {
@@ -196,7 +181,7 @@ export function sideSignTex(num, dest) {
 // ---------- הבנייה: פעם אחת לדגם (העותק של המיניבוס)
 export function buildEMini(root) {
   const std = (name, o) => new THREE.MeshStandardMaterial({ name, roughness: 0.6, metalness: 0, ...o });
-  const fab = fabricTex(); fab.repeat.set(3, 3);
+  const fab = upholstery('electric');
   const M = {
     white: std('M_EMiniWhite', { color: 0xf2f3f4, roughness: 0.35, metalness: 0.1 }),
     blue: std('M_EMiniBlue', { color: BLUE, roughness: 0.35, metalness: 0.15 }),

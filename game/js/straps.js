@@ -158,31 +158,39 @@ export function addStraps(busRoot) {
 const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _E = new THREE.Euler(), _P = new THREE.Vector3(), _S = new THREE.Vector3(1, 1, 1);
 export function swayStraps(v, bus, yaw, simDt, dt) {
   const grp = v.straps || (v.straps = v.obj.getObjectByName('Straps') || null);
-  if (!grp || !dt) return;
+  if (!grp || !(dt>0) || !(simDt>0)) return;
+  dt=Math.min(.12,dt);
   const st = v.sway || (v.sway = { a: 0, va: 0, b: 0, vb: 0, v: bus.v || 0, yaw, t: Math.random() * 10, acc: 0, lat: 0 });
   if (simDt > 0) {
     // תאוצה (מ/ש²) וקצב פנייה, בזמן המשחק; מוחלקים כדי שלא יקפצו בין פריימים
     const acc = ((bus.v || 0) - st.v) / simDt;
     let dyaw = yaw - st.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
     const lat = (bus.v || 0) * dyaw / simDt;
-    const k = Math.min(1, dt * 4);
+    const k = -Math.expm1(-dt*4);
     st.acc += (THREE.MathUtils.clamp(acc, -4, 4) - st.acc) * k; st.lat += (THREE.MathUtils.clamp(lat, -4, 4) - st.lat) * k;
   }
   st.v = bus.v || 0; st.yaw = yaw; st.t += dt;
   // הזווית שהתאוצה נותנת (מטוטלת: tan = a/g), והקפיץ (תדר ~1.1 הרץ, ריסון חלש)
   const ta = Math.atan2(st.acc, 9.8), tb = Math.atan2(-st.lat, 9.8);
-  const w = 7, z = 0.35, h = Math.min(dt, 0.05);
-  for (let n = Math.ceil(dt / h), i = 0; i < n; i++) {
+  // Subdivide the actual elapsed time. Rounding up whole 50 ms steps
+  // makes the straps jump on a frame just above that limit.
+  const w=7,z=.44,n=Math.ceil(dt*90),h=dt/n;
+  for (let i=0;i<n;i++) {
     st.va += (-w * w * (st.a - ta) - 2 * z * w * st.va) * h; st.a += st.va * h;
     st.vb += (-w * w * (st.b - tb) - 2 * z * w * st.vb) * h; st.b += st.vb * h;
   }
   const moving = Math.min(1, (bus.v || 0) / 6);
+  const release=-Math.expm1(-dt*9);
   const hold = grp.children[0], loop = grp.children[1], spots = grp.userData.spots;
+  const free=st.free ||= new Float32Array(spots.length).fill(1);
   spots.forEach(([x, y, zz], i) => {
     const f = grp.userData.held?.has(i) ? 0 : 0.85 + ((i * 0.618) % 1) * 0.3;   // רצועה שמישהו מחזיק — לא מתנדנדת (היד עליה)
     const j = f ? moving * 0.03 * Math.sin(st.t * (5.3 + f) + i * 1.7) : 0;
     _E.set(THREE.MathUtils.clamp(st.a * f + j, -0.5, 0.5), 0, THREE.MathUtils.clamp(st.b * f + j * 0.5, -0.4, 0.4));
-    if (!f) _E.set(0, 0, Math.sign(x) * HELD_TILT);   // רצועה שמחזיקים בה: נמשכת מעט אל העומד (3 ס"מ בתחתית), מתוחה
+    // Held loops remain pinned. On release they settle back into the
+    // damped swing rather than snapping to the opposite side.
+    free[i]=f?free[i]+(1-free[i])*release:0;
+    _E.x*=free[i];_E.z=THREE.MathUtils.lerp(Math.sign(x)*HELD_TILT,_E.z,free[i]);
     _M.compose(_P.set(x, y, zz), _Q.setFromEuler(_E), _S);
     loop.setMatrixAt(i, _M);
     // המחזיק מסתובב רק מעט סביב המוט (הוא מהודק)
