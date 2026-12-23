@@ -145,16 +145,23 @@ function fittedCrop(o,body,fit,id,top){
     if(Math.min(p.y,q.y,r.y)<fit.eyeY+.018 && Math.min(p.z,q.z,r.z)>fit.eyeZ-.043)continue;
     faces.push([p,q,r,Math.min(p.x,q.x,r.x),Math.max(p.x,q.x,r.x),Math.min(p.z,q.z,r.z),Math.max(p.z,q.z,r.z)]);
   }
+  const boy=id===6;
   const cols=72,rings=[0,.025,.071,.15,.24,.32,.40,.48,.56,.64,.72,.80,.88,.95,1];
   const outer=[],crown=[],flow=[],pos=[],idx=[],strand=[],normal=[],bones=[],weights=[];
   for(let k=0;k<=cols;k++){
     const a=2*PI*k/cols-PI,u=abs(a),s=sin(a),c=cos(a);
     const section=faces.filter(f=>(s>0?f[4]>=0:f[3]<=0)&&(c>0?f[6]>=centre.z:f[5]<=centre.z));
-    const temple=id===6?1.17:1.23;
-    let line=(id===6 ? .462 : .523)+.041*s+.029*cos(6*a)+.008*sin(10*a);
-    line+=(.092-line)*smooth(u,.61,temple);
-    line-=.138*(1-smooth(abs(u-temple),.049,.198));
-    line-=.65*smooth(u,id===6?1.69:1.78,2.24)+(id===6 ? .09 : .036)*smooth(u,2.23,2.91);
+    const temple=boy ? 1.295 : 1.23;
+    let line=boy ? .382+.129*s+.031*cos(6*a)+.013*sin(10*a) :
+      .523+.041*s+.029*cos(6*a)+.008*sin(10*a);
+    // Follow the helix instead of cutting a horizontal shelf across it.
+    // Keep the rim of the ear just visible, tapering into the sideburn.
+    const arch=boy ? .002 : .092;
+    line+=(arch-line)*smooth(u,.61,temple);
+    const sideburn=abs(u-temple);
+    line-=boy ? .222*(1-smooth(sideburn,.012,.218)) : .138*(1-smooth(sideburn,.049,.198));
+    if(boy)line-=.56*smooth(u,1.656,2.13)+.086*smooth(u,2.13,2.92);
+    else line-=.65*smooth(u,1.78,2.24)+.036*smooth(u,2.23,2.91);
     line+=.005*sin(17*a)+.004*cos(29*a);
     for(let j=0;j<rings.length;j++){
       const t=rings[j],b=line+(PI/2-line)*t;
@@ -182,15 +189,17 @@ function fittedCrop(o,body,fit,id,top){
         // Sweep the top back in one continuous piece. Start inside the
         // short cut and keep the hairline, UVs and skinning in register.
         const front=smooth(c,-.83,.91);
-        const lift=smooth(t,.052,.368)*smooth(r*dir.y,-.022,.080);
+        const lift=boy ? (1-Math.exp(-14*front**4*t-10*t*t))*smooth(r*dir.y,-.024,.054-.025*front**4) :
+          smooth(t,.052,.368)*smooth(r*dir.y,-.022,.080);
         const form=1/Math.hypot(dir.x/.084,dir.y/.120,dir.z/.121);
         const curl=.55*wave+.45*sin(7*a+5*t);
-        const volume=(.009*front+.003*sin(4*a-2*t)+.002*curl)*(1-t);
+        const volume=(.009*front+.003*sin(4*a-2*t)+.002*curl)*(1-t)+
+          (boy ? (-.007*front**4+.0016*sin(a*3+1.8))*(1-t)+.003*t : 0);
         const gap=.007*t*dir.x+.003*dir.z;
-        const root=THREE.MathUtils.lerp(r-.0018,Math.max(form+volume,r+.0025-gap),lift);
+        const root=THREE.MathUtils.lerp(r-(boy ? .00028 : .0018),Math.max(form+volume,r+.0025-gap),lift);
         crown.push(centre.x+root*dir.x+.007*lift*t,
           centre.y+root*dir.y,centre.z+root*dir.z+.003*lift);
-        flow.push(strand.at(-3)+smooth(lift,.31,1)*(.10*s+.196*t+.032*curl),
+        flow.push(strand.at(-3)+(boy ? smooth(t,.06,.9) : smooth(lift,.31,1))*(.10*s+.196*t+.032*curl),
           strand.at(-2),strand.at(-1)*(1+.26*lift*curl));
       }
       const d=k*rings.length+j,h=d-rings.length;
@@ -219,7 +228,7 @@ function fittedCrop(o,body,fit,id,top){
     top.geometry.setAttribute('position',new THREE.Float32BufferAttribute(crown,3));
     top.geometry.setAttribute('vest',new THREE.Float32BufferAttribute(flow,3));
     top.material=o.material.clone();
-    top.material.name='Human.short01';
+    top.material.name=boy?'Human.short03':'Human.short01';
     top.material.userData.comb=[0,0,-2];
   }
   o.material=o.material.clone();
@@ -243,7 +252,7 @@ export function shapeHead(root,file){
   let crop,topLayer;
   if(id===6||id===8)root.traverse(o=>{
     if(o.material?.name==='hair_cap')crop=o;
-    if(id===8&&o.material?.name==='Human.short01')topLayer=o;
+    if(o.material?.name===(id===6?'Human.short03':'Human.short01'))topLayer=o;
   });
   const trimmed=crop&&fittedCrop(crop,body,fit,id,topLayer);
   root.traverse(o=>{
@@ -359,16 +368,6 @@ export function shapeHead(root,file){
             px*=1-.058*nape;
             pz-=nape*Math.max(0,pz+.133);
           }
-        }
-        if(!cap&&id===6&&trimmed){
-          // The crown keeps its volume, the tips merge into the crop
-          // before they can project from the back of the head.
-          const back=smooth(-pz,.08,.153);
-          const taper=1-smooth(py,.006,.059+.031*back);
-          const blend=taper*smooth(-pz,.047,.104);
-          px*=1-.22*blend;
-          pz+=blend*.028;
-          py+=blend*.014;
         }
         p.setXYZ(i,px,eyeY+py,eyeZ+pz);
       }else{
