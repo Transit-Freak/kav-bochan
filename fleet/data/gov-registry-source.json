@@ -1,8 +1,8 @@
 {
   "resource_id": "cf29862d-ca25-4691-84f6-1be60dcb4a1e",
   "url": "https://e.data.gov.il/dataset/840827c2-7420-4687-9f2a-62aeb5602c11/resource/cf29862d-ca25-4691-84f6-1be60dcb4a1e/download/cf29862d-ca25-4691-84f6-1be60dcb4a1e.csv",
-  "last_modified": "2026-12-22T03:41:32.454336",
-  "sha256": "6f92afbdf4fe520569eebf20ccf8d3f106a099671350efd6dbdd051be171930f",
-  "rows": 66451,
+  "last_modified": "2026-12-23T03:45:52.254905",
+  "sha256": "091ffcc3b14262777e9acd6e8b78ce224df9d41656f9751e8249be39b0dba5eb",
+  "rows": 66459,
   "method": "datastore_search"
 }
