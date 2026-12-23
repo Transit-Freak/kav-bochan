@@ -165,11 +165,14 @@ function glassInside(root) {
   root.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) if (m?.name === 'M_Glass') { o.geometry.computeBoundingBox(); const b = box.get(m) || new THREE.Box3(); b.union(o.geometry.boundingBox); box.set(m, b); } });
   for (const [m, b] of box) { if (m.userData.inside) continue; m.userData.inside = true;
     const lo = b.min.clone().addScalar(0.06), hi = b.max.clone().addScalar(-0.06), prev = m.onBeforeCompile;
+    // Blend the tint across the doorway as the camera crosses the shell.
     m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); sh.uniforms.gLo = { value: lo }; sh.uniforms.gHi = { value: hi };
       sh.vertexShader = 'uniform vec3 gLo; uniform vec3 gHi; varying float vIn;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        { vec3 cl = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz; vIn = all(greaterThan(cl, gLo)) && all(lessThan(cl, gHi)) ? 1.0 : 0.0; }`);
+        { vec3 cl = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz; vec3 inset = min(cl-gLo, gHi-cl);
+          vIn = smoothstep(-0.05, 0.13, min(inset.x, min(inset.y, inset.z))); }`);
       sh.fragmentShader = 'varying float vIn;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
-        if (vIn > 0.5) gl_FragColor = vec4(mix(gl_FragColor.rgb, vec3(0.55, 0.6, 0.66), 0.6), 0.2);`); };
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.55, 0.6, 0.66), 0.6 * vIn);
+        gl_FragColor.a = mix(gl_FragColor.a, 0.2, vIn);`); };
     m.customProgramCacheKey = () => 'glassInside'; m.needsUpdate = true; }
 }
 function tuneBusMaterials(root, env) {

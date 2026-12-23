@@ -17,23 +17,29 @@ const smooth = x => x<=0?0:x>=1?1:x*x*(3-2*x);
 export const TRAVEL=10.7, EXIT_TRAVEL=TRAVEL-3+.4;
 // Reserve a seated interval to operate the swing gate in each direction.
 export const GATE_TIME=1.8;
-export const CAB_TIME=5.25+GATE_TIME, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
+// Set both feet before picking up the recessed ring. The time for
+// the actual pull and the hinge angle stay the same in both directions.
+export const KNEEL_TIME=.64;
+export const CAB_TIME=5.25+GATE_TIME, LIFT=3.1+KNEEL_TIME, CLEAR=3.6, RETURN=2.45, APPROACH=1.55;
 // On return climb facing the cab, then take two extra steps to turn
 // on the platform. Leave the gate on its open stop while away.
 export const CAB_TURN=1.24;
 export function cabMotion(clock,back=false){
   // On the way back the service clock counts down. Only restart the
   // steering and seat motion once the hand is clear of the handle.
-  const pose=clock-Math.min(GATE_TIME,Math.max(0,clock-.86));
+  // Ease the pause into and out of the seated motion with continuous velocity.
+  const stop=x=>x<=0?0:x<.52?x*x/1.04:x-.26;
+  const pose=clock-stop(clock-.60)+stop(clock-.60-GATE_TIME);
   const ease=(a,b)=>smooth((pose-a)/(b-a));
-  const grab=smooth((clock-.52)/.56)*(1-smooth((clock-2.28)/.64));
+  const grab=smooth((clock-.44)/.64)*(1-smooth((clock-2.28)/.73));
+  const look=smooth((clock-.09)/.83)*(1-smooth((clock-2.55)/.92));
   const door=smooth((clock-1.12)/1.10);
   const swivel=back?ease(1.04,2.16):ease(1.21,2.35);
   const turn=back?ease(3.31,3.31+CAB_TURN):0;
   const delay=back?CAB_TURN:0;
   return {
     column:back?ease(.42,1.02):ease(.54,1.19),
-    pose,grab,door,
+    pose,grab,look,door,
     swivel,seatZ:4.56+.034*swivel+.012*Math.sin(Math.PI*swivel),
     rise:back?ease(2.25,3.27):ease(2.39,3.34),turn,
     step:ease(3.4+delay,4.53+delay),pivot:ease(4.54+delay,CAB_TIME-GATE_TIME+delay)
@@ -50,6 +56,18 @@ export const serviceTime=(exit,type)=>chairEnd(exit,type)+APPROACH+LIFT+RETURN+a
 // Fasten only once the chair is parked and the driver is back inside.
 // On departure reverse the same motion before walking to the plate.
 export const beltStart=(exit,type)=>exit?arrival(type):serviceTime(false,type)-arrival(type)-CAB_TURN-BELT_TIME;
+// Metres in the rear doorway frame. Finish crossing facing the rider,
+// reach sideways, then head up the aisle after securing the belt.
+export const BAY_ENTRY_Z=-.185, AISLE_X=-.07, AISLE_Z=.15;
+export function bayStep(q,exit){
+  const fromRamp=!exit && q<2.5;
+  const yaw=fromRamp?Math.PI/2:exit?-Math.PI/2:0;
+  const z=fromRamp?BAY_ENTRY_Z:AISLE_Z;
+  const move=smooth(q/1.13)*(1-smooth((q-4.12)/(BELT_TIME-4.12)));
+  const toward=exit?q>4.12:q<1.13;
+  const pose=m=>({x:AISLE_X+(.112-AISLE_X)*m,z:z+(BAY_ENTRY_Z-z)*m,yaw:yaw+(.89-yaw)*m});
+  return {pose,move,lead:toward?0:1};
+}
 export function beltMotion(t,exit,type){
   const elapsed=t-beltStart(exit,type);
   const local=exit?BELT_TIME-elapsed:elapsed;
@@ -78,8 +96,9 @@ export function assistPhase(t,exit,type){
 export function rampMotion(t,exit,type) {
   const fold=t>=chairEnd(exit,type);
   const local=fold?t-chairEnd(exit,type)-APPROACH:t-rampStart(exit,type);
-  const lift=smooth((local-.94)/1.94);
-  const grip=smooth((local-.60)/.34)*(1-smooth((local-1.98)/.34));
+  const pullTime=local-KNEEL_TIME;
+  const lift=smooth((pullTime-.94)/1.94);
+  const grip=smooth((pullTime-.60)/.34)*(1-smooth((pullTime-1.98)/.34));
   return {fraction:fold?1-lift:lift,grip,fold,local};
 }
 export const PIVOT = .275, TRACK = .546, RADIUS = .167;

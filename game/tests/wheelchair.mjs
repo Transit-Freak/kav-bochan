@@ -1,7 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
 import {Sim} from '../js/sim.js';
-import {usesChair, cabMotion, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, lapFittings, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
+import {usesChair, cabMotion, KNEEL_TIME, GATE_TIME, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, bayStep, BAY_ENTRY_Z, AISLE_X, AISLE_Z, BELT_TIME, lapFittings, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
 
 function stop(type,manual=true) {
   const stops=[0,1,2].map(id=>({id}));
@@ -108,6 +108,21 @@ for(const type of ['mini','emini','coach']){
   add(18);
   assert.equal(sim.boarder(L,b,0),1);
 }
+// Check the transition from the sill to the rider and back to the aisle.
+const bayPose=t=>{const {pose,move}=bayStep(t,false);return pose(move)};
+assert.deepEqual(bayPose(0),{x:AISLE_X,z:BAY_ENTRY_Z,yaw:Math.PI/2});
+assert.deepEqual(bayPose(BELT_TIME),{x:AISLE_X,z:AISLE_Z,yaw:0});
+for(let i=1;i<=BELT_TIME*60;i++){
+  const a=bayPose((i-1)/60),b=bayPose(i/60);
+  const dx=b.x-a.x,dz=b.z-a.z;
+  assert.ok(Math.hypot(dx,dz)<.012,'continuous step at the bay');
+  assert.ok(Math.abs(b.yaw-a.yaw)<.03,'no snap while turning to the belt');
+  if(i<=2*60){
+    assert.ok(dx*Math.sin(a.yaw)+dz*Math.cos(a.yaw)>=-1e-9,'approach facing the rider');
+    assert.equal(dz,0,'no backwards slide toward the rear');
+  }
+}
+
 for(const exit of [false,true]){
   const duration=exit?EXIT_TRAVEL:TRAVEL;
   for(const type of ['std','elec','artic']){
@@ -125,6 +140,7 @@ for(const exit of [false,true]){
       phases.add(phase);
       const back=finish-t<t,clock=Math.min(t,finish-t),cab=cabMotion(clock,back);
       assert.ok(cab.door>=0 && cab.door<=1);
+      if(cab.grab===1)assert.equal(cab.look,1,'look at the pull before grasping it');
       if(cab.door>0&&cab.door<1){
         assert.equal(cab.grab,1,'hold the handle while the gate moves');
         assert.equal(cab.swivel,0,'operate the gate once seated facing forward');
@@ -180,9 +196,10 @@ for(const exit of [false,true]){
       ['approach','unbuckle','unfold','clear','cross','fold','return']:
       ['approach','unfold','clear','cross','fold','enter','buckle','return']);
     for(const at of [rampStart(exit,type),end+APPROACH]){
-      assert.ok(motion(at+.89).grip>.9,'driver lifts handle first');
-      assert.equal(motion(at+.89).fraction,at<start?0:1);
-      assert.ok(Math.abs(motion(at+1.91).fraction-.5)<1e-8);
+      assert.equal(motion(at+KNEEL_TIME+.59).grip,0,'settle before lifting ring');
+      assert.ok(motion(at+KNEEL_TIME+.89).grip>.9,'driver lifts handle first');
+      assert.equal(motion(at+KNEEL_TIME+.89).fraction,at<start?0:1);
+      assert.ok(Math.abs(motion(at+KNEEL_TIME+1.91).fraction-.5)<1e-8);
     }
   }
   let prev=chairPose(0,exit);
