@@ -155,7 +155,25 @@ for(const back of [false,true]){
     stepsStayPlanted(phase=>aisleGait(phase,n,.556,back),n);
   }
 }
+// Step aside while facing the rider. A planted shoe alone does not
+// rule out a wide lunge followed by a spin in the opposite direction.
+let heading=landingWalk(0,false).yaw,totalTurn=0;
+for(let j=1;j<=360;j++){
+  const t=CLEAR*j/360,{feet,yaw}=landingWalk(t,false);
+  const [[lx,lz],[rx,rz]]=feet;
+  const change=Math.abs(yaw-heading);
+  assert.ok(change<.018,'keep turning speed under control');
+  assert.ok((lx-rx)*Math.cos(yaw)-(lz-rz)*Math.sin(yaw)>.095,'no crossed legs');
+  if(t>1.3)assert.ok(Math.hypot(lx-rx,lz-rz)<.49,'short step off the plate');
+  totalTurn+=change;
+  heading=yaw;
+}
+assert.ok(totalTurn<2,'step aside without turning away and spinning back');
 const waitPose=landingWalk(CLEAR,false),resume=landingWalk(0,true);
+assert.equal(waitPose.arms,1);
+assert.equal(resume.arms,1);
+assert.equal(landingWalk(0,false).arms,0);
+assert.equal(landingWalk(APPROACH,true).arms,0);
 assert.ok(Math.hypot(waitPose.x-resume.x,waitPose.z-resume.z,waitPose.yaw-resume.yaw)<1e-8);
 for(let i=0;i<2;i++){
   const f=waitPose.feet[i],g=resume.feet[i];

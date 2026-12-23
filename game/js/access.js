@@ -129,9 +129,10 @@ export function rampStance(local,fold){
 const H=Math.PI/2;
 const waiting=[-1.93,.99,-Math.PI+.20];
 const outPath=[
-  [0,DECK_READY,AISLE_Z,-H],[.45,-1.224,.121,-H],[.91,-1.829,.102,-H],
-  [1.34,-2.166,.198,-.93],[1.81,-2.166,.531,-.12],
-  [2.31,-2.067,.843,-.23],[2.84,-1.978,.998,-1.67],[CLEAR,...waiting]
+  [0,DECK_READY,AISLE_Z,-H],[.45,-1.224,.121,-H],[.91,-1.822,.102,-H],
+  [1.34,-2.103,.164,-1.38],[1.79,-2.158,.355,-1.39],
+  [2.25,-2.131,.553,-1.69],[2.73,-2.042,.787,-2.155],
+  [3.17,-1.947,.929,-2.695],[CLEAR,...waiting]
 ];
 const inPath=[
   [0,...waiting],[.43,-2.086,.724,-2.772],[.89,-2.305,.166,-3.08],
@@ -158,10 +159,10 @@ function standing([x,z,yaw],i){
 const startOut=[DECK_READY,AISLE_Z,-H],endIn=[CURB_START,-.1,-3*H];
 // End time, foot, ankle position and heading, swing height.
 const stepOut=[
-  [.47,1,-1.508,.014,-H,.082],[.937,0,-1.997,.235,-1.47,.066],
-  [1.369,1,-2.296,.194,-.81,.061],[1.84,0,-1.985,.687,.035,.062],
-  [2.27,1,-2.178,.873,-.63,.044],[2.71,0,-1.98,1.135,-1.62,.041],
-  [3.15,1,...standing(waiting,1),.04],[CLEAR,0,...standing(waiting,0),.036]
+  [.47,1,-1.508,.014,-H,.082],[.937,0,-1.997,.205,-1.47,.066],
+  [1.369,1,-2.177,.095,-1.47,.047],[1.84,0,-2.18,.478,-1.25,.045],
+  [2.27,1,-2.073,.365,-1.82,.046],[2.71,0,-2.113,.833,-2.23,.043],
+  [3.15,1,...standing(waiting,1),.046],[CLEAR,0,...standing(waiting,0),.034]
 ];
 const stepIn=[
   [.392,0,-2.319,.553,-2.753,.047],[.818,1,-2.18,.12,-3.224,.053],
@@ -175,7 +176,7 @@ export function landingWalk(t,returning){
   let t0=0,swing=0;
   for(const [end,i,x,z,heading,height] of steps){
     const f=feet[i],m=smooth((t-t0)/(end-t0)),lift=arc(m);
-    const sweep=(i?-1:1)*.062*lift;
+    const sweep=(i?-1:1)*(returning ? .062 : .042)*lift;
     feet[i]=[f[0]+(x-f[0])*m+sweep*Math.cos(yaw),f[1]+(z-f[1])*m-sweep*Math.sin(yaw),f[2]+(heading-f[2])*m,height*lift];
     if(t<=end){swing=(i?1:-1)*Math.cos(Math.PI*m);break;}
     t0=end;
@@ -183,8 +184,10 @@ export function landingWalk(t,returning){
   const plant=smooth(t/.14)*smooth((duration-t)/.14);
   const walk=smooth(t/.32)*smooth((duration-t)/.34);
   const look=landingPoint(t+.16,path).yaw-yaw;
-  return {x,z,yaw,feet,swing:swing*walk,look,plant,walk,
-    dip:(.047+.009*Math.abs(swing))*walk};
+  const arms=returning?smooth((duration-t)/.32):smooth(t/.32);
+  const cross=returning?1:1-smooth((t-.85)/.58);
+  return {x,z,yaw,feet,swing:swing*walk*(.27+.73*cross),look,plant,walk,arms,
+    dip:(.014+.029*cross+.009*Math.abs(swing))*walk};
 }
 
 // Each half stride starts or ends with both shoes down. Use the same

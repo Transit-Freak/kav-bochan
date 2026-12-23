@@ -92,13 +92,13 @@ function route(t,v,b,deck,lean,handle) {
     const clear=smooth(q,3.64,4.06)*(1-smooth(q,4.48,5.08));
     // Clear the inside pull, then step slightly forward past the
     // first aisle seat. The return uses the opposite leading foot.
-    const inset=back ? smooth(cab.pose,2.74,3.15)*(1-smooth(q,4.68,5.19)) :
+    const inset=back ? smooth(cab.pose,2.25,2.59)*(1-smooth(q,4.68,5.19)) :
       smooth(cab.pose,2.22,2.56)*(1-smooth(q,3.56,4.17));
     // Shift over the toes before standing. On return the hips reach
     // the cushion before the shoulders settle against the backrest.
     const weight=back?smooth(cab.pose,2.04,2.60)*(1-smooth(cab.pose,2.60,3.26)):
       smooth(cab.pose,2.15,2.68)*(1-smooth(cab.pose,2.68,3.33));
-    p={x,z:seatZ+.060*clear-.044*inset,yaw,seat:1-rise,walk:0,clock:cab.pose,back,q,
+    p={x,z:seatZ+(back ? .026 : .060)*clear-.044*inset,yaw,seat:1-rise,walk:0,clock:cab.pose,back,q,
       bend:(back?15:21)*weight+(back?8:3)*Math.sin(PI*step),weight,
       floor:deck+.315*(1-smooth(q,3.55,4.18)),
       cabReach:cab.grab,
@@ -115,14 +115,14 @@ function route(t,v,b,deck,lean,handle) {
     const joint=offset?smooth(-z,2.36,2.785)*(1-smooth(-z,5.245,5.67)):0;
     // Give the aisle-side shoulder a centimetre of clearance on
     // both passes. Blend it into the approach to the next row.
-    const clearance=.01*smooth(z,1.13,1.55)*(1-smooth(z,1.84,2.25));
-    const shoulderRoom=back?
-      .028*smooth(4.594-z,.19,.38)*(1-smooth(4.594-z,.7,.91))-
-      .015*smooth(z,1.83,2.16)*(1-smooth(z,2.54,2.96)):0;
+    const clearance=.01*smooth(z,1.13,1.55)*(1-smooth(z,1.72,2.01));
+    const shoulderRoom=(back ? .012 : .008)*smooth(z,1.83,2.07)*(1-smooth(z,2.26,2.54))-
+      .008*smooth(z,3.40,3.61)*(1-smooth(z,3.84,4.03));
     // Finish the turn in the last step regardless of bus length.
     const turnIn=smooth(clock-delay,a-.81,a);
     p={x:mix(-.047,0,smooth(4.594-z,.14,.42))+shoulderRoom-clearance+aisle*turnIn,z,
       narrow:smooth(4.594-z,.22,.74)*(1-smooth(4.594-z,3.24,3.72)),
+      rearRows:offset ? smooth(-z,.83,1.43)*(1-smooth(-z,5.02,5.46)) : 0,
       floor:deck+.338*joint,
       stride:distance/steps,phase:steps*(back?1-r:r),steps,back,offset,
       plant:smooth(u,0,.043)*(1-smooth(u,.957,1)),
@@ -140,6 +140,11 @@ function route(t,v,b,deck,lean,handle) {
     const dz=p.z-v.rear.position.z;
     p.jointYaw=v.rear.rotation.y*(smooth(-dz,-.5,.5)-(dz<0?1:0));
     p.inRear=dz<0;
+  }
+  // On electric and articulated buses the validator protrudes into the turn
+  // immediately outside the cab. Keep the shoulder on the aisle side.
+  if((offset||type==="elec")&&(p.clock!=null||p.stride)){
+    p.x+=.033*(1-smooth(4.594-p.z,.10,.47))*cab.pivot;
   }
   p.cab=cab;
   return p;
@@ -248,7 +253,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     const shift=.0075*Math.sin(PI*phase)*p.walk;
     p.x+=Math.cos(p.yaw)*shift;
     p.z-=Math.sin(p.yaw)*shift;
-    const angle=p.narrow*p.walk*8.8;
+    const angle=p.narrow*p.walk*5.2;
     const glance=p.back?0:Math.sin(PI*smooth(phase,p.steps-1.48,p.steps));
     turn(B('Spine'),Y,angle+3.25*swing+5*glance);
     turn(B('Spine'),X,2.1*p.walk);
@@ -413,7 +418,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     reach(w,'Left',W(B('LeftLeg')).add(V(.117,.128,.046)),c,true,V(.42,-.45,-.86),0,
       V(-.12,-.41,.81).normalize(),V(0,-1,0));
   }
-  if(p.tuck||p.slim||p.stride||p.landing){
+  if(p.tuck||p.slim||p.stride||p.landing||p.watch!=null){
     const stride=.047*Math.sin(p.crossStep!=null?PI*p.crossStep:t*1.24*2*PI/w.walkAct.getClip().duration);
     for(const [side,k] of [['Left',1],['Right',-1]]){
       if(p.tuck){
@@ -428,7 +433,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
         // the two hands level in mid-air.
         hand.y-=rest*(k<0 ? .026 : .037);
         hand.z+=rest*(k<0 ? -.009 : .022);
-        hand.x+=k*.028*rest;
+        hand.x+=k*.054*rest;
         const dir=V(-k*.10,-.68+.52*settle-.79*lower,.74+.24*settle-.57*lower).normalize();
         if(k>0){
           // Bring the free hand back inside the rim without trapping
@@ -440,22 +445,43 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
         const away=smooth(p.clock,.54,.94)*(1-smooth(p.clock,1.38,1.95));
         const pole=V(k*(.23-.08*lift+.27*away+.095*smooth(p.clock,2.23,2.6)),-.7,-.75);
         const palm=V(-k*(.26+.75*lower),lower-1,0);
+        if(k<0){
+          const liftOff=smooth(p.clock,.29,.49)*(1-smooth(p.cabReach,.07,.36))*
+            (1-smooth(p.clock,.69,.86));
+          hand.x-=.033*liftOff;
+          pole.x-=.15*liftOff;
+        }
         if(k<0&&p.cabReach){
           const th=p.cab.door*CAB_DOOR.open;
           const grip=local(cabHandle(th));
-          const along=V(-.78,-.10,.63).normalize();
+          const along=V(-.58,-.14,.80).normalize();
           grip.add(V(.024,.002,.027));
           // Draw the fingers clear of the stile before moving inboard.
           hand.z-=.104*p.cab.door*Math.sin(PI*p.cabReach);
           hand.lerp(grip,p.cabReach);
+          // Keep the elbow outside the rib cage as the hand crosses
+          // between the steering wheel and the closed gate.
+          const clear=(1-p.cab.door)*Math.sin(PI*p.cabReach);
+          hand.x-=.005*clear;
+          hand.z+=.054*clear;
+          pole.x-=.34*clear;
           dir.lerp(along,p.cabReach).normalize();
-          pole.lerp(V(-.23,-1,-.46),p.cabReach);
+          pole.lerp(V(-.35,-1,-.46),p.cabReach);
           palm.lerp(V(-.63,0,-.78),p.cabReach);
         }
         reach(w,side,hand,release,false,pole,0,dir,palm);
       }
       if(p.stride||p.clock!=null){
         const swing=-k*Math.sin(PI*phase)*p.walk;
+        const stride=p.stride?p.walk:0;
+        // Leave the hands low and free beside the pockets. Carry the
+        // wrists just forward in the tight rows between the seat backs.
+        const narrow=p.stride ? (p.narrow+p.rearRows)*stride : 0;
+        const rear=p.rearRows||0;
+        // Slip the sleeve past the pull on the open gate on the
+        // return step up to the driving platform.
+        const gate=k<0&&p.clock!=null&&p.back ?
+          smooth(p.q,3.39,3.76)*(1-smooth(p.q,4.12,4.46)) : 0;
         const stepUp=k<0&&p.clock!=null&&p.back?smooth(p.q,3.44,3.86)*(1-smooth(p.q,4.15,4.47)):0;
         // Keep a free hand clear of the high knee on the articulated
         // platform, on both the ascent and the descent.
@@ -465,14 +491,18 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
         const atDoor=p.stride&&p.back?1-smooth(4.594-p.z,.04,.55):0;
         const pivot=Math.sin(PI*p.cab.turn);
         const balance=p.clock!=null?k*(p.back?-1:1)*Math.sin(PI*p.cab.step):0;
-        const hand=V(k*(.172+.021*p.walk),height+.028-.009*p.walk+.028*swing+.117*stepUp+.034*atDoor+.054*pivot+.023*balance+.145*overJoint,
-          .275+.060*swing+.043*balance-.056*atDoor*smooth(swing,-.3,.3)-.055*pivot);
-        const dir=V((-.17+.14*p.walk)*k,-.75,.66+.14*swing).normalize();
-        reach(w,side,hand,Math.max(p.slim,p.walk),false,V(k*(.055-.052*p.walk),-.32,-1),0,dir,V(-k,-.18,.08));
-      }else if(p.landing){
-        const hand=V(.292*k,height-.075,.115+.086*p.slim-.088*k*p.swing);
-        reach(w,side,hand,Math.max(p.walk,p.slim),true,V(k*.31,0,-1),0,
-          V(-k*.045,-1,.16).normalize(),V(-k,0,.1));
+        const hand=V(k*(.202+.053*stride-.034*narrow-.016*rear-.007*gate),height+.028-.030*stride+.013*narrow+.013*swing+.117*stepUp+.034*atDoor+.054*pivot+.023*balance+.145*overJoint,
+          .275-.068*stride+.074*narrow+.032*rear+.057*swing+.030*gate+.043*balance-.056*atDoor*smooth(swing,-.3,.3)-.055*pivot);
+        const dir=V((-.17+.14*p.walk)*k,-.75,.66-.28*stride+.10*swing).normalize();
+        reach(w,side,hand,Math.max(p.slim,p.walk),false,V(k*(.275+.070*stride-(k>0 ? .046 : .165)*narrow+(k>0 ? -.029 : .077)*rear-.040*gate),-.32,-1),0,dir,V(-k,-.18,.08));
+      }else if(p.landing||p.watch!=null){
+        const waiting=p.watch!=null;
+        const weight=waiting?1:p.landing.arms;
+        const swing=waiting?0:k*p.swing;
+        const hand=V(k*(.265+.023*p.walk)+(k<0 ? -.022*p.walk : 0),height-.106+.018*p.walk,
+          .069+.118*(p.slim||0)-.078*swing);
+        reach(w,side,hand,weight,true,V(k*.42,-.1,-1),0,
+          V(-k*.093,-1,.13-.17*swing).normalize(),V(-k,-.1,.095));
       }else if(p.slim){
         const clear=k>0&&p.crossStep!=null ? .043*(1-smooth(p.crossStep,.45,.96)) : 0;
         reach(w,side,V(k*(.25+clear),height-.096,.154+.045*p.walk+k*stride),p.slim,true,
