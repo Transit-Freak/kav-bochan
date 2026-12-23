@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { paintStop } from './bay.js';
 import { keep } from './texkeep.js';
 
 // Shared, deterministic maps. UVs are measured from the upper left, including
@@ -176,6 +178,40 @@ function mapPanels(mesh,local,shellBack){
   g.setAttribute('uv',coords);
 }
 
+// Replace each flat insert with a raised button. The face, rim, grille
+// and lamp share one atlas and the original draw call per section.
+function callButtons(o,local){
+  const map=texture('call',256,256,c=>{
+    paintStop(c,100,100,192);
+    rect(c,'#152533',209,0,47,128);
+    rect(c,'#ce382b',209,128,47,128);
+    rect(c,'#e29b16',0,210,256,46);
+  });
+  const p=o.geometry.attributes.position,batch=[];
+  const bounds=new THREE.Box3(),pt=new THREE.Vector3();
+  function tint(g,u,v){
+    const a=g.attributes.uv;
+    for(let i=0;i<a.count;i++)a.setXY(i,u,v);
+    batch.push(g);
+  }
+  for(const group of islands(o.geometry)){
+    bounds.makeEmpty();
+    for(const i of group)bounds.expandByPoint(pt.fromBufferAttribute(p,i).applyMatrix4(local));
+    const {x,y,z}=bounds.getCenter(pt);
+    tint(new THREE.CylinderGeometry(.021,.021,.006,20).rotateX(Math.PI/2).translate(x,y,z-.001),.9,.22);
+    tint(new THREE.CylinderGeometry(.0165,.018,.005,20,1,true).rotateX(Math.PI/2).translate(x,y,z+.004),.5,.9);
+    const cap=new THREE.CircleGeometry(.0165,20).translate(x,y,z+.0065),uv=cap.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,(4+uv.getX(i)*192)/256,(4+(1-uv.getY(i))*192)/256);
+    batch.push(cap);
+    tint(new THREE.BoxGeometry(.023,.009,.004).translate(x,y-.036,z-.002),.9,.22);
+    tint(new THREE.BoxGeometry(.018,.004,.003).translate(x,y-.036,z+.001),.9,.7);
+    for(const h of [.029,.033,.037])tint(new THREE.BoxGeometry(.018,.0018,.002).translate(x,y+h,z-.002),.9,.22);
+  }
+  if(!batch.length)return;
+  o.geometry=mergeGeometries(batch).applyMatrix4(local.clone().invert());
+  o.material=new THREE.MeshStandardMaterial({name:'M_StopFace',map,roughness:.44});
+}
+
 export function finishCabin(root,kind){
   root.updateMatrixWorld(true);
   const inverse=root.matrixWorld.clone().invert(),mat=new THREE.Matrix4();
@@ -183,6 +219,12 @@ export function finishCabin(root,kind){
   root.traverse(o=>{
     const m=o.material;
     if(!o.isMesh||!m)return;
+    if(m.name==='M_StopBtn'){
+      m.color.setHex(0x185297);m.roughness=.46;return;
+    }
+    if(m.name==='M_StopFace'){
+      callButtons(o,mat.multiplyMatrices(inverse,o.matrixWorld));return;
+    }
     if(m.name==='M_Pole'){
       m.roughness=.33;m.metalness=.19;
       m.color.setHex(0xf1bf27);

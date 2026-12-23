@@ -217,10 +217,35 @@ function stopBelowValidators(root) {
       if (!b) boxes.push(b = { x0: q.x, z0: q.z, box: new THREE.Box3() }); b.box.expandByPoint(q); } }
   if (!boxes.length) return;
   for (const b of boxes) b.box.expandByScalar(0.04);
-  for (const o of btns) { const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(); let moved = false;
-    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(M); const b = boxes.find(b => b.box.containsPoint(q)); if (!b) continue;
-      q.y -= (b.box.max.y - b.box.min.y) + 0.06; q.applyMatrix4(Mi); P.setXYZ(i, q.x, q.y, q.z); moved = true; }
-    if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } }
+  // A housing and its insert are batched separately. Move the whole
+  // assembly if any part intersects the validator, including the rear section.
+  const units = [];
+  for (const o of btns) {
+    const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    const Mi = M.clone().invert();
+    for (let i = 0; i < P.count; i++) {
+      q.fromBufferAttribute(P, i).applyMatrix4(M);
+      let unit = units.find(u => u.box.distanceToPoint(q) < .16);
+      if (!unit) units.push(unit = { box: new THREE.Box3(), points: [] });
+      unit.box.expandByPoint(q);
+      unit.points.push({ P, i, Mi, pos: q.clone() });
+    }
+  }
+  for (const unit of units) {
+    const b = boxes.find(b => b.box.intersectsBox(unit.box));
+    if (!b) continue;
+    const drop = b.box.max.y - b.box.min.y + .06;
+    for (const { P, i, Mi, pos } of unit.points) {
+      pos.y -= drop;
+      pos.applyMatrix4(Mi);
+      P.setXYZ(i, pos.x, pos.y, pos.z);
+    }
+  }
+  for (const o of btns) {
+    o.geometry.attributes.position.needsUpdate = true;
+    o.geometry.computeBoundingBox();
+    o.geometry.computeBoundingSphere();
+  }
 }
 // מדבקת התיקוף בסלולרי (M_Sign1) בגובה מטר על החיפוי התחתון — כשיש לידה אחת בגובה העיניים מסתירים אותה, ואם אין — מרימים אותה לחלון
 function raiseLowQr(root) {
@@ -519,9 +544,9 @@ export class BusLayer {
       if(kind==='std'||kind==='elec'||kind==='artic')cutDoorPanels(asset.scene,kind==='std');
       passengerDeck(asset.scene, kind === 'mini');
       if(kind==='std'||kind==='elec'||kind==='artic')installBay(asset.scene,CITY_DECK,COACH_DECK-CITY_DECK);
-      finishCabin(asset.scene, kind);
       doorTrim(asset.scene, kind === 'mini');
       try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
+      finishCabin(asset.scene, kind);
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
       // השלטים האלקטרוניים בפנים העירוני (citysigns.js): מסכי מידע בקיר מעל החלונות ופס לד מקדימה, במקום המסך התלוי
       if (kind === 'std' || kind === 'elec') try { addCitySigns(asset.scene); } catch (e) { console.warn('city signs failed', e); }
