@@ -133,6 +133,10 @@
 .s-stops .grp.rem h3{color:var(--s-before);border-bottom-style:dashed}
 .s-stops .grp.add h3{color:var(--s-add)}
 .s-stops .two{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;align-content:start}
+.s-stops .two.one{grid-template-columns:1fr}
+.s-stops.few li{font-size:22px;min-height:44px;padding:5px 0}
+.s-stops.few li .nr,.s-stops.few li .cd{font-size:17px}
+.s-stops.few li.two-l{min-height:64px}
 .s-stops ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .s-stops li{display:flex;align-items:center;gap:8px;font-size:15.5px;line-height:1.2;padding:2px 0;border-bottom:1px solid var(--s-line);min-height:28px}
 .s-stops li .nm{flex:1;min-width:0}

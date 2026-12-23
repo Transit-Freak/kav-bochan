@@ -618,8 +618,9 @@ var LCDeck = (function () {
     return cols;
   }
   function stopList(arr, off, rows, mainCity, given) {
-    var cols = given || [arr.slice(0, rows), arr.slice(rows, rows * 2)], base = 0;
-    return '<div class="two">' + cols.map(function (col, ci) {
+    var cols = (given || [arr.slice(0, rows), arr.slice(rows, rows * 2)]).filter(function (c) { return c && c.length; }), base = 0;
+    // עמודה אחת — כל הרוחב (בלי חצי שקף ריק)
+    return '<div class="two' + (cols.length < 2 ? ' one' : '') + '">' + cols.map(function (col, ci) {
       var b0 = base; base += col.length;
       return '<ol>' + col.map(function (s, j) {
         var n = off + b0 + j + 1, nr = s._near;
@@ -653,7 +654,7 @@ var LCDeck = (function () {
       }
       out.push({
         label: 'תחנות' + (tripOf(d, all.length > 1) ? ' · ' + tripOf(d, all.length > 1) : '') + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
-        html: '<div class="s-stops"><div class="head">' + bdg + '<h2 class="hd">' +
+        html: '<div class="s-stops' + (r.length <= 5 && a.length <= 7 ? ' few' : '') + '"><div class="head">' + bdg + '<h2 class="hd">' +
           E(all.length > 1 ? 'אותו שינוי ב-' + all.length + ' קווים' + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : trip(d) + altTxt(d)) + (i ? ' (המשך)' : '') + '</h2></div>' +
           '<div class="cols">' +
             '<div class="grp rem"><h3 class="hd">תחנות שמבוטלות' + (remS.length ? ' (' + remS.length + ')' : '') + '</h3>' +
@@ -679,7 +680,7 @@ var LCDeck = (function () {
       }
       out.push({
         label: (all.length > 1 ? X.label.replace(/ · $/, '') + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : X.label + trip(d)) + (n > 1 ? ' (' + (i + 1) + '/' + n + ')' : ''),
-        html: '<div class="s-stops" dir="ltr" lang="en"><div class="head">' + bdg + '<h2 class="hd">' +
+        html: '<div class="s-stops' + (r.length <= 5 && a.length <= 7 ? ' few' : '') + '" dir="ltr" lang="en"><div class="head">' + bdg + '<h2 class="hd">' +
           E(all.length > 1 ? XB.d_same(all.length) + (spanTxt(d) ? ' · ' + spanTxt(d) : '') : trip(d) + altTxt(d)) + (i ? X.cont : '') + '</h2></div>' +
           '<div class="cols">' +
             '<div class="grp rem"><h3 class="hd">' + X.rem + (remS.length ? ' (' + remS.length + ')' : '') + '</h3>' +
