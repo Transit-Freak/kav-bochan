@@ -1785,7 +1785,7 @@ export class PeopleLayer {
         const key = `${g.userData.file}|${armPose}|${side}|${pushFore ? 1 : 0}`;
         const S = buildSitter(g, skinVerts, BENCH.h, BENCH.wall - SIT_GAP - BENCH.d0 - 0.03, armPose, side, pushFore, (!NO_PRESETS && SIT_PRESETS[key]) || null);
         if (S) { S.key = key; try { S.tuck = pokeBase(g); } catch (e) { console.warn(e); } }
-        if (S) { const V = this.variants[this.variants.length - 1]; V.sit = S; try { relaxFingers(S.root, g, 0.6); (g.userData.unsink = g.userData.unsink || {}).bench = unsinkHands(S.root); } catch (e) { console.warn(e); } V.sitGroups = bakeVariant(g, S, cache);
+        if (S) { const V = this.variants[this.variants.length - 1]; V.sit = S; try { (g.userData.unsink = g.userData.unsink || {}).bench = unsinkHands(S.root); } catch (e) { console.warn(e); } V.sitGroups = bakeVariant(g, S, cache);
           const hp = S.root.getObjectByName('Hips'); if (hp && IM?.bagLocal) { S.root.updateMatrixWorld(true); V.bagSit = hp.matrixWorld.clone().multiply(IM.bagSitLocal || IM.bagLocal).premultiply(new THREE.Matrix4().makeTranslation(-S.origin.x, -S.origin.y, -S.origin.z)); }
           const hb = S.root.getObjectByName('Head'); if (hb && IM?.capLocal) { S.root.updateMatrixWorld(true); V.capSit = hb.matrixWorld.clone().multiply(IM.capLocal).premultiply(new THREE.Matrix4().makeTranslation(-S.origin.x, -S.origin.y, -S.origin.z)); }
           // הרוחב של היושב לאורך הספסל (ציר x שלו), לבדיקת השכנים
@@ -1999,10 +1999,17 @@ export class PeopleLayer {
         b.quaternion.copy(q0).slerp(f, b === arm || b === fore || b === hd ? ka : k); });
       // עומד: בדרך הזרוע נפתחת מעט הצידה (החוצה, לצד החלון) — כך האמה לא נגררת על הגו כשהיא יוצאת מהמנוחה
       if (slot.kind === 'stand') turn(arm, new THREE.Vector3(0, 0, 1), sx * STAND_REACH.abduct * Math.sin(Math.PI * fr0));
+      // At the first row the inspector is behind the presenting arm.
+      // Lift the wrist off the lap before sweeping it towards the aisle.
+      if(slot.kind==='seat' && slot.front && !win && !empty){
+        const lift=travel(fr0/.1)*(1-travel((fr0-.1)/.35));
+        turn(arm,new THREE.Vector3(1,0,0),-8*lift);
+      }
       root.updateMatrixWorld(true); repin();
-      if (pinch) pinch = { c: pinch.at(), ...fingerDirs(root, hand, 0) };
     }
     const us = unsinkHands(root, slot.kind === 'stand' ? hand : null);
+    // A clearance adjustment can move the wrist after the pinch was solved.
+    if(pinch && !probe)pinch={c:pinch.at(),...fingerDirs(root,hand,0)};
     let pen = probe ? reachPen(root, hand) : null;
     // שתי הידיים עלו ("אין לי" ביושב): גם היד השנייה נבדקת — לא בתוך הגו ולא בתוך היד הראשונה (העמוק מבין השתיים)
     if (pen && empty && slot.kind === 'seat') { const p2 = reachPen(root, hand2); for (const k of ['torso', 'arm']) if (p2[k].depth > pen[k].depth) pen[k] = p2[k]; }
@@ -2138,8 +2145,8 @@ reachPreview(pid, hasCard = true) {
         // באוטובוס: הראש מורם (מסתכל קדימה, לא אל הברכיים) — כך הפנים רחוקות מהמשענת ומהידית של המושב שלפניו
         { const nk = S.root.getObjectByName('Neck') || S.root.getObjectByName('Head'), hd = S.root.getObjectByName('Head'), X = new THREE.Vector3(1, 0, 0);
           if (nk) turn(nk, X, -10); if (hd && hd !== nk) turn(hd, X, -8); S.root.updateMatrixWorld(true); }
-        S.root.userData.fingerPose = { Left: FINGERS.relaxed, Right: FINGERS.relaxed };
-        try { relaxFingers(S.root, V.gltf, 0.6); (V.gltf.userData.unsink = V.gltf.userData.unsink || {}).bus = unsinkHands(S.root); } catch (e) { console.warn(e); }
+        S.root.userData.fingerPose ||= { Left: FINGERS.relaxed, Right: FINGERS.relaxed };
+        try { (V.gltf.userData.unsink = V.gltf.userData.unsink || {}).bus = unsinkHands(S.root); } catch (e) { console.warn(e); }
         V.bus = { sit: S, groups: bakeVariant(V.gltf, S, V.cache), n: 0 };
         { const hb = S.root.getObjectByName('Head'); if (hb) V.bus.headP = hb.getWorldPosition(new THREE.Vector3()).sub(S.origin).add(new THREE.Vector3(0, -0.08, 0)); }   // הראש האמיתי (לסימן ✓ ולמבט), לא הערכה מהאגן
         const inst = (groups, tag) => groups.map(gr => { const im = new THREE.InstancedMesh(gr.geo, gr.mat, 24); im.count = 0; im.frustumCulled = false; im.name = `crowd-${vi}-${tag}-${gr.kind}`; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); return im; });
@@ -2148,7 +2155,7 @@ reachPreview(pid, hasCard = true) {
         // הם מרימים את הראש — לכן לכל הרגל גם תנוחת ביניים (½). אותה תנוחת גוף, רק הצוואר והראש
         V.bus.alt = {};
         { const nk = S.root.getObjectByName('Neck'), hd = S.root.getObjectByName('Head'), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
-          if (nk && hd) for (const [tag, yaw, pitch] of [['down', 0, 26], ['winL', 42, 2], ['winR', -42, 2]]) for (const k of [1, 0.5]) {
+          if (nk && hd) for (const [tag, yaw, pitch] of [['down', 0, 15], ['winL', 33, 1], ['winR', -33, 1]]) for (const k of [1, 0.5]) {
             const q0 = [nk.quaternion.clone(), hd.quaternion.clone()];
             turn(nk, Y, yaw * 0.45 * k); turn(nk, X, pitch * 0.5 * k); turn(hd, Y, yaw * 0.55 * k); turn(hd, X, pitch * 0.5 * k); S.root.updateMatrixWorld(true);
             const name=tag+(k===1?'':'½');
@@ -2515,7 +2522,7 @@ reachPreview(pid, hasCard = true) {
         const V = this.variants[this.variantOf(p.id)], k = ob.seatOf(p.id);
         // מי שמגיש עכשיו רב-קו לפקח (this.reach מ-inspfp.js): בתנוחת ההגשה במקום התנוחה הרגילה
         const R = this.reach?.pid === p.id && this.reach.frac > 0 ? this.reach : null;
-        const show = (pose, x, y, z, sxN = 1) => { M.makeScale(sxN, 1, 1).setPosition(x, y, z).premultiply(OM);
+        const show = (pose, x, y, z) => { M.makeTranslation(x, y, z).premultiply(OM);
           pose.meshes.forEach((im, g) => { im.setMatrixAt(0, this.hairM(p.id, pose.groups[g].kind, M, im.material)); im.setColorAt(0, this.tint(p.id, pose.groups[g].kind, false, C, pose.seated)); im.count = 1; im.visible = true; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; this.reachShown.add(im); });
           if (R.card && pose.card) { this.card.matrix.multiplyMatrices(M, pose.card); this.card.matrixWorldNeedsUpdate = true; this.card.visible = true; this.cardWorld = new THREE.Vector3(0.012, 0, 0).applyMatrix4(this.card.matrix); }   // החלק של הכרטיס שבולט מהאצבעות — אליו מגיע המכשיר
           this.reachHandWorld = pose.hand.clone().applyMatrix4(M); this.reachHand2World = pose.hand2 ? pose.hand2.clone().applyMatrix4(M) : null; this.onboardShapes.push({ pid: p.id, groups: pose.groups, M: M.clone(), key: 'r' + R.frac + (R.card ? 'c' : 'e') + (R.look || 0) }); };
@@ -2536,18 +2543,20 @@ reachPreview(pid, hasCard = true) {
         }
         if (k >= ob.seats.length || !V.bus || V.bus.n >= 24) continue;
         const st = ob.seats[k];               // [x, רצפה, z של הגב בגובה האגן]
-        // זוג תפוס: שני היושבים מצטמצמים לרוחב יחד, לפי הרוחב של שניהם בצד שפונה אל השכן (בגובה המרפקים והכתפיים)
-        let sxN = 1; const qp = ob.partner?.(k);
-        if (qp != null) { const Vq = this.variants[this.variantOf(qp)], kq = ob.seatOf(qp), dx = Math.abs(ob.seats[kq][0] - st[0]);
-          const inner = (VV, toward) => { const e = this.busExt(VV); return toward > 0 ? e[1] : -e[0]; };
-          const w = inner(V, ob.seats[kq][0] - st[0]) + inner(Vq, st[0] - ob.seats[kq][0]); sxN = Math.min(1, (dx - 0.012) / w); }
-        // השכן שליד החלון מושיט כרטיס לפני החזה שלו: היושב במעבר מצטמצם עוד מעט (מפנה מקום ליד)
-        if (qp != null && this.reach?.pid === qp && this.reach.frac > 0 && this.reach.card && Math.abs(ob.seats[ob.seatOf(qp)][0]) > 0.7) sxN *= 0.84;
-        (this.onboardSX || (this.onboardSX = new Map())).set(p.id, sxN);
+        // Let the aisle rider make room for a neighbour's card without
+        // changing the proportions of either person or their accessories.
+        const offer=this.reach;
+        const yieldSeat=offer?.card && offer.frac>0 && Math.abs(st[0])<.7 && ob.partner?.(k)===offer.pid;
+        const seatX=st[0];
         const pose = R && this.reachPose(this.variantOf(p.id), { kind: 'seat', x: st[0], pole: st[3], front: st[2] > 3.3 }, R.frac, !R.card, R.look || 0);
         const bm = V.bus?.sit?.root ? this.accPose(V, 'bus', V.bus.sit.root, V.bus.sit.origin) : null;
-        if (pose) { show(pose, st[0], st[1], st[2], sxN); this.emitAcc(p.id, pose.acc, M, true); this.onboardPos.set(p.id, (pose.head ? pose.head.clone().add(new THREE.Vector3(0, -0.08, 0)) : V.bus.sit.hip.clone().add(new THREE.Vector3(0, 0.62, 0.02))).applyMatrix4(M)); continue; }
-        M.makeScale(sxN, 1, 1).setPosition(st[0], st[1], st[2]).premultiply(OM);
+        if (pose) { show(pose, seatX, st[1], st[2]); this.emitAcc(p.id, pose.acc, M, true); this.onboardPos.set(p.id, (pose.head ? pose.head.clone().add(new THREE.Vector3(0, -0.08, 0)) : V.bus.sit.hip.clone().add(new THREE.Vector3(0, 0.62, 0.02))).applyMatrix4(M)); continue; }
+        if(yieldSeat){
+          // Pivot about the seated pelvis so shoes stay clear of the pole.
+          const lean=Math.sign(seatX)*.046*travel(offer.frac);
+          M.makeRotationZ(lean).setPosition(seatX+.54*Math.sin(lean),st[1]+.54*(1-Math.cos(lean)),st[2]);
+        }else M.makeTranslation(seatX,st[1],st[2]);
+        M.premultiply(OM);
         // Ease from an individual idle gaze towards the inspector over a distance band.
         const hb=hash(p.id+17),habit=hb<.22?'down':hb<.5?(st[0]>0?'winL':'winR'):null;
         const seat=V.bus,fullTurn=seat.alt?.[habit],halfTurn=seat.alt?.[habit+'½'];
@@ -2557,7 +2566,7 @@ reachPreview(pid, hasCard = true) {
         if(fullTurn&&halfTurn){
           const blend=fullTurn.blend ||= seatedBlend(seat,halfTurn,fullTurn);
           const pos=this._seatPos ||= new THREE.Vector3();
-          const d=this.fpEye?pos.set(st[0],st[1]+1.15,st[2]).applyMatrix4(OM).distanceTo(this.fpEye):9;
+          const d=this.fpEye?pos.set(seatX,st[1]+1.15,st[2]).applyMatrix4(OM).distanceTo(this.fpEye):9;
           const phase=this.faceClock*(.55+hb*.51)+p.id*2.39996;
           const goal=THREE.MathUtils.smoothstep(d,1.42,2.28)*(.89+.11*Math.sin(phase));
           const turns=this._turns ||= new WeakMap();

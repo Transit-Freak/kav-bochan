@@ -37,11 +37,10 @@ const PATH = [[-0.95, 5.15], [-0.3, 4.98], [0, 4.3], [0, -4.9]];       // עוק
 // זוג מושבים בכל צד: מעבר (x ≈ 0.58) וחלון (x ≈ 0.87). [x, הרצפה, z של הגב]
 const ROWS = [3.7, 2.9, 2.1, 1.3, -1.9, -2.7, -3.5, -4.3, -5.1], SIDES = { 3.7: [-1], 2.9: [-1] };
 export const SEAT_H = 1.14 + 0.012 - FLOOR, SEAT_DEPTH = 0.37;   // 1.2 ס"מ מעל הכרית (הבד נמעך קצת — בלי לשקוע בתוכה)
-// המושבים צרים (29 ס"מ בין מרכזים) — כתפיים של שני אנשים לא נכנסות בהם. לכן היושב במעבר זז מעט אל המעבר (10 ס"מ)
-// וזה שליד החלון מעט אל החלון (5 ס"מ), כמו שאנשים יושבים באמת, וכך אין חפיפה בין השכנים
+// Seat pairs have 49.5 cm between hip centres, with space for both sets of elbows.
 // העמודים האנכיים בשפת המעבר (z): ליד חלון שיש עמוד 30–80 ס"מ לפניו — היד מושטת יותר למעלה ופחות קדימה (מעל העמוד, לא דרכו)
 const POLES_Z = [5.65, 4.5, 2.84, 1.24, 0.75, -0.36, -0.7, -1.96, -3.56, -5.16];
-const SEATS = ROWS.flatMap(z => [0.872, 0.578, -0.578, -0.872].filter(x => !SIDES[z] || SIDES[z].includes(Math.sign(x))).map(x => [x + Math.sign(x) * (Math.abs(x) > 0.7 ? 0.05 : -0.1), FLOOR, z + 0.137,
+const SEATS = ROWS.flatMap(z => [0.872, 0.578, -0.578, -0.872].filter(x => !SIDES[z] || SIDES[z].includes(Math.sign(x))).map(x => [x + Math.sign(x) * (Math.abs(x) > 0.7 ? 0.092 : -0.109), FLOOR, z + 0.137,
   Math.abs(x) > 0.7 && POLES_Z.some(pz => pz - (z + 0.125) > 0.25 && pz - (z + 0.125) < 0.85) ? 1 : 0]));
 // השכן באותו זוג מושבים, ומושבים בשורות הסמוכות באותו צד
 const PAIR = SEATS.map(a => SEATS.findIndex(b => b !== a && b[2] === a[2] && Math.sign(b[0]) === Math.sign(a[0])));
@@ -140,11 +139,11 @@ export class InspectorFP {
       stand.set(id, j); } return stand.get(id); };
     this.g.people.busSitters(SEAT_H, SEAT_DEPTH);
     this.occ = o.userData.occ || (o.userData.occ = (() => { const G = new OccGrid(); G.bus(o); return G; })()); this.occ.key = ''; this.beeps = []; this.auditLog = null;
-    // זוג מושבים תפוס בשניהם: שני היושבים "מצטמצמים" מעט לרוחב (כתפיים צמודות), אחרת הכתפיים נכנסות זו בזו
+    // Pair assignment also lets the aisle passenger yield during inspection.
     const shared = k => PAIR[k] >= 0 && [...seat.values()].includes(PAIR[k]);
     const partner = k => { if (PAIR[k] < 0) return null; for (const [q, j] of seat) if (j === PAIR[k]) return q; return null; };
     this.seatMap = seat; this.standMap = stand;   // לבדיקות
-    this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: this.deck, seatOf, standOf, shared, partner, narrow: 0.74 };
+    this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: this.deck, seatOf, standOf, shared, partner };
     const c = this.g.camera;
     this.saved = { near: c.near, far: c.far, fov: c.fov };
     c.near = 0.05; c.far = 2500; c.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / c.aspect)), 70, 100); c.updateProjectionMatrix();
