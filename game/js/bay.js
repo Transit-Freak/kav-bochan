@@ -103,12 +103,9 @@ function bayMap(){
     fill('#414444',x,y,17,9,4);fill('#151b20',x+1,y+1,15,5,2);
   }
   fill('#145798',926,195,92,92);wheel(970,241,.88,'white');
-  const glow=c.createRadialGradient(973,335,4,973,335,34);
-  glow.addColorStop(0,'#c5daff');glow.addColorStop(.68,'#749cff');glow.addColorStop(1,'#3c49a9');
+  const glow=c.createRadialGradient(973,335,3,973,335,35);
+  glow.addColorStop(0,'#c0ceff');glow.addColorStop(.76,'#91aaff');glow.addColorStop(1,'#4054b4');
   fill(glow,933,296,80,78);
-  for(const u of [959,978]){
-    fill('#272e56',u,317,10,36,3);fill('#10172d',u+2,319,6,29,1);
-  }
   // Contact shadows baked into the free strip below the two round decals.
   // The oblique band is aligned with the real end points in panel space.
   c.save();
@@ -126,11 +123,11 @@ function bayMap(){
       c.beginPath();c.moveTo(a,b);c.lineTo(x,y);c.stroke();
     }
   };
-  shadow(.60,1.126,.452,.927,.042,.005,.37);
+  shadow(.60,1.132,.469,.923,.047,.003,.32);
   shadow(.654,1.110,.654,1.158,.095,.007,.42);
   shadow(.344,1.081,.344,1.126,.102,.006,.25);
-  shadow(.242,1.082,.242,1.133,.043,.004,.28);
-  shadow(.171,1.103,.171,1.107,.052,.005,.28);
+  shadow(.243,1.082,.243,1.133,.043,.004,.28);
+  shadow(.161,1.113,.161,1.114,.059,.0018,.18);
   shadow(.065,.875,.675,.875,.013,.013,.145);
   shadow(.038,.943,.038,1.32,.019,.012,.095);
   c.restore();
@@ -144,11 +141,19 @@ function bayMap(){
     fill('#0e1016',x-2,201,3,300);
     for(let y=204;y<497;y+=9)fill('#666974',x+1,y,1.5,4.5);
   }
+  // Bound edges and a cushioned face for the sleeve, separate from the webbing.
+  const sleeve=c.createLinearGradient(949,0,1017,0);
+  for(const [u,color] of [[0,'#101114'],[.06,'#28292b'],[.12,'#141518'],[.16,'#545455'],
+    [.31,'#454547'],[.80,'#404042'],[.88,'#4c4c4d'],[.90,'#1b1c20'],[1,'#121315']]){
+    sleeve.addColorStop(u,color);
+  }
+  fill(sleeve,946,380,76,131);
+  for(const x of [954,1011])for(let y=388;y<505;y+=5)fill('#6b6a69',x,y,1,2.7);
   let seed=147;
   const grain=c.getImageData(0,0,1024,512),d=grain.data;
   for(let i=0;i<d.length;i+=4){
     const x=i/4%1024,y=Math.floor(i/4096);
-    if(x>829||(x<543&&y>312))continue;
+    if((x>829&&(x<947||y<381))||(x<543&&y>312))continue;
     const light=(seed=seed*16807%2147483647)/2147483647-.5;
     for(let j=0;j<3;j++)d[i+j]+=light*(x<543?29:17);
   }
@@ -211,12 +216,26 @@ function fixture(deck){
   }
   // The side panel is the common mounting plane for the restraint,
   // accessible bell, intercom and decals. +Z runs right along this wall.
-  const panelX=1.139;
-  block(1.172,.853,.137,.058,.878,1.233,0x989c9e,.008);
-  block(1.146,.854,.137,.014,.862,1.225,0xc7c8c5,.006);
-  block(1.156,1.294,.137,.052,.022,1.236,0xb1b4b4,.008);
+  const panelX=1.139,callY=1.115,port=.161,call=.243;
+  // Project the atlas onto cut faces in their local plane. The sockets
+  // need actual openings so the view into them changes with the camera.
+  function face(g,x,y,z,w,h,tile){
+    const {position,uv}=g.attributes;
+    for(let i=0;i<position.count;i++)uv.setXY(i,.5+position.getX(i)/w,.5+position.getY(i)/h);
+    if(!g.index)g.setIndex(Array.from({length:position.count},(_,i)=>i));
+    add(g.rotateY(-Math.PI/2).translate(x,y,z),0xffffff,tile);
+  }
+  const panel=new THREE.Shape();
+  panel.moveTo(-.61,-.43);panel.lineTo(.61,-.43);panel.lineTo(.61,.43);panel.lineTo(-.61,.43);
+  panel.closePath();
+  const bore=new THREE.Path();
+  bore.absarc(port-.137,callY-.854,.023,0,Math.PI*2,true);
+  panel.holes.push(bore);
+  block(1.178,.853,.137,.046,.878,1.233,0x989c9e,.008);
+  const skin=new THREE.ExtrudeGeometry(panel,{depth:.018,bevelEnabled:false,curveSegments:16});
+  face(skin,panelX+.018,.854,.137,1.22,.86,[277,458,255,47]);
+  block(1.156,1.294,.137,.052,.026,1.236,0xb1b4b4,.008);
   block(1.153,1.307,.137,.042,.009,1.23,0xdadddc,.004);
-  wall(panelX-.00015,.854,.137,1.220,.860,[277,458,255,47]);
   for(const y of [.457,1.247])for(const z of [-.442,.713]){
     rod([1.137,y,z],[1.142,y,z],.0045,alloy);
     block(1.1368,y,z,.0005,.001,.005,ink);
@@ -275,11 +294,30 @@ function fixture(deck){
     rod([rx-.026,1.324,right+dz],[rx-.023,1.324,right+dz],.0047,0x515456);
     disc(rx-.0261,1.324,right+dz,.0025,0x9c9e9e);
   }
-  // Twin illuminated outlets and the compact yellow wheelchair call unit.
-  const callY=1.115,port=.171,call=.243;
-  rod([1.129,callY,port],[1.142,callY,port],.033,0x25252a,28);
-  rod([1.125,callY,port],[1.130,callY,port],.029,0x343338,28);
-  disc(1.1248,callY,port,.017,0xffffff,portTile);
+  // A shallow one-piece bezel wraps into the panel. The lit insert
+  // sits behind the wall plane, with two open, metal-lined USB ports.
+  const rim=[[.033,-.0006],[.0328,.0009],[.031,.0024],[.027,.0032],
+    [.019,.0032],[.0164,.0024],[.0155,.001],[.0155,-.0027]];
+  const ring=new THREE.LatheGeometry(rim.map(([r,d])=>new THREE.Vector2(r,d)),36);
+  add(ring.rotateZ(Math.PI/2).translate(panelX,callY,port),0x373638);
+  const insert=new THREE.Shape();
+  insert.absarc(0,0,.0163,0,Math.PI*2,false);
+  const socketX=panelX+.002;
+  for(const dz of [-.005,.005]){
+    const hole=new THREE.Path(),a=dz-.003,b=dz+.003;
+    hole.moveTo(a,-.0076);hole.lineTo(a,.0076);hole.lineTo(b,.0076);
+    hole.lineTo(b,-.0076);hole.closePath();
+    insert.holes.push(hole);
+    const z=port+dz;
+    block(socketX+.01,callY,z,.001,.016,.0065,0x101426);
+    for(const side of [-1,1]){
+      block(socketX+.0049,callY,z+side*.0028,.010,.0156,.0005,0x717890);
+      block(socketX+.0049,callY+side*.00735,z,.010,.0006,.006,0x848da2);
+    }
+    block(socketX+.0056,callY,z+.0013,.008,.012,.0017,0x293250);
+  }
+  face(new THREE.ShapeGeometry(insert,18),socketX,callY,port,.0326,.0326,portTile);
+  // Accessible call button and adjacent intercom.
   block(1.135,callY,call,.013,.102,.047,0xffbd15,.006);
   // Sloped yellow ends meet the raised blue switch.
   const body=new THREE.BoxGeometry(.027,.097,.044,1,4,1);
@@ -371,11 +409,11 @@ function fixture(deck){
     for(const dx of [-.019,.019])rod([a+dx,.943,.819],[a+dx,.943,.825],.0027,steel);
   }
 
-  // Wall belt parked diagonally across the panel. Its end points are
-  // fixed by the reel outlet and the clip behind the grab rail.
-  const reel=V(1.117,1.142,.599),catchAt=V(1.117,.960,.473);
-  const length=reel.distanceTo(catchAt);
-  const tilt=Math.atan2(reel.z-catchAt.z,reel.y-catchAt.y);
+  // The sheathed section lies nearly flat against the panel. Only
+  // the webbing holds the hanging buckle, with no lower wall receiver.
+  const reel=V(panelX-.012,1.142,.599),buckle=V(reel.x,.934,.466);
+  const length=reel.distanceTo(buckle);
+  const tilt=Math.atan2(reel.z-buckle.z,reel.y-buckle.y);
   const graphite=0x3d3d40;
   block(1.134,1.156,.657,.018,.128,.112,0x464749,.008);
   block(1.109,1.155,.654,.058,.115,.104,0x333334,.017);
@@ -384,26 +422,35 @@ function fixture(deck){
   for(const y of [1.112,1.198]){
     rod([1.123,y,.701],[1.129,y,.701],.005,0x55575a);
   }
-  // Construct the belt parts in belt coordinates, then rotate the
-  // whole assembly so the edges pass continuously through each guide.
+  // Work in belt coordinates to keep the fabric centred inside both fittings.
   const first=shapes.length;
-  block(0,0,0,.036,.033,.077,0x313235,.008);
-  block(0,-.015,0,.023,.012,.067,0x141519,.005);
-  add(new THREE.BoxGeometry(.055,length+.006,.005).rotateY(-Math.PI/2)
+  block(-.005,0,0,.030,.033,.077,0x313235,.008);
+  block(-.002,-.015,0,.019,.012,.063,0x141519,.005);
+  add(new THREE.BoxGeometry(.049,length+.006,.0022).rotateY(-Math.PI/2)
     .translate(0,-length/2,0),0xffffff,webTile);
   const weave=shapes[shapes.length-1].attributes.color;
-  for(let i=0;i<weave.count;i++)weave.setXYZ(i,2.2,2.15,2.10);
-  for(const edge of [-.026,.026]){
-    block(-.0025,-length/2,edge,.002,length-.012,.002,0x686469);
+  for(let i=0;i<weave.count;i++)weave.setXYZ(i,1.6,1.6,1.6);
+  // Rounded padded cover. Leave a short run of thin fabric visible at
+  // each end, especially where it feeds through the buckle.
+  const coverLength=length-.080;
+  const cover=new THREE.BoxGeometry(.066,coverLength,.015,8,6,2);
+  const {position:cp,normal:cn,uv:cu}=cover.attributes;
+  for(let i=0;i<cp.count;i++){
+    const u=cp.getX(i),v=cp.getY(i),d=cp.getZ(i);
+    const edge=THREE.MathUtils.smoothstep(Math.abs(u),.024,.033);
+    const end=THREE.MathUtils.smoothstep(Math.abs(v),coverLength/2-.020,coverLength/2);
+    // Keep the stitching on the two broad faces only.
+    if(Math.abs(cn.getZ(i))<.5)cu.setXY(i,.038,.5);
+    cp.setXYZ(i,u*(1-.067*end*edge),v-Math.sign(v)*end*edge*.003,
+      d*(1-.42*edge-.16*end+.18*(1-(u/.033)**2)));
   }
-  // The catch is attached to the wall. Its grip faces the aisle and
-  // its tongue seats in the wall socket behind the rail.
-  block(.015,-length-.014,0,.020,.078,.062,0x27282a,.009);
-  block(0,-length,0,.029,.044,.070,0x36363a,.011);
-  block(-.013,-length-.003,0,.009,.024,.056,graphite,.004);
-  block(-.012,-length+.012,0,.007,.005,.057,0x16171a,.002);
-  block(.002,-length-.056,0,.024,.022,.042,0x25272b,.007);
-  const bladeY=-length-.021;
+  cover.computeVertexNormals();
+  add(cover.rotateY(-Math.PI/2).translate(0,-.032-coverLength/2,0),0xffffff,[949,385,68,120]);
+  // The tongue is crimped inside the grip and clears the wall and rail.
+  block(-.001,-length,0,.022,.040,.067,0x363739,.010);
+  block(-.011,-length-.002,0,.008,.023,.057,0x454548,.0038);
+  block(-.010,-length+.012,0,.006,.005,.053,0x191a1c,.002);
+  const bladeY=-length-.020;
   const plate=new THREE.Shape();
   plate.moveTo(-.025,.005);
   plate.lineTo(.025,.005);
