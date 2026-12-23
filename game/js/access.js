@@ -16,16 +16,20 @@ export function usesChair(id,legs) {
 const smooth = x => x<=0?0:x>=1?1:x*x*(3-2*x);
 export const TRAVEL=10.7, EXIT_TRAVEL=TRAVEL-3+.4;
 export const CAB_TIME=5.25, LIFT=3.1, CLEAR=2.95, RETURN=2.45, APPROACH=1.55;
-// Use the same clearance sequence in reverse when the driver returns.
-// The seat stays facing the aisle while the driver is outside the cab.
-export function cabMotion(clock){
+// On return climb facing the cab, then take two extra steps to turn
+// on the platform. Leave the gate on its open stop while away.
+export const CAB_TURN=1.24;
+export function cabMotion(clock,back=false){
   const ease=(a,b)=>smooth((clock-a)/(b-a));
-  const swivel=ease(1.21,2.35);
+  const swivel=back?ease(1.04,2.16):ease(1.21,2.35);
+  const turn=back?ease(3.31,3.31+CAB_TURN):0;
+  const delay=back?CAB_TURN:0;
   return {
-    column:ease(.54,1.19),
-    door:ease(.78,1.64)*(1-ease(CAB_TIME+.74,CAB_TIME+1.64)),
+    column:back?ease(.42,1.02):ease(.54,1.19),
+    door:back?ease(.72,2.12):ease(.78,1.83),
     swivel,seatZ:4.56+.034*swivel+.012*Math.sin(Math.PI*swivel),
-    rise:ease(2.39,3.34),step:ease(3.4,4.53),pivot:ease(4.54,CAB_TIME)
+    rise:back?ease(2.25,3.27):ease(2.39,3.34),turn,
+    step:ease(3.4+delay,4.53+delay),pivot:ease(4.54+delay,CAB_TIME+delay)
   };
 }
 const aisleTime=type=>type==='artic'?8.65:3.75;
@@ -34,10 +38,10 @@ export const BELT_TIME=5;
 export const rampStart=(exit,type)=>arrival(type)+(exit?BELT_TIME:0);
 export const chairStart=(type,exit=false)=>rampStart(exit,type)+LIFT+CLEAR;
 export const chairEnd=(exit,type)=>chairStart(type,exit)+(exit?EXIT_TRAVEL:TRAVEL);
-export const serviceTime=(exit,type)=>chairEnd(exit,type)+APPROACH+LIFT+RETURN+arrival(type)+(exit?0:BELT_TIME);
+export const serviceTime=(exit,type)=>chairEnd(exit,type)+APPROACH+LIFT+RETURN+arrival(type)+CAB_TURN+(exit?0:BELT_TIME);
 // Fasten only once the chair is parked and the driver is back inside.
 // On departure reverse the same motion before walking to the plate.
-export const beltStart=(exit,type)=>exit?arrival(type):serviceTime(false,type)-arrival(type)-BELT_TIME;
+export const beltStart=(exit,type)=>exit?arrival(type):serviceTime(false,type)-arrival(type)-CAB_TURN-BELT_TIME;
 export function beltMotion(t,exit,type){
   const elapsed=t-beltStart(exit,type);
   const local=exit?BELT_TIME-elapsed:elapsed;

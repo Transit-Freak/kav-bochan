@@ -1,7 +1,7 @@
 // Node 22.7+  |  node tests/wheelchair.mjs
 import assert from 'node:assert/strict';
 import {Sim} from '../js/sim.js';
-import {usesChair, cabMotion, CAB_TIME, chairStart, chairEnd, rampStart, beltMotion, lapFittings, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
+import {usesChair, cabMotion, CAB_TIME, CAB_TURN, chairStart, chairEnd, rampStart, beltMotion, lapFittings, assistPhase, LIFT, APPROACH, serviceTime, EXIT_TRAVEL, TRAVEL, chairPose, rampMotion, DOOR_Z} from '../js/access.js';
 
 function stop(type,manual=true) {
   const stops=[0,1,2].map(id=>({id}));
@@ -114,18 +114,29 @@ for(const exit of [false,true]){
     const start=chairStart(type,exit),end=chairEnd(exit,type),finish=serviceTime(exit,type);
     const motion=t=>rampMotion(t,exit,type);
     assert.ok(Math.abs(end-start-duration)<1e-8);
+    assert.equal(cabMotion(0,true).door,0);
+    assert.equal(cabMotion(0).door,0);
+    assert.equal(cabMotion(4,true).step,0);
+    assert.ok(cabMotion(4).step>0);
     const phases=new Set();
     let last=0;
     for(let i=0;i<=Math.ceil(finish*60);i++){
       const t=i/60,phase=assistPhase(t,exit,type);
       phases.add(phase);
-      const clock=Math.min(t,finish-t),cab=cabMotion(clock);
+      const back=finish-t<t,clock=Math.min(t,finish-t),cab=cabMotion(clock,back);
+      assert.ok(cab.door>=0 && cab.door<=1);
+      if(!back)assert.equal(cab.turn,0,'no reverse of the return pivot on departure');
+      if(cab.turn>0&&cab.turn<1){
+        assert.equal(cab.rise,1,'remain standing throughout the return turn');
+        assert.equal(cab.step,0,'finish climbing before turning');
+      }
+      if(back&&cab.step>0)assert.equal(cab.turn,1,'climb facing the seat');
       if(cab.swivel>0)assert.equal(cab.column,1,'clear steering wheel before rotating');
       if(cab.rise>0)assert.equal(cab.swivel,1,'stand facing the opening');
       if(cab.step>0)assert.equal(cab.rise,1,'stand before stepping down');
       if(cab.pivot>0)assert.equal(cab.step,1,'both feet down before turning');
-      if(cab.rise>0 && clock<CAB_TIME+.7)assert.equal(cab.door,1,'keep the gate open while crossing');
-      if(clock>CAB_TIME){
+      if(cab.rise>0)assert.equal(cab.door,1,'keep the gate open while crossing');
+      if(clock>CAB_TIME+(back?CAB_TURN:0)){
         assert.equal(cab.swivel,1,'no seat snap while the driver is away');
         assert.ok(Math.abs(cab.seatZ-4.594)<1e-8);
       }

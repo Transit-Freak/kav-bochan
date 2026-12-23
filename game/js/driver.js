@@ -148,7 +148,7 @@ function buildSeat(M, seatY, back, fixed) {
   parts.length=0;
   // רגל המושב: בולם אוויר (גומי) על בסיס
   add(M.rubber, new THREE.CylinderGeometry(0.11, 0.11, seatY - 0.17 - (FL + 0.12), 18).translate(DX, (seatY - 0.17 + FL + 0.12) / 2, cz));
-  add(M.trim, at(rbox(0.35, 0.12, 0.365, 0.02), DX, FL + 0.06, cz));
+  add(M.trim, at(rbox(0.27, 0.12, 0.25, 0.02), DX, FL + 0.06, HIP.z));
   fixed.push(...parts);
   return pivot;
 }
@@ -175,16 +175,16 @@ function buildCabDoor(M) {
   const g = new THREE.Group(); g.name = 'CabDoor';
   g.position.set(CAB_DOOR.x, FL, CAB_DOOR.z);
   const W = CAB_DOOR.w, parts = [], add = (m, geo) => { if (m && geo) parts.push([geo, m]); };
-  add(M.panel, at(box(0.02, 0.72, W - 0.04), 0, 0.38, -W / 2));
-  add(M.trim, at(box(0.03, 0.035, W), 0, 0.046, -W / 2));                      // מסגרת תחתונה
+  add(M.panel, at(box(0.02, 0.55, W - 0.04), 0, 0.465, -W / 2));
+  add(M.trim, at(box(0.03, 0.035, W), 0, 0.202, -W / 2));                      // מסגרת תחתונה
   add(M.trim, at(box(0.034, 0.04, W), 0, 0.76, -W / 2));                      // אמצע
   add(M.trim, at(box(0.034, 0.035, W), 0, 1.45, -W / 2));                     // עליונה
-  add(M.trim, at(box(0.036, 1.47, 0.035), 0, 0.755, -0.0175));                // צד הציר
-  add(M.trim, at(box(0.036, 1.47, 0.035), 0, 0.755, -W + 0.0175));            // צד הידית
+  add(M.trim, at(box(0.036, 1.30, 0.035), 0, 0.840, -0.0175));                // צד הציר
+  add(M.trim, at(box(0.036, 1.30, 0.035), 0, 0.840, -W + 0.0175));            // צד הידית
   // פרספקס חלבי (לא שקוף כמו חלון), כדי שייראה כמו דלת
   add(M.frost, at(box(0.008, 0.66, W - 0.07), 0, 1.105, -W / 2));
   for (const sx of [-1, 1]) add(M.steel, at(rbox(0.022, 0.12, 0.022, 0.008, 1), sx * CAB_DOOR.handle.out, CAB_DOOR.handle.y, -CAB_DOOR.handle.back)); // ידיות משני הצדדים
-  for (const y of [0.2, 1.25]) add(M.steel, at(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 8), 0, y, 0));   // צירים
+  for (const y of [0.28, 1.25]) add(M.steel, at(new THREE.CylinderGeometry(0.012, 0.012, 0.09, 8), 0, y, 0));   // צירים
   g.add(mergeParts(parts, 'CabDoorParts'));
   return g;
 }
