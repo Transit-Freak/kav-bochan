@@ -38,7 +38,7 @@ function threshold(t,exit,type,deck,lean,handle){
       z:fold?-.1:baseZ,yaw:fold?H:-H,walk:0,crouch,
       plant:smooth(local,0,.11)*(fold?1:smooth(LIFT-local,0,.11)),
       bend:leanIn*17+smooth(local,.15,KNEEL_TIME+.59)*53*(1-rise),
-      hold:smooth(local,.09,.58)*(1-smooth(pull,2.027,2.369)),handle,gripTime:pull};
+      hold:smooth(local,.09,.58)*(1-smooth(pull,2.13,2.71)),handle,gripTime:pull};
   }else if(fold&&local>=LIFT){
     // Once folded the driver steps across the small gap to the low floor.
     const u=(local-LIFT)/RETURN;
@@ -190,12 +190,19 @@ function reach(w,side,point,weight,down,pole,grip=0,direction,palm){
 }
 // Cache intermediate finger poses so gripping never snaps from open
 // to a fist in a single frame, even when the animation is scrubbed.
-const grips=Array.from({length:33},(_,i)=>{
-  const t=i/32,{relaxed:a,wrap:b}=FINGERS;
-  return {add:mix(a.add,b.add,t),thumb:mix(a.thumb,b.thumb,t),
-    curl:a.curl.map((row,j)=>row.map((v,k)=>mix(v,b.curl[j][k],t)))};
-});
-const grasp=value=>grips[Math.round(32*smooth(value,.42,.98))];
+function gripTable(b){
+  const a=FINGERS.relaxed;
+  return Array.from({length:41},(_,i)=>{
+    const t=i/40;
+    return {add:mix(a.add,b.add,t),thumb:mix(a.thumb,b.thumb,t),
+      curl:a.curl.map((row,j)=>row.map((v,k)=>mix(v,b.curl[j][k],smooth(t,j*.036,1-(3-j)*.029))))};
+  });
+}
+const grips=gripTable(FINGERS.wrap);
+// The short little finger hooks less deeply around the 24 mm bar.
+// Leave the original column and belt grips intact at full closure.
+const ring=gripTable({add:1,thumb:26,curl:[[-4,74,58],[12,92,47],[12,70,60],[-12,52,61]]});
+const grasp=(value,table=grips)=>table[Math.round(40*smooth(value,.42,.98))];
 // Keep the ankle in ground orientation while the upper leg and knee
 // are solved. Ease into the neighbouring pose at the ends of a walk.
 function plantFoot(l,target,yaw,pitch,pole,weight){
@@ -207,6 +214,34 @@ function plantFoot(l,target,yaw,pitch,pole,weight){
   twoBone(l.up,l.knee,l.foot,target,V(pole,0,1));
   l.foot.quaternion.copy(l.foot.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(sole));
   if(blend)blend.forEach((b,k)=>b.quaternion.slerp(rest[k],1-weight));
+}
+// Align the grip across the bar, using the knuckle row of the actual rig.
+// Keep the current elbow plane and rotate the wrist about the grip centre,
+// so solving for the hand never moves the ramp, shoulder, feet or chair.
+function holdRing(w,target,t){
+  const contact=smooth(t,.36,.60)*(1-smooth(t,1.83,2.04));
+  if(!contact)return;
+  const info=handInfo(w.inner,'Right');
+  if(!info)return;
+  const bone=name=>w.bones.get('Right'+name);
+  const upper=bone('Arm'),elbow=bone('ForeArm'),hand=bone('Hand'),row=bone('HandFinger1');
+  upper.updateWorldMatrix(true,true);
+  const angle=mix(.28,-.16,smooth(t,1.40,1.87));
+  const direction=q=>new T.Quaternion().setFromRotationMatrix(
+    new T.Matrix4().makeBasis(q[0],q[1],V().crossVectors(q[0],q[1])));
+  const along=info.dm.clone().transformDirection(row.matrixWorld);
+  const inward=info.palm.clone().transformDirection(row.matrixWorld);
+  const dest=direction([V(0,-Math.cos(angle),Math.sin(angle)),V(0,-Math.sin(angle),-Math.cos(angle))]);
+  const rotate=dest.multiply(direction([along,inward]).invert());
+  const centre=V();
+  for(const finger of info.fingers)centre.addScaledVector(finger.m,.25);
+  centre.applyMatrix4(row.matrixWorld).addScaledVector(along,.010).addScaledVector(inward,.020);
+  const solution=W(hand).sub(centre).applyQuaternion(rotate).add(target);
+  const orientation=rotate.multiply(hand.getWorldQuaternion(new T.Quaternion()));
+  const prior=[upper,elbow,hand].map(b=>b.quaternion.clone());
+  twoBone(upper,elbow,hand,solution,W(elbow).sub(W(upper)).normalize());
+  hand.quaternion.copy(elbow.getWorldQuaternion(new T.Quaternion()).invert().multiply(orientation));
+  [upper,elbow,hand].forEach((b,i)=>b.quaternion.slerp(prior[i],1-contact));
 }
 export function poseHelper(w,v,b,deck,lean,handle,chair){
   const t=b.access.t,p=route(t,v,b,deck,lean,handle);
@@ -404,16 +439,20 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
   }
   const local=pt=>pt.clone().sub(V(p.x,p.floor,p.z)).applyAxisAngle(Y,-p.yaw);
   if(p.hold){
-    const over=smooth(p.gripTime,1.57,1.862);
-    const lift=.036*(1-smooth(p.gripTime,.59,.785))+.017*over+.20*smooth(p.gripTime,1.90,2.035);
+    const over=smooth(p.gripTime,1.36,1.92);
+    const release=smooth(p.gripTime,1.85,2.39);
+    const lift=.036*(1-smooth(p.gripTime,.59,.785))+.017*over+.097*smooth(p.gripTime,1.84,2.19);
     const target=local(p.handle).add(V(0,lift,0));
     // Route the wrist between the knees before lowering it to the ring.
     const approach=1-smooth(p.gripTime,-.25,.57);
     target.z+=.394*approach;
     target.y+=.248*approach;
     target.x+=.056*approach;
+    // Ease out via the side of the hip. Avoid following the free edge
+    // through the second half of its arc once the ring is released.
+    target.lerp(V(-.244,height+.092,.235),release);
     const inside=1-smooth(p.gripTime,.98,1.36);
-    reach(w,'Right',target,p.hold,true,V(-.28+.69*inside,.05,-.75+.97*over-.7*smooth(p.gripTime,1.86,2.06)),over);
+    reach(w,'Right',target,p.hold,true,V(-.51+.92*inside,.05,-.75+.52*over-.38*release),over*(1-release));
   }
   if(c){
     reach(w,'Left',W(B('LeftLeg')).add(V(.117,.128,.046)),c,true,V(.42,-.45,-.86),0,
@@ -537,9 +576,10 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
   }
   w.inner.userData.fingerPose={
     Left:grasp(p.fasten||0),
-    Right:grasp(p.cabReach||(p.hold&&smooth(p.gripTime,.30,.59)*p.hold)||0)
+    Right:p.hold?grasp(smooth(p.gripTime,.49,.78)*(1-smooth(p.gripTime,1.79,2.04)),ring):grasp(p.cabReach||0)
   };
   poseFingers(w.inner);
+  if(p.handle&&p.hold)holdRing(w,local(p.handle),p.gripTime);
   const basis=w.obj.matrix.makeRotationY(p.yaw+(p.jointYaw||0)).setPosition(p.x,p.floor,p.z);
   if(p.inRear){
     basis.elements[14]-=v.rear.position.z;
@@ -558,7 +598,7 @@ export function poseHelper(w,v,b,deck,lean,handle,chair){
     };
     forward.y-=.195;
     if(p.cab.look)aimAt(cabHandle(p.cab.door*CAB_DOOR.open).applyMatrix4(v.obj.matrixWorld),p.cab.look*.82);
-    if(p.handle&&p.hold)aimAt(local(p.handle).applyMatrix4(basis),p.hold*.96);
+    if(p.handle&&p.hold)aimAt(local(p.handle).applyMatrix4(basis),p.hold*.96*(1-smooth(p.gripTime,1.94,2.5)));
     if(chair&&p.watch)aimAt(V(0,1.1,.12).applyMatrix4(chair.matrixWorld),p.watch);
     if(chair&&p.fasten)aimAt(W(chair.getObjectByName('Tongue')),p.fasten*.94);
     v.obj.userData.serviceEye={eye,forward:forward.normalize(),limit:b.walkround?.limit??b.access.limit??-1};

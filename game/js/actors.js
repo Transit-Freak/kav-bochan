@@ -7,6 +7,7 @@ import {scarfGeo,accessoryMaterial,fitKippah,kippahGeo,fitHeadgear,headphonesGeo
 import {levelWalk,preparePortrait,updatePortrait,faceUV,fitCheeks} from './portraits.js';
 import { REAR_Z, DOOR_Z, PIVOT, chairStart, chairPose, hasBay } from './access.js';
 import { installRamp, hingePose } from './manualRamp.js';
+import {bodyOffset,seatMaterial} from './seatMotion.js';
 import { cabinMotion,glance } from './passengerView.js';
 import { chairCandidate } from './access.js';
 import { walkSample } from './walkround.js';
@@ -1770,6 +1771,8 @@ function blobTexture() {
 // hair and eyes use the same weights, while rigid clothing needs no targets.
 function seatedBlend(base,mid,end){
   const weights={morphTargetInfluences:[0,0]};
+  const offsets=new THREE.InstancedBufferAttribute(new Float32Array(3*base.meshes[0].instanceMatrix.count),3);
+  offsets.setUsage(THREE.DynamicDrawUsage);
   const meshes=base.meshes.map((im,i)=>{
     const src=base.groups[i].geo,half=mid.groups[i].geo,full=end.groups[i].geo;
     const g=new THREE.BufferGeometry();
@@ -1787,24 +1790,26 @@ function seatedBlend(base,mid,end){
         });
       }
     }
-    const m=new THREE.InstancedMesh(g,im.material,im.instanceMatrix.count);
+    g.setAttribute('seatOffset',offsets);
+    const m=new THREE.InstancedMesh(g,seatMaterial(im.material),im.instanceMatrix.count);
     if(g.morphAttributes.position)m.setMorphAt(0,weights); // allocate at capacity
     m.name=im.name+'-turn';m.frustumCulled=false;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.setColorAt(0,new THREE.Color());
     m.count=0;im.parent.add(m);
     return m;
   });
-  return {meshes,weights,accessories:{},n:0};
+  return {meshes,weights,offsets,accessories:{},n:0};
 }
 
 // The same affine blend also moves ear pads, caps and glasses with the
 // animated head. Never reuse the neutral head transform on a turned pose.
-function headAccessories(out,from,to,t){
+function headAccessories(out,from,to,t,offset){
   for(const key of ACC_HEAD){
-    if(!from[key]||!to[key])continue;
+    if(!from[key]||!to[key]){delete out[key];continue;}
     const a=from[key].elements,b=to[key].elements;
     const e=(out[key] ||= new THREE.Matrix4()).elements;
     for(let j=0;j<16;j++)e[j]=a[j]+(b[j]-a[j])*t;
+    e[12]+=offset.x;e[13]+=offset.y;e[14]+=offset.z;
   }
   return out;
 }
@@ -2829,11 +2834,15 @@ reachPreview(pid, hasCard = true) {
           if(prev){prev.habit=habit;prev.f=f;}else turns.set(p,{habit,f});
           if(f>.001&&blend.n<24){
             batch=blend;
+            const strength=yieldSeat?0:THREE.MathUtils.smoothstep(f,.001,.11)*
+              THREE.MathUtils.smoothstep(d,1.42,2.28)*(1-THREE.MathUtils.smoothstep(d,9,13));
+            const motion=bodyOffset(this._motion ||= new THREE.Vector3(),ob,p.id,this.faceClock,strength,!this.economy);
+            batch.offsets.setXYZ(batch.n,motion.x,motion.y,motion.z);
             const w=batch.weights.morphTargetInfluences;
             w[0]=1-Math.abs(2*f-1);w[1]=Math.max(0,2*f-1);
             const a=f<.5?seat:halfTurn,b=f<.5?halfTurn:fullTurn,t=f<.5?2*f:2*f-1;
-            acc=headAccessories(batch.accessories,a===seat?bm:a.acc,b.acc,t);
-            head.copy(a.headP).lerp(b.headP,t);
+            acc=headAccessories(batch.accessories,a===seat?bm:a.acc,b.acc,t,motion);
+            head.copy(a.headP).lerp(b.headP,t).add(motion);
             // Keep the inspector's collision grid on its nearest cached pose.
             shape=t<.5?a:b;
           }
@@ -2855,6 +2864,7 @@ reachPreview(pid, hasCard = true) {
       for(const pose of [V.bus,V.bus.control,...Object.values(V.bus.alt||{})]){
         const batch=pose===V.bus||pose===V.bus.control?pose:pose.blend;
         if(!batch)continue;
+        if(batch.n&&batch.offsets)batch.offsets.needsUpdate=true;
         for(const im of batch.meshes){
           im.visible=batch.n>0;flushIM(im,batch.n);
           if(batch.n&&im.morphTexture)im.morphTexture.needsUpdate=true;

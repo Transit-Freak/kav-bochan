@@ -1,3 +1,4 @@
+import {conversation} from './dialogue.js';
 import {droplets} from './windscreen.js';
 import {beltMotion} from './access.js';
 // Session controls. Keep the canvas and Web Audio out of the default frame loop.
@@ -6,16 +7,17 @@ export function installRide(panel,sim,cams,world,bank,drive){
   controls.innerHTML=`<h4>תנאי נסיעה</h4>
     <label><input type="checkbox" name="wet"> גשם וכביש רטוב</label><br>
     <label><input type="checkbox" name="motion"> תנועה עדינה בתא הנהג</label><br>
-    <label><input type="checkbox" name="sound"> צלילי נסיעה, עצירה ותיקוף בתא הנהג</label><br>
+    <label><input type="checkbox" name="sound"> צלילי נסיעה, עצירה ותיקוף באוטובוס</label><br>
     <label><input type="checkbox" name="voice"> הכרזות בעברית לפי תמיכת המכשיר</label>
     <br><label><input type="checkbox" name="showers"> מזג אוויר משתנה</label>
+    <br><label><input type="checkbox" name="chatter"> שיחות נוסעים (נדרש קול בעברית במכשיר)</label>
     <h4>ביקוש לנסיעות מזדמנות לשעה</h4>
     <select aria-label="תרחיש ביקוש"><option value="1">רגיל</option>
     <option value="1.5">יציאה ממשחק כדורגל (+50%)</option>
     <option value="1.3">פסטיבל (+30%)</option><option value=".7">ערב חג (−30%)</option></select>
     <details><summary>מוסך ומצב השכונות</summary><p class="hint">אומדן סוללה ממוצע לצי החשמלי בקו במהלך ההפעלה הנוכחית. טעינה מדומה ללא עלות.</p><div></div></details>`;
   panel.append(controls);
-  const [wet,motion,sound,voice,showers]=controls.querySelectorAll('input');
+  const [wet,motion,sound,voice,showers,chatter]=controls.querySelectorAll('input');
   const event=controls.querySelector('select'),info=controls.querySelector('details'),list=info.querySelector('div');
   const ground=world.getObjectByName('ground')?.material.color, dry=ground?.clone();
   let canvas,ctx,time=0,last=-1,audio,previous,opened,rolling,announced;
@@ -69,7 +71,9 @@ export function installRide(panel,sim,cams,world,bank,drive){
       src.connect(volume).connect(ac.destination);src.start();
     }};
   };
-  if(!window.speechSynthesis||!window.SpeechSynthesisUtterance) voice.disabled=true;
+  const speech=window.speechSynthesis&&window.SpeechSynthesisUtterance;
+  const talk=speech&&conversation(window.speechSynthesis,speech);
+  if(!speech)voice.disabled=chatter.disabled=true;
   function report(){
     list.replaceChildren();
     const row=text=>{const p=document.createElement('p');p.textContent=text;list.append(p);return p;};
@@ -119,7 +123,9 @@ export function installRide(panel,sim,cams,world,bank,drive){
     ctx.stroke();
   }
   let refresh=0;
-  const tick=(dt,b)=>{
+  const tick=(dt,b,inspection,scanning)=>{
+    const driving=b;
+    if(!b&&inspection)b=inspection.bus;
     time+=dt;
     if(sim.eventUntil && event.value!=='1' && sim.time>=sim.eventUntil)event.value='1';
     if(info.open && time>=refresh){report();refresh=time+3;}
@@ -129,7 +135,10 @@ export function installRide(panel,sim,cams,world,bank,drive){
       applyRain();
     }
     if(ctx)rain(!!b||document.body.classList.contains('fpview'));
-    if(glass&&sim.rain)glass(b&&!b.access&&!b.walkround?drive?.obj:null,drive?.sweep??1.5,sim.speed?dt:0,cams.economy);
+    if(glass&&sim.rain)glass(driving&&!b.access&&!b.walkround?drive?.obj:null,drive?.sweep??1.5,sim.speed?dt:0,cams.economy);
+    const stop=b?.line.stops[b.next];
+    const priority=voice.checked&&b?.v>1&&stop?.name&&announced!==stop;
+    if(talk)talk(b,inspection,dt,chatter.checked&&!priority&&!scanning&&sim.speed===1);
     if(!audio&&!voice.checked)return;
     if(!sim.speed)b=null;
     if(previous!==b){
@@ -154,10 +163,11 @@ export function installRide(panel,sim,cams,world,bank,drive){
       if(b?.v>3)rolling=true;
       if(b && rolling && b.v<.35){rolling=false;audio.hiss(.62);}
     }
-    const stop=b?.line.stops[b.next];
-    if(voice.checked && b?.v>1 && stop?.name && announced!==stop && !speechSynthesis.speaking){
+    if(b&&priority&&!speechSynthesis.speaking&&!speechSynthesis.pending){
       const msg=new SpeechSynthesisUtterance('התחנה הבאה, '+stop.name);
-      msg.lang='he-IL';speechSynthesis.speak(msg);announced=stop;
+      msg.lang='he-IL';
+      try{speechSynthesis.speak(msg);}catch{/* Audio may be blocked on mobile. */}
+      announced=stop;
     }
   };
   tick.events=(b,events)=>{

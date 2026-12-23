@@ -2595,7 +2595,8 @@ function tick(dt) {
     paxUpdate();
     (strollers || (strollers = new Strollers(city, people, camera,sim))).update(dt);
     if (shift?.on && driverBus) shift.update(driverBus, sim.events);
-    if(driverBus&&sim.events.length)ride?.events?.(driverBus,sim.events);
+    const cabinBus=driverBus||(fp?.on&&fp.bus);
+    if(cabinBus&&sim.events.length)ride?.events?.(cabinBus,sim.events);
     sim.events.length = 0;
     cams.update(dt);
     if (fp?.on) fp.update(dt);
@@ -2619,9 +2620,9 @@ function tick(dt) {
     controls.update();
   }
   farLabels();
-  updateLook(look, camera, controls.target, sim?.time);
+  updateLook(look, camera, controls.target, sim?.time, !!sim?.rain,dt);
   buses?.cabLight(look.darkness||0,!!sim?.rain);
-  ride?.(dt,cams?.current==="driver"?driverBus:null);
+  ride?.(dt,cams?.current==="driver"?driverBus:null,fp?.on?people.onboard:null,!!(fp?.anim||fp?.cine));
   worldView?.updateStreetDetail?.(camera, controls.target,look.darkness);
   if (!viewHold) {
     sim?.traffic?.update(sim,camera,controls.target,dt);

@@ -121,7 +121,27 @@ function carGeometry(estate) {
     [-.34,.82,roof,.821,.669],[.405,.82,roof-.023,.815,.652],
     [1.152,.82,belt-.025,.785,.736]],glass);
   // Reuse the glazing, body and active brake lights at long range.
-  farTrim.push(trim[0]);
+  const windows=trim.shift();
+  farTrim.push(windows);
+  // Cab silhouettes are part of the near trim batch. The far version
+  // keeps the old opaque glazing and no occupants.
+  const seat=0x29313a,cloth=estate?0x576777:0x4b6276;
+  const headY=roof-.193;
+  for(const side of [-1,1]){
+    box(-.145,belt+.033,side*.355,.1,.444,.417,seat,.11);
+    box(-.181,headY,side*.355,.125,.157,.228,seat);
+  }
+  const oval=(x,y,z,a,b,c,color)=>part(new T.SphereGeometry(1,9,6).scale(a,b,c).translate(x,y,z),color);
+  const skin=estate?0xab7558:0xd3a387;
+  oval(.047,headY-.243,-.356,.147,.192,.212,cloth);
+  oval(.10,headY,-.356,.103,.131,.091,skin);
+  oval(.078,headY+.05,-.356,.109,.095,.097,0x322822);
+  box(.515,belt-.008,0,.18,.17,1.28,seat);
+  part(new T.TorusGeometry(.151,.017,5,14).rotateY(1.2).translate(.421,belt+.04,-.356),rubber);
+  for(const side of [-1,1]){
+    box(.256,belt+.026,-.356+side*.155,.29,.083,.079,cloth,-.07);
+    oval(.407,belt+.048,-.356+side*.143,.05,.047,.042,skin);
+  }
   loft([[pillar-.068,roof-.121,roof-.007,.651,.601],
     [-.39,roof-.107,roof+.029,.69,.631],[.43,roof-.127,roof-.01,.654,.604]]);
   // A pillar traces the glass edge in all three dimensions.
@@ -236,7 +256,14 @@ function carGeometry(estate) {
   box(-2.115,belt-.146,0,.013,.017,.71,chrome);
   plate(1,.446);
   plate(-1,.567);
-  return [paint,trim,lamps,farTrim].map(parts=>mergeGeometries(parts));
+  return [...[paint,trim,lamps,farTrim].map(parts=>mergeGeometries(parts)),windows];
+}
+
+// Activity is local scenery. Changing time of day never edits bus paths.
+export function peakTraffic(seconds){
+  const hour=(seconds/3600)%24;
+  const wave=(centre,width)=>Math.max(0,1-Math.abs(hour-centre)/width);
+  return Math.max(wave(8,1.75),wave(17,2.25));
 }
 
 export class Traffic {
@@ -260,11 +287,15 @@ export class Traffic {
       m.setColorAt(0,new T.Color());m.instanceColor.setUsage(T.DynamicDrawUsage);
       this.group.add(m);return m;
     };
+    this.capacity=touch?4:6;
+    const n=this.max*4*this.capacity;
     this.models=[false,true].map(estate=>{
-      const [panels,trim,lamps,farTrim]=carGeometry(estate), n=this.max*4*3;
+      const [panels,trim,lamps,farTrim,windows]=carGeometry(estate);
       const fixed=batch(trim,n), distant=batch(farTrim,n);
       fixed.material.vertexColors=distant.material.vertexColors=true;
-      return [batch(panels,n),fixed,batch(lamps,n,true),distant];
+      const glass=batch(windows,n);
+      Object.assign(glass.material,{vertexColors:true,transparent:true,opacity:.55,depthWrite:false});
+      return [batch(panels,n),fixed,batch(lamps,n,true),distant,glass];
     });
     this.carBatches=this.models.flat();
     this.bulbs=batch(new T.SphereGeometry(1,8,5),this.max*4*3);
@@ -272,7 +303,7 @@ export class Traffic {
     this.colors=new Map();
     this.timer=1;this.last=undefined;
     this.markers=batch(new T.BoxGeometry(),this.max*4*18,true);
-    this.beacons=batch(new T.BoxGeometry(),this.max*4*3*3,true);
+    this.beacons=batch(new T.BoxGeometry(),n*3,true);
   }
   // Find all approaches once per polyline (including repeat visits on loop lines).
   gates(poly) {
@@ -336,7 +367,8 @@ export class Traffic {
   }
   drawCar(c,brake,far=false){
     const {x,y,u,v}=c, a=Math.atan2(v,u);
-    const [body,trim,rear,distant]=this.models[c.style ?? 0];
+    const [body,trim,rear,distant,glass]=this.models[c.style ?? 0];
+    if(!far)this.part(glass,x,0,y,1,1,1,a,0xffffff);
     this.part(body,x,0,y,1,1,1,a,c.color);
     this.part(far?distant:trim,x,0,y,1,1,1,a,0xffffff);
     this.part(rear,x,0,y,1,1,1,a,brake?0xff2416:0xa8202d);
@@ -387,6 +419,7 @@ export class Traffic {
     for(const batch of this.carBatches)batch.count=0;
     // At high fast-forward rates keep the traffic signals, omit scenery cars.
     const cars=this.lastCars=!this.lightweight && sim.speed<=20 && camera.position.y<200;
+    const pressure=peakTraffic(t);
     const obstacles=[];
     if(cars&&this.active.length)for(const line of sim.lines)for(const b of line.buses){
       if(b.state!=='drive'&&b.state!=='dwell')continue;
@@ -420,11 +453,13 @@ export class Traffic {
         }
         if(!r.cars||t-r.last>2||t<r.last){
           r.cars=[];r.next=t+4;
-          for(let n=0;n<2;n++)if(r.stop>9+n*13)r.cars.push({s:r.stop-6-n*13,v:0});
+          const spacing=13-5*pressure;
+          for(let n=0;n<Math.min(this.capacity,2+Math.floor(pressure*3));n++)
+            if(r.stop>9+n*spacing)r.cars.push({s:r.stop-6-n*spacing,v:0});
         }
         r.last=t;
-        if(t>=r.next&&r.cars.length<3&&(r.cars.at(-1)?.s??30)>16){
-          r.cars.push({s:1,v:4});r.next=t+6+(i+j.id)%6;
+        if(t>=r.next&&r.cars.length<Math.min(this.capacity,3+Math.floor(pressure*3))&&(r.cars.at(-1)?.s??30)>16-pressure*6){
+          r.cars.push({s:1,v:4});r.next=t+(6+(i+j.id)%6)*(1-.62*pressure);
         }
         let ahead=Infinity;
         for(const c of r.cars){
@@ -440,7 +475,7 @@ export class Traffic {
           if(crossingGap<0&&crossingGap> -10){c.remove=true;continue;}
           const nearWorks=r.works&&Math.abs(c.s-r.works-5)<13;
           const gap=Math.min(ahead-c.s-6.4-(1.06-c.pace)*4,red?remaining:Infinity,crossingGap<0?Infinity:crossingGap);
-          const desired=Math.min(nearWorks?3.4:Infinity,Math.max(2,r.speed.get(c.s)*c.pace),Math.sqrt(5*Math.max(0,gap)));
+          const desired=Math.min(nearWorks?3.4:Infinity,Math.max(2,r.speed.get(c.s)*c.pace*(1-.23*pressure)),Math.sqrt(5*Math.max(0,gap)));
           let v=Math.max(0,Math.min(desired,c.v+step*c.response));
           const next=c.s+Math.min(v*Math.min(step,.4),Math.max(0,gap));
           const [x,y]=r.p.at(next),[X,Y]=r.p.at(next+1.5);
@@ -455,7 +490,7 @@ export class Traffic {
           c.color??=[0xf6f4ee,0x7a8896,0xa74239,0x2e475f,0xc5c9cc][(j.id+i+Math.floor(c.s))%5];
           c.style??=(j.id+i+Math.floor(c.s))&1;
           const dist=sq(c.x-camera.position.x,c.y+camera.position.z)+camera.position.y**2;
-          const far=dist>(this.touch?45:72)**2;
+          const far=dist>(this.touch?42:67)**2;
           if(c.rescue&&!far)this.emergency(c,Math.atan2(w,u),t);
           this.drawCar({x:c.x,y:c.y,u,v:w,color:c.rescue?0xf6f8ff:c.color,style:c.rescue?1:c.style},v<c.v||v<.1,far);
           c.v=v;ahead=c.s;obstacles.push(c);

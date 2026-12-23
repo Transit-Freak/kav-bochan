@@ -120,3 +120,67 @@ const plate=switchPlate(),v=plate.mat.map.version;
 plate.draw({front:true});assert.ok(plate.mat.map.version>v);
 assert.equal(plate.mat.map.image.getContext(),x);
 console.log('Live route display and dashboard passed.');
+
+const {peakTraffic}=await import('../js/traffic.js');
+assert.equal(peakTraffic(8*3600),1);
+assert.equal(peakTraffic(17*3600),1);
+assert.equal(peakTraffic(14*3600),0);
+assert.ok(peakTraffic(8.5*3600)<1);
+sim.time=8*3600;r.cars=null;tick();
+assert.ok(r.cars.length>3&&r.cars.length<=traffic.capacity);
+for(let i=0;i<45;i++){
+  tick();
+  for(let j=1;j<r.cars.length;j++)assert.ok(r.cars[j-1].s-r.cars[j].s>5);
+  for(const batch of traffic.carBatches)assert.ok(batch.count<=batch.instanceMatrix.count);
+}
+const {bodyOffset,seatMaterial}=await import('../js/seatMotion.js');
+const still={bus:{chair:{id:17}},braking:1,corner:.8},offset=new T.Vector3();
+assert.equal(bodyOffset(offset,still,17,1,1,true).length(),0);
+assert.equal(bodyOffset(offset,still,32,1,1,false).length(),0);
+for(let i=0;i<100;i++){
+  bodyOffset(offset,still,32,i*.18,1,true);
+  assert.ok(offset.length()>.015&&offset.length()<.033);
+}
+still.bus.access={};
+assert.equal(bodyOffset(offset,still,32,1,1,true).length(),0);
+const neutral=new T.MeshPhongMaterial();
+const seated=seatMaterial(neutral);
+assert.notEqual(seated,neutral);
+assert.equal(seated,seatMaterial(neutral));
+const shader={vertexShader:T.ShaderLib.phong.vertexShader};
+seated.onBeforeCompile(shader);
+assert.ok(shader.vertexShader.includes('transformed += seatOffset'));
+assert.ok(!T.ShaderLib.phong.vertexShader.includes('seatOffset'));
+
+const {conversation,pairFor}=await import('../js/dialogue.js');
+const exchange={pax:[{id:17,wheelchair:true},{id:9,role:'insp'},{id:11},{id:12}],state:'drive',v:8};
+const ob={seatOf:id=>id-11,partner:i=>12-i};
+assert.deepEqual(pairFor(exchange,ob),[11,12]);
+const spoken=[];
+const synth={getVoices:()=>[{lang:'he-IL'}],speak:m=>{synth.speaking=true;spoken.push(m);},cancel:()=>synth.speaking=false};
+const talk=conversation(synth,class {constructor(t){this.text=t;}});
+talk(exchange,ob,1,true);talk(exchange,ob,10,true);
+assert.equal(spoken.length,1);assert.equal(ob.talk.speaker,11);
+synth.speaking=false;spoken[0].onend();
+talk(exchange,ob,.22,true);assert.equal(spoken.length,1);
+talk(exchange,ob,.36,true);assert.equal(ob.talk.speaker,12);
+exchange.access={};talk(exchange,ob,1,true);
+assert.equal(ob.talk,null);assert.equal(synth.speaking,false);
+for(let j=0;j<35;j++)talk(exchange,ob,1,true);
+assert.equal(spoken.length,2);
+exchange.access=null;
+synth.speak=()=>{throw new Error('permission denied');};
+talk(exchange,ob,11,true);
+assert.equal(ob.talk,null);
+const {setupLook,updateLook}=await import('../js/look.js');
+x.createLinearGradient=()=>({addColorStop(){}});
+const L=setupLook({shadowMap:{}},new T.Scene(),{touch:true});
+updateLook(L,camera,target,43200);
+const noon=L.sun.intensity,version0=L.sky.version;
+updateLook(L,camera,target,43200);
+assert.equal(L.sky.version,version0);
+for(let i=0;i<80;i++)updateLook(L,camera,target,43200,true,.1);
+assert.ok(L.sun.intensity<noon*.55&&L.sky.version>version0&&L.sky.image.getContext);
+updateLook(L,camera,target,0,true,.1);
+assert.ok(L.darkness>.98&&L.sun.intensity<.4);
+console.log('Peak queues, seated motion, conversation priority, sky and rain passed.');

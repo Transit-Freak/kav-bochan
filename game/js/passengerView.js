@@ -45,6 +45,7 @@ export function glance(ob,p,k,st,hb,time){
     // Pairs share a rhythm but look up at different times.
     const phase=(p.id+neighbour)*.63+time*.56;
     const toward=(st[0]>0)===(Math.abs(st[0])<.7)?'winL':'winR';
+    if(ob.talk?.speaker===p.id||ob.talk?.listener===p.id)return [toward,.79+.08*Math.sin(time*1.8)];
     const talking=Math.max(0,Math.sin(phase+(p.id<neighbour?0:.67)));
     return [toward,.08+.78*talking*talking];
   }
