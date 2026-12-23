@@ -132,6 +132,62 @@ function carGeometry(estate) {
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize()));
     part(g.translate(...from.lerp(to,.5).toArray()),col);
   }
+  // Continuous ribbons follow the nose and the quarter panels. Each
+  // section supplies the two ends of a shared seam, including at the bend.
+  function lens(side,front) {
+    const sign=front?1:-1;
+    const line=front
+      ? [[2.116,.354,0,.058],[2.119,.63,.009,.072],[2.116,.729,.016,.063],
+         [2.091,.751,.02,.056],[1.966,.802,.047,.046],[1.858,.848,.07,.014]]
+      : [[2.118,.355,0,.068],[2.118,.664,.001,.078],[2.116,.73,.005,.072],
+         [2.096,.761,.006,.068],[1.992,.849,.016,.063],[1.906,.898,.021,.041]];
+    const y=belt-(front ? .289 : .214);
+    const band=(lo,hi,off,color,brake=false)=>{
+      const pos=[],idx=[];
+      for(let i=0;i<line.length;i++){
+        const [x,z,dy,h]=line[i], t=Math.min(1,Math.max(0,(i-1)*.38));
+        for(const f of [lo,hi])pos.push(sign*(x+off*(1-t)),y+dy+f*h,side*(z+off*t));
+        const j=i*2;
+        if(i)idx.push(j-2,j-1,j,j,j-1,j+1);
+      }
+      if(side*sign<0)idx.reverse();
+      const g=new T.BufferGeometry();
+      g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      part(g,color,brake?lamps:trim);
+    };
+    band(-1,1,0,front?0x222932:0x550d17);
+    if(front) {
+      band(-.73,.78,.003,0x70869a);
+      band(-.22,.64,.005,0xf9f4e5);
+      farTrim.push(trim.at(-1));
+      band(-.67,-.42,.007,0xc0eaff);
+    } else {
+      farTrim.push(trim.at(-1));
+      band(-.07,.71,.004,null,true);
+      band(-.67,-.38,.005,0xf5ae5d);
+    }
+  }
+  // Simple seven-segment glyphs for the nearest plates, batched with the
+  // other fixed details. Both ends of a vehicle use the same number.
+  function plate(sign,h) {
+    box(2.14*sign,h,0,.033,.137,.52,0x191d21);
+    box(2.158*sign,h,0,.009,.119,.497,0xffbd24);
+    const dash=(u,v,w,H,col)=>part(new T.PlaneGeometry(w,H)
+      .rotateY(sign*Math.PI/2).translate(2.164*sign,h+v,-sign*u),col);
+    dash(-.225,0,.04,.11,0x2054aa);
+    const digits=estate?'5372846':'2736485';
+    for(let k=0;k<7;k++){
+      const mask=[63,6,91,79,102,109,125,7,127,111][digits[k]];
+      const x=(k-3)*.055+.02+(k<2?-.015:k>4?.015:0);
+      for(let i=0;i<7;i++)if(mask&(1<<i)){
+        const a=[0,1,1,0,-1,-1,0][i],b=[2,1,-1,-2,-1,1,0][i];
+        dash(x+a*.014,b*.018,a ? .008 : .033,a ? .035 : .008,0x26221e);
+      }
+    }
+    for(const x of [-.07,.11])dash(x,0,.013,.007,0x26221e);
+  }
   for (const side of [-1,1]) {
     const bar=(x1,y1,z1,x2,y2,z2,l,w,col) => post([x1,y1,z1*side],[x2,y2,z2*side],l,w,col);
     bar(1.14,belt-.037,.789,.408,roof-.052,.675,.073,.068);
@@ -139,51 +195,47 @@ function carGeometry(estate) {
     bar(-.252,belt-.023,.823,-.283,roof-.045,.703,.097,.043,rubber);
     if (estate) {
       bar(-1.111,belt,.799,-1.105,roof-.061,.69,.061,.042,rubber);
-      box(-.526,roof+.057,.52*side,1.61,.032,.052,0x404752);
-      for (const x of [-1.217,.175]) box(x,roof+.018,.52*side,.184,.064,.045,rubber);
+      box(-.526,roof+.057,.52*side,1.588,.04,.052,0x404752);
+      for (const x of [-1.249,.182]) box(x,roof+.009,.52*side,.194,.086,.049,rubber);
     }
-    bar(back+.03,belt,.824,1.08,belt-.025,.823,.025,.024,chrome);
+    bar(back+.025,belt,.82,1.066,belt-.021,.824,.019,.024,chrome);
+    bar(pillar,roof-.052,.67,.397,roof-.054,.68,.06,.042);
     // Recessed door seams and wraparound lamp lenses.
     for (const x of [-.252,.856]) bar(x,.28,.901,x,belt-.061,.868,.009,.019,0x303b49);
-    part(new T.BoxGeometry(.253,.072,.024).rotateY(-side*.672)
-      .translate(-2.008,belt-.205,.812*side),0x9c1723);
-    bar(1.882,belt-.275,.846,2.097,belt-.275,.742,.023,.062,0xf9e8bf);
+    lens(side,true);
+    lens(side,false);
     box(1.007,belt-.166,.891*side,.09,.027,.021,0xffb337);
     for (const x of [-.999,-.108]) box(x,belt-.123,.895*side,.169,.035,.026,chrome);
-    box(.747,belt+.042,.861*side,.061,.058,.225,rubber);
-    box(.763,belt+.088,.981*side,.181,.105,.143);
-    box(.667,belt+.089,.981*side,.011,.072,.119,glass);
+    bar(.823,belt-.014,.795,.755,belt+.066,.967,.072,.046,rubber);
+    part(new T.SphereGeometry(1,8,5).scale(.093,.063,.105).translate(.757,belt+.082,.983*side));
+    box(.713,belt+.075,.983*side,.032,.093,.162,rubber);
+    box(.69,belt+.077,.983*side,.017,.07,.136,0x94abba);
     box(0,.251,.887*side,2.001,.078,.036,estate?rubber:0x525863);
     for (const x of [-1.318,1.307]) {
+      part(new T.RingGeometry(.32,.346,16,1,0,Math.PI)
+        .rotateY(side>0?0:Math.PI).translate(x,.32,.904*side),0x272e34);
       part(new T.CylinderGeometry(.32,.32,.245,16).rotateX(Math.PI/2).translate(x,.32,.804*side),rubber);
       part(new T.CylinderGeometry(.32,.32,.245,8).rotateX(Math.PI/2).translate(x,.32,.804*side),rubber,farTrim);
       const rim=(g,z,col)=>part(g.rotateY(side>0?0:Math.PI).translate(x,.32,z*side),col);
       rim(new T.CircleGeometry(.211,16),.931,chrome);
       rim(new T.CircleGeometry(.171,12),.935,0x394250);
-      for (let i=0;i<3;i++) rim(new T.PlaneGeometry(.371,.037).rotateZ(i*Math.PI/3),.938,chrome);
+      for (let i=0;i<5;i++) rim(new T.PlaneGeometry(.033,.182).translate(.009,.096,0)
+        .rotateZ(i*Math.PI*.4),.938,chrome);
       rim(new T.CircleGeometry(.059,8),.941,0x768291);
     }
-    const h=belt-.29;
-    box(2.115,h,.548*side,.038,.129,.335,rubber);
-    box(2.138,h+.014,.548*side,.014,.073,.299,0xf9f4de);
-    farTrim.push(trim.at(-1));
-    box(2.146,h-.035,.548*side,.011,.017,.277,0xb1dff9);
-    box(2.124,.412,.556*side,.022,.069,.21,rubber);
-    box(-2.119,belt-.215,.541*side,.026,.144,.355,0x74131f);
-    farTrim.push(trim.at(-1));
-    part(new T.BoxGeometry(.018,.064,.328).translate(-2.139,belt-.195,.541*side),null,lamps);
-    box(-2.139,belt-.258,.576*side,.02,.026,.213,0xffc574);
+    box(2.12,.418,.546*side,.026,.078,.212,rubber);
+    box(2.135,.418,.54*side,.01,.024,.145,0xc0ccd2);
+    // A painted shoulder and a narrow sill highlight.
+    bar(-1.69,belt-.068,.873,1.48,belt-.102,.873,.012,.014,0x74808a);
   }
-  box(2.12,belt-.303,0,.023,.132,.711,rubber);
-  box(2.138,belt-.27,0,.011,.019,.699,chrome);
-  box(2.118,.432,0,.034,.171,.829,0x232a31);
-  box(-2.115,.407,0,.027,.084,1.338,rubber);
-  for (const sign of [-1,1]) {
-    const h=sign>0?.447:.574;
-    box(2.154*sign,h,0,.023,.124,.486,0xffc12d);
-    for (let k=-3;k<=3;k++) part(new T.PlaneGeometry(.028,.066)
-      .rotateY(sign*Math.PI/2).translate(2.169*sign,h,.055*k),0x3a3018);
-  }
+  box(2.117,belt-.299,0,.019,.137,.73,rubber);
+  for(const offset of [-.035,0,.035])box(2.129,belt-.299+offset,0,.009,.011,.706,0x52616b);
+  box(2.128,belt-.23,0,.012,.012,.726,chrome);
+  box(2.119,.428,0,.026,.17,.812,0x222a30);
+  box(-2.117,.407,0,.026,.084,1.338,0x272e34);
+  box(-2.115,belt-.146,0,.013,.017,.71,chrome);
+  plate(1,.446);
+  plate(-1,.567);
   return [paint,trim,lamps,farTrim].map(parts=>mergeGeometries(parts));
 }
 

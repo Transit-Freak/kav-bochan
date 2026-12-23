@@ -15,7 +15,7 @@ import { BUS, parkAxles } from './sim.js';
 import { TYPES } from './fleet.js';
 import { useBitmapTextures } from './texfix.js';
 import { addCab, turn } from './driver.js';
-import { stopFrame, frameV, frameAD, BENCH } from './stops.js';
+import { stopFrame, frameV, frameAD, BENCH, CURB_HEIGHT } from './stops.js';
 import { buildSitter, PHONE } from './sitting.js';
 import { SIT_PRESETS } from './sitpresets.js';
 import { addStraps, swayStraps } from './straps.js';
@@ -266,15 +266,83 @@ function doorScreens(root) {
   const p = new THREE.Mesh(mergeGeometries(gp), plexi); p.name = 'DoorScreenPlexi'; p.renderOrder = 2; root.add(p);
   const fr = new THREE.Mesh(mergeGeometries(gf), frame || wall); fr.name = 'DoorScreenFrame'; root.add(fr);
   if (gw.length) { const q = new THREE.Mesh(mergeGeometries(gw), wall); q.name = 'DoorScreenWall'; root.add(q); }
-  // הפס הצהוב בכניסה (M_Pole, על הרצפה ב-x‏ ‎-0.82): בדגם הוא באמצע הרצפה של הכניסה (אין מדרגה) — מזיזים אותו לסף הדלת,
-  // ובדלת הקדמית מקצרים אותו עד הלוח שליד השמשה
-  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), q = new THREE.Vector3();
-  root.traverse(o => { const m = o.isMesh && [].concat(o.material)[0]; if (!m || m.name !== 'M_Pole') return;
-    const P = o.geometry.attributes.position, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), Mi = M.clone().invert(); let moved = false;
-    for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i).applyMatrix4(M);
-      if (q.y < 0.7 && q.x > -0.9 && q.x < -0.75) { q.x -= 0.36; if (q.z > 5.69) q.z = 5.69; q.applyMatrix4(Mi); P.setXYZ(i, q.x, q.y, q.z); moved = true; } }
-    if (moved) { P.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); } });
 }
+// The city aisle runs at the height of the door sill. The original
+// full-width vinyl sheet is retained as raised plinths under the seats.
+// The coach is cloned from the city bus, so replace (never mutate) shared
+// geometry. All coordinates are local to the bus, in metres.
+export const CITY_DECK = .36, COACH_DECK = .675, COACH_TREAD = .385;
+function passengerDeck(root, mini, coach = false) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), p = new THREE.Vector3();
+  const deck = coach ? COACH_DECK : CITY_DECK;
+  const openings = mini ? DOORWAYS.slice(0, 1) : DOORWAYS;
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    for (let q = o; q; q = q.parent) if (q.name === 'Section_Rear') return;
+    const mat = o.material.name;
+    if (mat !== 'M_Vinyl' && mat !== 'M_Pole') return;
+    const world = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), local = world.clone().invert();
+    if (mat === 'M_Pole') {
+      if (o.name.startsWith('SM_Pole')) {
+        // The exported stanchions stop at the old seat platform.
+        // Extend only the foot of a pole that stands on the low floor.
+        if (coach) return;
+        const g = o.geometry, v = g.attributes.position;
+        let extended;
+        for (let i=0;i<v.count;i++) {
+          p.fromBufferAttribute(v,i).applyMatrix4(world);
+          if (p.y > .68 || p.x > -.35 || !openings.some(([a,b])=>p.z>=a && p.z<=b)) continue;
+          extended ||= g.clone();
+          p.y = CITY_DECK;
+          p.applyMatrix4(local);
+          extended.attributes.position.setXYZ(i,p.x,p.y,p.z);
+        }
+        if(extended){extended.computeBoundingBox();extended.computeBoundingSphere();o.geometry=extended;}
+        return;
+      }
+      if (o.name.startsWith('SM_')) return;
+      // The old yellow threshold was at the height of the seat deck.
+      let g;
+      const a = o.geometry.attributes.position;
+      for (let i = 0; i < a.count; i++) {
+        p.fromBufferAttribute(a, i).applyMatrix4(world);
+        if (p.x > -.74 || !openings.some(([lo,hi]) => p.z >= lo-.03 && p.z <= hi+.03)) continue;
+        if (Math.abs(p.y - (coach ? CITY_DECK : COACH_DECK)) > .009) continue;
+        g ||= o.geometry.clone();
+        p.x = (coach ? -.898 : -1.239) + (p.x > (coach ? -1.21 : -.825) ? .048 : 0);
+        p.y += coach ? COACH_DECK - CITY_DECK : CITY_DECK - COACH_DECK;
+        p.z = Math.min(p.z, 5.65);
+        p.applyMatrix4(local);
+        g.attributes.position.setXYZ(i, p.x, p.y, p.z);
+      }
+      if (g) { g.computeBoundingBox(); g.computeBoundingSphere(); o.geometry = g; }
+      return;
+    }
+    const box = new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(world);
+    if (box.max.x - box.min.x < 2 || box.max.z < 5.5) return;
+    const pieces = [], {min, max} = box;
+    const slab = (a, b, z0, z1, y0, y1) => {
+      if (b <= a || z1 <= z0) return;
+      pieces.push(new THREE.BoxGeometry(b-a, y1-y0, z1-z0).translate((a+b)/2, (y0+y1)/2, (z0+z1)/2));
+    };
+    if (coach) {
+      slab(-.9, max.x, min.z, max.z, .645, deck);
+    } else {
+      slab(-.875, max.x, min.z, max.z, .33, deck);
+      slab(AISLE_HALF, max.x, min.z, max.z, deck, COACH_DECK);
+      // Driver's pedestal, out of the passenger path.
+      slab(.005, AISLE_HALF, 4.46, max.z, deck, COACH_DECK);
+    }
+    const end = coach ? -.9 : -AISLE_HALF;
+    const side = (a,b) => slab(min.x, end, a, b, .35, COACH_DECK);
+    if (mini) side(min.z, 4.55);
+    else { side(min.z, -.6); side(.65, 4.55); }
+    if (coach) for (const [a,b] of openings) slab(-.92,-.9,a,b,.35,deck);
+    o.geometry = mergeGeometries(pieces).applyMatrix4(local);
+  });
+}
+
 const FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, 1.2, 2.7], [-AISLE_HALF, -5.3, -1.35], [AISLE_HALF, -5.3, -1.35]];
 const COACH_FLOOR_STRIPES = [[-AISLE_HALF, 1.2, 4.3], [AISLE_HALF, -5.3, 4.2], [-AISLE_HALF, -5.3, -1.35]];   // בין-עירוני (coach.js)
 
@@ -422,6 +490,7 @@ export class BusLayer {
     this.tune('std', this.asset);
     const scene = this.asset.scene.clone(true);
     // הפסים בשפת המעבר: בבין-עירוני יש מושבים לכל האורך גם בצד הנהג (מול הדלת האמצעית)
+    passengerDeck(scene, false, true);
     try { for (const n of ['FloorNosing', 'FloorStripe']) { const o = scene.getObjectByName(n); if (o) o.parent.remove(o); } busFloor(scene, COACH_FLOOR_STRIPES); } catch (e) { console.warn('coach floor failed', e); }
     try { buildCoach(scene, TYPES.coach?.tint ?? 0x8fb3d9); } catch (e) { console.warn('coach failed', e); }
     return (this.variants.coach = { scene, animations: this.asset.animations, userData: {} });
@@ -435,6 +504,7 @@ export class BusLayer {
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { doorScreens(asset.scene); } catch (e) { console.warn('door screens failed', e); }
       if (kind === 'std' || kind === 'elec' || kind === 'artic') try { addStraps(asset.scene); } catch (e) { console.warn('straps failed', e); }
       if(kind==='std'||kind==='elec'||kind==='artic')cutDoorPanels(asset.scene,kind==='std');
+      passengerDeck(asset.scene, kind === 'mini');
       doorTrim(asset.scene, kind === 'mini');
       try { stopBelowValidators(asset.scene); raiseLowQr(asset.scene); } catch (e) { console.warn('stop buttons failed', e); }
       try { busFloor(asset.scene, kind === 'std' || kind === 'elec' ? FLOOR_STRIPES : []); } catch (e) { console.warn('floor failed', e); }
@@ -2505,7 +2575,7 @@ reachPreview(pid, hasCard = true) {
       const want = Math.atan2(b.x - a.x, b.z - a.z);
       let dy = want - w.obj.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       if (!(w.mode === 'stroll' && w.pause > 0)) w.obj.rotation.y += dy * Math.min(1, simDt * 8);
-      if (w.mixer) { if (!w.lodFar) { w.mixer.update(simDt); this.centre(w); if (w.door && w.legs) this.stairs(w, simDt); } }
+      if (w.mixer) { if (!w.lodFar) { w.mixer.update(simDt); this.centre(w); if (w.door && w.legs) this.stairs(w); } }
       else w.body.position.y = Math.abs(Math.sin(w.d * 6.7)) * 0.05;
       const last = w.seg === w.pts.length - 2;
       // יורד משחרר את האוטובוס כשהגיע למדרכה, לא כשסיים ללכת
@@ -2639,7 +2709,7 @@ reachPreview(pid, hasCard = true) {
     const v = busLayer?.map.get(w.bus.id); if (!v) return false;
     if (w.counted) { w.bus.walking = Math.max(0, (w.bus.walking || 0) - 1); w.counted = false; }
     v.obj.updateMatrixWorld(true); v.obj.attach(w.obj);
-    w.obj.position.y = 0.675; w.mode = 'ride'; w.rideT = hash(w.pid + 5) * 10;
+    w.obj.position.y = v.kind==='coach' ? COACH_DECK : CITY_DECK; w.mode = 'ride'; w.rideT = hash(w.pid + 5) * 10;
     w.rideYaw = w.door && w.obj.position.z > 2 ? Math.PI : (hash(w.pid) < 0.5 ? 0 : Math.PI);     // ליד הדלת הקדמית — פונה אחורה
     w.obj.rotation.set(0, w.rideYaw, 0); this.setIdle(w, true);
     return true;
@@ -2717,12 +2787,12 @@ reachPreview(pid, hasCard = true) {
     v.obj.updateMatrixWorld(true);
     const at = (dx, y) => { const l = a.position.clone(); l.x += dx; return a.parent.localToWorld(l).setY(y); };
     // גובה הנקודות כמו במדרגות (stairs): מדרכה בחוץ, רצפת האוטובוס בפנים — כך מי שיורד מתחיל על הרצפה ולא בתוכה
-    const kn = bus.kneel || 0, fl = dx => 0.675 - kneelDrop(kn, dx - 1.875);
     const coach=v.kind==='coach',end=coach ? 1.07 : 1.4;
-    const pts = [at(0, 0.12), at(.7,fl(.7)),at(end,fl(end))];
+    const kn = bus.kneel || 0, fl = dx => (coach ? COACH_DECK : CITY_DECK) - kneelDrop(kn, dx - 1.875);
+    const pts = [at(0, CURB_HEIGHT), at(.7, coach ? COACH_TREAD-kneelDrop(kn,-1.175) : fl(.7)), at(end,fl(end))];
     // מסגרת הדלת: נקודת המוצא בחוץ, וכיוון פנימה — לחישוב הגובה מתחת לכל כף רגל
     const o = at(0, 0), u = at(1, 0).sub(o).normalize();
-    return { out: pts[0], in: pts[pts.length - 1], toIn: pts, door: { o, u, coach } };
+    return { out: pts[0], in: pts[pts.length - 1], toIn: pts, door: { o, u, coach, curb: pts[0].y } };
   }
   finish(w, i) {
     if (w.bus && w.counted) { w.bus.walking = Math.max(0, (w.bus.walking || 0) - 1); w.counted = false; }
@@ -2840,49 +2910,85 @@ reachPreview(pid, hasCard = true) {
     }
     return w;
   }
-  // מדרגות בדלת: כל כף רגל נוחתת על הגובה שמתחתיה — כמו בדגם: מדרכה 0.12 עד הסף, מדרגה צרה 0.36 (‎x‏ ‎-1.275 עד ‎-1.2),
-  // ורצפה 0.675. העוגן של הדלת ב-x‏ ‎-1.875, ולכן dx = x + 1.875. כשהאוטובוס כורע — הרצפה והמדרגה נמוכות יותר.
-  // הגוף בגובה הרגל הנמוכה, והרגל הגבוהה מתכופפת אליה (IK של ירך-שוק). כך אין רגל שנבלעת במדרגה
   releaseStep(w) {
     if (!w.stepping) return;
     for (const [bone, q] of w.stepPose) bone.quaternion.copy(q);
     w.stepping = false;
   }
-  stairs(w, dt) {
+  stairs(w) {
     // The mixer may skip unchanged tracks (including when paused). Restore
     // the unmodified pose before the next update so IK cannot accumulate.
     if (!w.stepPose) {
       const bones = ['LowerBack', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'].map(name => w.bones.get(name));
-      for (const leg of w.legs) bones.push(leg.up, leg.knee);
+      for (const leg of w.legs) bones.push(leg.up, leg.knee, leg.foot);
       w.stepPose = bones.filter(Boolean).map(bone => [bone, new THREE.Quaternion()]);
     }
     for (const [bone, q] of w.stepPose) q.copy(bone.quaternion);
     w.stepping = true;
     const { o, u } = w.door, kn = w.bus?.kneel || 0;
-    const g = p => { const dx = (p.x - o.x) * u.x + (p.z - o.z) * u.z, x = dx - 1.875; return dx < 0.6 ? 0.12 : (dx < 0.675 ? 0.36 : 0.675) - kneelDrop(kn, x); };
-    const A = this.tmpA || (this.tmpA = new THREE.Vector3()), T = this.tmpT || (this.tmpT = new THREE.Vector3());
-    w.obj.position.y = w.baseY; w.obj.updateMatrixWorld(true);
     const advance=(w.obj.position.x-o.x)*u.x+(w.obj.position.z-o.z)*u.z;
+    const fwd = new THREE.Vector3(Math.sin(w.obj.rotation.y), 0, Math.cos(w.obj.rotation.y));
+    const curb = w.door.curb ?? CURB_HEIGHT, coach = w.door.coach;
+    const top = coach ? COACH_DECK : CITY_DECK;
+    const drop = s => kneelDrop(kn, s-1.875);
+    const ground = top - drop(advance);
+    // A transfer can stay on the same walker for the rest of its street
+    // route. Only correct feet in the doorway, not at a parallel curb.
+    const across = (w.obj.position.x-o.x)*u.z-(w.obj.position.z-o.z)*u.x;
+    if (Math.abs(across)>.54 || advance<-.48 || advance>2.2) return;
+    const smooth = (a,b) => THREE.MathUtils.smoothstep(advance,a,b);
+    const mix = THREE.MathUtils.lerp;
+    // Cross the sill once. Both feet and the pelvis follow the same distance
+    // along the doorway, independently of the phase of the street walk.
+    const contact = smooth(-.08,.212) * (1-smooth(1.09,1.415));
+    const first = (coach ? COACH_TREAD : top) - drop(.704);
+    w.baseY = mix(mix(curb,first,smooth(.418,.697)),ground,smooth(.69,1.035));
+    // Allow the supporting leg to extend before transferring the load.
+    w.baseY -= .014*contact**3*(1-smooth(.28,.428));
+    w.obj.position.y = w.baseY;
+    w.obj.updateMatrixWorld(true);
+    if (contact > 0) {
+      const A = this.tmpA ||= new THREE.Vector3(), T = this.tmpT ||= new THREE.Vector3();
+      const direction = fwd.dot(u), lead = w.pid & 1;
+      for (let k=0;k<2;k++) {
+        const leg = w.legs[k];
+        leg.foot.getWorldPosition(A);
+        leg.toe.getWorldPosition(T);
+        T.sub(A);
+        const sc = w.body.scale.y;
+        const ankle = w.rest.a*sc, toe = w.rest.t*sc;
+        const front = k === lead;
+        // Plant the ball of the supporting foot, then transfer weight.
+        // The coach has a second rise. The city aisle stays level.
+        const a = front ? smooth(.116,.465) : smooth(.526,.897);
+        const b = front ? smooth(.848,1.244) : 0;
+        const center = front ? mix(mix(.085,.765,a),1.407,b) : mix(.395,1.125,a);
+        const lift = front ? smooth(.163,.316) : smooth(.425,.571);
+        const plane = front ? mix(mix(curb,first,lift),ground,coach ? smooth(.808,.921) : b)
+          : mix(curb,coach ? mix(first,ground,smooth(.563,.703)) : ground,lift);
+        const arc = (front ? .029 : .038)*Math.sin(Math.PI*a)+.037*Math.sin(Math.PI*b);
+        const target = center-.061*direction;
+        const dx = (A.x-o.x)*u.x+(A.z-o.z)*u.z;
+        A.addScaledVector(u,(target-dx)*contact);
+        A.y = mix(A.y,plane+ankle+arc+.007,contact);
+        if (contact < 1) A.y = Math.max(A.y,(advance < .5 ? curb : ground)+ankle+.003);
+        twoBone(leg.up,leg.knee,leg.foot,A,fwd);
+        // Counter-rotate the ankle after solving the knee. Otherwise the
+        // foot points down through the floor as the calf rotates.
+        leg.foot.getWorldPosition(A);
+        const len = T.length();
+        T.add(A);
+        const goal = A.clone().addScaledVector(fwd,Math.sqrt(Math.max(0,len*len-(ankle-toe)**2)));
+        goal.y += toe-ankle;
+        aimBone(leg.foot,leg.toe,T.lerp(goal,contact));
+      }
+    }
     if(w.door.coach&&advance>.12&&advance<1.82){
       // Dip the upper body under the coach shelf, independently of the legs.
       const bend=THREE.MathUtils.smoothstep(advance,.12,.61)*(1-THREE.MathUtils.smoothstep(advance,1.32,1.82));
       const spine=w.bones.get('LowerBack');
       if(spine)turn(spine,new THREE.Vector3(Math.cos(w.obj.rotation.y),0,-Math.sin(w.obj.rotation.y)),18*bend);
     }
-    // גם קצת לפני הבוהן: הרגל עולה לפני שפת המדרגה, כדי שהשוק לא תעבור דרך הפינה
-    const ahead = new THREE.Vector3(Math.sin(w.obj.rotation.y), 0, Math.cos(w.obj.rotation.y)).multiplyScalar(0.12);
-    const gr = w.legs.map(l => Math.max(g(l.foot.getWorldPosition(A)), g(l.toe.getWorldPosition(T)), g(T.add(ahead))));
-    const want = Math.min(gr[0], gr[1]);
-    // הגוף יורד/עולה בהדרגה (עד 1.1 מ' בשנייה) — צעד למדרגה ועוד צעד למדרכה, לא נפילה
-    w.baseY += THREE.MathUtils.clamp((want - w.baseY) * Math.min(1, dt * 7), -1.1 * dt, 1.1 * dt);
-    w.obj.position.y = w.baseY; w.obj.updateMatrixWorld(true);
-    const fwd = new THREE.Vector3(Math.sin(w.obj.rotation.y), 0, Math.cos(w.obj.rotation.y));
-    w.legs.forEach((l, k) => {
-      l.foot.getWorldPosition(A); l.toe.getWorldPosition(T);
-      const sc = w.body.scale.y;
-      const need = Math.max(gr[k] - (A.y - w.rest.a * sc), gr[k] - (T.y - w.rest.t * sc));
-      if (need > 0.003) twoBone(l.up, l.knee, l.foot, A.clone().setY(A.y + need), fwd);
-    });
     const reader = w.reader?.userData.on;
     if (w.lookAcc.shop?.visible || reader) {
       const a=THREE.MathUtils.smoothstep(advance,-.48,.03)*(1-THREE.MathUtils.smoothstep(advance,1.57,2.2));
@@ -2899,8 +3005,10 @@ reachPreview(pid, hasCard = true) {
     // Keep the inspector's scanner close to the sternum. A grocery bag
     // needs more room in front to clear the raised thigh.
     if(reader)side.negate();
-    const target=hip.addScaledVector(side,reader ? .052 : .135).addScaledVector(fwd,reader ? .337 : .485);
-    target.y+=reader ? .317 : .39;
+    const high = w.door.coach;
+    const target=hip.addScaledVector(side,reader ? .052 : high ? .135 : .224)
+      .addScaledVector(fwd,reader ? .337 : high ? .485 : .368);
+    target.y+=reader ? .317 : high ? .39 : .186;
     const grip=hand.getWorldQuaternion(new THREE.Quaternion());
     const dest=hand.getWorldPosition(new THREE.Vector3()).lerp(target,a);
     twoBone(arm,el,hand,dest,side.clone().multiplyScalar(.4).setY(-1));

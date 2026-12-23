@@ -31,15 +31,22 @@ function silverHair(root,fit,auburn=false){
     const front=smooth(c,.025,.68);
     const edge=(auburn?-.084:-.055)+(auburn ? .134 : .101)*front+.015*s*front-.008*s*s*front
       +.005*Math.sin(4*a+.61)+.0014*layer+(auburn?.01:.061)*smooth(Math.abs(s),.873,1)*smooth(s,-.8,.45);
-    const v=t*Math.acos(edge/.126);
+    const temple = auburn ? smooth(Math.abs(s),.55,.88)*smooth(c,.06,.40) : 0;
+    const v=t*Math.acos((edge-.012*temple)/.126);
     const roll=smooth(t,.78,1);
     const bend=.31*(1-t)*Math.sin(a-.53)+.29*Math.sin(5.55*t-.26)*(1-.10*front)+.12*Math.sin(8*t+2*a);
     const r=Math.sin(v)*(1+.052*layer-(auburn ? .099 : .125)*roll);
-    const x=(auburn?-1:1)*((auburn ? .0925 : .094)*r*Math.sin(a+bend)+.023*(1-t)**2);
-    const z=.113*r*Math.cos(a+bend)-.081-.012*(1-t)-(auburn ? .006 : 0)*front*roll;
-    const y=.126*Math.cos(v)+.008*Math.sin(v)*(layer*(1-.83*roll)-.46*s)-.004*(1-t);
+    // Looser waves around the temples and a raised side part, tapering
+    // into a soft edge instead of a straight cap across the forehead.
+    const sweep=auburn ? Math.sin(v)*(.75-.25*s)*(.5+.5*front) : 0;
+    const fullness=sweep*(1-.65*roll)*(.01+.005*wave)+temple*.002*roll+.009*(auburn?1:0)*(1-front)*smooth(t,.55,.92);
+    const x=(auburn?-1:1)*(((auburn ? .0925 : .094)*r+fullness)*Math.sin(a+bend)+(auburn ? .032 : .023)*(1-t)**2);
+    const z=.113*r*Math.cos(a+bend)-.081-.012*(1-t)-(auburn ? .005 : 0)*front*roll
+      +fullness*Math.cos(a+bend);
+    const y=.126*Math.cos(v)+.008*Math.sin(v)*(layer*(1-.83*roll)-.46*s)-.004*(1-t)
+      +(auburn ? .006*(1-t)+sweep*(.009+.003*wave)-.008*roll*front*(1-s)-.005*temple*roll : 0);
     p.push(x,fit.eyeY+y,fit.eyeZ+z);
-    strand.push(5*k/count+.033*wave+.012*fine,1.15*t,.92+.18*layer-.29*roll);
+    strand.push(5*k/count+.033*wave+.012*fine,1.15*t,.92+(auburn ? .28 : .18)*layer-.29*roll);
     bones.push(joint,0,0,0);weights.push(1,0,0,0);
     const i=j*(count+1)+k;
     if(k&&j){
@@ -48,7 +55,23 @@ function silverHair(root,fit,auburn=false){
       idx.push(i-1,i,b);
     }
   }
-  if(auburn)idx.reverse();
+  if(auburn){
+    // Curl the last row back under the bob so it has a rounded rim,
+    // including in profile. Carry the strand coordinates across the fold.
+    const rim = rings*(count+1);
+    for(let j=1;j<=3;j++)for(let k=0;k<=count;k++){
+      const i=rim+k, n=i+j*(count+1), t=j/3;
+      const a=k*2*Math.PI/count, front=smooth(Math.cos(a),.12,.72);
+      const tuck=1-(1-.33*front)*.105*t*t;
+      const y=p[3*i+1]-fit.eyeY;
+      p.push(p[3*i]*tuck,fit.eyeY+y-.006*Math.sin(Math.PI*t)+.004*t,
+        (p[3*i+2]-fit.eyeZ+.081)*tuck+fit.eyeZ-.081);
+      strand.push(strand[3*i],1.15+.045*t,strand[3*i+2]*(1-.61*t));
+      bones.push(joint,0,0,0);weights.push(1,0,0,0);
+      if(k)idx.push(n-count-2,n-1,n-count-1,n-1,n,n-count-1);
+    }
+    idx.reverse();
+  }
   g.setIndex(idx);
   g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
   g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(bones,4));
@@ -299,10 +322,14 @@ export function varyPortrait(root,source){
           smooth(z-fit.eyeZ,-.087,-.035)*(1-smooth(a,.062,.079));
         const nose=(1-smooth(a,.006,.02))*smooth(z-fit.eyeZ,.008,.021)*
           smooth(fit.eyeY-y,.008,.023)*(1-smooth(fit.eyeY-y,.037,.054));
-        const shape=source===0 ? .11 : source===1 ? .08 : -.085;
+        const shape=source===0 ? .11 : source===1 ? -.016 : -.085;
         const chin=smooth(fit.mouthY-y,.015,.037)*(1-smooth(a,.014,.045));
-        p.setXYZ(i,x*(1+jaw*shape),y-jaw*chin*(source===1?-.002:.004),
-          z+nose*(source===0 ? .0025 : source===1 ? -.0016 : .002));
+        const cheek = smooth(z-fit.eyeZ,-.056,-.009) *
+          (1-smooth(Math.abs(a-.037),.005,.031)) *
+          (1-smooth(Math.abs(y-fit.eyeY+.028),.004,.028));
+        const round = jaw * chin;
+        p.setXYZ(i,x*(1+jaw*shape),y-round*(source===1 ? .001 : .004),
+          z+nose*(source===0 ? .0025 : .002) + (source===1 ? .0034*cheek+.003*round : 0));
       }
       g.computeBoundingBox();g.computeBoundingSphere();
     }

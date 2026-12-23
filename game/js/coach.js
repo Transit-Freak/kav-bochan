@@ -366,11 +366,13 @@ function exteriorParts(P, M) {
     P.add(M.glassDark, at(box(0.012, 1.12, dz - 0.04), -1.282, 2.07, zc));
     P.add(M.trimDark, at(box(0.03, 2.37, 0.04), -1.272, 1.535, z1));
     P.add(M.panel, at(box(0.02, 1.1, dz), -1.2, 1.2, zc)); }
-  // מדרגות בפתחי הדלתות (רצפה גבוהה): שתי מדרגות כהות עם פס צהוב בקצה
-  for (const [a, b] of [FRONT.keep, MID.keep]) { const zc = (a + b) / 2, L = b - a - 0.04;
-    for (const [x0, x1, y] of [[-1.27, -1.08, 0.45], [-1.08, -0.9, 0.56]]) {
-      P.add(M.steelDark, at(box(x1 - x0, y - 0.3, L), (x0 + x1) / 2, (y + 0.3) / 2, zc));
-      P.add(M.stepEdge, at(box(0.03, 0.006, L), x0 + 0.015, y + 0.003, zc)); } }
+  // One full shoe length between the sill and the coach deck.
+  for (const [a, b] of [FRONT.keep, MID.keep]) {
+    const z = (a+b)/2, length = b-a;
+    P.add(M.steelDark, at(box(.355,.025,length),-1.0975,.3725,z));
+    P.add(M.stepEdge, at(box(.028,.004,length),-1.258,.387,z));
+  }
+  P.add(M.steelDark, at(box(.315,.32,FRONT.keep[0]-FRONT.z0),-1.0625,.515,(FRONT.keep[0]+FRONT.z0)/2));
   // חזית: אף בצבע הגוף עם פינות מעוגלות ופנסים בפינות התחתונות, פס שחור מתחת לשמשה, שמשה אחת גבוהה ומעט נטויה,
   // עמודים מעוגלים בצדדים, קשת עגולה בקצה הגג וקופסת שלט הלד מעל השמשה
   const FZ = 6.0;

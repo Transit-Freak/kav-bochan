@@ -6,9 +6,10 @@
 // לפי "אדם" — מוצא, יעד וסוג נוסע — כדי שאותו נוסע יחזור בימים אחרים). ניקוד: נבדק +1, תפיסה +5, החלטה נכונה (אזהרה לראשונה,
 // קנס לחוזר) +10, השנייה +3 (אזהרה שנייה — −5). בתחנה הבאה — סיכום, וירידה או המשך.
 import * as THREE from 'three';
+import { CURB_HEIGHT } from './stops.js';
 import { FINE } from './ops.js';
 import { dayOf } from './fleet.js';
-import { STAND_POLE, STRAP, REACH_FR } from './actors.js';
+import { CITY_DECK, STAND_POLE, STRAP, REACH_FR } from './actors.js';
 import { FINGERS } from './fingers.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -21,9 +22,9 @@ const CLEAR_OFFS = (() => { const a = [[0, 0, 0]]; for (const r of [0.03, 0.06, 
 // הפנים של נוסע: מרכז 5 ס"מ מעל onboardPos (צוואר), רדיוס 13 ס"מ (מתחת לסנטר עד מעל המצח) — המכשיר לא מסתיר אותן בבדיקה
 export const FACE_DY = 0.05, FACE_R = 0.13;
 // עלייה וירידה (cine): העיניים על המדרכה (15 ס"מ מעל הכביש, ועוד 1.65 מ'); מהירות הליכה; כמה מחכים להולך שבדרך
-const EYE_OUT = 0.15 + 1.57, CINE_WALK = 1.3, CINE_WAIT = 5;
+const EYE_OUT = CURB_HEIGHT + 1.57, CINE_WALK = 1.3, CINE_WAIT = 5;
 // הליכה (עלייה וירידה): גובה העיניים מעל מה שעומדים עליו, משך צעד במדרגה, ונדנוד הראש (2 צעדים בשנייה: ±1.7 ס"מ למעלה-למטה, ±0.7 ס"מ לצדדים)
-const EYE_H = 1.57, SIDEWALK = 0.15, STEP_T = 0.25, BOB = [0.017, 0.007, 2];
+const EYE_H = 1.57, SIDEWALK = CURB_HEIGHT, STEP_T = 0.25, BOB = [0.017, 0.007, 2];
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const END_CLEAR = 0.7;   // בסוף המעבר: המרחק (במישור) מכל ראש של נוסע במקום שבו המבט מסתובב
 const REACH_MAX = 0.45;  // כמה המכשיר יוצא אל הכרטיס מהמקום שלו — המרפק נשאר כפוף (קודם 0.8: זרוע מתוחה עד הפנים של הנוסע)
@@ -50,7 +51,7 @@ const NEAR = SEATS.map(a => SEATS.map((b, k) => k).filter(k => SEATS[k] !== a &&
 // פונים קדימה, והיד שבצד המעבר על העמוד (STAND_POLE ב-actors.js). [x, הרצפה, z של האגן, היד]
 // העומדים הראשונים מחזיקים ברצועה תלויה (straps.js, x = ±0.50, z = 0.08 — בין העמודים ליד הדלת); מי שבא אחריהם, ומי שנמוך
 // ולא מגיע לרצועה (STRAP ב-actors.js) — בעמוד של z = -0.70. בלי עומד לפני מי שמחזיק ברצועה: היד שמושיטה כרטיס יוצאת קדימה
-const STRAPS = [[1, 0.08], [-1, 0.08]].map(([sx, rz]) => [sx * (0.5 + STRAP.dx), FLOOR, rz - STRAP.dz, sx > 0 ? 'StrapR' : 'StrapL']);
+const STRAPS = [[1, 0.08], [-1, -1.16]].map(([sx, rz]) => [sx * (0.5 + STRAP.dx), FLOOR, rz - STRAP.dz, sx > 0 ? 'StrapR' : 'StrapL']);
 const STANDS = [...STRAPS, ...[[1, -0.70]].map(([sx, pz]) => [sx * (0.5 + (sx > 0 ? STAND_POLE.dx : STAND_POLE.dxL)), FLOOR, pz - (sx > 0 ? STAND_POLE.dz : STAND_POLE.dzL), sx > 0 ? 'Right' : 'Left'])];
 const hash = i => { const x = Math.sin(i * 77.7 + 3.1) * 43758.5453; return x - Math.floor(x); };
 const W12 = o => o.matrixWorld.elements.slice(12, 15).map(v => v.toFixed(3)).join(',');
@@ -106,6 +107,8 @@ export class InspectorFP {
     this.g = g; this.bus = null; this.s = 0; this.yaw = 0; this.icons = new Map();
     this.reader = buildReader(); this.bindUI();
   }
+  get deck() { return this.bus?.type === 'coach' ? FLOOR : CITY_DECK; }
+  get eyeLevel() { return this.deck + EYE_H; }
   get on() { return !!this.bus; }
   enter(bus) {
     this.g.useStd?.(bus, true);          // מיניבוס ומפרקי: מבפנים — הדגם הרגיל (actors.js: useStd)
@@ -141,7 +144,7 @@ export class InspectorFP {
     const shared = k => PAIR[k] >= 0 && [...seat.values()].includes(PAIR[k]);
     const partner = k => { if (PAIR[k] < 0) return null; for (const [q, j] of seat) if (j === PAIR[k]) return q; return null; };
     this.seatMap = seat; this.standMap = stand;   // לבדיקות
-    this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: FLOOR, seatOf, standOf, shared, partner, narrow: 0.74 };
+    this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: this.deck, seatOf, standOf, shared, partner, narrow: 0.74 };
     const c = this.g.camera;
     this.saved = { near: c.near, far: c.far, fov: c.fov };
     c.near = 0.05; c.far = 2500; c.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / c.aspect)), 70, 100); c.updateProjectionMatrix();
@@ -214,7 +217,7 @@ export class InspectorFP {
     // (ולא בתוך הסככה, העמוד של התחנה או עץ: נקודת ההתחלה הראשונה שפנויה — streetClear)
     if (out) { const door = new THREE.Vector3(f.x + sx * 0.4, EYE_OUT, f.zc); let st = null;
       for (const [dx, dz] of [[2.6, -1.1], [2.6, 1.1], [2.2, 0], [1.8, -0.8], [1.8, 0.8], [1.4, 0], [1, 0]]) { const q = new THREE.Vector3(f.x + sx * dx, EYE_OUT, f.zc + dz); if (this.streetClear(o, q, door)) { st = q; break; } }
-      pts.push(st || new THREE.Vector3(f.x + sx * 1, EYE_OUT, f.zc), door, new THREE.Vector3(f.x - sx * 0.12, EYE - 0.06, f.zc)); }
+      pts.push(st || new THREE.Vector3(f.x + sx * 1, EYE_OUT, f.zc), door, new THREE.Vector3(f.x - sx * 0.12, this.eyeLevel - 0.06, f.zc)); }
     pts.push(P0.clone()); for (let t = 0.15; t < this.s; t += 0.15) pts.push(this.pathAt(t)); pts.push(this.pathAt(this.s));
     this.cineGo('board', pts, [this.pathAt(this.s + 0.6)], -1, out ? 1 : -1);
   }
@@ -233,9 +236,9 @@ export class InspectorFP {
       const pts = [E.clone()];
       if (d.zc > AISLE_Z1) { for (let t = this.s - 0.15; t > 0; t -= 0.15) pts.push(this.pathAt(t)); pts.push(this.pathAt(0)); }
       else { const z1 = z + Math.sign(E.z - z) * 0.35, s1 = THREE.MathUtils.clamp(this.sOfZ(z1), this.sMin, this.len), st = s1 > this.s ? 0.15 : -0.15;   // לאורך המעבר
-        for (let t = this.s + st; (st > 0 ? t < s1 : t > s1); t += st) pts.push(this.pathAt(t)); pts.push(new THREE.Vector3(0, EYE, z1)); }
-      if (d.zc <= AISLE_Z1) pts.push(new THREE.Vector3(d.x - sx * 0.55, EYE, z));
-      pts.push(new THREE.Vector3(d.x - sx * 0.1, EYE - 0.05, z));
+        for (let t = this.s + st; (st > 0 ? t < s1 : t > s1); t += st) pts.push(this.pathAt(t)); pts.push(new THREE.Vector3(0, this.eyeLevel, z1)); }
+      if (d.zc <= AISLE_Z1) pts.push(new THREE.Vector3(d.x - sx * 0.55, this.eyeLevel, z));
+      pts.push(new THREE.Vector3(d.x - sx * 0.1, this.eyeLevel - 0.05, z));
       if (this.cinePathOK(pts.slice(1))) { best = { pts, z }; break; } if (!best) best = { pts, z, bad: true }; }
     const pts = best.pts, z = best.z; this.cineBad = !!best.bad;
     // למדרכה, מתרחקים 1.6 מ' מהאוטובוס ומסתובבים מעט אליו (המבט לאורך הצד שלו, אל הכיוון שאליו ייסע)
@@ -294,11 +297,10 @@ export class InspectorFP {
       pauseAt: pause >= 0 ? L[pause] : -1, paused: 0, eyeY: null, step: null, ph: 0 };
     this.v = 0; this.hold = 0; this.dragS = 0; this.slideTo = null; this.lat = 0; this.latTo = 0; this.yaw = 0; this.atEnd = false; this.endTurn = 0;
   }
-  // על מה עומדים בנקודה (x, z) במערכת האוטובוס: במעבר ובין המושבים — הרצפה; בפתח הדלת — המדרגות שבדגם (באוטובוס העירוני
-  // מדרגה אחת בפתח, M_Floor; בבין-עירוני שתיים); מחוץ לאוטובוס — המדרכה. נמדד בקרן כלפי מטה (בלי הרצפה הכללית, M_Vinyl, שמכסה
-  // גם את שולי הפתח), ונשמר
+  // Use the passenger deck inside and the actual sill or tread in the opening.
   surfAt(o, x, z) {
-    if (Math.abs(x) <= 0.88) return FLOOR;
+    if (this.deck === CITY_DECK) return Math.abs(x) <= 1.275 ? CITY_DECK : SIDEWALK;
+    if (Math.abs(x) <= 0.88) return this.deck;
     const C = o.userData.surf || (o.userData.surf = new Map()), k = Math.round(x * 50) + ',' + Math.round(z * 20); if (C.has(k)) return C.get(k);
     const rc = this.rc2 || (this.rc2 = new THREE.Raycaster()); rc.camera = this.g.camera; o.updateMatrixWorld(true); const inv = o.matrixWorld.clone().invert(), n = new THREE.Vector3();
     rc.set(new THREE.Vector3(x, 1.3, z).applyMatrix4(o.matrixWorld), new THREE.Vector3(0, -1, 0).transformDirection(o.matrixWorld)); rc.far = 1.3;
@@ -306,7 +308,7 @@ export class InspectorFP {
     for (const hit of rc.intersectObject(o, true)) { const m = hit.object; if (!m.isMesh || !m.visible || m.isSkinnedMesh || !hit.face) continue;
       const mat = [].concat(m.material)[hit.face.materialIndex || 0] || [].concat(m.material)[0]; if (/^M_Vinyl|^M_Pole/.test(mat?.name || '')) continue;
       if (n.copy(hit.face.normal).transformDirection(m.matrixWorld).y < 0.7) continue; const y = hit.point.applyMatrix4(inv).y; if (y > 0.2 && y < FLOOR + 0.02) { h = Math.max(h, y); break; } }
-    if (Math.abs(x) < 1.3 && h === SIDEWALK) h = FLOOR;   // בתוך הגוף בלי מדרגה — הרצפה
+    if (Math.abs(x) < 1.3 && h === SIDEWALK) h = this.deck;   // בתוך הגוף בלי מדרגה — הרצפה
     C.set(k, h); return h;
   }
   // נקודה על מסלול (לפי המרחק u מההתחלה)
@@ -377,7 +379,7 @@ export class InspectorFP {
     // אחרי הירידה: המבט מסתובב מעט אל האוטובוס שיוצא; ואם הוא לא זז אחרי 1.2 ש' — המבט פונה לאורך הרחוב (הלאה מהדלת)
     if (C.M) { const bw = o.getWorldPosition(new THREE.Vector3()).setY(Pw.y - 0.4), k = Math.min(1, (u2 - C.off) / Math.max(0.01, C.len - C.off)); Tw.lerp(bw, 0.6 * ease(k));
       if (C.away) { const fw = new THREE.Vector3(0, 0, 1).transformDirection(C.M), st = Pw.clone().addScaledVector(fw, -8).setY(Pw.y - 0.3); Tw.lerp(st, ease(Math.min(1, C.away))); } }
-    const dir = Tw.clone().sub(Pw); const h = Math.hypot(dir.x, dir.z) || 1; dir.y = (Pw.y > o.localToWorld(new THREE.Vector3(0, EYE - 0.2, 0)).y ? -0.28 : -0.14) * h;
+    const dir = Tw.clone().sub(Pw); const h = Math.hypot(dir.x, dir.z) || 1; dir.y = (Pw.y > o.localToWorld(new THREE.Vector3(0, this.eyeLevel - 0.2, 0)).y ? -0.28 : -0.14) * h;
     { const rt = new THREE.Vector3(-dir.z, 0, dir.x).normalize(); Pw.addScaledVector(rt, C.sway || 0); }
     c.position.copy(Pw); c.lookAt(Pw.clone().add(dir)); c.updateMatrixWorld(true); PL.fpEye = c.position.clone();
     this.reader.group.visible = true; this.occ.people(PL.onboardShapes || [], inv, null);
@@ -402,7 +404,7 @@ export class InspectorFP {
     let d = s;
     for (let i = 0; i + 1 < PATH.length; i++) {
       const [x0, z0] = PATH[i], [x1, z1] = PATH[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
-      if (d <= L || i + 2 === PATH.length) { const k = Math.min(1, d / L); return out.set(x0 + (x1 - x0) * k, EYE, z0 + (z1 - z0) * k); }
+      if (d <= L || i + 2 === PATH.length) { const k = Math.min(1, d / L); return out.set(x0 + (x1 - x0) * k, this.eyeLevel, z0 + (z1 - z0) * k); }
       d -= L;
     }
     return out;
@@ -612,7 +614,7 @@ export class InspectorFP {
         // maxA — הזווית בין כיוון ההליכה לנוסע: מולו (עד 60°), ואם אין מקום — באלכסון (עד 75°, וגם 18 ס"מ מהמרכז, בצד הרחוק של המעבר).
         // לא עומדים לצדו (מבט של 90°: המכשיר והיד יוצאים מהקצה של המסך) — אם אין מקום טוב, מוותרים על הבדיקה שלו (שלמה 15.11)
         for (const [fr, tr, se, maxA] of [[0.1, 0.09, 0.1, 1.05], [0.06, 0.09, 0.1, 1.05], [0.06, 0.06, 0.18, 1.05], [0.06, 0.06, 0.18, 1.3], [0.04, 0.04, 0.25, 1.3]]) { if (best) break; for (let dz = -0.5; dz <= 1.2501; dz += 0.05) for (const lx of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18]) {
-          const E = new THREE.Vector3(lx, EYE, h.z + dz); if (E.z > AISLE_Z1 || E.z < PATH[PATH.length - 1][1]) continue;
+          const E = new THREE.Vector3(lx, this.eyeLevel, h.z + dz); if (E.z > AISLE_Z1 || E.z < PATH[PATH.length - 1][1]) continue;
           const dh = Math.hypot(E.x - face.x, E.z - face.z); if (dh < 0.5 || dh > 1.25) continue;
           if (Math.atan2(Math.abs(face.x - E.x), E.z - face.z) > maxA) continue;
           if (heads.some(([q, v]) => q !== pid && Math.hypot(v.x - E.x, v.z - E.z) < 0.4) || this.occ.has(E.x, E.y, E.z) || this.occ.ring(E.x, E.z, 1.45, E.y, 0.17)) continue;
