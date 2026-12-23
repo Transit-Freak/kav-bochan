@@ -6,7 +6,9 @@
 קלט: RDS (רשימה מופרדת ברווחים). פלט: JSON בלוג וב-wa-history.json.
 """
 import collections
+import concurrent.futures
 import datetime
+import time
 import json
 import os
 import sys
@@ -32,27 +34,31 @@ def read_day(d, want):
     mem = G.central_dir(url)
     h, rows = G.member_rows(url, mem, 'routes.txt')
     rid = {row[h['route_id']]: row[h['route_desc']] for row in rows if row[h['route_desc']] in want}
+    rid_b = {k.encode(): v for k, v in rid.items()}
     cnt = collections.defaultdict(collections.Counter)
-    st = {'buf': b'', 'hdr': None}
+    st = {'buf': b'', 'ri': None, 'wi': None}
 
     def cb(b):
         lines = (st['buf'] + b).split(b'\n')
         st['buf'] = lines.pop()
+        if st['ri'] is None:
+            h = [k.strip() for k in lines.pop(0).decode('utf-8-sig').rstrip('\r').split(',')]
+            st['ri'] = h.index('route_id')
+            st['wi'] = h.index('wheelchair_accessible') if 'wheelchair_accessible' in h else None
+        ri, wi = st['ri'], st['wi']
         for ln in lines:
-            f = ln.decode('utf-8-sig').rstrip('\r').split(',')
-            if st['hdr'] is None:
-                st['hdr'] = {k.strip(): i for i, k in enumerate(f)}
-                continue
-            ri = f[st['hdr']['route_id']]
-            if ri in rid:
-                i = st['hdr'].get('wheelchair_accessible')
-                cnt[rid[ri]][f[i] if i is not None and i < len(f) else '?'] += 1
+            f = ln.split(b',')
+            r = rid_b.get(f[ri])
+            if r:
+                cnt[r][f[wi].strip().decode() if wi is not None and wi < len(f) else '?'] += 1
     G.stream_member(url, mem, 'trips.txt', cb)
     return cnt
 
 
-for ld, rs in sorted(by_day.items()):
+def one(item):
+    ld, rs = item
     base = datetime.date.fromisoformat(ld)
+    t0 = time.time()
     for back in range(1, 7):
         d = base - datetime.timedelta(days=back)
         try:
@@ -60,13 +66,17 @@ for ld, rs in sorted(by_day.items()):
         except Exception as e:  # noqa: BLE001
             print(f'{d} skip: {str(e)[:120]}', flush=True)
             continue
-        for r in rs:
-            res[r] = {'day': d.isoformat(), 'ld': ld, 'wa': dict(cnt.get(r, {}))}
+        out = {r: {'day': d.isoformat(), 'ld': ld, 'wa': dict(cnt.get(r, {}))} for r in rs}
         break
     else:
-        for r in rs:
-            res[r] = {'ld': ld, 'err': 'no archive day'}
-    print(ld, json.dumps({r: res[r] for r in rs}, ensure_ascii=False), flush=True)
+        out = {r: {'ld': ld, 'err': 'no archive day'} for r in rs}
+    print(ld, f'{time.time() - t0:.0f}s', json.dumps(out, ensure_ascii=False), flush=True)
+    return out
+
+
+with concurrent.futures.ThreadPoolExecutor(8) as ex:
+    for out in ex.map(one, sorted(by_day.items())):
+        res.update(out)
 
 json.dump(res, open('wa-history.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
 print('RESULT ' + json.dumps(res, ensure_ascii=False))
