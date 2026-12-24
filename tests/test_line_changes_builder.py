@@ -252,6 +252,53 @@ def test_timetable_change_found():
     assert changed[0][1] == [420, 480, 540] and changed[0][2] == [420, 480, 540, 600]
 
 
+def test_special_day_known_yesterday_is_not_the_start():
+    """קו 160 (24.12): ביום הראשון יש לו"ז מיוחד, שהיה כתוב לאותו תאריך גם בקובץ של אתמול (ושונה משאר
+    השבועות) — השינוי מתחיל בשבוע שאחריו, לא בו"""
+    last = T0 + 20 * DAY
+    ref_days = sorted(days(OLD_D0, T0 - DAY))
+    special, new_reg = [420, 480, 545, 600], [420, 480, 540, 600]
+    old = FakeFeed(OLD_D0, svc_set={'o': set(ref_days)})
+    new = FakeFeed(T0, svc_set={'n': days(T0, last) - {T0}, 's': {T0}})
+    prev = {d: [420, 480, 540] for d in days(T0, last)}
+    prev[T0] = special
+    args = (old, new, {'o': [420, 480, 540]}, {'n': new_reg, 's': special}, ref_days, T0, last)
+    res, why = L.tt_change(*args, prev=prev)
+    assert why == ''
+    eff, groups, changed, effs = res
+    assert eff == T0 + DAY and all(e > T0 for e in effs.values())
+    # בלי הקובץ של אתמול — כמו קודם, מהיום הראשון
+    assert L.tt_change(*args)[0][0] == T0
+
+
+def test_change_known_since_yesterday_still_starts_on_its_date():
+    """שינוי שכבר היה בקובץ של אתמול (פורסם מראש) — נמצא שוב עם אותו תאריך, ולא יורד מהרשימה"""
+    last = T0 + 20 * DAY
+    ref_days = sorted(days(OLD_D0, T0 - DAY))
+    new_reg = [420, 480, 540, 600]
+    old = FakeFeed(OLD_D0, svc_set={'o': set(ref_days)})
+    new = FakeFeed(T0, svc_set={'n': days(T0, last)})
+    prev = {d: list(new_reg) for d in days(T0, last)}
+    res, why = L.tt_change(old, new, {'o': [420, 480, 540]}, {'n': new_reg}, ref_days, T0, last, prev=lambda: prev)
+    assert why == '' and res[0] == T0
+
+
+def test_prev_tt_reads_yesterdays_timetable(tmp_path):
+    import sqlite3
+    db = tmp_path / 't.sqlite'
+    con = sqlite3.connect(db)
+    con.executescript("""CREATE TABLE tt_cal(service_id, d0, d1, days); CREATE TABLE tt_trips(route_id, service_id, dep, pat, off);
+        CREATE TABLE tt_routes(route_id, agency_id, agency, short, long_name, makat, direction, alternative, route_type);""")
+    con.execute("INSERT INTO tt_routes VALUES (1, '5', 'דן', '160', '', '11160', '2', '0', 3)")
+    con.execute("INSERT INTO tt_cal VALUES (7, '2026-12-25', '2026-12-25', '6')")   # 6 = שישי
+    con.executemany('INSERT INTO tt_trips VALUES (1, 7, ?, 0, 0)', [(5 * 3600 + 40 * 60,), (3600,)])
+    con.commit(); con.close()
+    out = L.prev_tt(str(db), '11160-2', D(2026, 12, 20), D(2027, 1, 10))
+    assert out == {D(2026, 12, 25): [340], D(2026, 12, 24): [60 + 1440]}
+    assert L.prev_tt(str(db), '11160-1', D(2026, 12, 20), D(2027, 1, 10)) == {}
+    assert L.prev_tt('', '11160-2', D(2026, 12, 20), D(2027, 1, 10)) == {}
+
+
 def test_timetable_same_is_no_change():
     assert tt_feeds([420, 480, 540], [420, 480, 540]) == (None, 'same')
 
