@@ -98,6 +98,18 @@ jobs:
           done
           ls -la /tmp/slices
           echo "SLICES_DIR=/tmp/slices" >> "$GITHUB_ENV"
+          # הלו"ז מהקובץ של אתמול (timetable-*.sqlite בשחרור gtfs-shared): יום מיוחד שהיה ידוע כבר אתמול לא נחשב
+          # לתחילת שינוי בלו"ז (קו 160, 24.12). בלי הקובץ — כמו קודם
+          mkdir -p /tmp/prev
+          PREV=$(gh api "repos/$REPO/releases/tags/gtfs-shared" --jq '.assets[].name' 2>/dev/null \
+            | grep -E '^timetable-[0-9]{4}-[0-9]{2}-[0-9]{2}\.sqlite\.gz$' | sort \
+            | awk -v f="timetable-${GTFS_FIRST:-$T}" '$0 < f' | tail -1)
+          if [ -n "$PREV" ] && gh release download gtfs-shared --repo "$REPO" --pattern "$PREV" --dir /tmp/prev --clobber \
+             && gunzip -f "/tmp/prev/$PREV"; then
+            echo "PREV_TT=/tmp/prev/${PREV%.gz}" >> "$GITHUB_ENV"; echo "הלו\"ז של אתמול: $PREV"
+          else
+            echo "אין לו\"ז של אתמול"
+          fi
 
       - name: כבישים מ-OSM (roads.json מהענף osm-roads)
         if: steps.need.outputs.go == 'yes'

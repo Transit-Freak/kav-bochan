@@ -67,6 +67,7 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import sys
 from collections import defaultdict
 
@@ -589,6 +590,7 @@ class BaseFeed(Feed):
 
 
 SLICES_DIR = os.environ.get('SLICES_DIR', '')
+PREV_TT = os.environ.get('PREV_TT', '')   # הלו"ז של הקובץ של אתמול (timetable-*.sqlite) — prev_tt
 BASE_INFO = {}   # מאיפה הגיע כל תאריך בשבוע שעבר — נשמר ב-index.json (base) לבדיקה
 
 
@@ -1140,10 +1142,41 @@ def tt_alt_marks(feed, dk, ax, ents, eff, last_day):
     return V if any(e.get('a') for e in ents) else []
 
 
-def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
+def prev_tt(path, dk, d0, d1):
+    """הלו"ז שהיה כתוב לימים הקרובים בקובץ של אתמול (timetable-*.sqlite משחרור gtfs-shared, PREV_TT):
+    {תאריך: שעות היציאה}, באותו מבנה כמו Feed.day_deps (נסיעה לפני 03:00 — בערב של היום שלפני, 1440+).
+    בלי קובץ, או קו שלא היה בו — {}"""
+    if not path or not os.path.exists(path):
+        return {}
+    DAY = datetime.timedelta(days=1)
+    mk, _, dr = dk.partition('-')
+    out = defaultdict(list)
+    try:
+        con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        rows = con.execute('SELECT c.d0, c.d1, c.days, t.dep FROM tt_trips t JOIN tt_routes r ON r.route_id = t.route_id '
+                           'JOIN tt_cal c ON c.service_id = t.service_id WHERE r.makat = ? AND r.direction = ?', (mk, dr)).fetchall()
+        con.close()
+    except sqlite3.Error as e:
+        print(f'הלו"ז של אתמול לא נקרא: {e}', flush=True)
+        return {}
+    for a, b, days, dep in rows:
+        a, b, m = datetime.date.fromisoformat(a), datetime.date.fromisoformat(b), dep // 60
+        d = max(a, d0 - DAY)
+        while d <= min(b, d1):
+            if str(d.isoweekday() % 7 + 1) in days:
+                if m >= NIGHT:
+                    out[d].append(m)
+                else:
+                    out[d - DAY].append(m + 1440)
+            d += DAY
+    return {d: sorted(v) for d, v in out.items() if d0 <= d <= d1}
+
+
+def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None, prev=None):
     """שינוי בלוח הזמנים של כיוון אחד (אותו מסלול). לכל יום בשבוע: מה היה בשבוע שעבר מול הלוח הנפוץ
     בשלושת השבועות הבאים; ימים עם אותו לוח (ישן וחדש) מתקבצים, והסף נבדק לכל קבוצה.
     fix — {תאריך: יציאות}: ימים בשבוע שעבר שהיו בלו"ז מיוחד לחג — במקומם הלו"ז הרגיל (hol_fix)
+    prev — {תאריך: יציאות}, או פונקציה שמחזירה אותו: מה שהיה כתוב לימים הקרובים בקובץ של אתמול (prev_tt)
     מחזיר ((תאריך, קבוצות, קבוצות שהשתנו), '') או (None, סיבה)"""
     day = datetime.timedelta(days=1)
     fix = fix or {}
@@ -1199,15 +1232,28 @@ def tt_change(old, new, o_svcs, n_svcs, ref_days, t0, last_day, fix=None):
     if past is not None and all(any(w in ws and any(not tt_sig(tt_sum(od(x)), tt_sum(nw[w])) for x in ref_days if dow(x) in ws)
                                     for ws in by_new.values()) for w in chw):
         return None, 'before'   # התחיל כבר בשבוע שעבר — הלילות הקודמים כבר מצאו אותו מראש
-    eff = next((x for x in win if dow(x) in chw and tt_sig(tt_sum(ref[dow(x)]), tt_sum(new.day_deps(n_svcs, x)))
-                and not tt_sig(tt_sum(new.day_deps(n_svcs, x)), tt_sum(nw[dow(x)]))), None)
+    prev = (prev() if callable(prev) else prev) or {}   # נקרא רק כשיש שינוי
+
+    def known_special(x, nx):
+        # יום מיוחד שהיה כבר בקובץ של אתמול, עם אותו לו"ז: שונה מכל שאר הימים האלה בשבוע (גם אתמול וגם היום),
+        # ואתמול היה כתוב לו בדיוק מה שכתוב היום — לא היום שבו השינוי מתחיל (קו 160: שישי 25.12, והשינוי מ-1.1)
+        ox = prev.get(x)
+        if not ox or nx == nw.get(dow(x)) or tt_sig(tt_sum(ox), tt_sum(nx)):
+            return False
+        others = [prev[y] for y in prev if y != x and dow(y) == dow(x) and prev[y]]
+        return bool(others) and all(p != ox for p in others)
+
+    def starts(x, ws):
+        nx = new.day_deps(n_svcs, x)
+        return (dow(x) in ws and tt_sig(tt_sum(ref[dow(x)]), tt_sum(nx)) and not tt_sig(tt_sum(nx), tt_sum(nw[dow(x)]))
+                and not known_special(x, nx))
+    eff = next((x for x in win if starts(x, chw)), None)
     if eff is None or eff > t0 + datetime.timedelta(days=HORIZON):
         return None, 'later'
     # התאריך של כל קבוצת ימים לחוד (שלמה 19.12): התגבור במוצ"ש מ-19.12 והשינוי בימי חול מ-27.12 — לא הכל מהתאריך הראשון
     effs = {}
     for g in changed:
-        effs[tuple(g[0])] = next((x for x in win if dow(x) in g[0] and tt_sig(tt_sum(ref[dow(x)]), tt_sum(new.day_deps(n_svcs, x)))
-                                  and not tt_sig(tt_sum(new.day_deps(n_svcs, x)), tt_sum(nw[dow(x)]))), eff)
+        effs[tuple(g[0])] = next((x for x in win if starts(x, g[0])), eff)
     return (eff, groups, changed, effs), ''
 
 
@@ -1805,7 +1851,7 @@ def run():
         if r['ty'] == '2' or not r['line']:
             continue
         fix = hfix.get(dk)
-        res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end, fix)
+        res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end, fix, lambda dk=dk: prev_tt(PREV_TT, dk, t0, det_end))
         if not res and fix and tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)[0]:
             why = 'after_hol'   # חוזר ללו"ז הרגיל אחרי חג — לא שינוי
         if dk in skip_dk and not res:
