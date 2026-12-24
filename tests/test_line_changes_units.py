@@ -137,3 +137,19 @@ def test_swap_needs_disjoint_days():
     res, _ = L.compare([o], [n], {o['code']: o}, {n['code']: n}, [], [])
     assert not res['swaps'] and len(res['removed']) == 1 and len(res['added']) == 1
     L.SERVED.clear()
+
+
+def test_swap_needs_same_heading():
+    """אותו שם ואותו מקום, אבל האוטובוס עובר בתחנה בכיוון ההפוך — צד אחר של הכביש, לא החלפת מק"ט."""
+    o = {'code': '1', 'name': 'הרצל/בגין', 'll': (32.0, 35.0), 'city': ''}
+    n = {'code': '2', 'name': 'הרצל/בגין', 'll': (32.00002, 35.0), 'city': ''}
+    north = [(31.999 + k * 0.0001, 35.0) for k in range(21)]
+    south = list(reversed(north))
+    L.SERVED.clear()
+    res, _ = L.compare([o], [n], {'1': o}, {'2': n}, north, north)
+    assert res['swaps']
+    res, _ = L.compare([o], [n], {'1': o}, {'2': n}, north, south)
+    assert not res['swaps'] and res['removed'] and res['added']
+    # בלי שרטוט — לא יודעים, נשארת החלפת מק"ט
+    res, _ = L.compare([o], [n], {'1': o}, {'2': n}, [], [])
+    assert res['swaps']

@@ -788,6 +788,44 @@ def same_day(c1, c2):
     return bool(SERVED.get(c1, set()) & SERVED.get(c2, set()))
 
 
+def _bearing(a, b):
+    cl = math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.degrees(math.atan2((b[1] - a[1]) * cl, b[0] - a[0])) % 360
+
+
+def _ang(x, y):
+    d = abs(x - y) % 360
+    return min(d, 360 - d)
+
+
+def heading_at(shape, ll, near=40, span=30):
+    """כיוון הנסיעה של השרטוט ליד התחנה (מעלות), או None: אין שרטוט, התחנה רחוקה ממנו, או שהקו מסתובב שם (כיכר, פנייה)."""
+    if not shape or len(shape) < 3:
+        return None
+    i = min(range(len(shape)), key=lambda k: (shape[k][0] - ll[0]) ** 2 + (shape[k][1] - ll[1]) ** 2)
+    if dist_m(shape[i], ll) > near:
+        return None
+
+    def walk(step):
+        j, acc = i, 0.0
+        while 0 <= j + step < len(shape) and acc < span:
+            acc += dist_m(shape[j], shape[j + step])
+            j += step
+        return j
+    a, b = walk(-1), walk(1)
+    if a == b:
+        return None
+    if a != i and b != i and _ang(_bearing(shape[a], shape[i]), _bearing(shape[i], shape[b])) > 60:
+        return None
+    return _bearing(shape[a], shape[b])
+
+
+def opposite_ways(r, a, old_shape, new_shape):
+    """התחנה הישנה והחדשה בכיווני נסיעה הפוכים — שני צדי הכביש."""
+    ho, hn = heading_at(old_shape, r['ll']), heading_at(new_shape, a['ll'])
+    return ho is not None and hn is not None and _ang(ho, hn) > 120
+
+
 def compare(old_codes, new_codes, old_stops, new_stops, old_shape, new_shape):
     """מחזיר (שינויים משמעותיים, שינויים קטנים שסוננו)."""
     oc, nc = [s['code'] for s in old_codes], [s['code'] for s in new_codes]
@@ -800,7 +838,7 @@ def compare(old_codes, new_codes, old_stops, new_stops, old_shape, new_shape):
     for r in list(removed):
         for a in added:
             if norm_name(a['name']) == norm_name(r['name']) and dist_m(a['ll'], r['ll']) <= SWAP_M \
-                    and not same_day(r['code'], a['code']):
+                    and not same_day(r['code'], a['code']) and not opposite_ways(r, a, old_shape, new_shape):
                 swaps.append((r, a))
                 removed.remove(r)
                 added.remove(a)
