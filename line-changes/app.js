@@ -262,14 +262,14 @@
   function pastOk(l) { return whenF !== 'soon' && recentPast(l).length > 0; }
   function kindsOf(l) {
     var o = {};
-    l.up.forEach(function (c) { if (whenOk(c)) o[kindOf(c)] = 1; });
+    l.up.forEach(function (c) { if (whenOk(c)) { o[kindOf(c)] = 1; if (c.tot && c.tot.tt) o.timetable = 1; } });
     if (pastOk(l)) o.route = 1;
     return o;
   }
   function matchK(l) { return kindF === 'all' ? l.up.some(whenOk) || pastOk(l) : !!kindsOf(l)[kindF]; }
   /* השינוי שמוצג לקו (בתגית, ובבחירה): לפי הסינון. "כבר נכנסו" — האחרון שהתחיל */
   function upK(l) {
-    var u = l.up.filter(function (c) { return whenOk(c) && (kindF === 'all' || kindOf(c) === kindF); });
+    var u = l.up.filter(function (c) { return whenOk(c) && (kindF === 'all' || kindOf(c) === kindF || (kindF === 'timetable' && c.tot && c.tot.tt)); });
     if (!u.length) return null;
     if (whenF === 'in') return u.sort(function (x, y) { return (x.formal || x.eff) < (y.formal || y.eff) ? 1 : -1; })[0];
     if (kindF === 'all') { var nh = u.filter(function (c) { return c.kind !== 'holiday'; }); return upNextOf(nh.length ? nh : u); }

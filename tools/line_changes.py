@@ -1782,6 +1782,11 @@ def run():
 
     # שינוי בלוח הזמנים: אותו מסלול, לוח זמנים אחר (לא בקווים שיש בהם שינוי מסלול, חדשים או מבוטלים)
     skip_dk = {dir_key(f['rd']) for f in found}
+    # שינוי מסלול שבא יחד עם לו"ז חדש (שלמה 24.12, קו 160): הלו"ז נבדק גם כאן, ומצטרף לשינוי המסלול
+    route_recs = defaultdict(list)
+    for f in found:
+        if not f.get('kind'):
+            route_recs[dir_key(f['rd'])].append(f)
     keys_of = defaultdict(list)
     for k in keys:
         if k in new_v:
@@ -1791,7 +1796,7 @@ def run():
     hfix = hol_fix(os.path.join(OUTDIR, 'data'), old, old_deps, ref_days)
     for dk in sorted(set(old_deps) & set(new_deps)):
         mk = dk.split('-')[0]
-        if dk in skip_dk or mk in new_mks or mk in ended_mks:
+        if mk in new_mks or mk in ended_mks or (dk in skip_dk and dk not in route_recs):
             continue
         ks = keys_of.get(dk)
         if not ks:
@@ -1803,6 +1808,21 @@ def run():
         res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end, fix)
         if not res and fix and tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)[0]:
             why = 'after_hol'   # חוזר ללו"ז הרגיל אחרי חג — לא שינוי
+        if dk in skip_dk:
+            if res:
+                _e, groups, changed, effs = res
+                ent = tt_entries(changed)
+                for e in ent:
+                    ge = effs.get(tuple(e['t']))
+                    if ge and ge > _e:
+                        e['e'] = ge.isoformat()
+                chw = {w for g in changed for w in g[0]}
+                for f in route_recs[dk]:
+                    f['tt'] = ent
+                    f['same'] = [w for g in groups if g not in changed and (g[1] or g[2]) for w in g[0] if w not in chw]
+                    f['keep'] = [dict(t=g[0], n=g[2]) for g in groups if g not in changed and g[2]]
+                stats['route_tt'] += 1
+            continue
         if not res:
             # שינוי זמני בימי חג (למשל חנוכה) — לו"ז מיוחד לחג; שאר השינויים הזמניים מסוננים כמו קודם
             hol = hol_change(new, new_deps[dk], t0, det_end, hdays) if hdays and why in ('temp', 'same', 'shift') else None
@@ -3124,6 +3144,9 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
         if kd == 'route':
             tot = totals(dirs)
             summ = summary_line(tot)
+            if any(f.get('tt') for f in dirs):
+                tot['tt'] = 1
+                summ += ' · לו״ז חדש'
         else:
             tot = {'kind': kd}
             summ = kind_summary(kd, dirs)
