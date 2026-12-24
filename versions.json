@@ -299,11 +299,11 @@
         "v": "3.10",
         "d": "2026-12-24",
         "items": [
-          "שינוי מסלול שבא עם לו״ז חדש מציג גם את הלו״ז, ומופיע גם בסינון \"שינוי בלו״ז\"",
+          "שינוי לו״ז שבא יחד עם שינוי מסלול מופיע עכשיו כשינוי נפרד בלו״ז, ואפשר לשים את שניהם באותה מצגת",
           "שינוי זמני בלו״ז שלא בחג מופיע עכשיו כ\"לו״ז מיוחד\""
         ],
         "en": [
-          "A route change that comes with a new timetable now shows the timetable too, and appears under \"Timetable change\"",
+          "A timetable change that comes with a route change now appears as its own timetable change, and both can go in one presentation",
           "A temporary timetable change that isn't a holiday now appears as \"Special timetable\""
         ]
       },
