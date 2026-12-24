@@ -82,7 +82,18 @@ FMT = 2
 BUCKETS = ((-1e9, 5), (5, 10), (10, 20), (20, 1e9))   # דקות; הראשון = בזמן
 T0 = time.time()
 # מקור הנתונים: s3 — ארכיון ה-GTFS וקובצי ה-SIRI של דאטאבוס ב-S3 (ברירת מחדל); api — ה-API שלהם (להשוואה)
-SRC = os.environ.get('RAIL_SRC', 's3')
+def _src():
+    if os.environ.get('RAIL_SRC'):
+        return os.environ['RAIL_SRC']
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from siri_s3 import s3_open
+    if s3_open():
+        return 's3'
+    print('הארכיון של דאטאבוס סגור — הנתונים מה-API שלהם', flush=True)
+    return 'api'
+
+
+SRC = _src()   # בלי הגדרה: s3, וכשהארכיון סגור (מ-23.12.2026) — api, כמו עד 30.10
 
 
 def log(*a):
