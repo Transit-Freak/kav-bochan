@@ -133,12 +133,19 @@
 .s-stops .grp.rem h3{color:var(--s-before);border-bottom-style:dashed}
 .s-stops .grp.add h3{color:var(--s-add)}
 .s-stops .two{display:grid;grid-template-columns:1fr 1fr;gap:4px 18px;align-content:start}
+.s-stops .two.one{grid-template-columns:1fr}
+.s-stops.few li{font-size:22px;min-height:44px;padding:5px 0}
+.s-stops.few li .nr,.s-stops.few li .cd{font-size:17px}
+.s-stops.few li.two-l{min-height:64px}
 .s-stops ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .s-stops li{display:flex;align-items:center;gap:8px;font-size:15.5px;line-height:1.2;padding:2px 0;border-bottom:1px solid var(--s-line);min-height:28px}
 .s-stops li .nm{flex:1;min-width:0}
 .s-stops li .cd{color:var(--s-sub);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .s-stops .empty{font-size:18px;color:var(--s-sub);padding-top:4px}
 .s-stops .extra{font-size:15px;color:var(--s-sub);margin-top:-8px}
+.s-stops .swp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 18px;margin-top:-10px;font-size:14px;line-height:1.25}
+.s-stops .swp>span{border-bottom:1px solid var(--s-line);padding:2px 0}
+.s-stops .swp .num{color:var(--s-sub);white-space:nowrap}
 
 /* ---- סיום ---- */
 .s-close{background:var(--s-band);color:var(--s-band-fg);padding:64px 72px;display:flex;flex-direction:column;justify-content:center;gap:28px}

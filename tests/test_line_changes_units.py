@@ -121,3 +121,35 @@ def test_load_line_types(tmp_path):
                  encoding='utf-8')
     assert L.load_line_types(str(p)) == {'36011': 'u', '32012': 'r', '11464': 'i'}
     assert L.load_line_types(str(tmp_path / 'none.json')) == {}
+
+
+def test_swap_needs_disjoint_days():
+    """שתי תחנות באותו שם ובאותו מקום שמשרתות נסיעות באותו יום — שתי תחנות (צדי הכביש), לא החלפת מק"ט."""
+    import datetime
+    d = datetime.date(2027, 1, 3)
+    o = {'code': '63293', 'name': 'הרב פנחס לוין/נתיבות שלום', 'll': (32.159813, 35.143144), 'city': ''}
+    n = {'code': '63294', 'name': 'הרב פנחס לוין/נתיבות שלום', 'll': (32.159777, 35.143046), 'city': ''}
+    L.SERVED.clear()
+    res, _ = L.compare([o], [n], {o['code']: o}, {n['code']: n}, [], [])
+    assert res['swaps'] and not res['removed']
+    L.SERVED['63293'].add(d)
+    L.SERVED['63294'].add(d)
+    res, _ = L.compare([o], [n], {o['code']: o}, {n['code']: n}, [], [])
+    assert not res['swaps'] and len(res['removed']) == 1 and len(res['added']) == 1
+    L.SERVED.clear()
+
+
+def test_swap_needs_same_heading():
+    """אותו שם ואותו מקום, אבל האוטובוס עובר בתחנה בכיוון ההפוך — צד אחר של הכביש, לא החלפת מק"ט."""
+    o = {'code': '1', 'name': 'הרצל/בגין', 'll': (32.0, 35.0), 'city': ''}
+    n = {'code': '2', 'name': 'הרצל/בגין', 'll': (32.00002, 35.0), 'city': ''}
+    north = [(31.999 + k * 0.0001, 35.0) for k in range(21)]
+    south = list(reversed(north))
+    L.SERVED.clear()
+    res, _ = L.compare([o], [n], {'1': o}, {'2': n}, north, north)
+    assert res['swaps']
+    res, _ = L.compare([o], [n], {'1': o}, {'2': n}, north, south)
+    assert not res['swaps'] and res['removed'] and res['added']
+    # בלי שרטוט — לא יודעים, נשארת החלפת מק"ט
+    res, _ = L.compare([o], [n], {'1': o}, {'2': n}, [], [])
+    assert res['swaps']

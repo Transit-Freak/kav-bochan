@@ -77,7 +77,7 @@
     b_sl: {
       label: 'Stops · ', cont: ' (cont.)', rem: 'Cancelled stops', add: 'New stops', noRem: 'No cancelled stops on this trip', noAdd: 'No new stops on this trip',
       moved: 'Stops moving to a nearby location: ', about: function (m) { return ' (about ' + dist(m) + ')'; },
-      swaps: function (n) { return (n === 1 ? 'One stop remains in the same location under the same name; only its stop code has changed.' : n + ' stops remain in the same location under the same names; only their stop codes have changed.'); },
+      swaps: function (n) { return (n === 1 ? 'One stop remains in the same location under the same name; only its stop code has changed:' : n + ' stops remain in the same location under the same names; only their stop codes have changed:'); },
       foot: function (path) { return 'Numbers as on the map · ' + (path ? 'Walking time by the street map, at a normal pace' : 'The distance to the nearest stop is an estimate') + ' · Prepared by a private individual, not an official publication'; }
     },
     /* איפה התחנה: "between A and B" · "about 200 m after A" · בלי כיוון — "about 200 m from the stop A" */
