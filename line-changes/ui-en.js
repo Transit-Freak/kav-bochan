@@ -238,7 +238,7 @@
     [/^(.+) (\d+\.\d+): עמודה נפרדת$/, '$1 $2: separate column'],
     [/^(\S+ \S+) (\d+\.\d+) — לו״ז חריג \(שונה מ-(\d+\.\d+)\): להוציא מהלוח\?$/, function (m, d, a, b) { return (DOWS[d.replace(/^יום /, '')] || d) + ' ' + a + ' — unusual timetable (differs from ' + b + '): leave it out of the board?'; }],
     [/^יום (\S+) (\d+\.\d+)((?:, [^,]+)*)$/, function (m, d, t, r) { return (DOWS[d] || d) + ' ' + t + r.replace(/, [^,]+/g, function (x) { return CHIP[x] || x; }); }],
-    [/^ועוד (\d+) ▾$/, '$1 more ▾'], [/^ועוד (\d+)$/, '$1 more'],
+    [/^ועוד (\d+) ▾$/, '$1 more ▾'], [/^\+ להוסיף את שינוי הלו״ז של קו (\S+) · מ-(\S+)$/, '+ Add the timetable change of line $1 · from $2'], [/^ועוד (\d+)$/, '$1 more'],
     [/^(עד |החל מ-)(\d+\.\d+) · (.+)$/, function (m, a, d, r) { return (a === 'עד ' ? 'Until ' : 'From ') + d + ' · ' + (tr(r) || r).trim(); }],
     [/^לוח לפי יעד(?: \((\d+)\/(\d+)\))?$/, function (m, a, b) { return 'Board' + (a ? ' (' + a + '/' + b + ')' : ''); }],
     [/^לו״ז עדכני · (.+)$/, function (m, r) { return 'Current timetable · ' + lines(r); }], [/^לו״ז משולב · (.+)$/, 'Combined timetable · $1'],
