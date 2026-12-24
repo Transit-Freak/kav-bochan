@@ -965,6 +965,24 @@ def test_holiday_ignores_long_works_touching_holiday():
     assert hol_of(sp) is None
 
 
+def test_special_timetable_without_holiday():
+    """שינוי זמני בלי חג (צפת, 24.12 ו-31.12: פחות נסיעות בימים בודדים) — "לו״ז מיוחד" בלי שם, עם שני התאריכים, גם כשהם
+    לא רצופים"""
+    feed, svc = hol_feed({D(2026, 12, 3): [420], D(2026, 12, 15): [420]})
+    assert L.hol_change(feed, svc, H_T0, H_END, L.hol_days(H_T0 - DAY, H_END + 11 * DAY)) is None
+    h = L.hol_change(feed, svc, H_T0, H_END, L.hol_days(H_T0 - DAY, H_END + 11 * DAY), special=True)
+    assert h and h['name'] == L.SPECIAL_NAME and [d for d, _ in h['days']] == [D(2026, 12, 3), D(2026, 12, 15)]
+    ent = L.hol_entries(h)
+    assert sorted(x for e in ent for x in e['ds']) == ['2026-12-03', '2026-12-15']
+    assert all(e['o'] == [420, 480, 540] and e['n'] == [420] for e in ent)
+
+
+def test_special_ignores_days_after_last_day():
+    """יום ריק אחרי סוף החלון (סוף הקובץ) — לא לו"ז מיוחד"""
+    feed, svc = hol_feed({D(2026, 12, 24): []})
+    assert L.hol_change(feed, svc, H_T0, H_END, {}, special=True) is None
+
+
 def test_holiday_same_timetable_is_none():
     assert hol_of({}) is None
 

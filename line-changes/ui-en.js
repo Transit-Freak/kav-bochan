@@ -40,7 +40,7 @@
     'קווים שמשתנים בשבועיים הקרובים או השתנו בשבועיים האחרונים': 'Lines changing in the next two weeks or changed in the last two weeks',
     'הקווים עם שינוי מסלול': 'Lines with a route change', 'הקווים עם שינוי בלו״ז': 'Lines with a timetable change', 'הקווים עם לו״ז מיוחד לחג': 'Lines with a special holiday timetable', 'הקווים החדשים': 'New lines', 'הקווים שמבוטלים': 'Cancelled lines', 'הקווים עם חלופה חדשה': 'Lines with a new variant',
     'הקווים עם שינוי שכבר התחיל': 'Lines with a change that already started', 'הקווים למצגת אחת': 'Lines for one set of slides',
-    'הכול': 'All', 'שינוי מסלול': 'Route change', 'שינוי בלו״ז': 'Timetable change', 'לו״ז לחג': 'Holiday timetable', 'הלו״ז הרגיל': 'Regular timetable', 'לו״ז מיוחד לחג': 'Special holiday timetable', 'לו״ז מיוחד מ': 'Special timetable from',
+    'הכול': 'All', 'שינוי מסלול': 'Route change', 'שינוי בלו״ז': 'Timetable change', 'לו״ז לחג': 'Holiday timetable', 'לו״ז מיוחד': 'Special timetable', 'הלו״ז הרגיל': 'Regular timetable', 'לו״ז מיוחד לחג': 'Special holiday timetable', 'לו״ז מיוחד מ': 'Special timetable from',
     'הלו״ז הרגיל והלו״ז בימים המיוחדים': 'The regular timetable and the timetable on the special days', 'קו חדש': 'New line', 'קו מבוטל': 'Cancelled line', 'כבר התחילו': 'Already started', 'ייכנסו בקרוב': 'Coming soon', 'בשבועיים הקרובים': 'in the next two weeks', 'בשבועיים האחרונים': 'in the last two weeks', 'בשבועיים הקרובים או בשבועיים האחרונים': 'in the next two weeks or the last two weeks', 'כבר נכנסו': 'Already in effect', 'מתי השינוי נכנס': 'When the change takes effect',
     'מומלץ': 'Recommended', 'כל הקווים': 'All lines', 'קו אחד משתנה': 'A line changes', 'קו אחד עוצר כאן': 'One line stops here', 'קו אחד': 'One line',
     // שלב 2

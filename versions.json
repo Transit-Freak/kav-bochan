@@ -299,10 +299,12 @@
         "v": "3.10",
         "d": "2026-12-24",
         "items": [
-          "שינוי מסלול שבא עם לו״ז חדש מציג גם את הלו״ז, ומופיע גם בסינון \"שינוי בלו״ז\""
+          "שינוי מסלול שבא עם לו״ז חדש מציג גם את הלו״ז, ומופיע גם בסינון \"שינוי בלו״ז\"",
+          "שינוי זמני בלו״ז שלא בחג מופיע עכשיו כ\"לו״ז מיוחד\""
         ],
         "en": [
-          "A route change that comes with a new timetable now shows the timetable too, and appears under \"Timetable change\""
+          "A route change that comes with a new timetable now shows the timetable too, and appears under \"Timetable change\"",
+          "A temporary timetable change that isn't a holiday now appears as \"Special timetable\""
         ]
       },
       {"v": "3.9", "d": "2026-12-23", "items": ["בשקף התחנות, רשימה קצרה מתפרסת על כל הרוחב באותיות גדולות יותר", "בשקף התחנות מופיעות גם התחנות שרק המספר שלהן השתנה, עם המספר הישן והחדש", "תחנה בצד השני של הכביש כבר לא מוצגת כאילו רק המספר שלה השתנה"], "en": ["On the stops slide, a short list spans the full width in larger letters", "The stops slide also lists stops whose code changed, with the old and new code", "A stop on the other side of the road is no longer shown as if only its code changed"]},
