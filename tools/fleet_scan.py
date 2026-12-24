@@ -44,7 +44,18 @@ FLUSH_DAYS = int(os.environ.get('FLUSH_DAYS', '0'))
 PAUSE = float(os.environ.get('PAUSE', '0.1'))
 PAGE = 1000
 # מקור הנסיעות: s3 — קובצי ה-SIRI הגולמיים (ברירת מחדל); api — /siri_rides/list (להשוואה בלבד)
-SRC = os.environ.get('SRC', 's3')
+def _src():
+    if os.environ.get('SRC'):
+        return os.environ['SRC']
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from siri_s3 import s3_open
+    if s3_open():
+        return 's3'
+    print('הארכיון של דאטאבוס סגור — הנתונים מה-API שלהם', flush=True)
+    return 'api'
+
+
+SRC = _src()   # בלי הגדרה: s3, וכשהארכיון סגור (מ-23.12.2026) — api, כמו עד 30.10
 
 # שמות מפעילים מובנים (גיבוי) — הרשימה המלאה נטענת בזמן ריצה מ-agency.txt
 OPERATORS = {

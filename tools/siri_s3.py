@@ -18,6 +18,22 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bus_speed import fetch  # noqa: E402 — אותה הורדה (5 נסיונות, 404 = אין קובץ)
 
 THREADS = int(os.environ.get('SIRI_THREADS', '20'))
+
+
+def s3_open():
+    """האם הארכיון של דאטאבוס ב-S3 פתוח. נסגר ב-23.12.2026 (403 לכולם); כשהוא סגור, צי הרכבים ומדד הרכבת
+    חוזרים ל-API של דאטאבוס, כמו שעבדו עד 30.10."""
+    import urllib.error
+    import urllib.request
+    d = (datetime.datetime.now(UTC) - datetime.timedelta(hours=3)).strftime('%Y/%m/%d/%H/00')
+    url = f'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/stride-siri-requester/{d}.br'
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, method='HEAD'), timeout=30).close()
+        return True
+    except urllib.error.HTTPError as e:
+        return e.code != 403
+    except Exception:  # noqa: BLE001
+        return True
 TZ2 = datetime.timezone(datetime.timedelta(hours=2))
 UTC = datetime.timezone.utc
 
