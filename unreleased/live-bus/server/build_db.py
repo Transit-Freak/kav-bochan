@@ -13,6 +13,7 @@ import gzip
 import hashlib
 import fnmatch
 import json
+import math
 import os
 import re
 import sqlite3
@@ -192,6 +193,18 @@ CREATE TABLE kavpach_scores (group_key TEXT, makat TEXT, line TEXT, category TEX
 -- average of its category, cost_ratio = avg_cost / cost_benchmark.
 -- One row per makat, but a group can hold 2 makats with the group's totals on each row: count and sum per DISTINCT group_key.
 -- Line numbers here have no letter suffix (makat 49010 is "10" and also covers 10א): such a figure belongs to all lines of the makat.
+CREATE TABLE golden_scores (group_key TEXT, makat TEXT, line TEXT, category TEXT, origin_city TEXT, dest_city TEXT, district TEXT,
+  score INTEGER, listed INTEGER, school INTEGER, pts_trips REAL, pts_km REAL, pts_cost REAL, pts_riders REAL, pts_peak REAL, pts_volume REAL,
+  weekly_trips INTEGER, avg_riders REAL, avg_peak REAL, weekly_riders INTEGER, cost_ratio REAL);
+-- הקו המוזהב (golden, inside קו פח): the excellent lines, frequent + full + efficient. Rebuilt here from the site's formula with its
+-- default settings, so the list can differ from the site page by a line or two; for the exact list point to the page (suggest_link).
+-- Only lines past the entry gates (>= 30 trips a week, average riders AND average peak >= 25 scaled to vehicle capacity/50) appear.
+-- score 0-100 = the six parts below over their maximum (100): pts_trips (0-20, share of trips that are not weak), pts_km (0-15, km on
+-- trips that are not weak), pts_cost (0-20, cost per passenger vs category average: full at half the average), pts_riders (0-15,
+-- average riders 25->100 scaled), pts_peak (0-10, average peak 25->55 scaled), pts_volume (0-20, weekly riders 2,000->60,000 log scale).
+-- listed = 1 when score >= 60, i.e. shown on the page. school = 1: student line, shown in a separate list on the page.
+-- Ranking ("first place", "top 10"): ORDER BY score DESC within school = 0 (regular list) or school = 1. One row per makat as in
+-- kavpach_scores: count and rank per DISTINCT group_key.
 CREATE TABLE schedule (makat TEXT, direction TEXT, departure TEXT, days TEXT, avg_riders REAL, peak_load REAL, trips INTEGER);
 -- קו פח: planned departures of each line with MOT ridership per trip. days = digits 1-7 (1 = Sunday, 6 = Friday, 7 = Saturday),
 -- e.g. '12345' = Sun-Thu. Departures 00:00-03:59 are late-night trips at the end of the service day: the last trip of a
@@ -907,6 +920,33 @@ def _build(path, tmp):
                              sc.get('dhWeekly'), l.get('avgCost'), l.get('costBenchmark'), l.get('costRatio')))
         db.executemany('INSERT INTO kavpach_scores VALUES (' + ','.join('?' * 22) + ')', rows)
         meta('kavpach_scores', 'קו פח (ציון יעילות ועלות לנוסע)', None, None, D.get('updated'), None)
+        db.executemany('INSERT INTO golden_scores VALUES (' + ','.join('?' * 21) + ')', golden_rows(D['lines']))
+        meta('golden_scores', 'הקו המוזהב (ניקוד לפי ברירת המחדל של האתר)', None, None, D.get('updated'), None)
+
+    def golden_rows(lines):
+        """הניקוד של הקו המוזהב, כמו ב-kavpach/src/07-golden.jsx עם GOLD_DEFAULTS (שלמה 21.12): שערי כניסה, ושישה רכיבים"""
+        mx = {'trips': 20, 'km': 15, 'cost': 20, 'riders': 15, 'peak': 10, 'volume': 20}
+        c01 = lambda x: max(0.0, min(1.0, x))
+        ramp = lambda v, z, f: c01((v - z) / (f - z)) if f > z else float(v >= f)
+        out = []
+        for l in lines:
+            if ((l.get('sc') or {}).get('live') or {}).get('rm'):
+                continue
+            n, k = l.get('totalTrips') or 0, l.get('scale') or 1
+            ar, pk = l.get('avgRiders') or 0, l.get('avgPeak') or 0
+            if n < 30 or ar < 25 * k or pk < 25 * k:
+                continue
+            tk, cr = l.get('totalKm') or 0, l.get('costRatio') or 0
+            f = {'trips': c01((95 - (l.get('percentLow') or 0)) / 90), 'km': c01(1 - ((l.get('wastedKm') or 0) / tk if tk > 0 else 0)),
+                 'cost': 0.5 if cr == 0 else ramp(1 - cr, 0, 0.5), 'riders': ramp(ar, 25 * k, 100 * k), 'peak': ramp(pk, 25 * k, 55 * k),
+                 'volume': ramp(math.log10(max(ar * n, 1)), math.log10(2000), math.log10(60000))}
+            p = {x: round(f[x] * mx[x], 1) for x in mx}
+            score = min(100, round(sum(f[x] * mx[x] for x in mx) * 100 / sum(mx.values())))
+            for mk in (l.get('makats') or ([l['makat']] if l.get('makat') else [])):
+                out.append((l.get('groupKey'), str(mk), l.get('lineNum'), l.get('category'), l.get('origin'), l.get('dest'), l.get('district'),
+                            score, int(score >= 60), int(l.get('category') == 'תלמידים'), p['trips'], p['km'], p['cost'], p['riders'], p['peak'],
+                            p['volume'], n, round(ar, 1), round(pk, 1), round(ar * n), round(cr, 2) if cr else None))
+        return out
 
     def fares():
         html = urllib.request.urlopen(urllib.request.Request(SITE + 'fares/', headers={'User-Agent': 'bochani-db/1.0'}), timeout=60).read().decode()
