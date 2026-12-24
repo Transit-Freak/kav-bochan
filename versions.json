@@ -301,11 +301,13 @@
         "items": [
           "שינוי לו״ז שבא יחד עם שינוי מסלול מופיע כשינוי נפרד, ובמצגת של שינוי המסלול יש כפתור להוסיף אותו",
           "תאריך נכון יותר לשינויים בלו״ז שלפניהם יש יום מיוחד",
+          "לוח הזמנים מוצג מראש בטבלה לכל קו, עם כל השעות",
           "שינוי זמני בלו״ז שלא בחג מופיע עכשיו כ\"לו״ז מיוחד\""
         ],
         "en": [
           "A timetable change that comes with a route change appears on its own, and the route change presentation has a button to add it",
           "More accurate start dates for timetable changes that follow a special day",
+          "The timetable now opens as a table per line, with all times",
           "A temporary timetable change that isn't a holiday now appears as \"Special timetable\""
         ]
       },

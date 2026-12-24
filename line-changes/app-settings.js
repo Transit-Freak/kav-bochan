@@ -24,7 +24,7 @@
   // לו"ז עדכני — ברירת המחדל: מפורט (כל השעות); הודעה על שינוי — כללי
   function ttOpts() { var t = A.edits.tt || {}, v = t.v || (A.curPages && A.curPages.length && A.curPages.every(function (p) { return p.kind === 'current'; }) ? 'det' : 'gen'); return { v: v === 'det' || v === 'board' ? v : 'gen', f: t.f === 'text' ? 'text' : 'table' }; }
   /* "איך להציג את לוח הזמנים" — כרטיס אחד (edits.tv), בשני המצבים:
-     board — לוח מודעות (ברירת המחדל) · sum — תקציר (edits.tall — "להציג את כל השעות") · sep — טבלה לכל קו · comb — טבלה משולבת.
+     sep — טבלה לכל קו, כל השעות (ברירת המחדל, שלמה 24.12) · board — לוח מודעות · sum — תקציר (edits.tall — "להציג את כל השעות") · sep — טבלה לכל קו · comb — טבלה משולבת.
      מהכרטיס נגזרות ההגדרות שהבונה קורא (edits.ttc בלו"ז עדכני, edits.tt ו-edits.ttper בהודעה על שינוי) — וההורדה לפי אותו כרטיס.
      עריכות שנשמרו לפני הכרטיסים (ttc / tt.v / ttper) — מתורגמות לכרטיס המתאים */
   var TVS = ['board', 'sum', 'sep', 'comb'];
@@ -44,8 +44,8 @@
   }
   function syncTv(pages) {
     var cu = isCu(pages);
-    if (TVS.indexOf(A.edits.tv) < 0) A.edits.tv = tvOld(cu) || 'board';
-    var tv = A.edits.tv === 'comb' && !LCDeck.combOk(pages) ? 'board' : A.edits.tv, det = tv === 'sep' || tv === 'comb' || (tv === 'sum' && A.edits.tall === true);
+    if (TVS.indexOf(A.edits.tv) < 0) A.edits.tv = tvOld(cu) || 'sep';
+    var tv = A.edits.tv === 'comb' && !LCDeck.combOk(pages) ? 'sep' : A.edits.tv, det = tv === 'sep' || tv === 'comb' || (tv === 'sum' && A.edits.tall === true);
     if (cu) { A.edits.ttc = tv === 'board' ? 'board' : tv === 'comb' ? undefined : 'sep'; A.edits.tt = { v: det ? 'det' : 'gen', f: 'table' }; A.edits.ttper = undefined; }
     else { A.edits.ttc = undefined; A.edits.tt = { v: tv === 'board' ? 'board' : det ? 'det' : 'gen', f: 'table' }; A.edits.ttper = tv === 'comb' ? false : tv === 'sep' ? true : undefined; }
     return tv;
