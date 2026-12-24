@@ -90,7 +90,7 @@ async function rowsHeight(pg) {
 }
 async function setEdits(pg, fn) {
   await pg.evaluate((src) => { const k = Object.keys(localStorage).find((x) => x.startsWith('lc-ed2:')); const e = JSON.parse(localStorage.getItem(k)); (new Function('e', src))(e); localStorage.setItem(k, JSON.stringify(e)); window.name = 'keep'; }, fn);
-  await pg.reload(); await pg.waitForSelector('.s-bd', { timeout: 30000 }); await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(1000);
+  await pg.reload(); await bdWait(pg); await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(1000);
 }
 async function xlsxSheet(pg) {
   const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 60000 }), pg.evaluate(() => document.getElementById('xl').click())]);
@@ -216,6 +216,12 @@ async function lineCellCheck(pg) {
   });
 }
 // מה יצא בכל הצורות (הטקסט של כל השקפים) ואיזה קובץ אקסל (שמות הגיליונות, וכמה שעות מחוקות)
+// לוח המודעות: ברירת המחדל היא "טבלה לכל קו" (24.12), אז הבדיקות של הלוח בוחרות בו קודם
+async function bdWait(pg) {
+  await pg.waitForSelector('.sframe', { timeout: 30000 });
+  await pg.evaluate(() => { const b = document.querySelector('[data-tv="board"]'); if (b && b.getAttribute('aria-checked') !== 'true') b.click(); });
+  await pg.waitForSelector('.s-bd', { timeout: 30000 });
+}
 async function cardRun(pg, tv, tall) {
   await pg.evaluate(([tv, tall]) => { document.querySelector('[data-tv="' + tv + '"]').click(); const t = document.getElementById('tall'); if (tv === 'sum' && t.checked !== tall) t.click(); }, [tv, !!tall]);
   await pg.waitForTimeout(700);
@@ -405,7 +411,7 @@ async function main() {
     await pg.goto(base + '/line-changes/?c=' + ids);
     await pg.waitForSelector('.sframe', { timeout: 30000 });
     await pg.evaluate(() => document.querySelector('[data-tv="board"]').click());
-    await pg.waitForSelector('.s-bd', { timeout: 30000 });
+    await bdWait(pg);
     got[key] = {};
     for (const form of FORMS) {
       await pg.click('[data-form="' + form + '"]', { force: true });
@@ -483,7 +489,7 @@ async function main() {
     await pg.waitForSelector('.res.place', { timeout: 30000 });
     await pg.click('.res.place');
     await pg.waitForSelector('#plall'); await pg.click('#plall');
-    await pg.waitForSelector('.s-bd', { timeout: 30000 });
+    await bdWait(pg);
     await pg.click('[data-tto="' + tord + '"]', { force: true });
     if (bo.del) {
       // מחיקת קווים במצב עריכה (לוחצים על מספר הקו ואז Delete): כל קו שהמספר שלו קטן מ-bo.del
@@ -541,7 +547,7 @@ async function main() {
       await pg.click('.res.place');
       await pg.waitForSelector('#plall'); await pg.click('#plall');
     } else await pg.goto(base + '/line-changes/' + lo.url);
-    await pg.waitForSelector('.s-bd', { timeout: 30000 });
+    await bdWait(pg);
     got[key] = {};
     const ui = await pg.evaluate(() => ({ shown: !document.getElementById('borseg').closest('[hidden]'), on: (document.querySelector('#borseg [aria-checked="true"]') || {}).getAttribute?.('data-bor') }));
     if (!ui.shown || ui.on !== 'type') problems.push(key + ': "סדר הקווים" לא מופיע, או שברירת המחדל ' + ui.on + ' ולא "לפי סוג קו"');
@@ -630,7 +636,7 @@ async function main() {
       const m = { toolbar: tb, on: await pg.evaluate(() => (document.querySelector('#borseg [aria-checked="true"]') || {}).getAttribute?.('data-bor')), seq: await bandSeq(pg) };
       await pg.waitForTimeout(400);
       await pg.evaluate(() => { window.name = 'keep'; });
-      await pg.reload(); await pg.waitForSelector('.s-bd', { timeout: 30000 }); await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(900);
+      await pg.reload(); await bdWait(pg); await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(900);
       m.afterReload = await bandSeq(pg);
       m.onAfterReload = await pg.evaluate(() => (document.querySelector('#borseg [aria-checked="true"]') || {}).getAttribute?.('data-bor'));
       m.xlsx = (await xlsxSecs(pg)).lines;
@@ -653,7 +659,7 @@ async function main() {
       await pg.fill('#q', 'צפת'); await pg.waitForSelector('.res.place', { timeout: 30000 }); await pg.click('.res.place');
       await pg.waitForSelector('#plall'); await pg.click('#plall');
     } else await pg.goto(base + '/line-changes/' + SAFED7);
-    await pg.waitForSelector('.s-bd', { timeout: 30000 });
+    await bdWait(pg);
     await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(1000);
     const g = got[key] = {};
     // A. רוחב עמודות: אוטומטי מול רוחב שווה לכל העמודות (ידני) — בשתי הצפיפויות; הלוח לא גבוה יותר ולא ארוך יותר
@@ -732,7 +738,7 @@ async function main() {
       g.move.up2 = (await lineSeq(pg)).map((x) => x.replace(/\/.*$/, ''));
       await pg.click('#editbtn', { force: true }); await pg.waitForTimeout(600);
       await pg.evaluate(() => { window.name = 'keep'; });
-      await pg.reload(); await pg.waitForSelector('.s-bd', { timeout: 30000 }); await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(1000);
+      await pg.reload(); await bdWait(pg); await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(1000);
       g.move.afterReload = (await lineSeq(pg)).map((x) => x.replace(/\/.*$/, ''));
       const xs2 = await xlsxSheet(pg);
       g.move.xlsx = [...xs2.matchAll(/<c r="[AB]\d+"[^>]*><is><t[^>]*>([^<]*)<\/t>/g)].map((m) => m[1]).filter((x) => /^\d+$|^צפת – /.test(x));
@@ -790,7 +796,7 @@ async function main() {
   if (!only || only === 'board-look') {
     const key = 'board-look', pg = await ctx.newPage(), errs = [];
     pg.on('pageerror', (e) => errs.push(e.message));
-    await pg.goto(base + '/line-changes/?m=tt&c=' + LOD); await pg.waitForSelector('.s-bd', { timeout: 30000 });
+    await pg.goto(base + '/line-changes/?m=tt&c=' + LOD); await bdWait(pg);
     await pg.click('[data-form="sign"]', { force: true }); await pg.waitForTimeout(1000);
     const ink = await pg.evaluate(() => [LCDeck.boardInk('#ffffff'), LCDeck.boardInk('#0b3a7a')]);
     if (ink[0] !== '#111111' || ink[1] !== '#ffffff') problems.push(key + ': צבע הטקסט האוטומטי — ' + ink.join(', '));
