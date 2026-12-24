@@ -1782,6 +1782,11 @@ def run():
 
     # שינוי בלוח הזמנים: אותו מסלול, לוח זמנים אחר (לא בקווים שיש בהם שינוי מסלול, חדשים או מבוטלים)
     skip_dk = {dir_key(f['rd']) for f in found}
+    # שינוי מסלול שבא יחד עם לו"ז חדש (שלמה 24.12, קו 160): הלו"ז נבדק גם כאן, ומצטרף לשינוי המסלול
+    route_recs = defaultdict(list)
+    for f in found:
+        if not f.get('kind'):
+            route_recs[dir_key(f['rd'])].append(f)
     keys_of = defaultdict(list)
     for k in keys:
         if k in new_v:
@@ -1791,7 +1796,7 @@ def run():
     hfix = hol_fix(os.path.join(OUTDIR, 'data'), old, old_deps, ref_days)
     for dk in sorted(set(old_deps) & set(new_deps)):
         mk = dk.split('-')[0]
-        if dk in skip_dk or mk in new_mks or mk in ended_mks:
+        if mk in new_mks or mk in ended_mks or (dk in skip_dk and dk not in route_recs):
             continue
         ks = keys_of.get(dk)
         if not ks:
@@ -1803,9 +1808,26 @@ def run():
         res, why = tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end, fix)
         if not res and fix and tt_change(old, new, old_deps[dk], new_deps[dk], ref_days, t0, det_end)[0]:
             why = 'after_hol'   # חוזר ללו"ז הרגיל אחרי חג — לא שינוי
+        if dk in skip_dk:
+            if res:
+                _e, groups, changed, effs = res
+                ent = tt_entries(changed)
+                for e in ent:
+                    ge = effs.get(tuple(e['t']))
+                    if ge and ge > _e:
+                        e['e'] = ge.isoformat()
+                chw = {w for g in changed for w in g[0]}
+                for f in route_recs[dk]:
+                    f['tt'] = ent
+                    f['same'] = [w for g in groups if g not in changed and (g[1] or g[2]) for w in g[0] if w not in chw]
+                    f['keep'] = [dict(t=g[0], n=g[2]) for g in groups if g not in changed and g[2]]
+                stats['route_tt'] += 1
+            continue
         if not res:
             # שינוי זמני בימי חג (למשל חנוכה) — לו"ז מיוחד לחג; שאר השינויים הזמניים מסוננים כמו קודם
             hol = hol_change(new, new_deps[dk], t0, det_end, hdays) if hdays and why in ('temp', 'same', 'shift') else None
+            if not hol and why in ('temp', 'same'):
+                hol = hol_change(new, new_deps[dk], t0, det_end, hdays or {}, special=True)
             if hol and hol['days'][0][0] <= t0 + datetime.timedelta(days=HORIZON):
                 eff = hol['days'][0][0]
                 om = dir_main(old_v, [k for k in ks if k in old_v])
@@ -1903,6 +1925,7 @@ def hol_lists(feed, svcs, t0, eff, by_dow):
 
 
 # לו"ז מיוחד לחג (kind 'holiday'): שינוי זמני (tt_temp) בימים של חג או יום מסומן (חנוכה, חול המועד...)
+SPECIAL_NAME = 'תאריכים האלה'   # לו"ז מיוחד בלי חג — "הלו״ז בתאריכים האלה", "לו״ז מיוחד לתאריכים האלה"
 HOL_RUN_MAX = 16   # ימים — תקופה מיוחדת ארוכה מזה אינה לו"ז לחג (עבודות וכו')
 HOL_TAIL = 10      # כמה ימים אחרי סוף החלון עוד בודקים, כדי שתקופה שהתחילה בחלון תיגמר בה
 HOL_BASE = {'חול המועד סוכות': 'חג הסוכות', 'חול המועד פסח': 'פסח', 'שביעי של פסח': 'פסח', 'שושן פורים': 'פורים'}
@@ -1922,7 +1945,7 @@ def hol_days(d0, d1):
     return out
 
 
-def hol_change(new, svcs, t0, last_day, hdays):
+def hol_change(new, svcs, t0, last_day, hdays, special=False):
     """לו"ז מיוחד לחג בכיוון אחד: ימים רצופים שהיציאות בהם שונות באופן משמעותי מהלו"ז הנפוץ באותו יום בשבוע
     (בחלון t0..last_day), ולפחות שני שלישים מהם בחג או ביום שלידו. יום בלי נסיעות בכלל (גם בדרך כלל) לא קוטע את הרצף.
     מחזיר את הרצף הראשון: dict(days=[(תאריך, יציאות)], usual={יום בשבוע: יציאות}, name) או None"""
@@ -1956,6 +1979,13 @@ def hol_change(new, svcs, t0, last_day, hdays):
             continue
         name = max(on, key=lambda n: (on.count(n), -on.index(n)))
         return dict(days=rn, usual=nw, name=name)
+    if special:
+        # לו"ז מיוחד בלי חג (שלמה 24.12 — צפת: פחות נסיעות בשני ימי חמישי, אחר כך חוזר לרגיל): כל הימים השונים
+        # בחלון יחד (גם כמה תקופות נפרדות), רק עד סוף הקובץ ועד last_day — יום ריק בסוף הקובץ אינו לו"ז מיוחד
+        end = min(last_day, getattr(new, 'd1', None) or last_day)
+        ds = [x for rn in runs if (rn[-1][0] - rn[0][0]).days + 1 <= HOL_RUN_MAX for x in rn if x[0] <= end]
+        if ds:
+            return dict(days=ds, usual=nw, name=SPECIAL_NAME)
     return None
 
 
@@ -2966,7 +2996,7 @@ def kind_summary(kd, dirs):
             x = 'בלי נסיעות'
         words.setdefault(x, []).append(w)
     parts = [f'{x} {day_in(ws)}' for x, ws in sorted(words.items(), key=lambda kv: DOWS.index(kv[1][0]))]
-    head = f'לו״ז מיוחד ל{dirs[0]["hol"]}' if kd == 'holiday' else 'שינוי בלוח הזמנים'
+    head = (f'לו״ז מיוחד ל{dirs[0]["hol"]}' if dirs[0]['hol'] != SPECIAL_NAME else 'לו״ז מיוחד') if kd == 'holiday' else 'שינוי בלוח הזמנים'
     return head + (': ' + ', '.join(parts[:2]) if parts else '')
 
 
@@ -3124,6 +3154,9 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
         if kd == 'route':
             tot = totals(dirs)
             summ = summary_line(tot)
+            if any(f.get('tt') for f in dirs):
+                tot['tt'] = 1
+                summ += ' · לו״ז חדש'
         else:
             tot = {'kind': kd}
             summ = kind_summary(kd, dirs)

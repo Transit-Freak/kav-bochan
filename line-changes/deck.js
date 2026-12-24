@@ -210,7 +210,7 @@ var LCDeck = (function () {
     var k = pages.length === 1 && pages[0].kind;
     if (k === 'new') return tx('inNew', 'בעמודים הבאים: מפה של המסלול, כל התחנות, ומתי הקו נוסע.');
     if (k === 'ended') return tx('inEnded', 'בעמודים הבאים: מפה של המסלול, ואילו קווים אחרים עוצרים באותן תחנות.');
-    if (k === 'timetable' && pages[0].holi) return EN() ? 'The route and stops stay the same — only the times change during ' + holN(pages[0]) + ' (' + holRng(pages[0]) + '). On the next pages: the regular timetable and the special one.'
+    if (k === 'timetable' && pages[0].holi) return EN() ? 'The route and stops stay the same — only the times change ' + (pages[0].holi.n === 'תאריכים האלה' ? 'on these dates' : 'during ' + holN(pages[0])) + ' (' + holRng(pages[0]) + '). On the next pages: the regular timetable and the special one.'
       : 'המסלול והתחנות לא משתנים — רק השעות ב' + holN(pages[0]) + ' (' + holRng(pages[0]) + '). בעמודים הבאים: הלו״ז הרגיל והלו״ז המיוחד.';
     if (k === 'timetable') return tx('inTt', 'המסלול והתחנות לא משתנים — רק השעות. בעמודים הבאים: לוח הזמנים הישן והחדש.');
     if (pages.every(function (p) { return p.kind === 'timetable'; })) return tx('inTtAll', 'המסלולים לא משתנים — רק השעות. בעמודים הבאים: לוח הזמנים של כל קו.');
@@ -1552,7 +1552,7 @@ var LCDeck = (function () {
       ds.forEach(function (d) { ttItems(p, d).forEach(function (t, i) { out.push((i ? '' : pre(d)) + (X && two && !i ? t.replace(/^<b>On /, '<b>on ') : t)); }); });
     }
     // לו״ז מיוחד לחג: קודם — באילו תאריכים, ושאחר כך חוזרים ללו״ז הרגיל
-    if (p.holi) out.unshift(X ? 'During ' + E(holN(p)) + ', <b>' + E(holRng(p)) + '</b>, the line runs on a special timetable. Afterwards it returns to the regular timetable.'
+    if (p.holi) out.unshift(X ? (p.holi.n === 'תאריכים האלה' ? 'On these dates' : 'During ' + E(holN(p))) + ', <b>' + E(holRng(p)) + '</b>, the line runs on a special timetable. Afterwards it returns to the regular timetable.'
       : 'ב' + E(holN(p)) + ', <b>' + E(holRng(p)) + '</b>, הקו נוסע לפי לו״ז מיוחד. אחר כך הוא חוזר ללו״ז הרגיל.');
     return max ? out.slice(0, max) : out;
   }
@@ -2807,6 +2807,8 @@ var LCDeck = (function () {
       others.forEach(function (o) { merged[o.id] = 1; });
       var pre = pages.length > 1 ? [p].concat(others).map(function (x) { return x.line; }).join(', ') + ' · ' : '';
       (isKind(p) ? kindSlides(p, pre) : isOne(p) ? onePages(p, feed, pre, others) : fullSlides(p, pre, others)).forEach(function (s) { slides.push(s); });
+      // שינוי מסלול שבא יחד עם לו"ז חדש (שלמה 24.12, קו 160) — גם שקף הלו"ז
+      if (!isKind(p) && p.dirs.some(function (d) { return d.tt && d.tt.length; })) ttSlides(p, pre).forEach(function (s) { slides.push(s); });
       fareSlides(p, pre).forEach(function (s) { slides.push(s); });
     });
     slides.push({ id: 'close', label: 'סיום: לפני הנסיעה בדקו', html: closing(pages, feed) });

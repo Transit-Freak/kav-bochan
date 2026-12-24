@@ -239,7 +239,7 @@
   function upNext(l) { var u = l.up.filter(function (c) { return c.kind !== 'holiday'; }); return upNextOf(u.length ? u : l.up); }
   /* ---------- סינון לפי סוג השינוי — בכל שלב 1: רשימה, חיפוש, מקום, "כל הקווים", קבוצות ---------- */
   /* חלופה חדשה (var=new — נסיעות בדרך חדשה בקו שכבר קיים) — סוג משלה, לא "שינוי מסלול" ולא "קו חדש" */
-  var KF = [['all', 'הכול'], ['route', 'שינוי מסלול'], ['varnew', 'חלופה חדשה'], ['new', 'קו חדש'], ['ended', 'קו מבוטל'], ['timetable', 'שינוי בלו״ז'], ['holiday', 'לו״ז לחג']];
+  var KF = [['all', 'הכול'], ['route', 'שינוי מסלול'], ['varnew', 'חלופה חדשה'], ['new', 'קו חדש'], ['ended', 'קו מבוטל'], ['timetable', 'שינוי בלו״ז'], ['holiday', 'לו״ז מיוחד']];
   var KF_URL = { route: 'route', varnew: 'var', 'new': 'new', ended: 'ended', timetable: 'tt', holiday: 'hol' };
   var KF_ALL = { route: 'הקווים עם שינוי מסלול', varnew: 'הקווים עם חלופה חדשה', 'new': 'הקווים החדשים', ended: 'הקווים שמבוטלים', timetable: 'הקווים עם שינוי בלו״ז', holiday: 'הקווים עם לו״ז מיוחד לחג' };
   /* מתי: הכול · ייכנסו בקרוב (עוד לא התחילו) · כבר נכנסו (התחילו בשבועיים האחרונים) — בנוסף לסוג השינוי. ?w=soon|in (k=past הישן — כבר נכנסו) */
@@ -262,14 +262,14 @@
   function pastOk(l) { return whenF !== 'soon' && recentPast(l).length > 0; }
   function kindsOf(l) {
     var o = {};
-    l.up.forEach(function (c) { if (whenOk(c)) o[kindOf(c)] = 1; });
+    l.up.forEach(function (c) { if (whenOk(c)) { o[kindOf(c)] = 1; if (c.tot && c.tot.tt) o.timetable = 1; } });
     if (pastOk(l)) o.route = 1;
     return o;
   }
   function matchK(l) { return kindF === 'all' ? l.up.some(whenOk) || pastOk(l) : !!kindsOf(l)[kindF]; }
   /* השינוי שמוצג לקו (בתגית, ובבחירה): לפי הסינון. "כבר נכנסו" — האחרון שהתחיל */
   function upK(l) {
-    var u = l.up.filter(function (c) { return whenOk(c) && (kindF === 'all' || kindOf(c) === kindF); });
+    var u = l.up.filter(function (c) { return whenOk(c) && (kindF === 'all' || kindOf(c) === kindF || (kindF === 'timetable' && c.tot && c.tot.tt)); });
     if (!u.length) return null;
     if (whenF === 'in') return u.sort(function (x, y) { return (x.formal || x.eff) < (y.formal || y.eff) ? 1 : -1; })[0];
     if (kindF === 'all') { var nh = u.filter(function (c) { return c.kind !== 'holiday'; }); return upNextOf(nh.length ? nh : u); }

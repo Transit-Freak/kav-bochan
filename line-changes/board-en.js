@@ -36,7 +36,7 @@
     'שביעי של פסח ומוצאי החג': 'Seventh day of Passover and evening after', 'שבועות ומוצאי החג': 'Shavuot and evening after',
     'חנוכה': 'Hanukkah', 'יום השואה': 'Holocaust Remembrance Day', 'יום ירושלים': 'Jerusalem Day', 'ל״ג בעומר': 'Lag BaOmer',
     'צום גדליה': 'Fast of Gedaliah', 'צום י׳ בטבת': 'Fast of the 10th of Tevet', 'צום י״ז בתמוז': 'Fast of the 17th of Tammuz',
-    'תענית אסתר': 'Fast of Esther', 'תשעה באב': "Tisha B'Av"
+    'תענית אסתר': 'Fast of Esther', 'תשעה באב': "Tisha B'Av", 'תאריכים האלה': 'Special'
   };
   /* החברות: ב-agency.txt / translations.txt יש אנגלית רק לחלק קטן (דן, כרמלית, כפיר) — טבלה קבועה לחברות העיקריות */
   var OPS = {
