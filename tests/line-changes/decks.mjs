@@ -450,7 +450,7 @@ async function main() {
     const ui = await pg.evaluate(() => ({ shown: !document.getElementById('ttgrp').hidden, dflt: (document.querySelector('#tvcards [aria-checked="true"]') || {}).getAttribute?.('data-tv'),
       comb: !document.querySelector('[data-tv="comb"]').disabled, why: document.getElementById('tvcsub').textContent }));
     if (!ui.shown) problems.push(key + ': אין בחירה של תצוגת לוח הזמנים');
-    if (ui.dflt !== 'board') problems.push(key + ': ברירת המחדל ' + ui.dflt + ' במקום לוח מודעות');
+    if (ui.dflt !== 'sep') problems.push(key + ': ברירת המחדל ' + ui.dflt + ' במקום טבלה לכל קו');
     if (ui.comb !== cs.comb) problems.push(key + ': "טבלה משולבת" ' + (ui.comb ? 'פעילה' : 'כבויה') + ' במקום ' + (cs.comb ? 'פעילה' : 'כבויה'));
     if (!ui.comb && !/מופיע כשיש כמה קווים לאותו יעד/.test(ui.why)) problems.push(key + ': "טבלה משולבת" כבויה בלי הסבר');
     const views = [['board'], ['sum'], ['sum', true], ['sep']].concat(cs.comb ? [['comb']] : []), res = {};
