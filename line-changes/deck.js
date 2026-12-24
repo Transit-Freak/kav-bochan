@@ -2807,8 +2807,6 @@ var LCDeck = (function () {
       others.forEach(function (o) { merged[o.id] = 1; });
       var pre = pages.length > 1 ? [p].concat(others).map(function (x) { return x.line; }).join(', ') + ' · ' : '';
       (isKind(p) ? kindSlides(p, pre) : isOne(p) ? onePages(p, feed, pre, others) : fullSlides(p, pre, others)).forEach(function (s) { slides.push(s); });
-      // שינוי מסלול שבא יחד עם לו"ז חדש (שלמה 24.12, קו 160) — גם שקף הלו"ז
-      if (!isKind(p) && p.dirs.some(function (d) { return d.tt && d.tt.length; })) ttSlides(p, pre).forEach(function (s) { slides.push(s); });
       fareSlides(p, pre).forEach(function (s) { slides.push(s); });
     });
     slides.push({ id: 'close', label: 'סיום: לפני הנסיעה בדקו', html: closing(pages, feed) });
