@@ -1064,7 +1064,36 @@
       return '<span class="pk">' + mv + '<span class="badge">' + E(p.line) + '</span><span>' + E(when) + '</span>' +
         (picks.length > 1 ? '<button type="button" data-rm="' + i + '" aria-label="להוציא את קו ' + E(p.line) + ' מהמצגת">×</button>' : '') + '</span>';
     }).join('') + (showN < picks.length ? '<button type="button" class="pk pkmore" data-more="1" aria-expanded="false">ועוד ' + (picks.length - showN) + ' ▾</button>' : '');
+    drawTtAdd();
   }
+  /* שינוי מסלול, ולאותו קו יש גם שינוי לו"ז נפרד (קו 160, שלמה 24.12): כפתור להוסיף אותו למצגת, בלי לחפש את הקו שוב */
+  function ttSibs() {
+    var have = {}, out = [];
+    picks.forEach(function (p) { have[p.id] = 1; });
+    picks.forEach(function (p) {
+      if (p.kind === 'timetable') return;
+      (upByMakat[p.makat] || []).forEach(function (c) {
+        if (kindOf(c) === 'timetable' && !have[c.id] && (!p.op || !c.op || c.op === p.op)) { have[c.id] = 1; out.push(c); }
+      });
+    });
+    return out;
+  }
+  function drawTtAdd() {
+    $('ttadd').innerHTML = ttSibs().map(function (c) {
+      return '<button type="button" class="ghost" data-ttadd="' + E(c.id) + '">+ להוסיף את שינוי הלו״ז של קו ' + E(c.line) + ' · מ-' + E(LC.dmy(c.eff)) + '</button>';
+    }).join('');
+  }
+  $('ttadd').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-ttadd]'); if (!b) return;
+    b.disabled = true;
+    loadPick(b.getAttribute('data-ttadd')).then(function (p) {
+      if (!p) { b.disabled = false; return; }
+      var at = -1;
+      picks.forEach(function (x, i) { if (x.makat === p.makat) at = i; });
+      picks.splice(at + 1, 0, p);
+      rebuild();
+    });
+  });
   $('picked').addEventListener('click', function (ev) {
     if (ev.target.closest('[data-more]')) { pkOpen = true; drawPicked(); return; }
     var mb = ev.target.closest('[data-pkmv]');
