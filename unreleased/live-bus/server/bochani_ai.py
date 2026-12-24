@@ -2040,7 +2040,7 @@ for _p, _in, _cached, _out in OA_MODELS.values():   # OpenAI: כתיבה למט�
 # יום עמוס לא נחסם באמצע, ויום שקט משאיר תקציב לימים אחרים
 MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '180'))
 DAY_USD = float(os.environ.get('BOCHANI_DAY_USD', '6'))
-HOUR_SHARE = float(os.environ.get('BOCHANI_HOUR_SHARE', '0.15'))   # חלק מהתקציב היומי שאפשר להוציא בשעה אחת, כדי שיישאר גם לערב
+HOUR_SHARE = float(os.environ.get('BOCHANI_HOUR_SHARE', '0.3'))   # חלק מהתקציב היומי שאפשר להוציא בשעה אחת, כדי שיישאר גם לערב
 req_local = threading.local()   # האם הבקשה בתהליכון הזה היא שאלת בדיקה
 
 
