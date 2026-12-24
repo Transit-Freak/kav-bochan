@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -28,6 +29,13 @@ except Exception:  # noqa: BLE001
 ACTIONS = {'update', 'rollback', 'restart_bochani', 'restart_live', 'status', 'log_bochani', 'log_live', 'metro_schedule', 'metro_week', 'rebuild', 'exam_on', 'exam_off'}
 # מחירי Claude Opus 5.5 לכל מיליון אסימונים (דולר): קלט, פלט, קריאה מהזיכרון השמור, כתיבה אליו
 PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}
+# המודל של בוחני (שלמה 24.12): נבחר כאן ונשמר בקובץ שבוחני קורא בכל שאלה. מחירי OpenAI — כמו ב-bochani_ai.py (OA_MODELS)
+MODELS = {'claude-opus-5-5': 'Claude Opus 5.5', 'gpt-6.1-terra': 'GPT-6.1 Terra', 'gpt-6-luna': 'GPT-6 Luna', 'gpt-6.2-sol': 'GPT-6.2 Sol'}
+OA_PRICE = {'gpt_terra': (1.0, 0.05, 5.0), 'gpt_luna': (0.10, 0.01, 0.50), 'gpt_sol': (2.0, 0.10, 10.0)}
+for _p, (_in, _cached, _out) in OA_PRICE.items():
+    PRICE.update({_p + '_in': _in, _p + '_cached': _cached, _p + '_write': _in * 1.25, _p + '_out': _out})
+MODEL_FILE = os.path.join(DATA, 'model.json')
+OA_KEY_FILE = os.path.join(DATA, 'openai.key')
 
 
 def rows(name, limit=400):
@@ -153,7 +161,19 @@ def summary():
             tkey = f.read().strip()
     except OSError:
         tkey = ''
-    return {'tests': tests[::-1][:300], 'test_key': tkey,
+    try:
+        with open(MODEL_FILE, encoding='utf-8') as f:
+            model = json.load(f).get('model')
+    except (OSError, ValueError, AttributeError):
+        model = None
+    try:
+        with open(OA_KEY_FILE, encoding='utf-8') as f:
+            k = f.read().strip()
+        oa = {'saved': bool(k), 'end': k[-4:] if len(k) > 12 else ''}
+    except OSError:
+        oa = {'saved': False, 'end': ''}
+    return {'model': model if model in MODELS else 'claude-opus-5-5', 'models': MODELS, 'oa_key': oa,
+            'tests': tests[::-1][:300], 'test_key': tkey,
             'ideas': [g for g in ideas if g['kind'] != 'question'], 'unsaved': unsaved,
             'questions': [g for g in ideas if g['kind'] == 'question' and g['answered'] != ['computed_from_data']],
             'computed': [g for g in ideas if g['kind'] == 'question' and g['answered'] == ['computed_from_data']],
@@ -171,6 +191,27 @@ def act(name, arg=None):
         return 200, (r.stdout + ('\n' + r.stderr if r.stderr else '')).strip()[-6000:] or 'בוצע'
     except subprocess.TimeoutExpired:
         return 200, 'הפעולה עדיין רצה ברקע. רעננו בעוד דקה.'
+
+
+def write_private(path, text):
+    """קובץ שרק המשתמש של השרת קורא (מפתח, בחירת מודל): קובץ זמני חדש עם הרשאות 600, ואז החלפה"""
+    tmp = path + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def oa_check(k):
+    """בדיקה שהמפתח עובד: רשימת המודלים של OpenAI (בלי עלות)"""
+    try:
+        req = urllib.request.Request('https://api.openai.com/v1/models/gpt-6.1-terra', headers={'Authorization': 'Bearer ' + k})
+        with urllib.request.urlopen(req, timeout=15):
+            return 'המפתח נשמר ועובד.'
+    except urllib.error.HTTPError as e:
+        return f'המפתח נשמר, אבל OpenAI ענו {e.code}' + (' — המפתח לא תקין' if e.code == 401 else ' — אולי צריך לטעון קרדיט בחשבון' if e.code in (402, 429) else '')
+    except OSError:
+        return 'המפתח נשמר. לא הצלחתי לבדוק אותו מול OpenAI כרגע.'
 
 
 def metro_csv(day, ext='csv'):
@@ -249,6 +290,10 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
   m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="log_bochani">יומן בוחני</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div>
+  <h2>המודל של בוחני</h2><div class="card"><label>עונה עם: <select id="model">${Object.entries(D.models||{}).map(([k,v])=>`<option value="${esc(k)}"${k===D.model?' selected':''}>${esc(v)}</option>`).join('')}</select></label> <button id="msave">שמירה</button></div>
+  <div class="card"><div>מפתח OpenAI: ${D.oa_key&&D.oa_key.saved?'שמור ✓'+(D.oa_key.end?' (מסתיים ב-'+esc(D.oa_key.end)+')':''):'אין עדיין'}</div>
+  <input type="password" id="oakey" dir="ltr" autocomplete="off" placeholder="sk-..." style="width:100%;margin-top:6px"> <button id="ksave">שמירת המפתח</button>
+  <p class="mut">המפתח נשמר רק בשרת, בקובץ שרק בוחני קורא, ולא מופיע בדף. שדה ריק ושמירה — מוחקים אותו.</p></div>
   <h2>מצב בדיקה</h2><p class="mut">בזמן הבדיקה בוחני לא עונה באתר, רק לשאלות הבדיקה.</p>${b.maintenance?`<div class="card bad">פעיל עד ${new Date(b.maintenance.until*1000).toLocaleString('he-IL',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div>`:''}
   <div class="card"><label>עד מתי: <input type="datetime-local" id="until" value="${dv}"></label></div>
   <div class="btns"><button data-a="exam_on">הפעלת מצב בדיקה</button><button data-a="exam_off">סיום מצב בדיקה</button></div>
@@ -256,7 +301,12 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <h2>האוטובוס הבא</h2><div class="btns"><button data-a="restart_live">הפעלה מחדש: האוטובוס הבא</button><button data-a="log_live">יומן האוטובוס הבא</button></div>
   <h2>ניסוי מטרופולין</h2><div class="btns"><button data-a="metro_schedule">ליום החול הבא</button><button data-a="metro_week">חמישה ימי חול, מהיום</button></div>
   <h2>השרת</h2><div class="btns"><button data-a="status">מצב השרת</button></div><pre id="out" hidden></pre>`;}}
-document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;
+document.getElementById('m').addEventListener('click',async e=>{
+ if(e.target.id==='msave'||e.target.id==='ksave'){const o=document.getElementById('out');o.hidden=false;o.textContent='שומר…';
+  const isM=e.target.id==='msave',body=isM?{model:document.getElementById('model').value}:{key:document.getElementById('oakey').value};
+  if(isM&&!confirm('להחליף את המודל של בוחני?'))return;
+  try{const r=await fetch(isM?'model':'openai_key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const msg=await r.text();await load();const o2=document.getElementById('out');o2.hidden=false;o2.textContent=msg;}catch(x){o.textContent='שגיאה: '+x;}return;}
+ const b=e.target.closest('button[data-a]');if(!b)return;
  if(['update','rollback','restart_bochani','restart_live','metro_schedule'].includes(b.dataset.a)&&!confirm(b.textContent+'?'))return;
  let opt={method:'POST'};
  if(b.dataset.a==='exam_on'){const v=document.getElementById('until').value,mins=Math.round((new Date(v)-Date.now())/60000);
@@ -319,6 +369,31 @@ class H(BaseHTTPRequestHandler):
             with open(DONE, 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'k': k, 't': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M'), **({'undo': True} if undo else {})}, ensure_ascii=False) + '\n')
             return self.send(200, 'ok')
+        if self.path in ('/admin/model', '/admin/openai_key'):
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(min(n, 2000)) or b'{}')
+            except (ValueError, AttributeError):
+                body = {}
+            if self.path == '/admin/model':
+                m = body.get('model') if isinstance(body, dict) else None
+                if m not in MODELS:
+                    return self.send(400, 'מודל לא מוכר')
+                if m.startswith('gpt-') and not os.path.exists(OA_KEY_FILE):
+                    return self.send(400, 'קודם צריך לשמור מפתח של OpenAI. בלי מפתח בוחני לא יוכל לענות.')
+                write_private(MODEL_FILE, json.dumps({'model': m}))
+                return self.send(200, f'מעכשיו בוחני עונה עם {MODELS[m]}. השאלה הבאה כבר תלך אליו.')
+            k = str((body or {}).get('key') or '').strip()
+            if not k:
+                try:
+                    os.remove(OA_KEY_FILE)
+                except OSError:
+                    pass
+                return self.send(200, 'המפתח נמחק מהשרת.')
+            if not re.fullmatch(r'sk-[A-Za-z0-9_\-]{20,300}', k):
+                return self.send(400, 'זה לא נראה כמו מפתח של OpenAI (מתחיל ב-sk-)')
+            write_private(OA_KEY_FILE, k)
+            return self.send(200, oa_check(k))
         m = re.fullmatch(r'/admin/act/(\w+)', self.path)
         if not m:
             return self.send(404, 'לא נמצא')

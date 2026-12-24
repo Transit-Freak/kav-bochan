@@ -29,11 +29,13 @@ import os
 import re
 import tempfile
 import threading
+import socket
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import sqlite3
 import subprocess
@@ -50,7 +52,12 @@ SITE = os.environ.get('BOCHANI_SITE', 'https://kavbochan.app/')
 LIVE = os.environ.get('BOCHANI_LIVE', 'http://127.0.0.1:8787')   # kav_live.py (האוטובוס הבא)
 # ברירת המחדל היא המודל המומלץ. מודל זול יותר (למשל claude-haiku-5-5) — רק בהחלטה של שלמה, דרך המשתנה הזה.
 MODEL = os.environ.get('BOCHANI_MODEL', 'claude-opus-5-5')
-EXAM_MODELS = ('claude-sonnet-5-5',)
+# מודלים של OpenAI (שלמה 24.12): נבחרים בדף הניהול (model.json), או בשאלת בדיקה להשוואה.
+# לכל מודל: קידומת למונה האסימונים, ומחיר בדולר למיליון אסימונים — קלט, קלט מהמטמון, פלט (developers.openai.com/api/docs/pricing, 24.12.2026)
+OA_MODELS = {'gpt-6.1-terra': ('gpt_terra', 1.0, 0.05, 5.0), 'gpt-6-luna': ('gpt_luna', 0.10, 0.01, 0.50), 'gpt-6.2-sol': ('gpt_sol', 2.0, 0.10, 10.0)}
+OA_KEY_FILE = os.environ.get('BOCHANI_OPENAI_KEY_FILE', '/var/lib/kav-live/openai.key')   # נשמר מדף הניהול, קריא רק למשתמש של השרת
+MODEL_FILE = os.environ.get('BOCHANI_MODEL_FILE', '/var/lib/kav-live/model.json')         # המודל שנבחר בדף הניהול
+EXAM_MODELS = ('claude-sonnet-5-5', *OA_MODELS)
 ROUTER_MODEL, ROUTE_EASY = 'claude-haiku-5-5', 'claude-sonnet-5-5'   # מודלים שאפשר לנסות בשאלות בדיקה (העלות נספרת לפי מחיר Opus, כלומר מוערכת ביותר)
 EFFORT = os.environ.get('BOCHANI_EFFORT', 'low')
 PER_IP_DAY = int(os.environ.get('BOCHANI_PER_IP_DAY', '10'))
@@ -107,7 +114,8 @@ LOCAL_ORIGIN = re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')
 
 client = anthropic.Anthropic(max_retries=1, timeout=40) if os.environ.get('ANTHROPIC_API_KEY') else None
 lock = threading.Lock()
-TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write', 'cache_write_1h')
+TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write', 'cache_write_1h',
+          *(p + x for p, *_ in OA_MODELS.values() for x in ('_in', '_cached', '_write', '_out')))
 usage = {'day': '', 'total': 0, 'ip': {}, **{k: 0 for k in TOKENS}}
 USAGE_LOG = os.environ.get('BOCHANI_USAGE', '/var/lib/kav-live/usage.jsonl')   # שורה לכל יום: שאלות ואסימונים (לדף הניהול)
 USAGE_NOW = re.sub(r'(\.jsonl)?$', '', USAGE_LOG, count=1) + '-today.json'       # היום הנוכחי, כדי שהפעלה מחדש לא תאפס אותו
@@ -1666,6 +1674,132 @@ def route_model(messages):
     return ROUTE_EASY if word.startswith('EASY') else MODEL
 
 
+# ---------- OpenAI (שלמה 24.12): אותה לולאת כלים, דרך Responses API, בלי ספרייה נוספת ----------
+class OATimeout(Exception):
+    pass
+
+
+class OAError(Exception):
+    pass
+
+
+class OAContent(list):
+    """התשובה של OpenAI בצורה שהלולאה מכירה (בלוקים text ו-tool_use). raw — הפריטים המקוריים, כולל החשיבה המוצפנת,
+    שחוזרים למודל כמו שהם בסבב הבא"""
+    raw = ()
+
+
+def oa_key():
+    k = os.environ.get('OPENAI_API_KEY', '')
+    if not k:
+        try:
+            with open(OA_KEY_FILE, encoding='utf-8') as f:
+                k = f.read().strip()
+        except OSError:
+            k = ''
+    return k
+
+
+def current_model():
+    """המודל שנבחר בדף הניהול. בלי בחירה, או מודל לא מוכר — MODEL"""
+    try:
+        with open(MODEL_FILE, encoding='utf-8') as f:
+            m = json.load(f).get('model')
+        if m == MODEL or m in OA_MODELS:
+            return m
+    except (OSError, ValueError, AttributeError):
+        pass
+    return MODEL
+
+
+def ai_ready(model):
+    return bool(oa_key()) if model in OA_MODELS else client is not None
+
+
+def oa_input(messages):
+    """ההיסטוריה (במבנה של Anthropic) כפריטי קלט של Responses API"""
+    items = []
+    for m in messages:
+        c = m['content']
+        if isinstance(c, OAContent):
+            items.extend(c.raw)
+        elif isinstance(c, str):
+            items.append({'role': m['role'], 'content': c})
+        else:
+            texts = []
+            for b in c:
+                if isinstance(b, dict) and b.get('type') == 'tool_result':
+                    out = b.get('content')
+                    items.append({'type': 'function_call_output', 'call_id': b['tool_use_id'],
+                                  'output': out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)})
+                elif isinstance(b, dict) and b.get('type') == 'text':
+                    texts.append(b.get('text', ''))
+            if texts:
+                items.append({'role': m['role'], 'content': '\n'.join(texts)})
+    return items
+
+
+def oa_create(model, system, messages, max_tokens, effort, timeout, tools=True):
+    key = oa_key()
+    if not key:
+        raise OAError('no key')
+    body = {'model': model, 'instructions': '\n\n'.join(b['text'] for b in system) if isinstance(system, list) else system,
+            'input': oa_input(messages), 'reasoning': {'effort': effort}, 'max_output_tokens': max_tokens,
+            'tools': [{'type': 'function', 'name': t['name'], 'description': t.get('description', ''), 'parameters': t['input_schema']} for t in TOOLS],
+            'store': False, 'include': ['reasoning.encrypted_content']}   # בלי שמירה אצלם: החשיבה חוזרת מוצפנת ונשלחת בסבב הבא
+    if not tools:
+        body['tool_choice'] = 'none'
+    req = urllib.request.Request('https://api.openai.com/v1/responses', data=json.dumps(body, ensure_ascii=False).encode(),
+                                 headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=max(1.0, timeout)) as r:
+            data = json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            msg = (json.load(e).get('error') or {}).get('message', '')[:200]
+        except Exception:  # noqa: BLE001
+            msg = ''
+        print(f'openai {model}: HTTP {e.code} {msg}', flush=True)
+        raise OAError(f'HTTP {e.code}') from None
+    except (TimeoutError, socket.timeout, urllib.error.URLError, ConnectionError) as e:
+        raise OATimeout(type(e).__name__) from None
+    content, refusal, calls = OAContent(), False, False
+    content.raw = data.get('output') or []
+    for it in content.raw:
+        if it.get('type') == 'message':
+            for c in it.get('content') or []:
+                if c.get('type') == 'output_text' and c.get('text'):
+                    content.append(SimpleNamespace(type='text', text=c['text']))
+                elif c.get('type') == 'refusal':
+                    refusal = True
+        elif it.get('type') == 'function_call':
+            try:
+                args = json.loads(it.get('arguments') or '{}')
+            except ValueError:
+                args = {}
+            content.append(SimpleNamespace(type='tool_use', id=it.get('call_id'), name=it.get('name'), input=args if isinstance(args, dict) else {}))
+            calls = True
+    inc = (data.get('incomplete_details') or {}).get('reason') if data.get('status') == 'incomplete' else None
+    stop = 'tool_use' if calls else 'refusal' if refusal else 'max_tokens' if inc == 'max_output_tokens' else 'end_turn'
+    return SimpleNamespace(content=content, stop_reason=stop, usage=data.get('usage') or {})
+
+
+def model_call(model, system, messages, max_tokens, effort, timeout, tools=True):
+    """קריאה אחת למודל (Claude או OpenAI), והאסימונים נספרים"""
+    if model in OA_MODELS:
+        r = oa_create(model, system, messages, max_tokens, effort, timeout, tools)
+        with lock:
+            add_oa_tokens(model, r.usage)
+        return r
+    r = client.with_options(timeout=timeout, max_retries=0).beta.messages.create(
+        model=model, max_tokens=max_tokens, system=system, tools=TOOLS, messages=messages,
+        output_config={'effort': effort}, cache_control={'type': 'ephemeral'},
+        betas=['server-side-fallback-2026-07-01'], fallbacks='default', **({} if tools else {'tool_choice': {'type': 'none'}}))
+    with lock:
+        add_tokens(r.usage)
+    return r
+
+
 def ask(history, upload=None, note='', save=True):
     holder = {'path': None, 'n': 0}
     t0 = time.monotonic()
@@ -1676,7 +1810,7 @@ def ask(history, upload=None, note='', save=True):
         try:
             qt = getattr(req_local, 'qt', None) or {}
             append(TIMINGS, {'t': now_il(), 'secs': round(time.monotonic() - t0, 1), 'file': bool(upload), 'model': getattr(req_local, 'model', MODEL),
-                             'calls': qt.get('calls', 0), 'usd': round(sum(qt.get(k, 0) * PRICE[k] for k in PRICE) / 1e6, 4), 'tok': {k: qt.get(k, 0) for k in PRICE}})
+                             'calls': qt.get('calls', 0), 'usd': round(sum(qt.get(k, 0) * PRICE[k] for k in PRICE) / 1e6, 4), 'tok': {k: qt[k] for k in PRICE if qt.get(k)}})
         except OSError:
             pass
         if holder['path']:
@@ -1804,14 +1938,9 @@ def _ask(history, upload, note, save, holder):
         if left < 8:
             return ''
         try:
-            r = client.with_options(timeout=left, max_retries=0).beta.messages.create(
-                model=getattr(req_local, 'model', MODEL), max_tokens=3000, system=system, tools=TOOLS, tool_choice={'type': 'none'},
-                messages=messages + extra, output_config={'effort': 'low'}, cache_control={'type': 'ephemeral'},
-                betas=['server-side-fallback-2026-07-01'], fallbacks='default')
-        except anthropic.APIError:
+            r = model_call(getattr(req_local, 'model', MODEL), system, messages + extra, 3000, 'low', left, tools=False)
+        except (anthropic.APIError, OAError, OATimeout):
             return ''
-        with lock:
-            add_tokens(r.usage)
         t, f = split_follow('\n'.join(b.text for b in r.content if b.type == 'text'))
         if f:
             req_local.follow = f
@@ -1828,19 +1957,13 @@ def _ask(history, upload, note, save, holder):
         if left < 12:
             break   # משאירים זמן לסיכום (wrap_up) במקום הודעת שגיאה
         try:
-            resp = client.with_options(timeout=left, max_retries=0).beta.messages.create(
-                model=getattr(req_local, 'model', MODEL), max_tokens=8000, system=system, tools=TOOLS, messages=messages,
-                output_config={'effort': EFFORT},
-                cache_control={'type': 'ephemeral'},
-                betas=['server-side-fallback-2026-07-01'], fallbacks='default',
-            )
-        except (anthropic.APITimeoutError, anthropic.APIConnectionError):
+            resp = model_call(getattr(req_local, 'model', MODEL), system, messages, 8000, EFFORT, left)
+        except (anthropic.APITimeoutError, anthropic.APIConnectionError, OATimeout):
             trail.append('timeout')
             if best() or out_file or out_steps or len(messages) > 1:
                 break   # נגמר הזמן: מחזירים את מה שנאסף, או מסכמים ב-wrap_up מתוצאות הכלים
             raise
         with lock:
-            add_tokens(resp.usage)
             save_usage()
         said, f = split_follow('\n'.join(b.text for b in resp.content if b.type == 'text'))
         if f:
@@ -1908,6 +2031,8 @@ def refund(ip):
 MAINT = os.environ.get('BOCHANI_MAINT', '/var/lib/kav-live/maintenance.json')   # מצב בדיקה: נכתב מדף הניהול
 exam_used = {'until': 0, 'n': 0, 'start_cost': 0.0}
 PRICE = {'input_tokens': 4.0, 'output_tokens': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'cache_write_1h': 8.0}   # דולר למיליון אסימונים (add_tokens כבר מוריד את כתיבות השעה מ-cache_write)
+for _p, _in, _cached, _out in OA_MODELS.values():   # OpenAI: כתיבה למטמון עולה 1.25 ממחיר הקלט
+    PRICE.update({_p + '_in': _in, _p + '_cached': _cached, _p + '_write': _in * 1.25, _p + '_out': _out})
 # תקרת דולרים לשאלות של האתר (בלי שאלות הבדיקה). מכסה לחודש, ותקרת ביטחון ליום (שלמה 21.12):
 # יום עמוס לא נחסם באמצע, ויום שקט משאיר תקציב לימים אחרים
 MONTH_USD = float(os.environ.get('BOCHANI_MONTH_USD', '180'))
@@ -1924,6 +2049,17 @@ def add_tokens(u):
     h = (cc.get('ephemeral_1h_input_tokens') if isinstance(cc, dict) else getattr(cc, 'ephemeral_1h_input_tokens', 0)) or 0
     got['cache_write_1h'] = min(h, got['cache_write'])
     got['cache_write'] -= got['cache_write_1h']
+    add_got(got)
+
+
+def add_oa_tokens(model, u):
+    """נקרא בתוך lock. האסימונים של קריאה אחת ל-OpenAI: input_tokens כולל את מה שנקרא מהמטמון ומה שנכתב אליו"""
+    p, d = OA_MODELS[model][0], u.get('input_tokens_details') or {}
+    cached, write = d.get('cached_tokens') or 0, d.get('cache_write_tokens') or 0
+    add_got({p + '_in': max(0, (u.get('input_tokens') or 0) - cached - write), p + '_cached': cached, p + '_write': write, p + '_out': u.get('output_tokens') or 0})
+
+
+def add_got(got):
     for k, v in got.items():
         usage[k] += v
     qt = getattr(req_local, 'qt', None)   # אסימונים של השאלה הנוכחית, ליומן הזמנים
@@ -2120,7 +2256,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {'step': got[0] if got else ''})
         if self.path.rstrip('/') in ('/ask/health', '/health'):
             with lock:
-                return self.reply(200, {'ai': client is not None, 'model': MODEL if client else None, 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'], 'people_today': len(usage.get('ip') or {}),
+                return self.reply(200, {'ai': ai_ready(current_model()), 'model': current_model() if ai_ready(current_model()) else None, 'openai_key': bool(oa_key()), 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'], 'people_today': len(usage.get('ip') or {}),
                                         'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'month_usd': MONTH_USD, 'site_usd_month': round(month_site_spent(), 2), 'tokens': {k: usage[k] for k in TOKENS},
                                         'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
@@ -2131,7 +2267,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.feedback()
         if self.path.rstrip('/') != '/ask':
             return self.reply(404, {'error': 'not found'})
-        if client is None:
+        model0 = current_model()
+        if not ai_ready(model0):
             return self.reply(503, {'error': 'ai_off'})
         # רק בוחני מוגבל לאתר: השאלות עולות כסף. כל שאר הכתובות בשרת (האוטובוס הבא) נשארות פתוחות לכל מי שחוקר
         o = self.headers.get('Origin', '')
@@ -2148,7 +2285,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {'error': 'bad request'})
         ip = ip_key((self.headers.get('X-Forwarded-For') or self.client_address[0]).split(',')[-1].strip())   # Caddy מוסיף את הכתובת האמיתית בסוף
         req_local.exam = req_local.test = False
-        req_local.model = MODEL
+        req_local.model = model0
         rid = str(body.get('rid') or '')
         req_local.rid = rid if re.fullmatch(r'[A-Za-z0-9]{12,40}', rid) else ''
         m = maintenance()
