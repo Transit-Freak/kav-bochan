@@ -566,7 +566,7 @@ TOOLS = [
      'input_schema': {'type': 'object', 'properties': {'items': {'type': 'array', 'maxItems': 20, 'items': {
          'type': 'object', 'properties': {'page': {'type': 'string', 'enum': PAGES}, **TARGET}, 'required': ['page'], 'additionalProperties': False}}},
          'required': ['items'], 'additionalProperties': False}},
-    {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more.' + TARGET_NOTE,
+    {'name': 'suggest_link', 'description': 'Give the user a button to a page on the site that shows more. The button goes under your written answer and never replaces it.' + TARGET_NOTE,
      'input_schema': {'type': 'object', 'properties': {
          'page': {'type': 'string', 'enum': PAGES},
          **TARGET,
@@ -1842,6 +1842,9 @@ def _ask(history, upload, note, save, holder):
     links, out_file, out_steps, parts = [], None, None, []
     static, meta_text = system_blocks()
     # ההוראות והמדריך קבועים ונשמרים במטמון לשעה (שאלות באתר מגיעות בהפרש של יותר מ-5 דקות); ה-meta (תאריכי הנתונים) משתנה בכל בנייה ובא אחריהם
+    if he:   # אחרי החלק שבמטמון, אז לא שובר אותו. בלי זה בוחני כתב לפעמים את התשובה באנגלית, והיה צריך קריאה נוספת לתרגום (שלמה 24.12)
+        meta_text += ('\nThis person writes Hebrew: write every sentence you address to them in Hebrew, a short yes/no answer included. '
+                      'A link button never replaces the written answer: write the answer in the same turn as inline_links or suggest_link.')
     system = [{'type': 'text', 'text': static, 'cache_control': {'type': 'ephemeral', 'ttl': '1h'}}, {'type': 'text', 'text': meta_text}]
     start = time.monotonic()
     def run_one(b):
