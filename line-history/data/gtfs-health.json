@@ -1,5 +1,5 @@
 {
- "gen": "2026-12-24T14:17:13+00:00",
+ "gen": "2026-12-25T12:45:44+00:00",
  "days": [
   {
    "d": "2026-11-29",
@@ -9520,6 +9520,25 @@
     "stops.txt": 35399,
     "translations.txt": 102964,
     "trips.txt": 358156
+   },
+   "cases": []
+  },
+  {
+   "d": "2026-12-25",
+   "src": "https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive/2026/12/25/israel-public-transportation.zip",
+   "status": "ok",
+   "new": [],
+   "sigs": [],
+   "files": {},
+   "rows": {
+    "agency.txt": 37,
+    "calendar.txt": 34817,
+    "fare_attributes.txt": 15,
+    "fare_rules.txt": 972194,
+    "routes.txt": 7910,
+    "stops.txt": 35399,
+    "translations.txt": 102964,
+    "trips.txt": 322924
    },
    "cases": []
   }
