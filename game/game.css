@@ -820,3 +820,13 @@ body.planning #guide .guide-before{background:none;border:0;color:#12656b;displa
 #plan #planErr:not([hidden]){order:-1;padding:6px 8px;background:#fff1ed;border-radius:8px}
 body.planning .attr{z-index:5}
 #guideList .guide-row.extra .guide-add{font-size:13px}
+
+#roadworks{margin-bottom:10px;border-bottom:1px solid var(--line);font-size:14px}
+#roadworks summary{padding:10px 0;cursor:pointer;font-weight:700}
+#workInfo{display:inline-block;margin-inline-start:6px;color:#116771;font-weight:500}
+#roadworks p{margin:6px 0 10px;line-height:1.45}
+#roadworks label{display:grid;grid-template-columns:4em minmax(0,1fr);align-items:center;margin-block:6px}
+#roadworks select{min-width:0;width:100%;padding:7px;font:inherit}
+#roadworks button{margin-block:4px;padding:8px 12px;font-size:14px}
+#workDescription{white-space:pre-line}
+#roadworks[hidden],#roadworks [hidden]{display:none}

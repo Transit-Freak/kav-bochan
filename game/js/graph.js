@@ -226,7 +226,8 @@ export class RoadGraph {
   }
 
   // Dijkstra על קשתות (לא על צמתים), כדי לדעת מאיפה הגענו: אסור לחזור באותו רחוב (פרסה), חוץ מבצומת גדולה
-  route(sA, sB) {
+  route(sA, sB, closed = null) {
+    if (closed && (closed.has(sA.e) || closed.has(sB.e))) return null;
     const pA = this.stopPoint(sA), pB = this.stopPoint(sB);
     if (sA.e === sB.e && sB.t >= sA.t) return Object.assign([pA, pB], { edges: [sA.e] });
     const E = this.E, dist = new Float64Array(E).fill(Infinity), prev = new Int32Array(E).fill(-1);
@@ -234,6 +235,7 @@ export class RoadGraph {
     const L1 = this.len(a1, b1) * (1 - sA.t);
     const relax = (from, u, v, d) => {
       for (const [w, l, e] of this.out[v]) {
+        if (closed?.has(e)) continue;
         if (w === u && !this.uturnAt[v] && !(this.stub[v] && (e === sB.e || from === -1))) continue;
         if (d + l < dist[e]) { dist[e] = d + l; prev[e] = from; heap.push(d + l, e); }
       }

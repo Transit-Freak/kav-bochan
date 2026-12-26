@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.10), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
+<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.9), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
      הקבצים כאן לא משתנים — הפיתוח ממשיך בנפרד, והעותק הזה מתעדכן רק כששלמה מבקש. -->
-<title>משחק הקווים · גרסת בטא 0.10</title>
+<title>משחק הקווים · גרסת בטא 0.9</title>
 <meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בתלת־ממד, בקריית מלאכי, בקריית גת ובנוף הגליל. גרסת בטא לבודקים, בכניסה עם החשבון של האתר.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="הקו הבוחן">
@@ -22,31 +22,34 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="game.css?v=0.10">
+<link rel="stylesheet" href="game.css?v=0.9">
 <link rel="stylesheet" href="gate.css?v=2">
 <script type="importmap">
 {
   "imports": {
     "three": "./vendor/three/three.module.min.js",
     "three/addons/": "./vendor/three/addons/",
-    "./js/actors.js": "./js/actors.js?v=0.10c",
-    "./js/cabdetails.js": "./js/cabdetails.js?v=0.10",
-    "./js/cameras.js": "./js/cameras.js?v=0.10",
-    "./js/coach.js": "./js/coach.js?v=0.10",
-    "./js/commute.js": "./js/commute.js?v=0.10c",
-    "./js/drivectl.js": "./js/drivectl.js?v=0.10",
-    "./js/driver.js": "./js/driver.js?v=0.10",
-    "./js/emini.js": "./js/emini.js?v=0.10",
-    "./js/graph.js": "./js/graph.js?v=0.10c",
-    "./js/inspfp.js": "./js/inspfp.js?v=0.10",
-    "./js/look.js": "./js/look.js?v=0.10",
-    "./js/sim.js": "./js/sim.js?v=0.10",
-    "./js/sitting.js": "./js/sitting.js?v=0.10",
-    "./js/stops.js": "./js/stops.js?v=0.10",
-    "./js/straps.js": "./js/straps.js?v=0.10",
-    "./js/stroll.js": "./js/stroll.js?v=0.10c",
-    "./js/world.js": "./js/world.js?v=0.10",
-    "./js/passengerView.js": "./js/passengerView.js?v=0.10"
+    "./js/lines.js": "./js/lines.js?v=0.9",
+    "./js/roadworks.js": "./js/roadworks.js?v=0.9",
+    "./js/traffic.js": "./js/traffic.js?v=0.9",
+    "./js/actors.js": "./js/actors.js?v=0.9",
+    "./js/cabdetails.js": "./js/cabdetails.js?v=0.9",
+    "./js/cameras.js": "./js/cameras.js?v=0.9",
+    "./js/coach.js": "./js/coach.js?v=0.9",
+    "./js/commute.js": "./js/commute.js?v=0.9",
+    "./js/drivectl.js": "./js/drivectl.js?v=0.9",
+    "./js/driver.js": "./js/driver.js?v=0.9",
+    "./js/emini.js": "./js/emini.js?v=0.9",
+    "./js/graph.js": "./js/graph.js?v=0.9",
+    "./js/inspfp.js": "./js/inspfp.js?v=0.9",
+    "./js/look.js": "./js/look.js?v=0.9",
+    "./js/sim.js": "./js/sim.js?v=0.9",
+    "./js/sitting.js": "./js/sitting.js?v=0.9",
+    "./js/stops.js": "./js/stops.js?v=0.9",
+    "./js/straps.js": "./js/straps.js?v=0.9",
+    "./js/stroll.js": "./js/stroll.js?v=0.9",
+    "./js/world.js": "./js/world.js?v=0.9",
+    "./js/passengerView.js": "./js/passengerView.js?v=0.9"
   }
 }
 </script>
@@ -57,7 +60,7 @@
 <header class="bar">
   <div class="brand">
     <span class="dot"></span>
-    <div><b>משחק הקווים</b><small><em>בטא 0.10</em></small></div>
+    <div><b>משחק הקווים</b><small><em>בטא 0.9</em></small></div>
   </div>
   <span id="modeBadge" class="mode-badge"></span>
   <div class="bar-cityw"><button type="button" id="barCity" class="bar-city" aria-expanded="false" aria-controls="barCityMenu" title="החלפת עיר" hidden><span class="cityName">קריית מלאכי</span> ▾</button>
@@ -106,7 +109,22 @@
     <div class="game-box" id="opsBox"></div>
   </section>
   <section data-pane="missions" class="pane" id="missionPane"><div id="missionBody"></div></section>
-  <section data-pane="dispatch" class="pane" id="dispPane"><div id="dispBody"></div></section>
+  <section data-pane="dispatch" class="pane" id="dispPane"><details id="roadworks">
+      <summary>עבודות בכביש <span id="workInfo"></span></summary>
+      <div id="workOptions" hidden>
+        <p>אפשר לדמות חסימה ל־30 דקות משחק. כל הקווים שעוברים בקטע יקבלו מסלול חלופי.</p>
+        <label>קו <select id="workLine"></select></label>
+        <label>מיקום <select id="workKind"><option value="street">בין תחנות</option><option value="terminal">בתחנה הסופית</option></select></label>
+        <button type="button" id="workStart" class="primary">הפעלת עבודות</button>
+      </div>
+      <div id="workActive" hidden>
+        <p id="workDescription"></p>
+        <button type="button" id="workShow">הצגה במפה</button>
+        <button type="button" id="workEnd">פתיחת הכביש</button>
+      </div>
+      <p class="hint">הסיכוי מחושב פעם בשעה לכל העיר, לפי השעה ומספר התושבים. עבודות מתחילות רק כשיש קו פעיל וחלופה מתאימה.</p>
+    </details>
+    <div id="dispBody"></div></section>
   <section data-pane="demand" class="pane" id="demandPane"><div id="demandBody"></div></section>
   <section data-pane="stop" class="pane" id="stopPane">
     <p class="hint">הקישו על תחנה במפה כדי לראות כמה ממתינים בה, כמה עלו וכמה ירדו.</p>
@@ -476,7 +494,7 @@
 
 <script src="vendor/supabase/supabase.js?v=2.45.4"></script>
 <script src="../account.js?v=7"></script>
-<script src="gate.js?v=4"></script>
+<script src="gate.js?v=5"></script>
 <script src="../version.js" data-tool="game" defer></script>
 </body>
 </html>

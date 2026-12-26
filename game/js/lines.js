@@ -16,12 +16,15 @@ export function saveLines(defs) {
 }
 
 // מסלול לרשימת תחנות. מחזיר null + אינדקס הקטע שנכשל
-export function computeRoute(graph, stops) {
+export function computeRoute(graph, stops, reuse = [], closed = null) {
+  const legs = [];
   let pts = [], stopIdx = [], dseg = [];
   const lane = e => graph.lane ? graph.lane[e] : LANE_OFFSET;
   for (let k = 0; k < stops.length; k++) {
     if (k === 0) { pts.push(graph.stopPoint(stops[0])); stopIdx.push(0); continue; }
-    const seg = graph.route(stops[k - 1], stops[k]);
+    const old = reuse[k - 1];
+    const seg = old && !old.edges.some(e => closed?.has(e)) ? old : graph.route(stops[k - 1], stops[k], closed);
+    legs.push(seg);
     if (!seg) return { error: k };
     for (let i = 1; i < seg.length; i++) {
       const p = seg[i], q = pts[pts.length - 1];
@@ -34,7 +37,7 @@ export function computeRoute(graph, stops) {
   const lp = lanePath(pts, dseg);
   const poly = new Polyline(offsetRight(lp.pts, lp.offs));
   const stopS = stopIdx.map(i => poly.cum[lp.idx[i]]);
-  return { poly, stopS, center: lp.pts };
+  return { poly, stopS, center: lp.pts, legs };
 }
 
 export class Line {
@@ -43,7 +46,7 @@ export class Line {
     this.stops = def.stopIds.map(id => stopsById.get(id)).filter(Boolean);
     const r = computeRoute(graph, this.stops);
     if (r.error !== undefined) { this.error = r.error; return; }
-    this.poly = r.poly; this.stopS = r.stopS;
+    this.poly = r.poly; this.stopS = r.stopS; this.legs = r.legs;
     this.profile = speedProfile(this.poly, this.stopS);
     // בלי עצירה בתחנות (רק פניות, ההתחלה והסוף) — לאוטובוס שלא צריך לעצור בתחנה
     this.profileFree = speedProfile(this.poly, []);
