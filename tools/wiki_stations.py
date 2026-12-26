@@ -20,14 +20,12 @@ import math
 import os
 import re
 import sys
-import urllib.request
+import subprocess
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gtfs_zip  # noqa: E402 — קורא GTFS משותף, מתקן שורות שבורות
 
-S3 = ('https://openbus-stride-public.s3.eu-west-1.amazonaws.com'
-      '/gtfs_archive/{y}/{m}/{d}/israel-public-transportation.zip')
 OUT = os.environ.get('OUT', 'wiki-check/data/stations.json')
 ZIP = os.environ.get('GTFS_ZIP', '/tmp/gtfs.zip')
 SUFFIX = re.compile(r'(-\d+[א-ת]?#?\s*)+$')
@@ -190,23 +188,9 @@ def download():
         if not zipfile.is_zipfile(ZIP):
             raise ValueError(f'GTFS_ZIP is missing or invalid: {ZIP}')
         return
-    if os.path.exists(ZIP) and os.path.getsize(ZIP) > 10 ** 8 and zipfile.is_zipfile(ZIP):
-        return
-    day = datetime.date.today() - datetime.timedelta(days=1)
-    url = S3.format(y=day.year, m=f'{day.month:02d}', d=f'{day.day:02d}')
-    url = gtfs_zip.resolve(url)
-    print(f'מוריד GTFS מלא: {url}', flush=True)
-    req = urllib.request.Request(url, headers={'User-Agent': 'kav-bochan-wiki/1.0'})
-    with urllib.request.urlopen(req, timeout=600) as r, open(ZIP + '.part', 'wb') as f:
-        while True:
-            b = r.read(1 << 20)
-            if not b:
-                break
-            f.write(b)
-    with zipfile.ZipFile(ZIP + '.part') as zf:
-        if zf.testzip():
-            raise ValueError('Bad GTFS download')
-    os.replace(ZIP + '.part', ZIP)
+    fetch = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.github',
+                         'actions', 'get-gtfs', 'fetch.sh')
+    subprocess.run(['bash', fetch, ZIP], check=True, env=dict(os.environ, NEED_TODAY='true'))
     print(f'הורד: {os.path.getsize(ZIP) / 1e6:.0f}MB', flush=True)
 
 

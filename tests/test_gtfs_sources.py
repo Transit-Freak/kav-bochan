@@ -52,7 +52,7 @@ class Feeds(unittest.TestCase):
         path.write_text('#!/bin/bash\nset -eu\n' + dedent(body))
         path.chmod(0o755)
 
-    def feed(self, name, age=0, first=0, last=5):
+    def feed(self, name, age=0, first=0, last=5, source='mot'):
         start = self.today + timedelta(days=first)
         end = self.today + timedelta(days=last)
         path = self.root / name
@@ -62,7 +62,7 @@ class Feeds(unittest.TestCase):
                 z.writestr(table + '.txt', 'stub\n')
         if name == 'shared.zip':
             stamp = datetime.now(timezone.utc) - timedelta(hours=age)
-            meta = dict(first_date=str(start), last_date=str(end), mot_last_modified=stamp.isoformat(),
+            meta = dict(source=source, first_date=str(start), last_date=str(end), mot_last_modified=stamp.isoformat(),
                         sha256=hashlib.sha256(path.read_bytes()).hexdigest(), zip=name)
             (self.root / 'info.json').write_text(json.dumps(meta))
             return stamp.timestamp()
@@ -109,6 +109,26 @@ class Feeds(unittest.TestCase):
     def test_archive_after_malformed_response(self):
         (self.root / 'mot.zip').write_text('<html>blocked</html>')
         self.feed('archive.zip')
+        self.fetch('archive')
+
+    def test_ministry_before_cached_archive(self):
+        self.feed('shared.zip', source='archive')
+        self.feed('mot.zip')
+        self.fetch('mot')
+
+    def test_archive_copy_after_ministry_fails(self):
+        self.feed('shared.zip', source='archive')
+        self.fetch('shared')
+
+    def test_unknown_copy_cannot_preempt_ministry(self):
+        self.feed('shared.zip', source='')
+        self.feed('mot.zip')
+        self.fetch('mot')
+
+    def test_incomplete_zip(self):
+        self.feed('archive.zip')
+        with zipfile.ZipFile(self.root / 'mot.zip', 'w') as z:
+            z.writestr('calendar.txt', 'start_date,end_date\n20240101,20300101\n')
         self.fetch('archive')
 
     def test_shared_first(self):

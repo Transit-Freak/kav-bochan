@@ -21,6 +21,20 @@ class ExplainTests(unittest.TestCase):
                           "2026-10-03T13:04:18.6567650Z ##[error]Process completed with exit code 28.")
         self.assertIn('gov.il', alert.explain(log))
 
+    def test_ministry_timeout_then_archive_denial(self):
+        why = alert.explain(['Region: us-west-2', 'https://gtfs.mot.gov.il/gtfsfiles/feed.zip',
+                             'curl: (28) Connection timed out after 20000 milliseconds',
+                             'GTFS מהארכיון היומי', 'curl: (22) The requested URL returned error: 403'])
+        self.assertIn('gtfs.mot.gov.il', why)
+        self.assertIn('us-west-2', why)
+        self.assertIn('דאטאבוס', why)
+        self.assertIn('403', why)
+
+    def test_archive_denial_is_not_a_ministry_timeout(self):
+        why = alert.explain(['curl: (22) The requested URL returned error: 403'])
+        self.assertIn('403', why)
+        self.assertNotIn('gov.il', why)
+
     def test_push_rejected(self):
         log = alert.clean(" ! [rejected]              HEAD -> main (fetch first)\nerror: failed to push some refs\nהדחיפה נכשלה")
         self.assertIn('השמירה ל-GitHub נדחתה', alert.explain(log))

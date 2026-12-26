@@ -52,8 +52,7 @@ CAUSES = [
      'שינוי בקוד של קריאת הנוסח שינה הודעות שלא היו אמורות להשתנות (tests/test_alerts_regression.py). '
      'התראות חדשות נמשכו כרגיל, אבל ההתראות הקיימות לא חושבו מחדש עד שהבדיקה תעבור.'),
     (r'Failed to connect to [\w.-]*gov\.il|Could not resolve host: [\w.-]*gov\.il|gov\.il.*(Timeout|timed out)',
-     'אתר ממשלתי (gov.il) לא ענה לשרת של GitHub. זה קורה מדי פעם — אתרי הממשלה חוסמים או לא עונים לשרתים בחו"ל. '
-     'בדרך כלל זה עובר לבד עד הריצה הבאה.'),
+     'החיבור משרת GitHub לאתר ממשלתי (gov.il) לא הושלם.'),
     (r'\[rejected\].*\(fetch first\)|Updates were rejected|הדחיפה נכשלה|push rejected',
      'החישוב הצליח, אבל השמירה ל-GitHub נדחתה כי צינורות אחרים שמרו באותו זמן, והניסיונות נגמרו. '
      'הנתונים של הריצה הזו לא נשמרו; הריצה הבאה תחשב אותם שוב.'),
@@ -61,8 +60,8 @@ CAUSES = [
      'נגמר המקום בדיסק של השרת של GitHub באמצע הריצה.'),
     (r'HTTP Error 429|429 Too Many Requests|status(?: code)? 429',
      'אתר המקור ביקש להאט (429 — יותר מדי בקשות).'),
-    (r'HTTP Error 403|403 Forbidden|status(?: code)? 403',
-     'אתר המקור סירב לבקשה (403 — אין הרשאה / חסימת בוטים).'),
+    (r'HTTP Error 403|403 Forbidden|status(?: code)? 403|curl: \(22\).*error: 403',
+     'אתר המקור סירב לבקשה (HTTP 403).'),
     (r'HTTP Error 404|404 Not Found|error: 404',
      'קובץ שהריצה צריכה לא נמצא במקור (404). ייתכן שהקובץ של היום עוד לא פורסם.'),
     (r'HTTP Error 5\d\d|50[234] (Bad Gateway|Service Unavailable|Gateway Time)',
@@ -131,6 +130,20 @@ def explain(log_lines, timed_out=False):
     if timed_out:
         return TIMEOUT
     text = '\n'.join(log_lines[-200:])
+    # curl sometimes omits the hostname. Distinguish a connection timeout
+    # from the HTTP status of a subsequent fallback in the same step.
+    mot = 'gtfs.mot.gov.il' in text or 'GTFS mot http=' in text
+    timeout = re.search(r'curl: \(28\) (?:Connection timed out|Failed to connect to gtfs\.mot\.gov\.il)', text)
+    denied = re.search(r'(?:curl: \(22\).*error: 403|GTFS archive http=403|HTTP Error 403)', text)
+    archive = ('openbus-stride-public.s3.' in text or 'GTFS archive http=' in text
+               or 'אין קובץ מתאים' in text or 'GTFS מהארכיון היומי' in text)
+    if mot and timeout and not re.search(r'משרד התחבורה, ניסיון .*הצליח|מהעותק המשותף: gtfs-', text):
+        region = next((s for s in log_lines[:30] if re.fullmatch(r'Region: [a-z0-9-]{2,32}', s)), '')
+        where = (' (אזור הריצה ' + region[8:] + ')') if region else ''
+        why = 'החיבור ל־gtfs.mot.gov.il לא הושלם בזמן' + where + '.'
+        if archive and denied and denied.start() > timeout.start():
+            why += ' גם ארכיון הגיבוי של דאטאבוס סירב לבקשה (HTTP 403).'
+        return why
     for pattern, why in CAUSES:
         if re.search(pattern, text):
             return why

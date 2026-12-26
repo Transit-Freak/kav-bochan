@@ -30,7 +30,11 @@ print(datetime.date.fromisoformat(min(r["start_date"] for r in c)),
 # 0 = קובץ תקין (ומכסה את היום, אם צריך); 1 = פגום (למשל דף חסימה ב-HTML עם 200) — לנסות שוב; 2 = מתחיל מחר
 usable() {
   unzip -tq "$1" >/dev/null 2>&1 || { log "הקובץ פגום (unzip -t)"; return 1; }
-  local f last
+  local f last names table
+  names=$(unzip -Z1 "$1") || return 1
+  for table in stops routes trips stop_times calendar agency shapes; do
+    grep -qxF "$table.txt" <<< "$names" || { log "חסר $table.txt"; return 1; }
+  done
   read -r f last < <(date_range "$1") || { log "אין calendar.txt תקין"; return 1; }
   if [[ -z "$last" || "$last" < "$TODAY" || "$last" < "$f" ]]; then
     log "טווח התאריכים של הקובץ אינו בתוקף ($f — $last)"; return 1
@@ -51,7 +55,7 @@ legacy() {
 echo "### הורדת GTFS" >> "$SUMMARY"
 N=${MOT_ATTEMPTS:-3}; wait=60
 for i in $(seq 1 "$N"); do
-  if curl -fsSLR --connect-timeout 20 --max-time 600 -A "$UA" -o "$OUT.part" "$MOT_URL"; then
+  if curl -fsSLR -w 'GTFS mot http=%{http_code} dns=%{time_namelookup} connect=%{time_connect} tls=%{time_appconnect} total=%{time_total}\n' --connect-timeout 20 --max-time 600 -A "$UA" -o "$OUT.part" "$MOT_URL"; then
     if legacy "$OUT.part"; then usable "$OUT.part"; u=$?; else u=1; fi
     if [ "$u" = 0 ]; then
       mv -f "$OUT.part" "$OUT" && echo mot > "$OUT.source" || exit 1
@@ -70,7 +74,7 @@ rm -f "$OUT.part"
 if [ "$MODE" = --mot-only ]; then log "משרד התחבורה לא ענה — בלי ארכיון (--mot-only)"; exit 1; fi
 
 for d in "$(date -u +%Y/%m/%d)" "$(date -u -d yesterday +%Y/%m/%d)"; do
-  if curl -fsSR --connect-timeout 20 --max-time 600 --retry 3 --retry-delay 20 -o "$OUT.part" "$S3/$d/israel-public-transportation.zip" && legacy "$OUT.part" && usable "$OUT.part"; then
+  if curl -fsSR -w 'GTFS archive http=%{http_code} total=%{time_total}\n' --connect-timeout 20 --max-time 600 --retry 3 --retry-delay 20 -o "$OUT.part" "$S3/$d/israel-public-transportation.zip" && legacy "$OUT.part" && usable "$OUT.part"; then
     mv -f "$OUT.part" "$OUT" && echo archive > "$OUT.source" || exit 1
     log "⚠️ משרד התחבורה לא זמין — ה-GTFS מהארכיון של דאטאבוס ($d)"
     exit 0
