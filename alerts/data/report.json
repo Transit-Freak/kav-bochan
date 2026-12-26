@@ -3,7 +3,7 @@
   "other": 10,
   "works": 141,
   "protest": 5,
-  "event": 3,
+  "event": 4,
   "relocate": 1,
   "stuck": 1
  },
@@ -14,12 +14,12 @@
  },
  "kinds": {
   "route": 148,
-  "info": 13
+  "info": 14
  },
  "merged": 5,
  "groups": 41,
- "gen": "2026-12-25T22:45+00:00",
- "n": 161,
+ "gen": "2026-12-26T16:14+00:00",
+ "n": 162,
  "tpl": {
   "stops": {
    "no-text": 23
