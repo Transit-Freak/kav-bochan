@@ -18,7 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: ה-GTFS המשותף
+        uses: ./.github/actions/get-gtfs
+        with:
+          need-today: 'true'
+
       - name: בניית נתוני התחנות
+        env:
+          GTFS_ZIP: gtfs.zip
         run: python3 tools/wiki_stations.py
 
       - name: סריקת הערכים בוויקיפדיה (best-effort)
@@ -35,7 +42,8 @@ jobs:
           # קובצי הנתונים של הריצה הזו הם העדכניים — בהתנגשות מול דחיפה שהגיעה
           # בינתיים (למשל stations.json שנבנה מקומית) הם גוברים (-X theirs ברִיבייס)
           for i in 1 2 3 4; do
-            git pull --rebase -X theirs origin main && git push origin HEAD:main && break
+            git pull --rebase -X theirs origin main && git push origin HEAD:main && exit 0
             git rebase --abort 2>/dev/null || true
             echo "push rejected — retry $i"; sleep 10
           done
+          exit 1

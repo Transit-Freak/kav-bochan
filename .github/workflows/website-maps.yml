@@ -72,8 +72,13 @@ jobs:
             echo "::warning::Geofabrik לא עונה — משתמשים במפה השמורה"
             cp /tmp/osrm/il.osm.pbf map.osm.pbf
           fi
-          IMG=osrm/osrm-backend:latest
-          docker pull "$IMG" >/dev/null
+          # Same image and /opt/car.lua profile as line-history.
+          IMG=ghcr.io/project-osrm/osrm-backend:v5.27.1
+          for delay in 0 15 45; do
+            sleep "$delay"
+            if docker pull "$IMG" >/dev/null; then break; fi
+            if [ "$delay" = 45 ]; then exit 1; fi
+          done
           cp ../tools/osrm/bus-il.lua ./bus-il.lua
           docker run --rm -v "$PWD:/data" "$IMG" osrm-extract   -p /data/bus-il.lua /data/map.osm.pbf >/dev/null
           docker run --rm -v "$PWD:/data" "$IMG" osrm-partition  /data/map.osrm >/dev/null

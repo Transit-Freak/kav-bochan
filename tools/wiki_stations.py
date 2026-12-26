@@ -185,18 +185,28 @@ def merge_groups(stop_groups, gpos):
 
 
 def download():
-    if os.path.exists(ZIP) and os.path.getsize(ZIP) > 10 ** 8:
+    if os.environ.get('GTFS_ZIP'):
+        # An explicit input must never silently switch dates or overwrite a caller's file.
+        if not zipfile.is_zipfile(ZIP):
+            raise ValueError(f'GTFS_ZIP is missing or invalid: {ZIP}')
+        return
+    if os.path.exists(ZIP) and os.path.getsize(ZIP) > 10 ** 8 and zipfile.is_zipfile(ZIP):
         return
     day = datetime.date.today() - datetime.timedelta(days=1)
     url = S3.format(y=day.year, m=f'{day.month:02d}', d=f'{day.day:02d}')
+    url = gtfs_zip.resolve(url)
     print(f'מוריד GTFS מלא: {url}', flush=True)
     req = urllib.request.Request(url, headers={'User-Agent': 'kav-bochan-wiki/1.0'})
-    with urllib.request.urlopen(req, timeout=600) as r, open(ZIP, 'wb') as f:
+    with urllib.request.urlopen(req, timeout=600) as r, open(ZIP + '.part', 'wb') as f:
         while True:
             b = r.read(1 << 20)
             if not b:
                 break
             f.write(b)
+    with zipfile.ZipFile(ZIP + '.part') as zf:
+        if zf.testzip():
+            raise ValueError('Bad GTFS download')
+    os.replace(ZIP + '.part', ZIP)
     print(f'הורד: {os.path.getsize(ZIP) / 1e6:.0f}MB', flush=True)
 
 

@@ -19,16 +19,22 @@ rm -f "$OUT.source"
 
 log() { echo "$1"; echo "- $(date -u +%H:%M:%S) UTC · $1" >> "$SUMMARY"; }
 
-first_date() {
+date_range() {
   python3 -I -c 'import csv,io,sys,zipfile
 z=zipfile.ZipFile(sys.argv[1]); c=list(csv.DictReader(io.TextIOWrapper(z.open("calendar.txt"),"utf-8-sig")))
-d=min(r["start_date"] for r in c); print(d[:4]+"-"+d[4:6]+"-"+d[6:])' "$1"
+import datetime
+print(datetime.date.fromisoformat(min(r["start_date"] for r in c)),
+      datetime.date.fromisoformat(max(r["end_date"] for r in c)))' "$1"
 }
 
 # 0 = קובץ תקין (ומכסה את היום, אם צריך); 1 = פגום (למשל דף חסימה ב-HTML עם 200) — לנסות שוב; 2 = מתחיל מחר
 usable() {
   unzip -tq "$1" >/dev/null 2>&1 || { log "הקובץ פגום (unzip -t)"; return 1; }
-  local f; f=$(first_date "$1") || { log "אין calendar.txt תקין"; return 1; }
+  local f last
+  read -r f last < <(date_range "$1") || { log "אין calendar.txt תקין"; return 1; }
+  if [[ -z "$last" || "$last" < "$TODAY" || "$last" < "$f" ]]; then
+    log "טווח התאריכים של הקובץ אינו בתוקף ($f — $last)"; return 1
+  fi
   if [ "${NEED_TODAY:-false}" = true ] && [ "$f" \> "$TODAY" ]; then
     log "הקובץ מתחיל ב-$f — לא מכסה את היום ($TODAY)"; return 2
   fi
@@ -46,10 +52,9 @@ echo "### הורדת GTFS" >> "$SUMMARY"
 N=${MOT_ATTEMPTS:-3}; wait=60
 for i in $(seq 1 "$N"); do
   if curl -fsSLR --connect-timeout 20 --max-time 600 -A "$UA" -o "$OUT.part" "$MOT_URL"; then
-    legacy "$OUT.part"
-    usable "$OUT.part"; u=$?
+    if legacy "$OUT.part"; then usable "$OUT.part"; u=$?; else u=1; fi
     if [ "$u" = 0 ]; then
-      mv -f "$OUT.part" "$OUT"; echo mot > "$OUT.source"
+      mv -f "$OUT.part" "$OUT" && echo mot > "$OUT.source" || exit 1
       log "משרד התחבורה, ניסיון $i/$N: הצליח (הקובץ עודכן ב-$(TZ=Asia/Jerusalem date -r "$OUT" '+%F %H:%M'))"
       exit 0
     fi
@@ -65,8 +70,8 @@ rm -f "$OUT.part"
 if [ "$MODE" = --mot-only ]; then log "משרד התחבורה לא ענה — בלי ארכיון (--mot-only)"; exit 1; fi
 
 for d in "$(date -u +%Y/%m/%d)" "$(date -u -d yesterday +%Y/%m/%d)"; do
-  if curl -fsSR --retry 3 --retry-delay 20 -o "$OUT.part" "$S3/$d/israel-public-transportation.zip" && usable "$OUT.part"; then
-    mv -f "$OUT.part" "$OUT"; echo archive > "$OUT.source"
+  if curl -fsSR --connect-timeout 20 --max-time 600 --retry 3 --retry-delay 20 -o "$OUT.part" "$S3/$d/israel-public-transportation.zip" && legacy "$OUT.part" && usable "$OUT.part"; then
+    mv -f "$OUT.part" "$OUT" && echo archive > "$OUT.source" || exit 1
     log "⚠️ משרד התחבורה לא זמין — ה-GTFS מהארכיון של דאטאבוס ($d)"
     exit 0
   fi
