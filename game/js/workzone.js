@@ -262,8 +262,16 @@ function cut(b,wide){
   for(let i=0;i<125;i++){
     const x=x0+.121+rand()*(x1-x0-.242),z=d0+.102+rand()*(d1-d0-.204);
     if(x>-.89&&Math.abs(z-.62)<.216)continue;
+    // The bed under the moving teeth is filled by the tracked aggregate.
+    if(Math.abs(x+1.544)<.344 && z>.48 && z<1.162)continue;
     const r=.019+.069*rand();
     b.part(stone,[0xc7a375,0x836744,0xa18363,0x75685e][i%4],x,.028,z,r*1.23,r*.56,r,[0,rand()*4,0]);
+  }
+  // Fine grit is embedded below the reach of the rake teeth.
+  for(let i=0;i<140;i++){
+    const x=-1.544+rand()*.70-.35,z=.46+rand()*.70,h=.023;
+    const d=.003+rand()*.009;
+    b.tri(i%2?0x73583f:0xa48764,[x,h,z],[x+d,h,z+d],[x+d*2,h,z-.004]);
   }
   // Exposed section of pipe on the far end of the trench, away from the rake.
   const end=x1-.092,mid=(end-.892)/2;
@@ -278,7 +286,9 @@ function cut(b,wide){
   for(const x of [-.88,end])b.part(stone,0x886b4b,x,.047,.62,.13,.084,.225);
   for(let i=0;i<80;i++){
     const k=rand(),r=.012+.036*rand(),side=i%2?1:-1;
-    b.part(stone,i%3===1?0x414144:0x5c5348,x0+k*(x1-x0),r*.41,side>0?d1+.085+rand()*.173:d0-.089-rand()*.135,
+    const x=x0+k*(x1-x0),z=side>0?d1+.085+rand()*.173:d0-.089-rand()*.135;
+    if(Math.abs(x-(side>0?-1.246:-1.93))<.49)continue;
+    b.part(stone,i%3===1?0x414144:0x5c5348,x,r*.41,z,
       r*1.12,r*.55,r,[0,k*6,0]);
   }
   for(const [x,z,s] of [[-2.84,1.42,.423],[-.38,-1.02,.464]]){
@@ -317,7 +327,12 @@ function face(parent,asset){
     const sample=i=>{
       if(cache.has(i))return cache.get(i);
       o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld).sub(base).multiplyScalar(scale);
-      if(v.y<-.125||Math.abs(v.x)>.136){cache.set(i,-1);return -1;}
+      if(v.y<-.097||Math.abs(v.x)>.136){cache.set(i,-1);return -1;}
+      // Tuck the cut edge of the donor neck completely inside the collar.
+      if(v.y<-.056&&v.z<.043){
+        const fade=Math.min(1,(-v.y-.056)/.04);
+        v.x*=1-fade*.61;v.z+=(.009-v.z)*fade*.84;
+      }
       const k=xyz.length/3;xyz.push(v.x,v.y,v.z);
       const t=g.attributes.uv;if(t)uv.push(t.getX(i),t.getY(i));
       cache.set(i,k);return k;
@@ -353,26 +368,27 @@ function outfit(parent,asset,drill){
   const shirt=drill?navy:0x365363;
   b.oval(navy,0,.014,0,.172,.115,.126);
   b.oval(shirt,0,.329,0,.18,.198,.123);
-  b.cone(0xb77d5f,0,.568,.023,.079,.066,.15);
-  b.cone(0x1b2c3c,0,.518,.011,.117,.092,.054);
-  tailor(b,vest,[[.003,.187,.137],[.04,.193,.146],[.2,.18,.136],[.331,.202,.154],[.448,.211,.137],[.503,.175,.103],[.529,.098,.077]]);
-  for(const y of [.082,.192]){
-    const w=.195-y*.063;
-    tailor(b,0xe8ebde,[[y,w+.003,.152-y*.05],[y+.042,w,.149-y*.05]]);
-  }
-  for(const z of [-1,1]){
-    for(const s of [-1,1]){
-      const path=[[.221,.111,.124],[.334,.115,.132],[.445,.134,.111],[.503,.134,.077],[.529,.118,0]];
-      for(let k=1;k<path.length;k++){
-        const p=([y,x,d],side)=>[s*(x+side*.023),y,z*(d-side*.016)];
-        b.quad(white,p(path[k-1],-1),p(path[k],-1),p(path[k],1),p(path[k-1],1));
-      }
+  b.cone(0xb77d5f,0,.581,.022,.072,.063,.151,24,[.19,0,0]);
+  // Sew the reflective strips directly into the vest. No offset belt
+  // corners, floating zipper or intersecting stripe meshes at the hips.
+  const band=0xe8ebde;
+  const rows=[
+    [-.008,.169,.12],[.004,.193,.147],[.018,.194,.149],
+    [.083,.19,.148],[.125,.187,.145],[.194,.185,.142],[.236,.19,.145],
+    [.331,.202,.154],[.448,.211,.137],[.503,.175,.103],[.53,.097,.083]
+  ];
+  const point=([y,w,d],a)=>[w*Math.cos(a),y,d*Math.sin(a)];
+  for(let k=1;k<rows.length;k++){
+    for(let i=0;i<40;i++){
+      const a=i*tau/40,d=(i+1)*tau/40;
+      const stripe=k===4||k===6||(k>=7&&[5,6,13,14,25,26,33,34].includes(i));
+      const c=stripe?band:k===1?shirt:vest;
+      b.quad(c,point(rows[k-1],a),point(rows[k],a),point(rows[k],d),point(rows[k-1],d));
     }
+    const zip=([y,w,d],x)=>[x,y,d+.0015];
+    b.quad(0x31404c,zip(rows[k-1],-.005),zip(rows[k-1],.005),zip(rows[k],.005),zip(rows[k],-.005));
   }
-  b.box(black,0,.269,.154,.011,.414,.008);
-  b.box(black,0,.069,0,.355,.032,.177);
-  b.box(0x232935,.187,.13,.022,.046,.107,.088);
-  b.box(0x38424a,.212,.154,.022,.009,.018,.075);
+  tailor(b,shirt,[[.513,.11,.087],[.536,.101,.091,.004],[.554,.086,.079,.009],[.558,.067,.062,.013]]);
   b.mesh(parent);
   const neck=group(parent,0,.634,.04),cap=new Batch();
   if(!face(neck,asset)){
@@ -397,17 +413,100 @@ function outfit(parent,asset,drill){
 
 function limb(root,c,length,r,lower,arm){
   const b=new Batch(),d=r*(lower ? .71:.94);
-  b.cone(c,0,length*.5,0,r,d,length,14);
+  const shin=lower&&!arm;
+  b.cone(c,0,length*.5,0,r,shin ? .052:d,length,14);
   b.oval(c,0,0,0,r,r*.91,r);
-  b.oval(c,0,length,0,d,d*.9,d);
+  if(!shin)b.oval(c,0,length,0,d,d*.9,d);
   if(lower){
-    const q=r*.84;
-    b.cone(arm?0xf5a124:0xc3c8cc,0,length*.76,0,q,q*.97,.036);
-    b.cone(black,0,length*.926,0,d*1.12,d*1.12,.05);
+    const q=r*(arm ? .84:.863);
+    b.cone(arm?0xf5a124:0xc3c8cc,0,length*(arm ? .76:.665),0,q,q*.97,.036);
+    if(arm)b.cone(black,0,length*.926,0,d*1.12,d*1.12,.05);
   }
   return b.mesh(root);
 }
-function joint(root,arm,shirt,sign){
+// Outsole, upper and laces share one mesh per foot. Dimensions are in
+// millimetres above the pavement; the rig pivots at the ankle, 107 mm up.
+function workBoot(b,side,drill){
+  const leather=drill?0xb9763c:0x95613f,trim=drill?0x87502d:0x684432;
+  const sole=0x28292b,guard=0x393b3d,welt=0xd29952,lace=0xeac47a;
+  const pt=(x,y,z)=>[side*x*.001,(y-107)*.001,z*.001];
+  const n=28;
+  // The toe box is wider than the heel and curves inwards at the tip.
+  function ring(y,w,heel,toe,p=.72,foot=false){
+    const pow=v=>Math.sign(v)*Math.pow(Math.abs(v),p);
+    return Array.from({length:n},(_,i)=>{
+      const a=tau*i/n,t=pow(Math.sin(a)),z=heel+(toe-heel)*(1+t)/2;
+      const width=foot?w*(.89+.11*Math.tanh((z-58)/48)):w;
+      return pt(width*pow(Math.cos(a))-(foot?5*t:0),y,z);
+    });
+  }
+  function join(c,a,d){
+    for(let i=0;i<n;i++){
+      const j=(i+1)%n;
+      if(side>0)b.quad(c,a[i],d[i],d[j],a[j]);
+      else b.quad(c,a[j],d[j],d[i],a[i]);
+    }
+  }
+  const tread=(y,w,h,t)=>ring(y,w,h,t,.66,true);
+  const bottom=tread(9,70,-94,203),edge=tread(23,72,-96,206);
+  join(sole,bottom,edge);
+  join(sole,bottom,tread(9,0,40,40));
+  join(guard,edge,tread(32,71,-96,205));
+  join(welt,tread(32,71,-96,205),tread(36,71,-95,204));
+  join(sole,tread(36,71,-95,204),tread(42,69,-93,203));
+  for(const [z,width] of [[-74,38],[-49,49],[-23,52],[5,51],[64,59],[91,65],[118,66],[145,64],[171,55],[189,36]]){
+    for(const s of [-1,1]){
+      const [x,,d]=pt(s*width*.5,0,z);
+      b.box(sole,x,-.100,d,width*.001,.014,.016,[0,s*side*.16,0]);
+    }
+  }
+  const slope=side<0?1:.35; // rear ankle is more flexed during a stroke
+  const back=-72+13*slope,front=87+23*slope;
+  const rows=[
+    tread(42,69,-93,203),tread(62,68,-91,201),tread(81,65,-88,193),
+    ring(91,63,-87,174),ring(100,66,-84,134),ring(119,67,-80,104+6*slope),
+    ring(143,71,back,front),ring(156,73,back-3,front+1),
+    ring(172,72,back-1,front+3),ring(178,66,back+5,front-2),
+    ring(175,48,back+20,front-21)
+  ];
+  for(let j=1;j<rows.length;j++){
+    const a=rows[j-1],d=rows[j];
+    for(let i=0;i<n;i++){
+      const k=(i+1)%n,v=Math.sin(tau*(i+.5)/n);
+      const c=j>=7?(j===7?guard:sole):j<=3&&v>.51?guard:v<-.54?trim:leather;
+      if(side>0)b.quad(c,a[i],d[i],d[k],a[k]);
+      else b.quad(c,a[k],d[k],d[i],a[i]);
+    }
+  }
+  // Each crossing follows the slant of the tongue over the instep.
+  const eye=(s,i)=>pt(s*33,101+i*13,[126,112+4*slope,100+13*slope,89+21*slope][i]);
+  for(const s of [-1,1]){
+    for(let i=0;i<4;i++){
+      const p=eye(s,i);
+      b.part(stone,0x643f2b,...p,.009,.009,.009);
+      b.part(stone,0xf2ba68,p[0],p[1]+.003,p[2]+.006,.006,.006,.005);
+      if(i<3){
+        const q=eye(-s,i+1);
+        const mid=pt(0,110+i*13,[142,126+6*slope,110+16*slope][i]+s*2);
+        p[2]+=.009;q[2]+=.009;
+        b.rod(lace,p,mid,.0034,6);b.rod(lace,mid,q,.0034,6);
+      }
+    }
+  }
+  const tongue=[[95,143],[108,128],[121,111+7*slope],[134,98+16*slope],[147,84+24*slope]];
+  for(let i=1;i<tongue.length;i++){
+    const [a,z]=tongue[i-1],[c,d]=tongue[i];
+    b.quad(trim,pt(-26,a,z),pt(26,a,z),pt(26,c,d),pt(-26,c,d));
+  }
+  for(const s of [-1,1]){
+    const seam=[pt(55*s,56,-61),pt(60*s,63,-18),pt(61*s,92,36),pt(49*s,109,73)];
+    for(let k=1;k<seam.length;k++)b.rod(0xe3a968,seam[k-1],seam[k],.002,5);
+  }
+  const [,y,z]=pt(0,175,back);
+  b.box(trim,0,y,z,.032,.042,.012,[.19,0,0]);
+}
+
+function joint(root,arm,shirt,sign,drill){
   const l=arm ? .314:.439,c=arm?shirt:navy;
   const upper=limb(root,c,l,arm ? .063:.093,false,arm);
   const lower=limb(root,c,l,arm ? .054:.08,true,arm);
@@ -418,12 +517,10 @@ function joint(root,arm,shirt,sign){
     for(let i=-1;i<=2;i++)b.oval(0x343539,i*.021-.011,-.012,.038,.014,.037,.031);
     b.oval(0xcb9047,-sign*.053,.001,.011,.02,.025,.047);
   }else{
-    b.oval(black,0,-.03,.04,.079,.067,.141);
-    b.oval(0x594236,0,.006,.003,.076,.079,.098);
-    b.box(0x232426,0,-.09,.04,.147,.034,.243);
-    b.oval(0x252524,0,-.079,.138,.075,.026,.059);
+    workBoot(b,sign,drill);
   }
   const end=b.mesh(root);
+  if(!arm)end.rotation.y=sign*.111;
   end.name=arm?'glove':'boot';
   // Equal length two-link joint, with the elbow/knee bending towards pole.
   const axis=V(),bend=V(),middle=V(),dir=V(),pole=arm?V(sign*.62,-.3,-1):V(sign*.16,0,1);
@@ -439,14 +536,98 @@ function joint(root,arm,shirt,sign){
   };
 }
 
+const gravelRows=[[17],[21,13,24],[13,17],[24],[16,22,19],[14,17,12,18],[23,15],[15],[19,23,16],[17,14],[22]];
+// Position the rake and its load in the same ground frame. The teeth stand
+// upright while the shaft pivots. Loose stones stack in contact.
+// Solve from absolute time so pausing and skipping frames do not reset gravel.
+function rakeMotion(model,tool,chips,chip){
+  const yaw=-Math.PI-model.rotation.y,cs=Math.cos(yaw),sn=Math.sin(yaw);
+  const bed=group(model,0,0,0,yaw),blade=group(bed),head=new Batch();
+  blade.name='tines';
+  head.box(steel,0,0,0,.487,.04,.027);
+  for(let i=-5;i<=5;i++)head.box(0x697076,.043*i,-.049,0,.019,.069,.024);
+  // The braces and pivot are fixed to the head. Only the shaft tilts.
+  for(const sign of [-1,1]){
+    head.rod(steel,[.201*sign,.012,0],[.024*sign,.054,-.026],.007);
+    head.box(0x505b62,.024*sign,.029,-.009,.009,.06,.044,[-.42,0,0]);
+  }
+  head.rod(0x434a4f,[-.032,.042,-.023],[.032,.042,-.023],.011,10);
+  head.mesh(blade);
+  bed.add(chips);
+  const axis=V(),cross=.298,near=.724,far=1.185,gather=.897,spread=1.019;
+  const smooth=u=>u<=0?0:u>=1?1:u*u*(3-2*u);
+  const stones=[];
+  // Offsets include the tooth half-depth and all intervening stones.
+  // Reach a neighbour first, then transfer motion along its line of contact.
+  for(let j=0;j<gravelRows.length;j++){
+    const row=gravelRows[j],width=row.reduce((a,b)=>a+b,0)*.002;
+    let filled=0;
+    for(const mm of row){
+      const r=mm*.001,x=cross+(j-5)*.043+.006*Math.sin(stones.length*11);
+      const back=.012+width-filled-r,front=.012+filled+r;
+      stones.push({x,r,back,front});filled+=2*r;
+    }
+  }
+  return t=>{
+    const c=t%4.6;
+    const pulling=c<1.38,overNear=c>=1.38&&c<2.28,pushing=c>=2.28&&c<3.66;
+    let s,lift=0;
+    if(pulling)s=far+(gather-far)*smooth(c/1.38);
+    else if(pushing)s=near+(spread-near)*smooth((c-2.28)/1.38);
+    else{
+      // Lift vertically clear, travel over the settled pile, then lower.
+      const u=overNear?(c-1.38)/.90:(c-3.66)/.94;
+      lift=.115*smooth((u-.06)/.23)*smooth((.94-u)/.23);
+      const f=smooth((u-.29)/.42);
+      s=overNear?gather+(near-gather)*f:spread+(far-spread)*f;
+    }
+    const phase=(s-near)/(far-near);
+    blade.position.set(cross,.106+lift,s);
+    tool.position.set(cross*cs+s*sn,blade.position.y,s*cs-cross*sn);
+    tool.quaternion.setFromUnitVectors(up,axis.set(.254+.211*phase,1.24,-.419-.47*phase).normalize());
+    for(let i=0;i<stones.length;i++){
+      const {x,r,back,front}=stones[i];
+      const pile=gather-back,level=spread+front;
+      const z=pulling?Math.min(level,s-back):pushing?Math.max(pile,s+front):overNear?pile:level;
+      chip.position.set(x,.0225+r*.87,z);
+      chip.rotation.set(i+29*(z-pile),i*2.4,0);
+      chip.scale.set(Math.min(.0195,r*1.17),r*.98,r);chip.updateMatrix();
+      chips.setMatrixAt(i,chip.matrix);
+    }
+    return phase;
+  };
+}
+
+// Soft ambient contact under the stationary soles, even in the shade.
+// These are baked once for both feet, independent of the animated knees.
+function footContact(root,limbs){
+  const positions=[],colors=[],indices=[];
+  for(const {foot,side} of limbs){
+    const a=side*.111,c=Math.cos(a),s=Math.sin(a);
+    for(const [r,opacity] of [[.01,.48],[.78,.36],[1,.18],[1.27,.055],[1.5,0]]){
+      for(let i=0;i<20;i++){
+        const p=i*tau/20,x=.072*r*Math.cos(p),z=.054+.155*r*Math.sin(p);
+        const v=positions.length/3,u=i===19?v-19:v+1;
+        positions.push(foot.x+c*x+s*z,.0004,foot.z-s*x+c*z);
+        colors.push(.018,.013,.01,opacity);
+        if(r>.01)indices.push(v-20,u-20,v,v,u-20,u);
+      }
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,4));g.setIndex(indices);
+  root.add(new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide})));
+}
 function worker(root,asset,drill){
   const model=drill?group(root,-1.93,0,-.433,-.10):group(root,-1.246,0,1.79,-2.71);
   const torso=group(model),{neck,shirt}=outfit(torso,asset,drill);
   const limbs=[-1,1].map(s=>({
-    arm:joint(model,true,shirt,s),leg:joint(model,false,shirt,s),
+    arm:joint(model,true,shirt,s),leg:joint(model,false,shirt,s,drill),
     foot:V(s*.193,.107,s*(drill ? .094:.16)),side:s,
     shoulder:V(),hip:V(),hand:V()
   }));
+  footContact(model,limbs);
   const tool=group(model),b=new Batch();
   if(drill){
     b.cone(steel,0,.113,0,.014,.027,.33);
@@ -463,52 +644,43 @@ function worker(root,asset,drill){
   }else{
     b.cone(0xc99153,0,.78,0,.021,.021,1.56);
     b.cone(black,0,1.462,0,.025,.025,.202);
-    b.box(steel,0,0,0,.487,.079,.041);
-    for(let i=-5;i<=5;i++)b.box(0x60676a,.043*i,-.046,0,.022,.076,.027);
-    for(const s of [-1,1])b.rod(steel,[.204*s,0,0],[0,.216,0],.009);
+    b.cone(0x49545c,0,.052,0,.024,.023,.109);
   }
   tool.name=drill?'breaker':'rake';
   b.mesh(tool);
   // A single instanced batch of chips per tool. The breaker flicks
   // chips during impacts; loose gravel follows the teeth on the pull.
-  const chips=new T.InstancedMesh(stone.clone(),new T.MeshLambertMaterial(),drill?15:24);
-  const chip=new T.Object3D(),handleAxis=V();
+  const chips=new T.InstancedMesh(stone.clone(),new T.MeshLambertMaterial(),drill?15:gravelRows.flat().length);
+  const chip=new T.Object3D();
   chips.frustumCulled=false;
   chips.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  for(let i=0;i<chips.count;i++)chips.setColorAt(i,color((drill?[0x4e4c4a,0x686968,0x8d8475]:[0xab885d,0x6e5d4e,0xd0ab7a])[i%3]));
-  model.add(chips);
+  for(let i=0;i<chips.count;i++)chips.setColorAt(i,color((drill?[0x4e4c4a,0x686968,0x8d8475]:[0xba986d,0x675344,0xdaaf77])[i%3]));
+  chips.name=drill?'fragments':'gravel';
+  if(drill)model.add(chips);
+  const rake=drill?null:rakeMotion(model,tool,chips,chip);
   const pose=t=>{
     const beat=Math.sin(t*3.3+.24*Math.sin(t*1.7));
-    const cycle=t*2.76+.23*Math.sin(t*1.21),phase=.5-.5*Math.cos(cycle);
+    const phase=rake?rake(t):0;
     const load=drill ? .45+.38*beat:phase;
     const lean=drill ? .33+load*.126:.375+.266*load;
     torso.position.set(drill ? .018*beat:.039*(phase-.5),.923-.064*load,-.034-.055*load);
     torso.rotation.set(lean,drill ? .04*beat:.142*(phase-.34),drill ? 0:.065*(1+phase),'YXZ');
     neck.rotation.set(.32+.066*Math.sin(t*3),.115*Math.sin(t*1.5)-(drill?0:.14),0);
     if(drill){
-      const active=Math.sin(t*2.16)>-.68;
-      tool.position.set(.007*beat,.053+(active ? .006*Math.sin(73*t):.008),.47);
+      // Launch fragments on the downstroke. A short ballistic hop
+      // finishes even if the operator releases pressure meanwhile.
+      const hz=10,impact=Math.floor(t*hz),active=i=>Math.sin(i*2.16/hz)>-.68;
+      tool.position.set(.007*beat,.053+(active(impact) ? -.006*Math.cos(tau*hz*t):.006),.47);
       tool.rotation.x=.069+.069*load;
       for(let i=0;i<chips.count;i++){
-        const f=(t*3.7+i*.619)%1,a=i*2.4,r=.02+f*(.09+.033*(i%5));
-        const size=.013+.004*(i%4);
-        chip.position.set(r*Math.cos(a),.049+(active?1:0)*f*(1-f)*(.39+.118*(i%6)),.47+r*Math.sin(a));
+        const pulse=impact-((impact+3-i%3)%3),age=t-pulse/hz;
+        const duration=.205+.015*(i%5),f=Math.min(1,age/duration);
+        const a=i*2.4+pulse*.86,r=.017+f*(.075+.03*(i%5));
+        const size=active(pulse)?(.01+.0023*(i%4))*Math.min(1,6*(1-f)):0;
+        chip.position.set(.007*beat+r*Math.cos(a),.047+4.905*age*Math.max(0,duration-age),.47+r*Math.sin(a));
         chip.rotation.set(a,7*f,3*f);chip.scale.set(size*1.4,size,size);
         chip.updateMatrix();chips.setMatrixAt(i,chip.matrix);
       }
-    }else{
-      const lift=Math.max(0,Math.sin(cycle));
-      tool.position.set(-.14,.122+.104*lift,.855+.345*phase);
-      const pull=Math.sin(cycle)<0;
-      for(let i=0;i<chips.count;i++){
-        const delay=(i%5)/5,sz=.026+.006*(i%4);
-        // Leave the pile in place as the lifted tool returns over it.
-        const d=pull ? Math.min(phase,delay):delay*Math.pow(phase,3);
-        chip.position.set(-.369+(i*7%24)*.019,.041+.009*(i%3)+.012*Math.sin(i+11*d),.92+.345*d+.023*(i%4));
-        chip.rotation.set(i,7*d,4*d);chip.scale.set(sz*1.2,sz*.74,sz);
-        chip.updateMatrix();chips.setMatrixAt(i,chip.matrix);
-      }
-      tool.quaternion.setFromUnitVectors(up,handleAxis.set(.345,1.24,-.506-.363*phase).normalize());
     }
     chips.instanceMatrix.needsUpdate=true;
     let reach=0;

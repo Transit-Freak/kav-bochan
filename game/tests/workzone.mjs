@@ -51,6 +51,60 @@ for(let i=0;i<720;i++){
 console.log({minClearance,maxReach});
 assert(maxReach<1);
 assert(minClearance>.2);
+
+// Validate actual ground contact, not just the fixed ankle pivots.
+for(const foot of feet){
+  const bounds=new T.Box3().setFromObject(foot,true);
+  assert(Math.abs(bounds.min.y)<1e-6 && bounds.max.y>.16);
+  assert(bounds.max.z-bounds.min.z>.27);
+}
+// Check the shaft, teeth and gravel over complete strokes. Positions are
+// measured along the rake's ground track, with the road rotation removed.
+const teeth=w.getObjectByName('tines'),stones=w.getObjectByName('gravel');
+assert(teeth && stones && teeth.parent===stones.parent);
+const m=new T.Matrix4(),v=new T.Vector3(),scale=new T.Vector3(),rot=new T.Quaternion();
+function frame(t){
+  w.poses[1](t);
+  w.updateMatrixWorld(true);
+  assert(teeth.getWorldPosition(v).distanceTo(rake.getWorldPosition(point))<1e-6);
+  const row=[];
+  for(let i=0;i<stones.count;i++){
+    stones.getMatrixAt(i,m);m.decompose(v,rot,scale);
+    const r=scale.z;
+    assert(Math.abs(v.x-teeth.position.x)<.237);
+    assert(v.y>r && v.y<.023+r);
+    row.push({x:v.x,z:v.z,r});
+  }
+  return {row,y:teeth.position.y,z:teeth.position.z};
+}
+const initial=frame(0),back=new Set(),forward=new Set();
+let last=initial,held=0;
+for(let i=1;i<=552;i++){
+  const cur=frame(i/60);
+  const raised=cur.y>.10601 || last.y>.10601;
+  if(raised)held++;
+  cur.row.forEach((p,j)=>{
+    const delta=p.z-last.row[j].z;
+    if(Math.abs(delta)<1e-6)return;
+    assert(!raised,'gravel moved while the rake was up');
+    const ds=cur.z-last.z;
+    assert(delta*ds>0 && Math.abs(delta)<=Math.abs(ds)+1e-6);
+    (delta<0?back:forward).add(j);
+    // Either a tine touches the stone or its neighbour is pushing it.
+    const sign=Math.sign(ds);
+    const direct=Math.abs((p.z-cur.z)*sign-p.r-.012)<1e-5;
+    const neighbour=cur.row.some(q=>q!==p && Math.abs(p.x-q.x)<.015 &&
+      Math.abs((p.z-q.z)*sign-p.r-q.r)<1e-5);
+    assert(direct || neighbour,'stone moved without contact');
+  });
+  last=cur;
+}
+assert.deepEqual(last,initial);
+assert(held>160);
+assert.equal(back.size,stones.count);assert.equal(forward.size,stones.count);
+const resumed=frame(2.83);frame(1.51);assert.deepEqual(frame(2.83),resumed);
+console.log({gravel:stones.count,held});
+
 w.tick({speed:1},eye,.04);
 w.updateMatrixWorld(true);
 const frozen=rake.matrixWorld.clone(),time=w.t;
