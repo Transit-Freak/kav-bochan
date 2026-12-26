@@ -319,7 +319,7 @@ function face(parent,asset){
   const base=head.getWorldPosition(V()),v=V();
   const scale=1.66/base.y;
   source.traverse(o=>{
-    if(!o.isSkinnedMesh||!/body|ears|lips|low-poly|eyebrow|hair_cap|short0/.test(o.material.name))return;
+    if(!o.isSkinnedMesh||!/body|ears|lips|low-poly|eyebrow/.test(o.material.name))return;
     const g=o.geometry,p=g.attributes.position;
     const xyz=[],idx=[],uv=[],indices=g.index?.array;
     o.skeleton.update();
@@ -329,7 +329,8 @@ function face(parent,asset){
       o.getVertexPosition(i,v).applyMatrix4(o.matrixWorld).sub(base).multiplyScalar(scale);
       if(v.y<-.097||Math.abs(v.x)>.136){cache.set(i,-1);return -1;}
       // Tuck the cut edge of the donor neck completely inside the collar.
-      if(v.y<-.056&&v.z<.043){
+      if(v.y<-.069&&v.z<.057&&Math.abs(v.x)>.048){cache.set(i,-1);return -1;}
+      if(v.y<-.056&&v.z<.057){
         const fade=Math.min(1,(-v.y-.056)/.04);
         v.x*=1-fade*.61;v.z+=(.009-v.z)*fade*.84;
       }
@@ -363,6 +364,40 @@ function tailor(b,c,rows){
     b.quad(c,pt(a,i),pt(d,i),pt(d,i+1),pt(a,i+1));
   }
 }
+// Short, helmet-fitting hair replaces the loose hair cards of the passenger.
+// Blend the nape into the head; the side hairline follows the ear protectors.
+function croppedHair(b,drill){
+  const n=92,base=b.xyz.length/3;
+  const root=color(drill?0x4f3120:0x34241d),edge=color(drill?0x956043:0x734836);
+  const rings=[
+    // height fraction, half-width, back, front, fade at the hairline
+    [0,59,53,80,1],[.033,68,67,92,.93],[.10,75,76,99,.59],
+    [.205,82,85,107,.27],[.36,87,94,114,.04],[.58,89,99,116,0],
+    [.78,86,97,111,0],[1,76,86,105,0]
+  ];
+  const xyz=[],idx=[];
+  for(let j=0;j<rings.length;j++){
+    const [t,w,back,front,fade]=rings[j];
+    for(let i=0;i<n;i++){
+      const a=tau*i/n,c=Math.cos(a),s=Math.sin(a);
+      const side=Math.max(0,Math.min(1,(.96-c)/.84));
+      const temple=Math.max(0,Math.min(1,(-c-.25)/.55));
+      const line=(drill?-32:-26)+50*side*side*(3-2*side)+56*temple+
+        (drill?1.3:1.1)*Math.sin(4*a+.31)-1.5*Math.cos(5*a)+.62*Math.sin(17*a);
+      const x=s*(w-(drill?0:3)),z=-c*(c>0?back:front);
+      xyz.push(x*.001,(line+(111-line)*t)*.001,z*.001);
+      const shade=root.clone().lerp(edge,fade).multiplyScalar(1+.146*Math.sin(37*a+.9*t)+.095*Math.sin(19*a-1.7*t)+.04*Math.sin(7*a+.1));
+      b.rgb.push(shade.r,shade.g,shade.b);
+      if(j){const k=j*n+i,q=j*n+(i+1)%n;idx.push(k-n,k,q,q,q-n,k-n);}
+    }
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setIndex(idx);g.computeVertexNormals();
+  b.xyz.push(...xyz);b.nor.push(...g.attributes.normal.array);
+  for(const i of idx)b.idx.push(base+i);
+  g.dispose();
+}
+
 function outfit(parent,asset,drill){
   const b=new Batch(),vest=drill?0xff6412:0xd2e824;
   const shirt=drill?navy:0x365363;
@@ -395,10 +430,12 @@ function outfit(parent,asset,drill){
     cap.oval(0xbc8666,0,.01,0,.085,.125,.1);
     cap.oval(0xb07a56,0,.001,.094,.021,.02,.021);
   }
-  const helmet=drill?yellow:white;
-  cap.oval(helmet,0,.097,-.007,.116,.093,.133);
-  cap.oval(helmet,0,.067,.015,.127,.014,.162);
-  cap.oval(helmet,0,.133,-.01,.026,.063,.106);
+  croppedHair(cap,drill);
+  const helmet=drill?yellow:white,shell=new T.SphereGeometry(1,36,18);
+  cap.part(shell,helmet,0,.097,-.007,.116,.093,.133);
+  cap.part(shell,helmet,0,.067,.015,.127,.014,.162);
+  cap.part(shell,helmet,0,.133,-.01,.026,.063,.106);
+  shell.dispose();
   cap.oval(black,0,.023,.086,.086,.03,.031);
   cap.oval(0x416173,0,.023,.095,.081,.024,.027);
   for(const s of [-1,1]){
@@ -536,7 +573,15 @@ function joint(root,arm,shirt,sign,drill){
   };
 }
 
-const gravelRows=[[17],[21,13,24],[13,17],[24],[16,22,19],[14,17,12,18],[23,15],[15],[19,23,16],[17,14],[22]];
+// Stone radii in mm, grouped by stroke and tooth, far edge first.
+const gravelRows=[
+  [17],[17,15],[20],[18,16],[15],
+  [18,15],[17],[16,18],[14],[17,15],
+  [19],[16,17],[15],[19,16],[16],
+  [17,14],[15,17,13],[22,16],[15,18],[19],
+  [18,14,15],[19,16],[19],[15,16,13],[17,15],
+  [14,16],[17,16],[15,16,14],[17],[15,18]
+];
 // Position the rake and its load in the same ground frame. The teeth stand
 // upright while the shaft pivots. Loose stones stack in contact.
 // Solve from absolute time so pausing and skipping frames do not reset gravel.
@@ -544,60 +589,111 @@ function rakeMotion(model,tool,chips,chip){
   const yaw=-Math.PI-model.rotation.y,cs=Math.cos(yaw),sn=Math.sin(yaw);
   const bed=group(model,0,0,0,yaw),blade=group(bed),head=new Batch();
   blade.name='tines';
-  head.box(steel,0,0,0,.487,.04,.027);
-  for(let i=-5;i<=5;i++)head.box(0x697076,.043*i,-.049,0,.019,.069,.024);
+  head.box(steel,0,0,0,.217,.04,.027);
+  for(let i=-2;i<=2;i++)head.box(0x697076,.043*i,-.049,0,.019,.069,.024);
   // The braces and pivot are fixed to the head. Only the shaft tilts.
   for(const sign of [-1,1]){
-    head.rod(steel,[.201*sign,.012,0],[.024*sign,.054,-.026],.007);
+    head.rod(steel,[.084*sign,.012,0],[.024*sign,.054,-.026],.007);
     head.box(0x505b62,.024*sign,.029,-.009,.009,.06,.044,[-.42,0,0]);
   }
   head.rod(0x434a4f,[-.032,.042,-.023],[.032,.042,-.023],.011,10);
   head.mesh(blade);
   bed.add(chips);
-  const axis=V(),cross=.298,near=.724,far=1.185,gather=.897,spread=1.019;
+  const axis=V(),centre=.298;
   const smooth=u=>u<=0?0:u>=1?1:u*u*(3-2*u);
-  const stones=[];
-  // Offsets include the tooth half-depth and all intervening stones.
-  // Reach a neighbour first, then transfer motion along its line of contact.
-  for(let j=0;j<gravelRows.length;j++){
-    const row=gravelRows[j],width=row.reduce((a,b)=>a+b,0)*.002;
-    let filled=0;
-    for(const mm of row){
-      const r=mm*.001,x=cross+(j-5)*.043+.006*Math.sin(stones.length*11);
-      const back=.012+width-filled-r,front=.012+filled+r;
-      stones.push({x,r,back,front});filled+=2*r;
+  // Each strip gets one short pull followed later by a deeper pass.
+  // All distances increase away from the worker. No return stroke pushes dirt.
+  const passes=[
+    // strip, start, finish, pull, recovery
+    [0,.975,.803,1.04,.92],[-1,.982,.794,1.13,.98],[1,.979,.808,1.09,1.04],
+    [1,1.175,.904,1.36,.99],[0,1.185,.899,1.31,.95],[-1,1.173,.886,1.39,1.22]
+  ];
+  const strokes=[],stones=[];
+  let elapsed=0;
+  for(let j=0;j<passes.length;j++){
+    const [strip,start,end,pull,rest]=passes[j],cross=centre+strip*.215;
+    const pass={cross,start,end,pull,rest,at:elapsed};
+    strokes.push(pass);elapsed+=pull+rest;
+    for(let line=0;line<5;line++){
+      const row=gravelRows[5*j+line];
+      let offset=.012;
+      const slack=start-(j<3?end+.042:1.004)-.012-2*row.reduce((sum,r)=>sum+r,0)*.001;
+      // Tine first contacts the far pebble. The next one joins when
+      // their surfaces meet. Store final positions, including across skips.
+      for(let k=0;k<row.length;k++){
+        const r=row[k]*.001,i=stones.length;
+        const x=cross+(line-2)*.043+.004*Math.sin(i*11);
+        const gap=.006+(slack-.006)*(.08+.7*(.5+.5*Math.cos((i-k)*3.9))+.10*k);
+        const startZ=start-offset-r-gap;
+        stones.push({x,r,offset:offset+r,pass,startZ});
+        offset+=2*r;
+      }
     }
   }
+  // Once the gravel is gathered, finish grading the cleared bed. Keep
+  // these shorter strokes beyond the pile and pause to inspect the work.
+  for(const [strip,start,end,pull,rest] of [
+    [-.7,1.158,.963,1.65,1.37],[.19,1.112,.94,1.42,1.17],
+    [.83,1.17,.971,1.53,1.39],[.26,1.162,.953,1.72,2.87]
+  ]){
+    strokes.push({cross:centre+strip*.215,start,end,pull,rest,at:elapsed});
+    elapsed+=pull+rest;
+  }
+  // Do not loop the rake over an empty bed. Rest it on a clear patch
+  // while the operator straightens, shifts weight and checks the trench.
+  const park={cross:centre-.061,start:.954,end:.954,at:elapsed,pull:1,rest:1};
+  strokes.push(park);
+  const motion={phase:0,shift:0,inspect:0};
+  const marks=new T.InstancedMesh(cube.clone(),new T.MeshLambertMaterial({color:0x795e43}),passes.length*5);
+  marks.frustumCulled=false;marks.receiveShadow=true;
+  marks.name='rakeTracks';bed.add(marks);
+  let settled=false;
   return t=>{
-    const c=t%4.6;
-    const pulling=c<1.38,overNear=c>=1.38&&c<2.28,pushing=c>=2.28&&c<3.66;
-    let s,lift=0;
-    if(pulling)s=far+(gather-far)*smooth(c/1.38);
-    else if(pushing)s=near+(spread-near)*smooth((c-2.28)/1.38);
-    else{
-      // Lift vertically clear, travel over the settled pile, then lower.
-      const u=overNear?(c-1.38)/.90:(c-3.66)/.94;
-      lift=.115*smooth((u-.06)/.23)*smooth((.94-u)/.23);
-      const f=smooth((u-.29)/.42);
-      s=overNear?gather+(near-gather)*f:spread+(far-spread)*f;
-    }
-    const phase=(s-near)/(far-near);
+    const time=Math.min(t,elapsed);
+    let j=0;
+    while(j+1<strokes.length&&time>=strokes[j+1].at)j++;
+    const pass=strokes[j],next=strokes[j+1]||park;
+    const local=time-pass.at,recovery=(local-pass.pull)/pass.rest;
+    const f=smooth((recovery-.26)/.48);
+    const lift=.138*smooth((recovery-.04)/.22)*smooth((.96-recovery)/.22);
+    const s=pass.start+(pass.end-pass.start)*smooth(local/pass.pull)+(next.start-pass.end)*f;
+    const cross=pass.cross+(next.cross-pass.cross)*f;
+    const phase=(s-.724)/.461,shift=cross-centre;
     blade.position.set(cross,.106+lift,s);
     tool.position.set(cross*cs+s*sn,blade.position.y,s*cs-cross*sn);
-    tool.quaternion.setFromUnitVectors(up,axis.set(.254+.211*phase,1.24,-.419-.47*phase).normalize());
+    axis.set(.254+.211*phase,1.24,-.419-.47*phase).normalize();
+    axis.x-=(shift>0 ? .64 : .75)*shift*cs;axis.z+=.75*shift*sn;
+    const inspect=smooth((t-elapsed)/1.5);
+    axis.x-=.057*inspect;axis.z-=.093*inspect;
+    tool.quaternion.setFromUnitVectors(up,axis.normalize());
+    motion.phase=phase;motion.shift=shift;motion.inspect=inspect;
+    const done=j>=passes.length;
+    if(done&&settled)return motion;
+    settled=done;
+    // Marks lengthen behind the tines only while they touch the bed.
+    for(let k=0;k<passes.length;k++){
+      const p=strokes[k],depth=(p.start-p.end)*smooth((time-p.at)/p.pull);
+      for(let n=-2;n<=2;n++){
+        const i=k*5+n+2,len=depth*(.93+.07*Math.sin(7*i));
+        chip.position.set(p.cross+n*.043,.0226,p.start-depth+len*.5);
+        chip.rotation.set(0,0,0);chip.scale.set(.005,.0003,len);
+        chip.updateMatrix();marks.setMatrixAt(i,chip.matrix);
+      }
+    }
+    marks.instanceMatrix.needsUpdate=true;
     for(let i=0;i<stones.length;i++){
-      const {x,r,back,front}=stones[i];
-      const pile=gather-back,level=spread+front;
-      const z=pulling?Math.min(level,s-back):pushing?Math.max(pile,s+front):overNear?pile:level;
+      const {x,r,offset,pass:p,startZ}=stones[i];
+      const stop=t<p.at?p.start:t>=p.at+p.pull?p.end:s;
+      const z=Math.min(startZ,stop-offset);
       chip.position.set(x,.0225+r*.87,z);
-      chip.rotation.set(i+29*(z-pile),i*2.4,0);
+      chip.rotation.set(i+29*(z-startZ),i*2.4,0);
       chip.scale.set(Math.min(.0195,r*1.17),r*.98,r);chip.updateMatrix();
       chips.setMatrixAt(i,chip.matrix);
     }
-    return phase;
+    chips.instanceMatrix.needsUpdate=true;
+    return motion;
   };
 }
-
 // Soft ambient contact under the stationary soles, even in the shade.
 // These are baked once for both feet, independent of the animated knees.
 function footContact(root,limbs){
@@ -660,12 +756,13 @@ function worker(root,asset,drill){
   const rake=drill?null:rakeMotion(model,tool,chips,chip);
   const pose=t=>{
     const beat=Math.sin(t*3.3+.24*Math.sin(t*1.7));
-    const phase=rake?rake(t):0;
-    const load=drill ? .45+.38*beat:phase;
-    const lean=drill ? .33+load*.126:.375+.266*load;
-    torso.position.set(drill ? .018*beat:.039*(phase-.5),.923-.064*load,-.034-.055*load);
-    torso.rotation.set(lean,drill ? .04*beat:.142*(phase-.34),drill ? 0:.065*(1+phase),'YXZ');
-    neck.rotation.set(.32+.066*Math.sin(t*3),.115*Math.sin(t*1.5)-(drill?0:.14),0);
+    const motion=rake?.(t),phase=motion?.phase??0,shift=motion?.shift??0;
+    const inspect=motion?.inspect??0;
+    const load=drill ? .45+.38*beat:phase-.23*inspect;
+    const lean=drill ? .33+load*.126:.375+.266*load-inspect*(.185+.017*Math.sin(1.7*t));
+    torso.position.set(drill ? .018*beat:.039*(phase-.5)+.20*shift+.016*inspect*Math.sin(t*.93),.923-.064*load,-.034-.055*load);
+    torso.rotation.set(lean,drill ? .04*beat:.142*(phase-.34)+.13*shift,drill ? 0:.065*(1+phase)+.165*Math.max(0,shift),'YXZ');
+    neck.rotation.set(.32+.066*Math.sin(t*3)-.11*inspect,.115*Math.sin(t*1.5)-(drill?0:.14)+.82*shift+inspect*(.28*Math.cos(t*.81)-.16),0);
     if(drill){
       // Launch fragments on the downstroke. A short ballistic hop
       // finishes even if the operator releases pressure meanwhile.
@@ -682,13 +779,13 @@ function worker(root,asset,drill){
         chip.updateMatrix();chips.setMatrixAt(i,chip.matrix);
       }
     }
-    chips.instanceMatrix.needsUpdate=true;
+    if(drill)chips.instanceMatrix.needsUpdate=true;
     let reach=0;
     for(const {arm,leg,foot,side:s,shoulder,hip,hand} of limbs){
       hip.set(s*.098,0,0).add(torso.position);
       shoulder.set(s*.186,.459,0).applyQuaternion(torso.quaternion).add(torso.position);
       if(drill)hand.set(s*.224,.893,0);
-      else hand.set(0,s>0?1.285:1.005,0);
+      else hand.set(0,s>0?1.285:1.046,0);
       hand.applyQuaternion(tool.quaternion).add(tool.position);
       reach=Math.max(reach,leg(hip,foot),arm(shoulder,hand));
     }
@@ -701,9 +798,13 @@ function worker(root,asset,drill){
 // A single reusable scene per city. Toggling ambient cars never hides roadworks.
 export class WorkZone extends T.Group{
   constructor(people){
-    super();this.name='roadworks';this.people=people;this.visible=false;this.count=0;this.t=0;
+    super();this.name='roadworks';this.people=people;this.visible=false;this.count=0;this.t=0;this.focus=V();
   }
   place(site){
+    if(site!==this.site){
+      this.site=site;this.t=0;this.lastPose=undefined;this.lightTime=0;
+      if(site&&this.h===Math.min(5.4,site.half))for(const pose of this.poses)pose(0);
+    }
     this.visible=!!site;this.count=site?1:0;
     if(!site)return;
     this.position.set(site.x,0,-site.y);
@@ -726,11 +827,24 @@ export class WorkZone extends T.Group{
   }
   tick(sim,camera,dt){
     if(!this.visible)return;
-    if(sim.speed>0)this.t+=Math.min(.08,dt);
+    const step=sim.speed>0?Math.min(.08,dt):0;
+    this.lightTime+=step;
+    this.lights.material.color.setScalar(.73+.76*Math.pow(.5+.5*Math.sin(5*this.lightTime),4));
     const distance=camera.position.distanceToSquared(this.position);
-    this.lights.material.color.setScalar(.73+.76*Math.pow(.5+.5*Math.sin(5*this.t),4));
     this.team.visible=distance<125*125;
-    if(!this.team.visible||this.lastPose===this.t)return;
+    if(!this.team.visible)return;
+    // Preserve work already done when the view changes. Do not spend
+    // the initial gathering passes while the crew is off screen.
+    if(camera.isPerspectiveCamera){
+      const p=this.focus.copy(this.position);p.y+=.95;
+      p.applyMatrix4(camera.matrixWorldInverse);
+      if(p.z>2.5)return;
+      p.applyMatrix4(camera.projectionMatrix);
+      const border=1+5/Math.max(1,Math.sqrt(distance));
+      if(Math.abs(p.x)>border||Math.abs(p.y)>border)return;
+    }
+    this.t+=step;
+    if(this.lastPose===this.t)return;
     if(distance>32*32&&this.t-this.lastPose<.065)return;
     this.lastPose=this.t;
     for(const pose of this.poses)pose(this.t);
