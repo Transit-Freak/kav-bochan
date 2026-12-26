@@ -718,10 +718,6 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 @media(prefers-reduced-motion:reduce){
   .panel,.bar,.panel button{transition:none}
 }
-.network-totals:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);margin:10px 0;border-radius:14px;background:#12374a;color:#e8f4fa;text-align:center;padding:10px 0;font-size:13px}
-.network-totals span+span{border-inline-start:1px solid #ffffff36}
-.network-totals b{display:block;font-size:20px;font-variant-numeric:tabular-nums;color:white}
-.network-totals span:last-child b{color:#ffda83}
 [data-pane="help"] input[type="checkbox"]{accent-color:var(--brand);vertical-align:middle;width:18px;height:18px}
 
 /* Keep the service prompts below the view of the hands, away from the door keys. */

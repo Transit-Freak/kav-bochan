@@ -10,7 +10,7 @@ registerHooks({resolve(spec,context,next){
 }});
 const T=await import('three');
 const {lens,cabView,aisleView}=await import('../js/viewpoint.js');
-const {driverSeats,glance,cabinMotion}=await import('../js/passengerView.js');
+const {driverSeats,glance,cabinMotion,cabinPassengers}=await import('../js/passengerView.js');
 const {pivots,wiped}=await import('../js/windscreen.js');
 const {Traffic}=await import('../js/traffic.js');
 const {Polyline}=await import('../js/graph.js');
@@ -54,10 +54,15 @@ for(const x of pivots){
 }
 const bus={pax:[{id:17,wheelchair:true},{id:31},{id:32},{id:33,role:'inspector'}],v:9};
 const seating=driverSeats(bus,new T.Group(),[[.91,0,2],[.48,0,2],[.6,0,.21]]);
-seating.refresh([{pid:32,mode:'board'}]);
-assert.equal(seating.seatOf(17),-1);assert.equal(seating.seatOf(32),-1);
-seating.refresh([]);assert.equal(seating.partner(0),32);
-bus.pax[1]={id:63};seating.refresh([]);
+const walkers=[{bus,pid:32,mode:'board'},{bus:{},pid:31,mode:'board'}];
+seating.refresh();
+assert.equal(seating.seatOf(17),-1);
+assert.equal(seating.seatOf(32),1,'reserve the row for the walk from the door');
+assert.deepEqual(cabinPassengers(bus,walkers).map(p=>p.id),[31],'no duplicate seated rider while boarding');
+walkers.shift();seating.refresh();
+assert.deepEqual(cabinPassengers(bus,walkers).map(p=>p.id),[31,32]);
+assert.equal(seating.seatOf(32),1);assert.equal(seating.partner(0),32);
+bus.pax[1]={id:63};seating.refresh();
 assert.equal(seating.seatOf(31),-1);assert.equal(seating.seatOf(63),0);
 cabinMotion(seating,.03);bus.v=8;seating.obj.rotation.y=.15;cabinMotion(seating,.03);
 assert.ok(seating.braking>0&&seating.corner>0);
@@ -92,9 +97,10 @@ people.walkers.length=0;
 for(let i=0;i<15;i++)tick();
 assert.ok(c.s>13);
 for(let i=0;i<3;i++)traffic.sampleFPS(16);
-tick();assert.equal(traffic.markers.count+traffic.beacons.count,0);
+tick();assert.equal(traffic.lightweight,true);
+assert.equal(traffic.beacons.count,0);assert.equal(traffic.markers.count,15);
 for(let i=0;i<8;i++)traffic.sampleFPS(45);
-tick();assert.equal(traffic.markers.count,15);
+tick();assert.equal(traffic.lightweight,false);assert.equal(traffic.beacons.count,3);assert.equal(traffic.markers.count,15);
 console.log('Driver and inspector cameras, seat occupancy, glass, crossings and adaptive traffic passed.');
 
 // Dynamic displays must still reference their live canvas after upload.
@@ -126,8 +132,15 @@ assert.equal(peakTraffic(8*3600),1);
 assert.equal(peakTraffic(17*3600),1);
 assert.equal(peakTraffic(14*3600),0);
 assert.ok(peakTraffic(8.5*3600)<1);
+// At rush hour, nearby cars must still enter from outside the camera radius.
 sim.time=8*3600;r.cars=null;tick();
-assert.ok(r.cars.length>3&&r.cars.length<=traffic.capacity);
+assert.equal(r.cars.length,0,'no cars materialise next to the camera');
+r.p=new Polyline([[-300,0],[64,0]]);r.stop=200;
+traffic.active[0].signal=true;
+r.cars=null;tick();
+assert.equal(r.cars.length,3);
+assert.ok(r.cars.every(c=>Math.abs(c.x-camera.position.x)>62));
+assert.ok(r.cars.length<=traffic.capacity);
 for(let i=0;i<45;i++){
   tick();
   for(let j=1;j<r.cars.length;j++)assert.ok(r.cars[j-1].s-r.cars[j].s>5);

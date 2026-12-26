@@ -8,7 +8,7 @@ import {levelWalk,preparePortrait,updatePortrait,faceUV,fitCheeks} from './portr
 import { REAR_Z, DOOR_Z, PIVOT, chairStart, chairPose, hasBay } from './access.js';
 import { installRamp, hingePose } from './manualRamp.js';
 import {bodyOffset,seatMaterial} from './seatMotion.js';
-import { cabinMotion,glance } from './passengerView.js';
+import { cabinMotion,glance,cabinPassengers } from './passengerView.js';
 import { chairCandidate } from './access.js';
 import { walkSample } from './walkround.js';
 import { makeHelper, poseHelper } from './assist.js';
@@ -2908,12 +2908,10 @@ reachPreview(pid, hasCard = true) {
     const ob = this.onboard||this.cabPassengers;
     if (ob?.obj && ob.bus) {
       ob.refresh?.(this.walkers);
-      const boarding=new Set(this.walkers.filter(w=>w.bus===ob.bus&&w.mode==='board').map(w=>w.pid));
       cabinMotion(ob,simDt);
       const SG = ob.obj.userData.strapGrp || (ob.obj.userData.strapGrp = ob.obj.getObjectByName('Straps')); if (SG) SG.userData.held = new Set();   // הרצועות שמחזיקים בהן — לא מתנדנדות
       ob.obj.updateMatrixWorld(true); const OM = ob.obj.matrixWorld;   // המיקום של האוטובוס בפריים הזה (אחרת הנוסעים מפגרים פריים אחד — בנסיעה הם "שוקעים" במושבים)
-      for (const p of ob.bus.pax) {
-        if (p.role || p.wheelchair || boarding.has(p.id)) continue;
+      for (const p of cabinPassengers(ob.bus,this.walkers)) {
         const V = this.variants[this.variantOf(p.id)], k = ob.seatOf(p.id);
         // מי שמגיש עכשיו רב-קו לפקח (this.reach מ-inspfp.js): בתנוחת ההגשה במקום התנוחה הרגילה
         const R = this.reach?.pid === p.id && this.reach.frac > 0 ? this.reach : null;

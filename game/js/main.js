@@ -1441,31 +1441,7 @@ function renderLines() {
   }
   updateStats();
 }
-// Update totals on the existing UI tick, independently of the render speed.
-let networkTotals;
-function showNetworkTotals() {
-  if (!networkTotals) {
-    networkTotals=document.createElement('div');
-    networkTotals.className='network-totals';
-    networkTotals.innerHTML='<span><b></b>בשירות</span><span><b></b>באוטובוסים</span><span><b></b>ממתינים</span>';
-    $('#lineList').before(networkTotals);
-  }
-  networkTotals.hidden=!lines.length;
-  if(!lines.length) return;
-  let service=0, onboard=0, waiting=0;
-  for (const line of lines) {
-    for (const b of line.buses) if (b.state==='drive'||b.state==='dwell') service++;
-    onboard+=line.onboard;
-    waiting+=line.waiting;
-  }
-  const values=[service,onboard,waiting];
-  networkTotals.querySelectorAll('b').forEach((b,i)=>{
-    const label=String(num(values[i]));
-    if(b.textContent!==label) b.textContent=label;
-  });
-}
 function updateStats() {
-  showNetworkTotals();
   // גם כשהמשחק עצור: קו חדש או שינוי ברכבים ובנהגים — הסידור נבנה מחדש לפני שמציגים ביטולים
   if (sim.roster.plan && sim.roster.signature() !== sim.roster.sig) { sim.roster.dirty = true; sim.roster.ensure(); }
   for (const L of lines) {

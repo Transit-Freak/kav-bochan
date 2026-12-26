@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.8), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
+<!-- גרסת בטא קפואה של משחק הקווים (בטא 0.10), מאחורי כניסה עם שם משתמש וסיסמה (gate.js).
      הקבצים כאן לא משתנים — הפיתוח ממשיך בנפרד, והעותק הזה מתעדכן רק כששלמה מבקש. -->
-<title>משחק הקווים · גרסת בטא</title>
+<title>משחק הקווים · גרסת בטא 0.10</title>
 <meta name="description" content="משחק הקווים — מתכננים קווי אוטובוס בתלת־ממד, בקריית מלאכי, בקריית גת ובנוף הגליל. גרסת בטא לבודקים, בכניסה עם החשבון של האתר.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="הקו הבוחן">
@@ -22,10 +22,33 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="game.css">
+<link rel="stylesheet" href="game.css?v=0.10">
 <link rel="stylesheet" href="gate.css?v=2">
 <script type="importmap">
-{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/",
+    "./js/actors.js": "./js/actors.js?v=0.10",
+    "./js/cabdetails.js": "./js/cabdetails.js?v=0.10",
+    "./js/cameras.js": "./js/cameras.js?v=0.10",
+    "./js/coach.js": "./js/coach.js?v=0.10",
+    "./js/commute.js": "./js/commute.js?v=0.10",
+    "./js/drivectl.js": "./js/drivectl.js?v=0.10",
+    "./js/driver.js": "./js/driver.js?v=0.10",
+    "./js/emini.js": "./js/emini.js?v=0.10",
+    "./js/graph.js": "./js/graph.js?v=0.10",
+    "./js/inspfp.js": "./js/inspfp.js?v=0.10",
+    "./js/look.js": "./js/look.js?v=0.10",
+    "./js/sim.js": "./js/sim.js?v=0.10",
+    "./js/sitting.js": "./js/sitting.js?v=0.10",
+    "./js/stops.js": "./js/stops.js?v=0.10",
+    "./js/straps.js": "./js/straps.js?v=0.10",
+    "./js/stroll.js": "./js/stroll.js?v=0.10",
+    "./js/world.js": "./js/world.js?v=0.10",
+    "./js/passengerView.js": "./js/passengerView.js?v=0.10"
+  }
+}
 </script>
 </head>
 <body>
@@ -34,7 +57,7 @@
 <header class="bar">
   <div class="brand">
     <span class="dot"></span>
-    <div><b>משחק הקווים</b><small><em>אב-טיפוס</em></small></div>
+    <div><b>משחק הקווים</b><small><em>בטא 0.10</em></small></div>
   </div>
   <span id="modeBadge" class="mode-badge"></span>
   <div class="bar-cityw"><button type="button" id="barCity" class="bar-city" aria-expanded="false" aria-controls="barCityMenu" title="החלפת עיר" hidden><span class="cityName">קריית מלאכי</span> ▾</button>
@@ -94,7 +117,7 @@
       <li><b>קו חדש:</b> "+ קו חדש", מקישים על תחנות במפה לפי הסדר, ו"המשך". בוחרים מספר, תדירות, סוג רכב וכמה רכבים — בטופס כתוב כמה צריך.</li>
       <li><b>כיסוי:</b> מי שגר עד 500 מ' הליכה מתחנה עם קו "מכוסה". הכפתור "כיסוי" שעל המפה מראה בכחול את מה שמכוסה.</li>
       <li><b>כסף:</b> כל נוסע משלם ₪6, והמדינה משלמת על כל ק"מ בקו. דלק ונהגים עולים כסף. בלשונית "קופה" רואים אם מרוויחים.</li>
-      <li><b>שינוי קו:</b> בכרטיס הקו — "רכבים ותדירות" ו"מסלול". אוטובוס מלא? עוד רכבים, רכב גדול יותר או תדירות גבוהה יותר.</li>
+      <li><b>שינוי קו:</b> בכרטיס הקו בוחרים ״מסלול״ ואז ״רשימה וחיפוש״ כדי למצוא תחנה לפי שם, רחוב או מספר. ב״רכבים ותדירות״ אפשר לתגבר קו עמוס.</li>
       <li><b>מפה ושעון:</b> גרירה מזיזה, שתי אצבעות מסובבות, צביטה מקרבת. ❚❚ עוצר, ×1 עד ×200 מאיצים.</li>
       <li>רוצים עוד אתגר (תקלות, פקחים, סדרן, ליסינג)? "משחק חדש" בלשונית "קופה" ורמה "בינוני".</li>
     </ol>
@@ -118,9 +141,9 @@
       <li><b>כסף:</b> כל נוסע משלם ₪6 (פעם אחת, גם עם מעבר). המדינה משלמת ₪10 על כל ק"מ שאוטובוס נוסע בקו, עם נוסעים או בלי (על החזרה הריקה למסוף — לא). כל ק"מ עולה דלק ותחזוקה, וכל שעה בדרך עולה שכר נהג. קו עם ביקוש ותדירות מתאימה מרוויח; קו ריק, או קו עם יותר מדי אוטובוסים — מפסיד. הכל בלשונית "קופה".</li>
       <li><b>אוטובוס מלא:</b> מי שלא נכנס נשאר בתחנה ומחכה לבא ("נשארו"). מי שמחכה יותר מחצי שעה מוותר והולך ברגל — והכרטיס שלו הולך איתו ("ויתרו"). אז כדאי רכב גדול יותר, עוד רכבים או תדירות גבוהה יותר.</li>
       <li>הכי הרבה נוסעים בשעות השיא (בוקר ואחר הצהריים). בחצות מקבלים סיכום של היום.</li>
-      <li><b>שינוי קו:</b> בכרטיס הקו — "רכבים ותדירות" (גם שעות פעילות), ו"מסלול": מקישים על תחנה בקו כדי להסיר או להזיז אותה, או על תחנה חדשה כדי להוסיף (היא נכנסת במקום הכי קצר). אוטובוסים שכבר בדרך מסיימים את המסלול הישן. <b>מחיקה:</b> לוחצים פעמיים (הרכבים נמכרים).</li>
+      <li><b>שינוי קו:</b> בכרטיס הקו בוחרים ״מסלול״. להוספת תחנת ביניים מקישים על הקטע המתאים במפה ובוחרים תחנה מהרשימה. להקמת תחנה עבור כמה קווים בוחרים ״תחנה חדשה״ בלשונית ״קווים״. אוטובוסים שכבר בדרך מסיימים את המסלול הישן. <b>מחיקה:</b> לוחצים פעמיים (הרכבים נמכרים).</li>
       <li><b>מזיזים את המפה:</b> גרירה. <b>מסובבים:</b> שתי אצבעות או הכפתור הימני. <b>זום:</b> צביטה או גלגלת. השעון: ❚❚ עוצר, ×1 עד ×200 מאיצים. בלילה, כשאף קו לא פועל, השעון רץ ×200 לבד עד הבוקר.</li>
-      <li><b>מצלמה:</b> "חופשי", "מעקב אחרי אוטובוס" או "נהג". פקח ונוסע — בשלב הבא.</li>
+      <li><b>מצלמה:</b> אפשר לנוע בחופשיות, לעקוב אחרי אוטובוס, לעבור למבט הנהג או לעלות כפקח.</li>
       <li><b>מבט נהג:</b> בלשונית "סדרן" בוחרים אוטובוס ו"מבט נהג". גז ובלם בפינות המסך (או החצים ורווח במקלדת); בלי לגעת — האוטובוס נוהג לבד. בתחנה אפשר לפתוח ולסגור כל דלת לחוד (עולים בדלת הקדמית), ונוסעים רק כשהדלתות סגורות. עוד: כריעה, איתות, מהבהבים, צופר, פנסים, מגבים והודעת תחנה — גם בלוח המתגים שבתא. "יציאה" חוזרת למפה.</li>
     </ol>
   </section>
@@ -453,7 +476,7 @@
 
 <script src="vendor/supabase/supabase.js?v=2.45.4"></script>
 <script src="../account.js?v=7"></script>
-<script src="gate.js?v=3"></script>
+<script src="gate.js?v=4"></script>
 <script src="../version.js" data-tool="game" defer></script>
 </body>
 </html>

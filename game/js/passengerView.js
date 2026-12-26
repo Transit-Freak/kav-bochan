@@ -12,20 +12,27 @@ export function driverSeats(bus,obj,layout){
       const [x,,z]=seats[k];
       for(const [id,j] of places)if(k!==j&&seats[j][2]===z&&seats[j][0]*x>0)return id;
     },
-    refresh(walkers){
-      if(this.list===bus.pax&&this.n===bus.pax.length&&this.last===bus.pax.at(-1)&&!this.pending&&this.roster.every((p,i)=>bus.pax[i]===p))return;
-      this.roster=bus.pax.slice();this.pending=false;this.list=bus.pax;this.n=bus.pax.length;this.last=bus.pax.at(-1);
+    refresh(){
+      if(this.list===bus.pax&&this.n===bus.pax.length&&this.last===bus.pax.at(-1)&&this.roster.every((p,i)=>bus.pax[i]===p))return;
+      this.roster=bus.pax.slice();this.list=bus.pax;this.n=bus.pax.length;this.last=bus.pax.at(-1);
       for(const id of places.keys())if(!bus.pax.some(p=>p.id===id))places.delete(id);
       const used=new Set(places.values());
       waiting.clear();
       for(const p of bus.pax){
-
         if(p.role||p.wheelchair||places.has(p.id))continue;
         if(places.size>=seats.length){waiting.set(p.id,waiting.size);continue;}
         let k=0;while(used.has(k))k++;
         places.set(p.id,k);used.add(k);
       }
     }};
+}
+
+// Reserve seats as soon as boarding starts so the walker can follow the
+// aisle to the correct row. Render each person only once during that walk.
+export function cabinPassengers(bus,walkers){
+  const boarding=new Set();
+  for(const w of walkers)if(w.bus===bus&&w.mode==='board')boarding.add(w.pid);
+  return bus.pax.filter(p=>!p.role&&!p.wheelchair&&!boarding.has(p.id));
 }
 
 // Filter acceleration independently of simulation speed and camera rate.
