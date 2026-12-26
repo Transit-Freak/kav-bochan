@@ -136,6 +136,22 @@ class Feeds(unittest.TestCase):
         self.feed('mot.zip')
         self.fetch('shared')
 
+    def test_companion_for_official_primary_only(self):
+        fake = self.root / 'action'
+        fake.mkdir()
+        (fake / 'fetch.sh').write_bytes((ACTION / 'fetch.sh').read_bytes())
+        (fake / 'trip_dates.py').write_text('import sys; open(sys.argv[2], "x").close()')
+        self.env.update(GITHUB_ACTION_PATH=str(fake), TRIP_DATES='matched.zip')
+        self.feed('shared.zip')
+        self.fetch('shared')
+        self.assertIn('trip_dates=matched.zip', (self.root / 'out').read_text())
+        (self.root / 'out').unlink()
+        (self.root / 'matched.zip').unlink()
+        self.feed('shared.zip', source='archive')
+        self.fetch('shared')
+        self.assertNotIn('trip_dates=', (self.root / 'out').read_text())
+        self.assertFalse((self.root / 'matched.zip').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

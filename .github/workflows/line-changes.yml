@@ -71,6 +71,7 @@ jobs:
         with:
           need-today: 'true'
           output: /tmp/gtfs-new/gtfs.zip
+          trip-dates: /tmp/gtfs-new/TripIdToDate.zip
 
       - name: ה-GTFS של היום ו-7 הפרוסות של השבוע שעבר
         if: steps.need.outputs.go == 'yes'
@@ -121,6 +122,7 @@ jobs:
         env:
           ROADS_JSON: /tmp/roads.json
           TZ: Asia/Jerusalem
+          TID_URL: ${{ steps.gtfs.outputs.trip-dates }}
           LH_CHANGES: line-history/data/changes
           NBR_DIR: line-history/data/neighborhoods
           LH_SCHED: line-history/data/sched   # תגבורים מהרישוי (נשמר כל יום ע"י הקו בזמן)

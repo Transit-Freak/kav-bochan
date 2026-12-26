@@ -350,7 +350,12 @@ def gtfs_health_rows(today, path='line-history/data/gtfs-health.json'):
         rows.append(f"- **קובץ ה-GTFS של משרד התחבורה מ-{d}** — יש בו שורות שבורות בצורה שלא ראינו. {what}.{sample} "
                     "האתר ממשיך לעבוד (הרשומות תוקנו או נפסלו), אבל כדאי לבדוק שהתיקון נכון.")
     # הנסיעות שאחרי חצות: שני הקבצים של המשרד לא מסכימים (gtfs_health.night_check) — רק לילות שעוד לא עברו
-    ni = (days[-1].get('nights') or {}).get('nights', {}) if days else {}
+    comparison = (days[-1].get('nights') or {}) if days else {}
+    if comparison.get('unavailable') and last >= since:
+        rows.append('- **נסיעות אחרי חצות** — ההשוואה מול TripIdToDate לעדכון מ־'
+                    + datetime.date.fromisoformat(last).strftime('%d.%m')
+                    + ' לא הושלמה. אי אפשר לקבוע אם יש נסיעות חסרות או כפולות.')
+    ni = comparison.get('nights', {})
     odd = [(ev, x) for ev, x in ni.items() if x.get('odd') and ev >= today.isoformat()]
     if odd:
         parts = []

@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       day:
-        description: 'YYYY-MM-DD — ריק = הקובץ האחרון בארכיון'
+        description: 'YYYY-MM-DD — ריק = העדכון הנוכחי של המשרד'
         required: false
 
 permissions:
@@ -34,13 +34,44 @@ jobs:
         with:
           sparse-checkout: |
             /tools/
+            /.github/actions/
             /line-history/data/gtfs-health.json
           sparse-checkout-cone-mode: false
 
+      - id: day
+        env:
+          REQUESTED: ${{ github.event.inputs.day }}
+        run: |
+          set -euo pipefail
+          today=$(TZ=Asia/Jerusalem date +%F)
+          if [ -n "$REQUESTED" ] && [ "$REQUESTED" != "$today" ]; then
+            python3 -c 'import datetime,sys; datetime.date.fromisoformat(sys.argv[1])' "$REQUESTED"
+            echo "archive=$REQUESTED" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: עדכון משרד התחבורה וקובץ הנסיעות התואם
+        id: gtfs
+        if: steps.day.outputs.archive == ''
+        uses: ./.github/actions/get-gtfs
+        with:
+          need-today: 'true'
+          output: /tmp/health/gtfs.zip
+          trip-dates: /tmp/health/TripIdToDate.zip
+
       - name: בדיקת הקובץ
         env:
-          DAY: ${{ github.event.inputs.day }}
-        run: python3 tools/gtfs_health.py $DAY | tee -a "$GITHUB_STEP_SUMMARY"
+          REQUESTED: ${{ steps.day.outputs.archive }}
+          DAY: ${{ steps.gtfs.outputs.first-date }}
+          COMPARE_NIGHTS: 'true'
+          TID_URL: ${{ steps.gtfs.outputs.trip-dates }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REQUESTED" ]; then
+            python3 tools/gtfs_health.py "$REQUESTED" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            test -n "$DAY"
+            python3 tools/gtfs_health.py /tmp/health/gtfs.zip | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: שמירת היומן
         run: |

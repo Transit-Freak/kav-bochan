@@ -210,10 +210,15 @@ def main():
         src, day = gtfs_zip.archive_url(d), d.isoformat()
     files, cases = check(src)
     nights = None
-    if '://' in src:
+    local_tid = os.environ.get('TID_URL')
+    if '://' in src or local_tid or os.environ.get('COMPARE_NIGHTS') == 'true':
         try:
-            nights = night_check(src, tid_url(src))
+            # A live companion is supplied only for a matched official download.
+            # Otherwise use the archive of this specific date, never today's by default.
+            base = src if '://' in src else gtfs_zip.archive_url(datetime.date.fromisoformat(day))
+            nights = night_check(src, local_tid or tid_url(base))
         except Exception as e:  # noqa: BLE001 — בלי TripIdToDate (או קובץ פגום) הבדיקה הראשית ממשיכה
+            nights = {'unavailable': type(e).__name__}
             print(f'  בדיקת הנסיעות שאחרי חצות לא רצה: {type(e).__name__}: {e}')
     try:
         log = json.load(open(OUT, encoding='utf-8'))
@@ -228,7 +233,7 @@ def main():
         print(f"  {name}: {f['mended']} תוקנו · {f['dropped']} נפסלו · {f['long']} ארוכות מדי (מתוך {f['rows']:,})")
     for s in e['new']:
         print(f"  צורה חדשה: {s}")
-    if nights:
+    if nights and not nights.get('unavailable'):
         print(f"  נסיעות אחרי חצות, TripIdToDate מול GTFS: {nights['missing']} חסרות · {nights['extra']} עודפות")
         for ev, n in nights['nights'].items():
             if n['odd']:

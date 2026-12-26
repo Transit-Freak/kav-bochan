@@ -19,10 +19,16 @@ inputs:
   clusters:
     description: 'אם לא ריק — לאן לשמור את רשימת האשכולות (ClusterToLine.zip), כשיש'
     default: ''
+  trip-dates:
+    description: 'Optional path for TripIdToDate.zip from the same ministry publication'
+    default: ''
   github-token:
     default: ${{ github.token }}
 
 outputs:
+  trip-dates:
+    description: 'Local companion file, empty if not verified'
+    value: ${{ steps.get.outputs.trip_dates }}
   source:
     description: 'shared / mot / archive'
     value: ${{ steps.get.outputs.source }}
@@ -43,11 +49,23 @@ runs:
         MAX_AGE: ${{ inputs.max-age-hours }}
         OUT: ${{ inputs.output }}
         CLUSTERS: ${{ inputs.clusters }}
+        TRIP_DATES: ${{ inputs.trip-dates }}
       run: |
         set -uo pipefail
         T=$(mktemp -d)
         mkdir -p "$(dirname "$OUT")"
         TODAY=$(TZ=Asia/Jerusalem date +%F)
+        companion() {
+          # No live update for a historical or unverified primary file.
+          if [ -n "${TRIP_DATES:-}" ] && [ "$1" = mot ]; then
+            if python3 -I "$GITHUB_ACTION_PATH/trip_dates.py" "$OUT" "$TRIP_DATES"; then
+              echo "trip_dates=$TRIP_DATES" >> "$GITHUB_OUTPUT"
+              echo "TripIdToDate ממשרד התחבורה מאותו עדכון"
+            else
+              echo "::warning::אין TripIdToDate תואם מהמשרד, ננסה את ארכיון היום המתאים"
+            fi
+          fi
+        }
         why=""
         # info.json = הקובץ החדש ביותר. אם הוא מתחיל מחר (עלה בערב) וצריך את היום — הקבצים של התאריכים הקודמים
         # (info-<תאריך>.json, נשמרים 3 ימים) עוד בשחרור
@@ -100,6 +118,7 @@ runs:
                  && [ "$(sha256sum "$T/$ZIPN" | cut -d' ' -f1)" = "$SHA" ]; then
                 # Preserve the source timestamp for gtfs-info.json (gh sets download time).
                 touch -d "$STAMP" "$T/$ZIPN" && mv -f "$T/$ZIPN" "$OUT" || { rm -rf "$T"; exit 1; }
+                companion "$ORIGIN"
                 echo "source=shared" >> "$GITHUB_OUTPUT"; echo "first_date=$FIRST" >> "$GITHUB_OUTPUT"
                 echo "ה-GTFS מהעותק המשותף: $ZIPN ($INFO, מקור $ORIGIN)"
                 if [ -n "$CLUSTERS" ] && [ "$CLN" != - ]; then
@@ -123,6 +142,7 @@ runs:
           if [ "$mot_tried" = true ]; then export MOT_ATTEMPTS=1; fi
           bash "$GITHUB_ACTION_PATH/fetch.sh" "$OUT" || { rm -rf "$T"; exit 1; }
         fi
+        companion "$(cat "$OUT.source")"
         echo "source=$(cat "$OUT.source")" >> "$GITHUB_OUTPUT"
         echo "first_date=$(python3 -I -c 'import csv,io,sys,zipfile
         c=list(csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(sys.argv[1]).open("calendar.txt"),"utf-8-sig")))
