@@ -194,7 +194,7 @@ async function init() {
   demand = new Demand(dj, city.stops);
   residents = makeResidents();
   sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
-  sim.traffic = new Traffic(scene,graph,isTouch);
+  sim.traffic = new Traffic(scene,graph,isTouch,assets.people);
   sim.works = new Roadworks(sim,dj.meta?.residents,roadworksChanged);
   sim.traffic.enabled=!params.has("lowdetail");
   sim.city = city; sim.lotList = busLots();        // חניה במסוף: מפרצים במדרכה ובחניונים המאושרים

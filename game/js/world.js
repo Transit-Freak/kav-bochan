@@ -160,7 +160,12 @@ function groundMesh(city) {
     ribbon(base.pos,outline,.64);
   }
   const track = layer(TRACK), foot = layer(FOOT), casM = layer(CASING_M), cas = layer(CASING), kerb = layer(KERB);
-  const asph = ASPH.map(c => layer(c)), repair = layer(0x515456), seam = layer(0x414448), mark = layer(MARK);
+  const asph = ASPH.map(c => layer(c)), repairs = ASPH.map(hex => {
+    // Use the same aggregate and lighting as the lane. The older, worn
+    // perimeter blends into the original asphalt even under a tree shadow.
+    const tint = scale => layer(new THREE.Color(hex).multiplyScalar(scale));
+    return { edge: tint(.93), fill: [tint(.76), tint(.83)], joint: tint(.63) };
+  }), mark = layer(MARK);
   const drive = city.roads.filter(r => r.cls !== 'f');
   for (const r of city.roads) if (r.cls === 'f') ribbon((r.kind === 5 ? track : foot).pos, r.pts, r.w);
   for (const r of drive) {
@@ -181,8 +186,24 @@ function groundMesh(city) {
     const u=(X-x)/len,v=(Y-y)/len;
     const pt=(a,d)=>[x+u*a-v*d,y+v*a+u*d];
     const p=len*.46,d=r.w*(seed>.16?.24:-.24);
-    ribbon(repair.pos,[pt(p,d),pt(p+2+seed*9,d)],1.14);
-    ribbon(seam.pos,[pt(p-3,d),pt(p-2,d+.28),pt(p-1,d-.17),pt(p,d)],.055);
+    const material=repairs[Math.min(3,r.kind)];
+    const rand=i=>hash(x+7*y+13*i);
+    const length=1.45+rand(1)*2.7, half=.34+rand(2)*.26;
+    // Two uneven longitudinal cuts with worn corners. The bitumen joint
+    // follows a short section of a real edge rather than a repeated tail.
+    const left=[],right=[];
+    for(let j=0;j<=6;j++){
+      const end=(j===0||j===6),s=p+length*j/6;
+      const width=half*(end ? .73 : 1);
+      left.push([s+rand(3+j)*.13,d+width-rand(11+j)*.085]);
+      right.push([s+rand(20+j)*.13,d-width+rand(29+j)*.085]);
+    }
+    const outline=left.concat(right.slice().reverse());
+    const inner=outline.map(([s,t])=>pt(s,t));
+    const worn=outline.map(([s,t],k)=>pt(s+(s-p-length/2)*.056, t+(t-d)*(.1+.16*rand(k+38))));
+    polyTris(material.edge.pos,worn);
+    polyTris(material.fill[Number(rand(55)>.45)].pos,inner);
+    if(rand(56)>.46)ribbon(material.joint.pos,inner.slice(1,5),.024);
   }
   const m = flatMesh(layers);
   m.name = 'ground'; m.receiveShadow = true; m.renderOrder = -10; m.frustumCulled = false;

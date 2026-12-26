@@ -1,6 +1,7 @@
 // Local car routes use three- and four-arm junctions. Signals require two crossing roads.
 // Private vehicles are local scenery. Only the clock-based lights affect buses.
 import * as T from 'three';
+import {WorkZone} from './workzone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Polyline, offsetRight, speedProfile } from './graph.js';
 
@@ -295,7 +296,7 @@ export function peakTraffic(seconds){
 }
 
 export class Traffic {
-  constructor(scene,graph,touch=false) {
+  constructor(scene,graph,touch=false,people=[]) {
     this.enabled=true;
     this.graph=graph;
     this.nodes=junctions(graph);
@@ -333,7 +334,7 @@ export class Traffic {
     this.posts=batch(new T.BoxGeometry(),count);
     this.colors=new Map();
     this.timer=1;this.last=undefined;
-    this.markers=batch(new T.BoxGeometry(),this.max*4*18,true);
+    this.markers=new WorkZone(people);
     // A physical closure stays visible with ambient traffic disabled.
     scene.add(this.markers);
     this.beacons=batch(new T.BoxGeometry(),n*3,true);
@@ -422,26 +423,7 @@ export class Traffic {
   }
   closeRoad(site){
     this.site=site;this.last=undefined;
-    const m=this.markers;m.count=0;
-    if(!site)return;
-    const {x,y,ux,uy,half}=site,a=Math.atan2(uy,ux);
-    const part=(s,d,h,w,H,D,color)=>this.part(m,x+ux*s-uy*d,h,y+uy*s+ux*d,w,H,D,a,color);
-    const width=Math.min(8,2*half-.6);
-    for(const sign of [-1,1]){
-      for(const side of [-1,1]){
-        const d=side*width*.4;
-        part(3*sign,d,.075,.66,.15,.46,0x292c30);
-        part(3*sign,d,.55,.1,1,.1,0x717678);
-        part(3*sign,d,1.12,.18,.22,.18,0xffbc14);
-      }
-      for(let i=0;i<11;i++)part(3*sign,width*(i-5)/11,.79,.16,.31,width/11,i%2?0xffffff:0xe4361f);
-      for(const d of [-.32,0,.32]){
-        part(4.5*sign,d*width,.05,.38,.1,.38,0x353436);
-        part(4.5*sign,d*width,.28,.19,.44,.19,0xfb680a);
-        part(4.5*sign,d*width,.36,.20,.085,.20,0xffffff);
-      }
-    }
-    this.flush(m);
+    this.markers.place(site);
   }
   // Do not despawn cars already on the approach. Stop them before the
   // barricade. New arrivals can use a legal bypass when the road is empty.
@@ -493,6 +475,7 @@ export class Traffic {
     if(this.fast>=8)this.lightweight=false;
   }
   update(sim,camera,target,dt) {
+    this.markers.tick(sim,camera,dt);
     const crossing=this.crossing;
     if(crossing&&(crossing.w.pid!==crossing.id||crossing.w.mode!=='stroll'||!crossing.walkers.includes(crossing.w)))this.crossing=null;
     this.group.visible=this.enabled;
