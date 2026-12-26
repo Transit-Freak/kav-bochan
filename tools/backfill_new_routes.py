@@ -308,7 +308,10 @@ def main():
             # ה-http של backfill_geo זורק SystemExit אחרי כל הניסיונות —
             # בלי לתפוס אותו יום חסר אחד בארכיון הפיל את כל הריצה (17.08.2024)
             code = probe(day_url(ds))
-            if code in (403, 404):
+            if code == 403:
+                print('::warning::אין גישה לארכיון. התאריכים נשמרו להמשך בריצה הבאה')
+                break
+            if code == 404:
                 print(f'{ds}: אין צילום בארכיון ({code}) — נרשם דילוג קבוע', file=sys.stderr)
                 skip.add(ds)
                 save_state(st, done, skip)

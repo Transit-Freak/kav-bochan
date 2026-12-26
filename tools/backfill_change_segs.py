@@ -175,12 +175,9 @@ def fetch_day(iso_d, rds):
     url = day_url(iso_d)
     if not url:
         return None
-    try:
-        members = central_dir(url)
-    except SystemExit:
-        return None
-    except Exception:
-        return None
+    # A denied or interrupted fetch is not proof this day is missing.
+    # The caller already retries network failures on the next run.
+    members = central_dir(url)
     want = set(rds)
     c, rows = member_rows(url, members, 'routes.txt')
     rid2rd = {}

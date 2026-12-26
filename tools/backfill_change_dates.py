@@ -27,7 +27,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compact_lines import compact, materialize  # noqa: E402
 from backfill_geo import (S3, central_dir, member_rows, stream_member,  # noqa: E402
-                          list_available_days, nearest_available)
+                          list_available_days, ArchiveListingDenied)
 from backfill_new_routes import day_full_cal  # noqa: E402
 
 OUTDIR = os.environ.get('OUTDIR', 'line-history/data')
@@ -46,8 +46,9 @@ def fsafe(rd):
 
 def jload(p, dflt):
     try:
-        return json.load(open(p, encoding='utf-8'))
-    except Exception:
+        with open(p, encoding='utf-8') as stream:
+            return json.load(stream)
+    except FileNotFoundError:
         return dflt
 
 
@@ -157,6 +158,16 @@ def build_cases(done, dead):
     return cases
 
 
+def next_sample(pp):
+    # Old checkpoints may contain hundreds of copies of the same index.
+    skip = set(pp['skip'])
+    pp['skip'] = sorted(skip)
+    lo, hi = pp['lo'], pp['hi']
+    mid = (lo + hi) // 2
+    return min((i for i in range(lo + 1, hi) if i not in skip),
+               key=lambda i: abs(i - mid), default=None)
+
+
 def main():
     st = jload(STATE, {'done': [], 'dead': [], 'pos': {}})
     done = set(st.get('done') or [])
@@ -167,15 +178,37 @@ def main():
         print('אין פערים חסרי-תאריך בעידן הארכיון — סיימנו')
         return
     print(f'{len(cases)} פערים לתיארוך')
-    avail = list_available_days()
-    ai = {d: i for i, d in enumerate(avail)}
 
     def save():
         st['done'] = sorted(done)
         st['dead'] = sorted(dead)
         st['pos'] = pos
         if not DRY:
-            json.dump(st, open(STATE, 'w', encoding='utf-8'))
+            with open(STATE, 'w', encoding='utf-8') as stream:
+                json.dump(st, stream)
+
+    try:
+        avail = list_available_days()
+    except ArchiveListingDenied:
+        from stride_change_dates import scan
+        msg = 'ארכיון S3 חסום (403). בדיקת תאריכים מול נסיעות Stride, ללא שינוי אינדקסי הארכיון'
+        print(f'::warning::{msg}')
+        n = checked = 0
+        deadline = T0 + MAX_MIN * 60
+        try:
+            for cid, ds, stops in scan(cases, st, OB0, OB1, deadline, PAUSE):
+                checked += 1
+                if stops:
+                    n += write_event(cases[cid], cid, ds, {'stops': stops}, done, dead, pos,
+                                     'השינוי אומת ברצפי התחנות בשני ימים עוקבים בארכיון Stride')
+        finally:
+            if checked:
+                save()
+        print(f'Stride: {checked} פערים נבדקו, {n} שינויים נכתבו, השאר ממתינים')
+        return
+    if not avail:
+        raise ValueError('Empty archive listing, refusing to invalidate checkpoints')
+    ai = {d: i for i, d in enumerate(avail)}
 
     # אתחול תחום החיפוש לכל פער
     import bisect
@@ -191,6 +224,7 @@ def main():
     resolved = []
     active = [cid for cid in cases if cid in pos and cid not in done and cid not in dead]
     rounds = 0
+    deferred = set()
     while active and (time.time() - T0) / 60 < MAX_MIN:
         rounds += 1
         # כל פער מבקש את יום-האמצע שלו; הימים המשותפים נשלפים פעם אחת
@@ -200,16 +234,15 @@ def main():
             if pp['hi'] - pp['lo'] <= 1:
                 resolved.append(cid)
                 continue
-            mid = (pp['lo'] + pp['hi']) // 2
-            while mid in pp['skip'] and mid > pp['lo'] + 1:
-                mid -= 1
-            if mid <= pp['lo'] or mid >= pp['hi']:
-                resolved.append(cid)
+            mid = next_sample(pp)
+            if mid is None:
+                # Every intermediate day has no service. Keep the gap open.
+                deferred.add(cid)
                 continue
             want[avail[mid]].add(cid)
-        for cid in resolved:
-            if cid in active:
-                active.remove(cid)
+        active = [cid for cid in active if cid not in deferred]
+        complete = set(resolved)
+        active = [cid for cid in active if cid not in complete]
         if not want:
             break
         for ds in sorted(want, key=lambda d: -len(want[d])):
@@ -222,11 +255,9 @@ def main():
             try:
                 sigs = day_sigs_cal(ds, rds)
             except (Exception, SystemExit) as e:
-                print(f'{ds}: {type(e).__name__} — דילוג סבב', file=sys.stderr)
-                for cid in cids:
-                    pos[cid]['skip'].append(ai[ds])
-                time.sleep(8)
-                continue
+                print(f'{ds}: {type(e).__name__} — שגיאת ארכיון, ננסה שוב בריצה הבאה', file=sys.stderr)
+                save()
+                raise
             for cid in cids:
                 c = cases[cid]
                 pp = pos[cid]
@@ -261,65 +292,70 @@ def main():
             got = day_full_cal(ds, rds)
         except (Exception, SystemExit) as e:
             print(f'{ds}: שליפת יום-המעבר נכשלה ({type(e).__name__})', file=sys.stderr)
-            continue
+            save()
+            raise
         for cid in cids:
             c = cases[cid]
-            g = got.get(c['rd'])
-            if not g or not g.get('stops'):
-                dead.add(cid)
-                continue
-            lf = materialize(jload(c['p'], None) or {})
-            vs = lf.get('versions') or []
-            if any(v['d'] == ds for v in vs):
-                done.add(cid)
-                continue
-            names = {}
-            for v in vs:
-                for s in v.get('stops') or []:
-                    names.setdefault(str(s[0]), s)
-            cc = {str(s[0]) for s in g['stops']}
-            aset = set(c['a'])
-            add = [s for s in g['stops'] if str(s[0]) not in aset]
-            rem = []
-            for code in c['a']:
-                if code not in cc:
-                    k = names.get(code)
-                    rem.append([code, k[1] if k else code])
-            kind = 'stops-del' if rem and not add else ('stops-add' if add and not rem else 'route')
-            v = {'d': ds, 'k': kind, 'shp': g.get('shp') or '', 'stops': g['stops'],
-                 'src': 'ob', 'note': NOTE}
-            if add:
-                v['add'] = [s[1] for s in add][:15]
-                v['ac'] = [str(s[0]) for s in add][:15]
-            if rem:
-                v['rem'] = [s[1] for s in rem][:15]
-                v['rc'] = [str(s[0]) for s in rem][:15]
-            vs.append(v)
-            vs.sort(key=lambda x: x['d'])
-            lf['versions'] = vs
-            if not DRY:
-                json.dump(compact(lf), open(c['p'], 'w', encoding='utf-8'),
-                          ensure_ascii=False, separators=(',', ':'))
-                mp = f'{OUTDIR}/changes/{ds[:7]}.json'
-                mm = jload(mp, {'changes': []})
-                mm['changes'] = [x for x in mm['changes']
-                                 if not (x.get('rd') == c['rd'] and x.get('d') == ds)]
-                ch = {'d': ds, 'rd': c['rd'], 'line': lf.get('line', ''), 'k': kind}
-                if add:
-                    ch['add'] = v['add']
-                if rem:
-                    ch['rem'] = v['rem']
-                mm['changes'].append(ch)
-                json.dump(mm, open(mp, 'w', encoding='utf-8'),
-                          ensure_ascii=False, separators=(',', ':'))
-            done.add(cid)
-            pos.pop(cid, None)
-            n_written += 1
-            print(f"  תוארך: {c['rd']} — האירוע נכתב ב-{ds} (➕{len(add)} ➖{len(rem)})")
+            n_written += write_event(c, cid, ds, got.get(c['rd']), done, dead, pos, NOTE)
         time.sleep(PAUSE)
     save()
-    print(f'סיכום: {n_written} אירועים תוארכו ונכתבו · {len(active)} פערים ממשיכים בריצה הבאה'
+    print(f'סיכום: {n_written} אירועים תוארכו ונכתבו · {len(active) + len(deferred)} פערים ממשיכים בריצה הבאה'
           f' · {len(dead)} ללא הכרעה')
+
+
+def write_event(c, cid, ds, g, done, dead, pos, note):
+    if not g or not g.get('stops'):
+        dead.add(cid)
+        return 0
+    lf = materialize(jload(c['p'], None) or {})
+    vs = lf.get('versions') or []
+    if any(v['d'] == ds for v in vs):
+        done.add(cid)
+        pos.pop(cid, None)
+        return 0
+    names = {}
+    for v in vs:
+        for s in v.get('stops') or []:
+            names.setdefault(str(s[0]), s)
+    cc = {str(s[0]) for s in g['stops']}
+    aset = set(c['a'])
+    add = [s for s in g['stops'] if str(s[0]) not in aset]
+    rem = []
+    for code in c['a']:
+        if code not in cc:
+            k = names.get(code)
+            rem.append([code, k[1] if k else code])
+    kind = 'stops-del' if rem and not add else ('stops-add' if add and not rem else 'route')
+    v = {'d': ds, 'k': kind, 'shp': g.get('shp') or '', 'stops': g['stops'],
+         'src': 'ob', 'note': note}
+    if add:
+        v['add'] = [s[1] for s in add][:15]
+        v['ac'] = [str(s[0]) for s in add][:15]
+    if rem:
+        v['rem'] = [s[1] for s in rem][:15]
+        v['rc'] = [str(s[0]) for s in rem][:15]
+    vs.append(v)
+    vs.sort(key=lambda x: x['d'])
+    lf['versions'] = vs
+    if not DRY:
+        with open(c['p'], 'w', encoding='utf-8') as stream:
+            json.dump(compact(lf), stream, ensure_ascii=False, separators=(',', ':'))
+        mp = f'{OUTDIR}/changes/{ds[:7]}.json'
+        mm = jload(mp, {'changes': []})
+        mm['changes'] = [x for x in mm['changes']
+                         if not (x.get('rd') == c['rd'] and x.get('d') == ds)]
+        ch = {'d': ds, 'rd': c['rd'], 'line': lf.get('line', ''), 'k': kind}
+        if add:
+            ch['add'] = v['add']
+        if rem:
+            ch['rem'] = v['rem']
+        mm['changes'].append(ch)
+        with open(mp, 'w', encoding='utf-8') as stream:
+            json.dump(mm, stream, ensure_ascii=False, separators=(',', ':'))
+    done.add(cid)
+    pos.pop(cid, None)
+    print(f"  תוארך: {c['rd']} — האירוע נכתב ב-{ds} (➕{len(add)} ➖{len(rem)})")
+    return 1
 
 
 if __name__ == '__main__':

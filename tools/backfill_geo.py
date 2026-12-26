@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 import zlib
 
@@ -26,6 +27,10 @@ ARC_LO, ARC_HI = '2022-01-16', '2026-07-24'
 T0 = time.time()
 
 
+class ArchiveListingDenied(SystemExit):
+    """S3 denied enumeration. Existing callers handle this as a failed fetch."""
+
+
 def http(url, rng=None, tries=4):
     for attempt in range(tries):
         try:
@@ -35,6 +40,8 @@ def http(url, rng=None, tries=4):
             with urllib.request.urlopen(req, timeout=300) as r:
                 return r.read(), r.headers
         except Exception as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code == 403 and url.startswith(S3 + '/?list-type='):
+                raise ArchiveListingDenied('GTFS archive listing denied (403)') from e
             print(f'  retry {attempt+1}: {e}', file=sys.stderr)
             time.sleep(6 * (attempt + 1))
     raise SystemExit(f'HTTP failed: {url}')
