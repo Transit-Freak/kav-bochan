@@ -8,6 +8,20 @@ import {neighbourhoods,insertionIndex,clearPlatform} from '../js/stopPlan.js';
 import {RoadGraph} from '../js/graph.js';
 import {Sim} from '../js/sim.js';
 
+// Replay a scheduled passenger ID that would otherwise trigger assistance.
+// Saved routes and driver control must still use the ordinary passenger queue.
+for(const type of ['std','elec','artic','coach','mini','emini']){
+  const stops=[{id:0},{id:1}],sim=new Sim(stops);
+  const L={def:{vtype:type},queues:[[],[]],stops,stats:{hWant:new Uint32Array(24)}};
+  sim.lines=[L];sim.demand={N:2};
+  const trips={legs:[null,[{L,from:0,to:1}]],p:[0,1]};
+  for(const id of [17,88,159])sim.trip(trips,1,null,[0,0,1,0,0,id]);
+  assert.deepEqual(L.queues[0].map(p=>p.id),[17,88,159]);
+  assert(L.queues[0].every(p=>!p.wheelchair));
+  const b={type,pax:[],cap:20,ctl:{drv:true},dM:1};
+  assert.equal(sim.boarder(L,b,0),0);
+}
+
 for(const type of ['std','elec','artic']){
   const stops=[{id:0},{id:1}],sim=new Sim(stops);
   const L={id:1,def:{vtype:type},queues:[[],[]],buses:[],stops,stats:{}};
