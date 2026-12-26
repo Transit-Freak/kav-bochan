@@ -35,6 +35,10 @@ export class Strollers {
       }
     }
   }
+  clear(way) {
+    const graph=this.people.graph;
+    return !graph?.walkSafe || graph.walkSafe(way.map(v=>[v.x,-v.z]),false);
+  }
   sidewalk(c) {
     const nearby=[];
     for(let i=Math.floor(c.x/120)-1;i<=Math.floor(c.x/120)+1;i++)
@@ -59,7 +63,7 @@ export class Strollers {
     const g=this.people.graph;
     const way=g?.bays?.length||g?.blocks?.length ?
       g.aroundBays(pts.map(p=>[p.x,-p.z])).map(([x,y])=>new THREE.Vector3(x,.14,-y)) : pts;
-    if(way.length<2) return false;
+    if(way.length<2 || !this.clear(way)) return false;
     const w=this.people.walk(id,way,'stroll',null);
     if(w) {
       const vi=this.people.variantOf(id);
@@ -73,7 +77,7 @@ export class Strollers {
         if(child<id+100100){
           const dir=way.at(-1).clone().sub(way[0]).normalize();
           const path=way.map(p=>p.clone().add(new THREE.Vector3(-dir.z*.76,0,dir.x*.76)));
-          const kid=this.people.walk(child,path,'stroll',null);
+          const kid=this.clear(path)&&this.people.walk(child,path,'stroll',null);
           if(kid){
             kid.speed=w.speed; kid.pause=0; kid.lastSeg=0; kid.strollRate=w.strollRate*1.16;
             if(kid.mixer) kid.mixer.timeScale=kid.strollRate;
@@ -107,8 +111,11 @@ export class Strollers {
       if(traffic.active.some(j=>j.routes?.some(r=>r.cars?.some(car=>
         Math.hypot(car.x-a.x,car.y-a.y)<19))))continue;
       const id=8000000+this.n++,sign=hash(id)>.5?1:-1;
-      const pts=[-a.h-1.65,-a.h-.28,-a.h+.25,a.h-.25,a.h+.28,a.h+1.65].map((s,i)=>
+      const pts=[-a.h-.95,-a.h-.28,-a.h+.25,a.h-.25,a.h+.28,a.h+.95].map((s,i)=>
         new THREE.Vector3(a.x-sign*s*a.uy,(i===2||i===3) ? .012 : .14,-a.y-sign*s*a.ux));
+      const graph=this.people.graph;
+      if(graph?.walkSafe && (!graph.walkSafe(pts.map(v=>[v.x,-v.z])) ||
+          [pts[0],pts.at(-1)].some(p=>graph.walkNet().road(p.x,-p.z,.28))))continue;
       const w=this.people.walk(id,pts,'stroll',null);
       if(!w)return false;
       w.speed=1.27;w.strollRate=.96;w.pause=0;w.lastSeg=0;
@@ -132,6 +139,7 @@ export class Strollers {
     if (pts.length < 3) return;
     // מפרץ חניה או מקום חניה של אוטובוס בדרך (graph.aroundBays) — עוקפים אותו
     const g = this.people.graph, way = g?.bays?.length || g?.blocks?.length ? g.aroundBays(pts.map(q => [q.x, -q.z])).map(([x, y]) => new THREE.Vector3(x, 0.14, -y)) : pts;
+    if(!this.clear(way))return;
     const w = this.people.walk(id, way, 'stroll', null); if (w) { w.strollRate = 0.6; w.speed = 0.7; w.pause = 0; w.lastSeg = 0; if (w.mixer) w.mixer.timeScale = 0.6; }
   }
 }

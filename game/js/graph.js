@@ -13,6 +13,7 @@ export class RoadGraph {
       this.out[a].push([b, this.len(a, b), e]);
     }
     this.roads = city.roads || [];
+    this.stops = city.stops || [];
     this.uturnAt = this.findTurnarounds(this.roads);
     this.rings = this.findRings();
   }
@@ -61,6 +62,10 @@ export class RoadGraph {
       for (const g of legs) {
         // רחוב ראשי שעובר בצומת עם רחוב קטן יותר — בלי מעבר עליו (המעבר על הרחוב הקטן); לא על הטבעת של כיכר ולא בדרך שירות
         if (g.ring || isFK.has(J)) continue;
+        // At T junctions cross the incoming side street. Do not paint both
+        // sides of the through road at every driveway or local junction.
+        if(!RN[J] && legs.length===3 && legs.some(o=>o!==g && o.ux*g.ux+o.uy*g.uy<-.84) &&
+          !this.stops.some(t=>Math.abs(t.x-jx)<55 && Math.hypot(t.x-jx,t.y-jy)<55))continue;
         const set = hmax + 2, at = set + 1.5, need = set + 4;
         let prev = J, cur = g.n, ok = true, seg = null;
         while (true) {
@@ -131,12 +136,13 @@ export class RoadGraph {
         b = t; if (b - a < 5 || b - a >= 16) continue;
         const m = (a + b) / 2, x = c.x + nx * sd * m, y = c.y + ny * sd * m;
         if (out.some(o => Math.hypot(o.x - x, o.y - y) < 6)) break;
+        if(!W.half(x,y,c.ux,c.uy) || W.kind(x,y,c.ux,c.uy)===0)continue;
         out.push({ x, y, ux: c.ux, uy: c.uy, h: (b - a) / 2 - 0.2, k: c.k, w: c.w }); done.add(c); break;
       }
     }
     // Refit after aligning divided roads. Use the contiguous asphalt under
     // each crossing, stopping at the first island on either side.
-    this._crossings=out.filter(c=>{
+    const fitted=out.filter(c=>{
       const edge=sign=>{
         const paved=t=>W.road(c.x-c.uy*sign*t,c.y+c.ux*sign*t,0);
         let t=0;
@@ -152,7 +158,40 @@ export class RoadGraph {
       c.x-=c.uy*shift;c.y+=c.ux*shift;c.h=(plus+minus)/2;
       return true;
     });
-    return this._crossings;
+    // Check the finished paint, including automatic extensions over a median.
+    // Require a clear landing at both ends and keep the stripe corners off
+    // adjoining streets. Parallel halves across an island can stay aligned.
+    const kept=[], bins=new Map();
+    for(const c of fitted){
+      const {x,y,h,ux,uy}=c;
+      const half=W.half(x,y,ux,uy);
+      if(half<2.4 || h>Math.max(half*2.2,half+2) || h>11.5)continue;
+      c.w=3.2;
+      const paved=(along,across,m=0)=>W.road(x+ux*along-uy*across,y+uy*along+ux*across,m);
+      if([-1,1].some(side=>[-1.45,0,1.45].some(t=>
+        paved(t,side*(h+1.05),.26)||!paved(t,side*(h-.65)))))continue;
+      const gx=Math.floor(x/50),gy=Math.floor(y/50);
+      const clashes=d=>{
+        const dx=x-d.x,dy=y-d.y;
+        const dot=Math.abs(ux*d.ux+uy*d.uy),sin=Math.abs(ux*d.uy-uy*d.ux);
+        const lateral=Math.abs(dx*uy-dy*ux),other=Math.abs(dx*d.uy-dy*d.ux);
+        if(dot>.85 && Math.min(lateral,other)<Math.min(6,h+d.h) && dx*dx+dy*dy<45*45)return true;
+        if(dot<=.85 && Math.abs(dx*ux+dy*uy)<1.8+1.6*dot+d.h*sin &&
+           Math.abs(dx*d.ux+dy*d.uy)<1.8+1.6*dot+h*sin)return true;
+        // Separating axes of the two painted rectangles plus clearance.
+        return Math.abs(dx*ux+dy*uy)<2.85+1.6*dot+d.h*sin &&
+          Math.abs(dx*d.ux+dy*d.uy)<2.85+1.6*dot+h*sin &&
+          lateral<h+d.h*dot+1.6*sin+.85 && other<d.h+h*dot+1.6*sin+.85;
+      };
+      let conflict=false;
+      for(let i=gx-1;i<=gx+1&&!conflict;i++)for(let j=gy-1;j<=gy+1;j++)
+        if(bins.get(i*65536+j)?.some(clashes)){conflict=true;break;}
+      if(conflict)continue;
+      const key=gx*65536+gy;
+      if(!bins.has(key))bins.set(key,[]);
+      bins.get(key).push(c);kept.push(c);
+    }
+    return this._crossings=kept;
   }
   // Roundabout clearance בתוך כיכר או צמוד אליה (עד pad מ' מהטבעת)
   inRing(x, y, pad = 0) { return this.rings.some(R => Math.hypot(x - R.x, y - R.y) < R.r + pad); }
@@ -227,8 +266,8 @@ export class RoadGraph {
       const h = r.w / 2, mid = h + (r.kind === 3 ? 1.27 : r.kind === 0 && r.w < 6 ? 0.58 : 1.07);
       for (let i = 0; i + 1 < r.pts.length; i++) {
         const [x0, y0] = r.pts[i], [x1, y1] = r.pts[i + 1], q = [x0, y0, x1, y1, h, mid, r.kind];
-        for (let gx = Math.floor((Math.min(x0, x1) - h) / C); gx <= Math.floor((Math.max(x0, x1) + h) / C); gx++)
-          for (let gy = Math.floor((Math.min(y0, y1) - h) / C); gy <= Math.floor((Math.max(y0, y1) + h) / C); gy++) { const k = gx * 65536 + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
+        for (let gx = Math.floor((Math.min(x0, x1) - h - .5) / C); gx <= Math.floor((Math.max(x0, x1) + h + .5) / C); gx++)
+          for (let gy = Math.floor((Math.min(y0, y1) - h - .5) / C); gy <= Math.floor((Math.max(y0, y1) + h + .5) / C); gy++) { const k = gx * 65536 + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
       }
     }
     const near = (x, y, f) => { for (const q of grid.get(Math.floor(x / C) * 65536 + Math.floor(y / C)) || []) {
@@ -261,7 +300,7 @@ export class RoadGraph {
     return (this.wn = { nb, side, road, signed, half, kind });
   }
   // רשת המדרכות: בכל צומת "פינות" — נקודה על המדרכה בין כל שני רחובות סמוכים. מדרכה מחברת פינה לפינה לאורך הרחוב,
-  // וחצייה מחברת את שתי הפינות משני צדי רחוב (במעבר החציה אם יש קרוב; בלי מעבר — עם "קנס", כך שחוצים רק כשכדאי).
+  // חצייה מותרת רק בין המדרכות משני צדי מעבר מסומן.
   // מדרכה שנופלת על אספלט או על האי של כיכר — יקרה, כדי שהדרך תעדיף את המדרכה האמיתית.
   sideNet() {
     if (this.sn) return this.sn;
@@ -296,7 +335,7 @@ export class RoadGraph {
         pos[2 * L(u, i)] = x; pos[2 * L(u, i) + 1] = y;
       }
     }
-    const P = c => [pos[2 * c], pos[2 * c + 1]];
+    const pads=[], P = c => c<C?[pos[2 * c],pos[2 * c + 1]]:pads[c-C];
     // פינה על האי של כיכר (קרובה למרכז יותר מהצומת עצמה) — לא הולכים דרכה
     const isl = new Uint8Array(C);
     for (let u = 0; u < N; u++) { const r = RN[u] && this.rings[RN[u] - 1]; if (!r) continue; const [ux, uy] = this.xy(u), du = Math.hypot(ux - r.x, uy - r.y);
@@ -322,18 +361,12 @@ export class RoadGraph {
       for (let i = 0; i < n; i++) {
         if (n === 2 && i === 1) break;
         const o = g[i], a = R(u, i), b = L(u, i), pa = P(a), pb = P(b);
-        const ringLeg = RN[u] && RN[u] === RN[o.v];
         let z = zebra(ux, uy, o);
         if (z) { const nx = -z.uy, ny = z.ux, e = z.h + 0.7, rx = o.dy, ry = -o.dx, sg = nx * rx + ny * ry >= 0 ? 1 : -1;
           const zA = [z.x + nx * e * sg, z.y + ny * e * sg], zB = [z.x - nx * e * sg, z.y - ny * e * sg];
           const d = leg(pa, zA) + 2 * e + leg(zB, pb);
           if (Math.hypot(zA[0] - pa[0], zA[1] - pa[1]) > 14 || Math.hypot(zB[0] - pb[0], zB[1] - pb[1]) > 14) z = null; else {
           zc[a] = zc[b] = 1; zd[a] = zd[b] = z; link(a, b, d + 1, [zA, zB], true); continue; } }      // מעבר רחוק מהפינה (בצומת גדולה) — לא שלה
-        // חוצים בניצב לרחוב: שתי הפינות זזות לאורך הרחוב עד לאותה נקודה, ומשם חוצים ישר
-        const aa = (pa[0] - ux) * o.dx + (pa[1] - uy) * o.dy, ab = (pb[0] - ux) * o.dx + (pb[1] - uy) * o.dy, m = Math.max(aa, ab, 0.5);
-        const A2 = [pa[0] + o.dx * (m - aa), pa[1] + o.dy * (m - aa)], B2 = [pb[0] + o.dx * (m - ab), pb[1] + o.dy * (m - ab)];
-        const d = leg(pa, A2) + Math.hypot(B2[0] - A2[0], B2[1] - A2[1]) + leg(B2, pb);
-        link(a, b, d + (ringLeg ? 60 : n === 2 ? 60 : 14), [A2, B2]);
       }
     }
     // מדרכות
@@ -359,7 +392,34 @@ export class RoadGraph {
             const d = Math.hypot(pos[2 * o] - x, pos[2 * o + 1] - y); if (d > 6) continue;
             const z1 = zd[c], z2 = zd[o]; if (!z1 || !z2 || z1 === z2 || Math.abs(z1.ux * z2.ux + z1.uy * z2.uy) < 0.8) continue;      // שני מעברים מקבילים — שני חצאי אותו רחוב
             adj[c].push([o, d * 1.2]); adj[o].push([c, d * 1.2]); } } }
-    return (this.sn = { legs, base, pos, adj, L, R, P, onRoad, wfit });
+    // Link real kerb landings to nearby pavement, including the opposite
+    // half of a divided street. Index only points outside the road surface.
+    const nodes=new Map(), cell=(x,y)=>Math.floor(x/16)*65536+Math.floor(y/16);
+    const index=i=>{
+      const p=P(i);
+      if(W.road(...p,.28))return;
+      const k=cell(...p);
+      if(!nodes.has(k))nodes.set(k,[]);
+      nodes.get(k).push(i);
+    };
+    for(let i=0;i<C;i++)if(!isl[i])index(i);
+    const nearby=(p,r=14)=>{
+      const hits=[],k=cell(...p);
+      for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(const i of nodes.get(k+x*65536+y)||[]){
+        const q=P(i),d=Math.hypot(q[0]-p[0],q[1]-p[1]);
+        if(d<r)hits.push([i,d]);
+      }
+      return hits;
+    };
+    const landing=(z,side)=>{
+      const p=[z.x-z.uy*side*(z.h+.8),z.y+z.ux*side*(z.h+.8)];
+      const id=adj.length;
+      pads.push(p);adj.push([]);
+      for(const [j,d] of nearby(p))link(id,j,d);
+      index(id);return id;
+    };
+    for(const z of CW)link(landing(z,1),landing(z,-1),2*z.h+2.6,undefined,true);
+    return (this.sn = { legs, base, pos, adj, L, R, P, onRoad, wfit,nearby });
   }
   // הקשת הקרובה לנקודה (בשני הכיוונים): { e, t, s } — s: ‎1 הנקודה מימין לכיוון הקשת, ‎-1 משמאל
   nearEdge(x, y) {
@@ -386,27 +446,27 @@ export class RoadGraph {
       if (!this.walkNet().road(c[0] + (by - ay) / l * w * sg, c[1] - (bx - ax) / l * w * sg, 0.4)) return o;      // המדרכה של הקשת בסדר
       const n = this.nearEdge(o.x, o.y); return n && Math.hypot(...this.stopPointXY(n).map((v, i) => v - [o.x, o.y][i])) < 25 ? n : o; };
     A = snap(A); B = snap(B);
-    const S = this.sideNet(), W = this.walkNet(), C = S.base[this.N];
-    const end = (o, id) => {
+    const S = this.sideNet(), W = this.walkNet(), C = S.adj.length;
+    const end = o => {
       const [a, b] = this.edge(o.e), [ax, ay] = this.xy(a), [bx, by] = this.xy(b), l = Math.hypot(bx - ax, by - ay) || 1, dx = (bx - ax) / l, dy = (by - ay) / l;
-      const w = W.side(a, b), cx = ax + (bx - ax) * o.t, cy = ay + (by - ay) * o.t, s = o.s ?? 1;
+      const cx = ax + (bx - ax) * o.t, cy = ay + (by - ay) * o.t, s = o.s ?? 1;
       const i = S.legs[a].findIndex(q => q.v === b), j = S.legs[b].findIndex(q => q.v === a); if (i < 0 || j < 0) return null;
       const side = sg => { const ws = S.wfit(a, b, -sg); return { p: [cx + dy * ws * sg, cy - dx * ws * sg], c: sg > 0 ? [S.R(a, i), S.L(b, j)] : [S.L(a, i), S.R(b, j)] }; };
-      return { e: o.e, t: o.t, s, w, me: side(s), other: side(-s), id };
+      return {s,me:side(s)};
     };
-    const eA = end(A, C), eB = end(B, C + 2); if (!eA || !eB) return null;
-    const P = c => c === C ? eA.me.p : c === C + 1 ? eA.other.p : c === C + 2 ? eB.me.p : c === C + 3 ? eB.other.p : S.P(c);
+    const eA = end(A), eB = end(B); if (!eA || !eB) return null;
+    const P = c => c === C ? eA.me.p : c === C + 2 ? eB.me.p : S.P(c);
     const D = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
-    // קטע מהתחנה אל הפינה שעובר על האספלט (הצד השני של מסלול בשדרה בלי אי) — יקר כמו מדרכה על הכביש
+    // Edges from the stop are validated before they enter the route.
     const DW = (p, q) => { const r = S.onRoad(p, q); return D(p, q) * (r >= 2 ? 10 : 1 + r * 1.5) + (W.road(q[0], q[1], 0) ? 25 : 0); };
     const extra = new Map(), add = (a, b, cost, via) => { (extra.get(a) || extra.set(a, []).get(a)).push([b, cost, via]); };
-    add(C, C + 1, 2 * eA.w + 60); add(C + 1, C, 2 * eA.w + 60);
-    for (const [v, sd] of [[C, eA.me], [C + 1, eA.other]]) for (const c of sd.c) add(v, c, DW(sd.p, S.P(c)));
-    for (const [v, sd] of [[C + 2, eB.me], [C + 3, eB.other]]) for (const c of sd.c) add(c, v, DW(sd.p, S.P(c)));
-    add(C + 3, C + 2, 2 * eB.w + 60);
+    for (const c of eA.me.c) add(C, c, DW(eA.me.p, S.P(c)));
+    for (const c of eB.me.c) add(c, C + 2, DW(eB.me.p, S.P(c)));
+    for(const [c,d] of S.nearby(eA.me.p))add(C,c,d);
+    for(const [c,d] of S.nearby(eB.me.p))add(c,C+2,d);
     if (A.e === B.e || this.edge(A.e).join() === this.edge(B.e).slice().reverse().join()) {
       const same = this.edge(A.e).join() === this.edge(B.e).join() ? eA.s === eB.s : eA.s !== eB.s;
-      add(C, same ? C + 2 : C + 3, D(eA.me.p, same ? eB.me.p : eB.other.p)); add(C + 1, same ? C + 3 : C + 2, D(eA.other.p, same ? eB.other.p : eB.me.p));
+      if(same)add(C,C+2,D(eA.me.p,eB.me.p));
     }
     const dist = new Map([[C, 0]]), prev = new Map(), heap = new MinHeap(); heap.push(0, C);
     const lim = max * 1.6 + 80;
@@ -414,25 +474,22 @@ export class RoadGraph {
       const [k, u] = heap.pop(); if (k > (dist.get(u) ?? Infinity) + 1e-9) continue;
       if (u === C + 2) break; if (k > lim) return null;
       const nb = u < C ? S.adj[u] : []; const ex = extra.get(u);
-      for (const list of ex ? [nb, ex] : [nb]) for (const [v, cost, via] of list) { const nk = k + cost; if (nk < (dist.get(v) ?? Infinity)) { dist.set(v, nk); prev.set(v, [u, via]); heap.push(nk, v); } }
+      for (const list of ex ? [nb, ex] : [nb]) for (const edge of list) {
+        const [v,cost,via]=edge,nk=k+cost;
+        if(nk>=(dist.get(v)??Infinity))continue;
+        // Validate lazily. A penalty still allowed routes down traffic lanes.
+        edge[3] ??= via ? this.walkSafe([P(u),...via,P(v)]) : this.walkClear(P(u),P(v));
+        if(!edge[3])continue;
+        dist.set(v,nk);prev.set(v,[u,via]);heap.push(nk,v);
+      }
     }
     if (!prev.has(C + 2)) return null;
     const out = []; let u = C + 2;
     while (u !== C) { out.push(P(u)); const [pu, via] = prev.get(u); if (via) for (let k = via.length - 1; k >= 0; k--) out.push(via[k]); u = pu; }
     out.push(P(C)); out.reverse();
-    const pts = out.filter((p, i, a) => !i || D(p, a[i - 1]) > 0.3);
-    // קטע שחוצה את הכביש ליד מעבר חציה ובמקביל לו — מזיזים אותו אל הפסים
-    if (!this._zg) { this._zg = new Map(); for (const c of this.crossings()) { const k = Math.floor(c.x / 20) * 65536 + Math.floor(c.y / 20); (this._zg.get(k) || this._zg.set(k, []).get(k)).push(c); } }
-    for (let i = 1; i + 2 < pts.length; i++) { const a = pts[i], b = pts[i + 1], L = D(a, b); if (L < 3) continue;
-      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (!W.road(mx, my, 0)) continue;
-      let best = null, bl = 3.5;
-      for (let gx = Math.floor(mx / 20) - 1; gx <= Math.floor(mx / 20) + 1; gx++) for (let gy = Math.floor(my / 20) - 1; gy <= Math.floor(my / 20) + 1; gy++)
-        for (const z of this._zg.get(gx * 65536 + gy) || []) { const nx = -z.uy, ny = z.ux;
-          if (Math.abs(((b[0] - a[0]) * nx + (b[1] - a[1]) * ny) / L) < 0.85) continue;
-          const lat = (mx - z.x) * z.ux + (my - z.y) * z.uy, al = (mx - z.x) * nx + (my - z.y) * ny;
-          if (Math.abs(lat) < bl && Math.abs(al) < 2.5 && L < 2 * z.h + 5) { bl = Math.abs(lat); best = [z, lat]; } }
-      if (best) { const [z, lat] = best; pts[i] = [a[0] - z.ux * lat, a[1] - z.uy * lat]; pts[i + 1] = [b[0] - z.ux * lat, b[1] - z.uy * lat]; } }
-    return this.aroundBays(pts);
+    const pts = out.filter((p, i, a) => !i || D(p, a[i - 1]) > .001);
+    const safe=this.aroundBays(pts);
+    return this.walkSafe(safe) && !W.road(...safe[0],.26) && !W.road(...safe.at(-1),.26)?safe:null;
   }
   // הליכה מהתחנה לאורך הרחוב שלה (dir: 1 — בכיוון הקשת, ‎-1 — נגדו), על המדרכה של התחנה, מ-d0 עד d1 מטרים.
   // בצומת — ממשיכים ישר ככל האפשר (וחוצים את הרחוב הצדדי). הסוף לא על האספלט (ממשיכים עוד קצת אם צריך)
@@ -450,11 +507,70 @@ export class RoadGraph {
     const line = offsetSegs(center, W.signed(center, ds));
     let e = d1, out = cut(line, d0, e);
     while (out.length && e < d1 + 30 && W.road(...out[out.length - 1], 0)) { e += 2; out = cut(line, d0, e); }
-    return this.aroundBays(out);
+    return this.sidewalkPrefix(this.aroundBays(this.viaZebra(out)));
   }
-  // הולכי הרגל חוצים במעבר החציה: קטע (או רצף קטעים) שעובר על הכביש, ומעבר קרוב שהתחלתו וסופו משני צדיו — הולכים דרכו
+  // Both decorative walkers and passengers use the same painted crossings.
+  // Sample the whole leg, including the approach to each kerb. The margin
+  // is wider than half the sampling interval so a corner cannot be skipped.
+  walkClear(a,b,marked=true) {
+    const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+    const n=Math.max(1,Math.ceil(len/.48)),W=this.walkNet();
+    let stripe=null;
+    for(let i=0;i<=n;i++){
+      const x=a[0]+dx*i/n,y=a[1]+dy*i/n;
+      if(!W.road(x,y,.28))continue;
+      if(!marked)return false;
+      const fits=c=>Math.abs((x-c.x)*c.ux+(y-c.y)*c.uy)<.25 &&
+        Math.abs((y-c.y)*c.ux-(x-c.x)*c.uy)<c.h+.45 &&
+        Math.abs(dx*c.ux+dy*c.uy)<len*.02;
+      if(stripe&&fits(stripe))continue;
+      if(!this.cwGrid)this.indexCrossings();
+      const gx=Math.floor(x/20),gy=Math.floor(y/20);
+      stripe=null;
+      for(let u=gx-1;u<=gx+1&&!stripe;u++)for(let v=gy-1;v<=gy+1;v++){
+        stripe=this.cwGrid.get(u*65536+v)?.find(fits);
+        if(stripe)break;
+      }
+      if(!stripe)return false;
+    }
+    return true;
+  }
+  walkSafe(pts,marked=true) {
+    if(!pts||pts.length<2)return false;
+    for(let i=1;i<pts.length;i++)if(!this.walkClear(pts[i-1],pts[i],marked))return false;
+    return true;
+  }
+  // End short departure animations on the sidewalk before an unsafe turn.
+  sidewalkPrefix(pts) {
+    const W=this.walkNet();
+    if(!pts?.length||W.road(...pts[0],.28))return [];
+    const out=[pts[0]];
+    for(let i=1;i<pts.length;i++){
+      const a=pts[i-1],b=pts[i];
+      if(this.walkClear(a,b)){out.push(b);continue;}
+      const l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      for(let d=1;d<l;d++){
+        const p=[a[0]+(b[0]-a[0])*d/l,a[1]+(b[1]-a[1])*d/l];
+        if(!this.walkClear(out.at(-1),p,false))break;
+        out.push(p);
+      }
+      break;
+    }
+    while(out.length&&W.road(...out.at(-1),.28))out.pop();
+    return out;
+  }
+  indexCrossings() {
+    this.cwGrid=new Map();
+    for(const c of this.crossings()){
+      const key=Math.floor(c.x/20)*65536+Math.floor(c.y/20);
+      if(!this.cwGrid.has(key))this.cwGrid.set(key,[]);
+      this.cwGrid.get(key).push(c);
+    }
+  }
+  // Route side-street crossings through the nearest marked kerbs.
   viaZebra(pts) {
-    if (!this.cwGrid) { const G = new Map(); for (const c of this.crossings()) { const k = Math.floor(c.x / 20) * 65536 + Math.floor(c.y / 20); (G.get(k) || G.set(k, []).get(k)).push(c); } this.cwGrid = G; }
+    if(!this.cwGrid)this.indexCrossings();
+    if(!pts?.length)return [];
     const W = this.walkNet(), on = (x, y) => W.road(x, y, -0.3), n = pts.length, out = [pts[0]];
     const hits = (p, q) => [0.25, 0.5, 0.75].some(t => on(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t));
     for (let i = 0; i + 1 < n;) {
@@ -504,7 +620,6 @@ export class RoadGraph {
   }
   aroundBays(pts) {
     if (pts?.length > 3) pts = this.unloop(pts);
-    if (pts?.length > 1 && !this.sn) pts = this.viaZebra(pts);
     const B = [...this.bays || [], ...this.blocks || []]; if (!B.length || !pts?.length) return pts;
     const near = (x, y) => B.some(b => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1), out = [];
     for (let i = 0; i < pts.length; i++) {
