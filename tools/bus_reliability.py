@@ -1136,6 +1136,12 @@ def public_origin(days, updated):
     }
 
 
+def has_samples(report):
+    # A genuinely quiet day can have zero recorded trips. Distinguish it
+    # from an unavailable source, without dropping legacy days without counters.
+    return report.get('minutes') != 0 and report.get('records') != 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--day', default='')
@@ -1198,6 +1204,8 @@ def main():
                 if key not in meta:
                     meta[key] = (line, op, dep, veh)
     print(f'רשומות: {n_rec:,} · נסיעות (מפתחות): {len(journeys):,} · {(datetime.datetime.now() - t0).seconds} שנ׳', flush=True)
+    if not has_samples({'minutes': len(files), 'records': n_rec}):
+        raise SystemExit('אין נתוני SIRI ליום הזה. לא נפרסם מדד ריק ולא נחליף נתונים קודמים.')
     gps_v = gps_day(journeys, meta) if GPS_FREQ else None
     if GPS_FREQ:
         print(f'GPS: {len(gps_v):,} רכבים עם מרווחי שידור', flush=True)
@@ -1946,6 +1954,8 @@ def main():
             continue
         try:
             dj = json.load(open(f'{a.out}/days/{f}', encoding='utf-8'))
+            if not has_samples(dj):
+                continue
             days.append({'d': f[:-5], **{k: dj['tot'][k] for k in ('sched', 'obs', 'meas', 'c', 's', 'o') if k in dj['tot']}})
         except Exception:  # noqa: BLE001
             days.append({'d': f[:-5]})

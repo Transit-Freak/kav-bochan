@@ -4,7 +4,9 @@ import os
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from textwrap import dedent
 
 
 def _load(name):
@@ -15,6 +17,52 @@ def _load(name):
 
 
 b = _load('bus_reliability')
+
+
+class AvailabilityTests(unittest.TestCase):
+    def test_missing_is_different_from_no_service(self):
+        self.assertFalse(b.has_samples({'minutes': 0, 'records': 0}))
+        self.assertFalse(b.has_samples({'minutes': 35, 'records': 0}))
+        self.assertTrue(b.has_samples({'minutes': 35, 'records': 90, 'tot': {'obs': 0}}))
+        self.assertTrue(b.has_samples({'tot': {'sched': 180}}))
+
+    def test_no_input_does_not_overwrite_day(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / 'siri').mkdir()
+            (root / 'out/days').mkdir(parents=True)
+            target = root / 'out/days/2026-12-23.json'
+            target.write_text('preserve')
+            result = subprocess.run(['python3', str(Path(b.__file__)), '--day', '2026-12-23',
+                                     '--gtfs', 'unused.zip', '--siri', 'siri', '--out', 'out'],
+                                    cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('אין נתוני SIRI', result.stderr)
+            self.assertEqual(target.read_text(), 'preserve')
+
+
+class RetryDaysTests(unittest.TestCase):
+    def pick(self, status):
+        yml = (Path(__file__).parents[1] / '.github/workflows/bus-reliability.yml').read_text()
+        step = yml.split('id: pick', 1)[1].split('run: |', 1)[1].split('\n  run:\n', 1)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'out'
+            env = dict(os.environ, GITHUB_OUTPUT=str(out), GITHUB_REPOSITORY='local/test',
+                       EVENT='schedule', HTTP=status)
+            mock = """gh() { date -u -d '2 days ago' +%F; }
+curl() { echo "$HTTP"; }
+"""
+            subprocess.run(['bash', '-c', mock + dedent(step)], cwd=folder, env=env,
+                           check=True, capture_output=True, text=True, timeout=8)
+            return dict(s.split('=', 1) for s in out.read_text().splitlines())
+
+    def test_access_denied_defers_day(self):
+        self.assertEqual(self.pick('403'), {'from': '', 'to': ''})
+
+    def test_retries_gaps_past_three_day_boundary(self):
+        today = datetime.now(timezone.utc).date()
+        self.assertEqual(self.pick('200'), {'from': str(today - timedelta(days=4)),
+                                           'to': str(today - timedelta(days=1))})
 
 
 class FinishedTripsTests(unittest.TestCase):
