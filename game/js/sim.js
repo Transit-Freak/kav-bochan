@@ -67,6 +67,7 @@ export class Sim {
   addLine(line) {
     line.nextDispatch = this.time;
     this.lines.push(line);
+    this.works?.include(line);
     this.net?.invalidate();
   }
   // הקו שבא במקום קו שנערך (או הקו עצמו)
@@ -91,6 +92,7 @@ export class Sim {
   }
   removeLine(line) {
     this.lines = this.lines.filter(l => l !== line && !(l.retired && this.current(l) === line));
+    this.works?.removed();
     this.pending = this.pending.filter(x => !x.p.legs.some(g => this.current(g.L) === line));
     this.net?.invalidate();
   }
@@ -101,6 +103,7 @@ export class Sim {
     neo.stats = old.stats; neo.returning = old.returning; old.returning = [];
     neo.dispatches = old.dispatches; neo.nextDispatch = old.nextDispatch; neo.visible = old.visible;
     this.lines.push(neo);
+    this.works?.include(neo);
     old.queues.forEach((q, k) => {
       for (const p of q) {
         const g = this.mapLeg(p.legs[p.leg]);
@@ -133,6 +136,7 @@ export class Sim {
     const day0 = dayOf(this.time);
     this.time += h;
     if (dayOf(this.time) !== day0) this.newDay();
+    this.works?.tick();
     this.roster?.ensure(); this.roster?.pay(h);
     // ליסינג: רק משהאוטובוס הראשון של הקו יצא היום — לפני כן הקו לא "מפסיד" (שלמה 12.12)
     this.bank?.accrue(this.lines, h, L => { if (!inHours(L.def, this.time) || !L.stats.trips) return 0; const [a, b] = hoursOf(L.def), span = a < b ? b - a : 1440 - a + b; return 1440 / span; });
@@ -554,7 +558,7 @@ export class Sim {
     if (L.retired || !this.graph) return;
     // רכב שישן ליד הבית של הנהג (crew.js): בסוף היום נוסע לשם, ולא לחניה במסוף
     if (b.veh && !b.ctl?.drv && this.crew && this.homeIn(L, b)) return;
-    const P = this.layPath(L); if (!P) return;
+    const P = this.layPath(L); if (!P || this.works?.blocks(P.poly)) return;
     // ליד חניון: לא חונים ברחוב (שם יוצאים מהחניון). החניון מלא או באמצע תמרון — האוטובוס לא חונה (יוצא מהמשחק, כמו במסוף בלי מקום)
     if (P.lot && !b.ctl?.drv) { this.toLot(L, b, P.lot); return; }
     const z = L.stops[L.stops.length - 1], bay = this.bays.get(z.id) || [];
@@ -575,7 +579,7 @@ export class Sim {
   // עד הבוקר (homeOut). הדרך: 25 המ' האחרונים של המסלול, ואחריהם הדרך ברשת (בנתיב הימני) עד המקום
   homeIn(L, b) {
     const H = this.crew.homeOf(b.veh); if (!H || b.veh.trips.some(y => y.dep > b.trip.dep && y.status === 'plan' && !y.cancel)) return false;
-    const g = this.graph, z = L.stops[L.stops.length - 1], r = g.route(z, H.spot); if (!r || r.length < 2) return false;
+    const g = this.graph, z = L.stops[L.stops.length - 1], r = g.route(z, H.spot, this.works?.closed); if (!r || r.length < 2) return false;
     const lane = offsetRight(dedupe(r), PARK.lane), Pm = L.poly, t0 = Math.max(0, Pm.length - PARK.tail);
     const head = [Pm.at(t0, [0, 0])]; for (let i = 0; i < Pm.pts.length; i++) if (Pm.cum[i] > t0 && Pm.cum[i] < Pm.length - 0.05) head.push(Pm.pts[i]);
     head.push(lane[0]);
@@ -591,7 +595,7 @@ export class Sim {
   // הוא יוצא מאותו מקום שבו חנה אתמול בערב (אותו רכב בסידור — אותו בית)
   homeOut(v, x, H) {
     const L = x.L, g = this.graph; if (!g || !L.poly || L.retired) return null;
-    const r = g.route(H.spot, x.from); if (!r || r.length < 2) return null;
+    const r = g.route(H.spot, x.from, this.works?.closed); if (!r || r.length < 2) return null;
     const lane = offsetRight(dedupe(r), PARK.lane), P0 = new Polyline(lane), end = P0.project(...L.poly.at(0, [0, 0]));
     const pts = []; for (let i = 0; i < P0.pts.length; i++) if (P0.cum[i] < end - 0.5) pts.push(P0.pts[i]);
     pts.push(L.poly.at(0, [0, 0]));

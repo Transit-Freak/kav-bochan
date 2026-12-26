@@ -79,6 +79,7 @@ function path(g,j,k) {
       if(!next)break;
       cur=next.to;visited.add(cur);u=next.dx;v=next.dy;pts.push(g.xy(cur));
     }
+    pts.nodes=[...visited];
     return pts;
   }
   const arm=j.arms[k];
@@ -89,7 +90,9 @@ function path(g,j,k) {
   if(stop<42||p.length-stop<50)return null;
   const net=g.walkNet();
   for(let s=0;s<p.length;s+=2)if(!net.road(...p.at(s),-.89))return null;
-  return {p,stop,j,axis:arm.axis,speed:speedProfile(p,[],10.5,2,2.6)};
+  const nodes=[...a.nodes.slice(1).reverse(),...b.nodes];
+  const edge=(u,v)=>g.out[u].find(q=>q[0]===v)?.[2];
+  return {p,stop,j,from:edge(nodes[0],nodes[1]),to:edge(nodes.at(-2),nodes.at(-1)),axis:arm.axis,speed:speedProfile(p,[],10.5,2,2.6)};
 }
 
 // Metres. X points forward, Z is the axle. Build once per silhouette.
@@ -331,6 +334,8 @@ export class Traffic {
     this.colors=new Map();
     this.timer=1;this.last=undefined;
     this.markers=batch(new T.BoxGeometry(),this.max*4*18,true);
+    // A physical closure stays visible with ambient traffic disabled.
+    scene.add(this.markers);
     this.beacons=batch(new T.BoxGeometry(),n*3,true);
     this.placeSignals();
   }
@@ -412,17 +417,65 @@ export class Traffic {
     this.part(far?distant:trim,x,0,y,1,1,1,a,0xffffff);
     this.part(rear,x,0,y,1,1,1,a,brake?0xff2416:0xa8202d);
   }
-  workZone(r){
-    if(!r.works)return;
-    // Cones sit on the shoulder and never divert the bus route.
-    for(let k=0;k<5;k++){
-      const s=r.works+k*2.4;
-      const [x,y]=r.p.at(s),[X,Y]=r.p.at(s+.5);
-      const a=Math.atan2(Y-y,X-x),u=x+Math.sin(a)*1.44,v=y-Math.cos(a)*1.44;
-      this.part(this.markers,u,.055,v,.37,.1,.37,a,0x28272e);
-      this.part(this.markers,u,.27,v,.16,.4,.16,a,0xf46b28);
-      this.part(this.markers,u,.34,v,.165,.09,.165,a,0xfffbe3);
+  occupiedSite(site){
+    return this.active.some(j=>j.routes.some(r=>r.cars?.some(c=>sq(c.x-site.x,c.y-site.y)<15**2)));
+  }
+  closeRoad(site){
+    this.site=site;this.last=undefined;
+    const m=this.markers;m.count=0;
+    if(!site)return;
+    const {x,y,ux,uy,half}=site,a=Math.atan2(uy,ux);
+    const part=(s,d,h,w,H,D,color)=>this.part(m,x+ux*s-uy*d,h,y+uy*s+ux*d,w,H,D,a,color);
+    const width=Math.min(8,2*half-.6);
+    for(const sign of [-1,1]){
+      for(const side of [-1,1]){
+        const d=side*width*.4;
+        part(3*sign,d,.075,.66,.15,.46,0x292c30);
+        part(3*sign,d,.55,.1,1,.1,0x717678);
+        part(3*sign,d,1.12,.18,.22,.18,0xffbc14);
+      }
+      for(let i=0;i<11;i++)part(3*sign,width*(i-5)/11,.79,.16,.31,width/11,i%2?0xffffff:0xe4361f);
+      for(const d of [-.32,0,.32]){
+        part(4.5*sign,d*width,.05,.38,.1,.38,0x353436);
+        part(4.5*sign,d*width,.28,.19,.44,.19,0xfb680a);
+        part(4.5*sign,d*width,.36,.20,.085,.20,0xffffff);
+      }
     }
+    this.flush(m);
+  }
+  // Do not despawn cars already on the approach. Stop them before the
+  // barricade. New arrivals can use a legal bypass when the road is empty.
+  workRoute(r){
+    const site=this.site;
+    if(r.site===site&&r.blockAt!=null)return;
+    // Let existing cars finish on their current path. Suppress new arrivals
+    // until the last car clears it, checking any new barrier in the meantime.
+    const clearing=r.normal&&r.cars?.length;
+    if(r.normal&&!clearing){
+      Object.assign(r,r.normal);r.normal=null;
+      r.crossId=null;r.yieldAt=Infinity;
+    }
+    r.blockAt=Infinity;
+    if(!site){if(!clearing)r.site=site;return;}
+    const touches=p=>{
+      const s=p.project(site.x,site.y),[x,y]=p.at(s);
+      return sq(x-site.x,y-site.y)<(site.half+2.6)**2?s:Infinity;
+    };
+    const s=touches(r.p);
+    if(!Number.isFinite(s)){if(!clearing)r.site=site;return;}
+    r.blockAt=Math.max(0,s-9);
+    if(r.cars?.length)return;
+    r.site=site;
+    if(r.from==null||r.to==null)return;
+    const seg=this.graph.route({e:r.from,t:0},{e:r.to,t:1},site.closed);
+    if(!seg)return;
+    const p=new Polyline(offsetRight(seg,1.68));
+    if(p.length>r.p.length+1300||Number.isFinite(touches(p)))return;
+    const net=this.graph.walkNet();
+    for(let d=0;d<p.length;d+=3)if(!net.road(...p.at(d),-.89))return;
+    r.normal={p:r.p,stop:r.stop,speed:r.speed};
+    r.p=p;r.speed=speedProfile(p,[],9,2,2.6);r.stop=Math.min(85,p.length*.45);
+    r.crossId=null;r.blockAt=Infinity;
   }
   emergency(c,a,t){
     this.part(this.beacons,c.x,1.59,c.y,.29,.075,1.02,a,0x24374e);
@@ -454,7 +507,7 @@ export class Traffic {
     if(!changed&&this.last===t&&this.lastCars===(sim.speed<=20&&camera.position.y<200))return;
     const lightsChanged=changed||Math.floor(this.last)!==Math.floor(t);
     if(lightsChanged)this.bulbs.count=0;
-    this.markers.count=this.beacons.count=0;
+    this.beacons.count=0;
     for(const batch of this.carBatches)batch.count=0;
     // At high fast-forward rates keep the traffic signals, omit scenery cars.
     const cars=this.lastCars=sim.speed<=20 && camera.position.y<200;
@@ -480,14 +533,7 @@ export class Traffic {
       });
     if(cars)for(const j of this.active){
       for(const [i,r] of j.routes.entries()){
-        if(r.works===undefined){
-          r.works=0;
-          if((j.id+i)%11===0&&r.stop>33){
-            const mid=r.stop-20,[x,y]=r.p.at(mid);
-            if(!sim.city?.stops?.some(s=>sq(x-s.x,y-s.y)<38**2))r.works=mid-5;
-          }
-        }
-        this.workZone(r);
+        this.workRoute(r);
         if(r.crossId!==this.crossing?.id){
           r.crossId=this.crossing?.id;r.yieldAt=Infinity;
           if(this.crossing){
@@ -497,6 +543,7 @@ export class Traffic {
         }
         const cap=Math.min(this.capacity,1+Math.floor(pressure*(j.signal?2.5:1.3)));
         const spawn=(s,v)=>{
+          if(Number.isFinite(r.blockAt)||(r.normal&&r.site!==this.site))return;
           const [x,y]=r.p.at(s);
           if(nearView(x,y)||occupied(x,y,7))return;
           const c={s,v,x,y};r.cars.push(c);obstacles.push(c);
@@ -523,9 +570,9 @@ export class Traffic {
           }
           const crossingGap=(r.yieldAt??Infinity)-c.s;
 
-          const nearWorks=r.works&&Math.abs(c.s-r.works-5)<13;
-          const gap=Math.min(ahead-c.s-6.4-(1.06-c.pace)*4,lightGap,crossingGap< -5?Infinity:Math.max(0,crossingGap));
-          const desired=Math.min(nearWorks?3.4:Infinity,Math.max(2,r.speed.get(c.s)*c.pace*(1-.23*pressure)),Math.sqrt(5*Math.max(0,gap)));
+          const roadGap=c.s>r.blockAt+9?Infinity:r.blockAt-c.s;
+          const gap=Math.min(roadGap,ahead-c.s-6.4-(1.06-c.pace)*4,lightGap,crossingGap< -5?Infinity:Math.max(0,crossingGap));
+          const desired=Math.min(Math.max(2,r.speed.get(c.s)*c.pace*(1-.23*pressure)),Math.sqrt(5*Math.max(0,gap)));
           let v=Math.max(0,Math.min(desired,c.v+step*c.response));
           const next=Math.min(r.p.length-2.2,c.s+Math.min(v*step,Math.max(0,gap)));
           const [x,y]=r.p.at(next),[X,Y]=r.p.at(next+1.5);
@@ -553,7 +600,6 @@ export class Traffic {
         r.cars=r.cars.filter(c=>!c.remove);
       }
     }
-    if(this.markers.count)this.flush(this.markers);
     if(this.beacons.count)this.flush(this.beacons);
     for(const batch of this.carBatches)if(batch.count)this.flush(batch);
     if(lightsChanged && this.bulbs.count) this.flush(this.bulbs);

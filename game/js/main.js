@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadCity, buildWorld, bayMesh, zebraMesh } from './world.js';
+import {Roadworks} from './roadworks.js';
 import { Traffic } from './traffic.js';
 import { stopGuide, segmentAt, legPoints, slotText, alongLeg } from './stopGuide.js';
 import { RoadGraph, speedProfile, Polyline } from './graph.js';
@@ -194,6 +195,7 @@ async function init() {
   residents = makeResidents();
   sim = new Sim(city.stops, bank, t0, demand); sim.residents = residents; sim.graph = graph;
   sim.traffic = new Traffic(scene,graph,isTouch);
+  sim.works = new Roadworks(sim,dj.meta?.residents,roadworksChanged);
   sim.traffic.enabled=!params.has("lowdetail");
   sim.city = city; sim.lotList = busLots();        // חניה במסוף: מפרצים במדרכה ובחניונים המאושרים
   // סידור רכבים ונהגים לכל הקווים יחד (sched.js). נסיעה ריקה בין מסופים — לפי אורך הדרך ברשת
@@ -495,7 +497,7 @@ function showStopChoices(p,existing=false){
   $('#stopRoutes').hidden=!choose;
   p.choices=[];
   if(choose){
-    const rows=lines.filter(L=>!L.retired&&L.stops.length>=2&&!L.stops.some(s=>s.id===p.id)).map(L=>{
+    const rows=lines.filter(L=>!L.retired&&L.stops.length>=2&&!(L.roadwork?.base.stops||L.stops).some(s=>s.id===p.id)).map(L=>{
       const [x,y]=L.poly.at(L.poly.project(p.x,p.y));
       return {L,dist:Math.hypot(x-p.x,y-p.y)};
     }).sort((a,b)=>a.dist-b.dist);
@@ -546,7 +548,7 @@ function confirmBuildStop(){
   for(const {L,box,slot} of p.choices){
     if(!box.checked)continue;
     if(!lines.includes(L))return fail('הקו השתנה. פתחו שוב את בחירת הקווים.');
-    const ids=L.stops.map(s=>s.id);ids.splice(Number(slot.value),0,stop.id);
+    const ids=(L.roadwork?.base.stops||L.stops).map(s=>s.id);ids.splice(Number(slot.value),0,stop.id);
     const neo=new Line({...L.def,stopIds:ids},graph,lookup);
     if(neo.error!==undefined)return fail('קו '+L.def.number+' לא יכול להגיע לתחנה בכיוון הזה. בחרו מיקום אחר במסלול או בטלו את הסימון.');
     changes.push({L,neo});
@@ -575,7 +577,7 @@ function replaceRoute(old,neo){
   sim.retire(old,neo);lines[lines.indexOf(old)]=neo;
   scene.remove(lineGroups.get(d.id));
   const g=routeMesh(neo.poly,d.color,neo.stops.map(s=>[s.world.x,-s.world.z]));g.visible=neo.visible;
-  lineGroups.set(d.id,g);scene.add(g);
+  g.userData.path=neo.poly;lineGroups.set(d.id,g);scene.add(g);
   if(selectedLine===old)selectedLine=neo;
 }
 function resumePlan(R) {
@@ -769,7 +771,7 @@ function oppositeStop(s) {
   return best;
 }
 function reverseStops(L) {
-  const src = [...L.stops].reverse(), n = src.length;
+  const src = [...(L.roadwork?.base.stops||L.stops)].reverse(), n = src.length;
   let out = [];
   src.forEach((s, i) => { const c = oppositeStop(s) || ((i === 0 || i === n - 1) ? s : null); if (c && out[out.length - 1] !== c) out.push(c); });
   for (let guard = 0; out.length >= 2 && guard < 40; guard++) {
@@ -844,7 +846,7 @@ function cancelPlanning() {
 function editRoute(L) {
   if (planning || !L) return;
   setBuildMode(false);
-  planning = { stops: [...L.stops], color: L.color, group: null, edit: L, selStop: null, segs: new Map() };
+  planning = { stops: [...(L.roadwork?.base.stops||L.stops)], color: L.color, group: null, edit: L, selStop: null, segs: new Map() };
   selectedStop = null;
   const g = lineGroups.get(L.id); if (g) g.visible = false;
   prepareDraft();
@@ -913,7 +915,7 @@ function updateRouteEdit() {
   sel.hidden = i < 0;
   if (i >= 0) sel.innerHTML = `<span class="sname"><b>${i + 1}.</b> ${esc(s.name)}</span>
     <button data-r="del" class="del">הסרה מהקו</button>${i > 0 ? `<button data-r="up">למקום ${i}</button>` : ''}${i < P.length - 1 ? `<button data-r="down">למקום ${i + 2}</button>` : ''}`;
-  const same = P.length === L.stops.length && P.every((x, k) => x === L.stops[k]);
+  const same = P.length === L.stops.length && P.every((x, k) => x === (L.roadwork?.base.stops||L.stops)[k]);
   $('#planDone').disabled = same;
 }
 function saveRouteEdit() {
@@ -1152,7 +1154,7 @@ function addLine(def, fresh) {
   if (sim.onBay) sim.layPath(L);
   const g = routeMesh(L.poly, def.color, L.stops.map(s => [s.world.x, -s.world.z]));
   if (dview.on || labelsFar) g.children.forEach(c => { if (c.isSprite) c.visible = false; });
-  lineGroups.set(def.id, g); scene.add(g);
+  g.userData.path=L.poly;lineGroups.set(def.id, g); scene.add(g);
   return L;
 }
 // מפרצי החניה ומקומות החניה בחניונים (world.js, bayMesh) — רשת אחת, נבנית מחדש כשנוסף מפרץ או חניון
@@ -1221,8 +1223,9 @@ function updateDriverHud() {
   const num = $('#dhNum'); num.textContent = L.def.number; num.style.background = L.color;
   // בנסיעה, קרוב לתחנה — כמה מטרים נשארו (לעצירה מדויקת)
   const left = b.state === 'drive' ? L.stopS[b.next] - b.s : null, far = left != null && left < 300 ? ` בעוד ${Math.max(0, Math.round(left))} מ'` : '';
+  const detour=L.roadwork, prefix=detour?.alt&&S===detour.alt?'תחנה חלופית · ':detour?.changed.includes(b.next-1)?'מעקף · ':'';
   const nx = S ? `${at ? 'בתחנה' : 'הבאה'}${far}: ${S.name}` : 'נוסע למסוף';
-  if ($('#dhNext').textContent !== nx) $('#dhNext').textContent = nx;
+  if ($('#dhNext').textContent !== prefix+nx) $('#dhNext').textContent = prefix+nx;
   $('#dhPax').textContent = `${n} נוסעים · ${Math.round((b.v || 0) * 3.6)} קמ"ש`;
   const X = exchangeText(b), xe = $('#dhX');
   if (!X) xe.hidden = true; else { xe.hidden = false; if (xe.textContent !== X.t) xe.textContent = X.t; xe.className = `dc-x ${X.k}`; }
@@ -1402,7 +1405,7 @@ function renderLines() {
     const c = document.createElement('div'); c.className = 'lcard' + (L === selectedLine ? ' sel' : ''); c.dataset.line = L.id;
     c.innerHTML = `<div class="lhead"><span class="num" style="background:${L.color}">${esc(L.def.number)}</span>
       <div style="flex:1;min-width:0"><div class="lname">${esc(L.def.name || 'קו ' + L.def.number)}</div>
-      <div class="lmeta">${L.stops.length} תחנות · ${(L.poly.length / 1000).toFixed(1)} ק"מ</div></div></div>
+      <div class="lmeta">${esc(lineDistance(L))}</div></div></div>
       <div class="fleet"><div><b>${L.def.fleet || 0} × ${T.name}</b> <span class="lmeta">${T.cap} מקומות${isLease(L.def) ? ' · ליסינג' : ''}</span></div><div data-k="need" class="lmeta"></div></div>
       <div class="hw" data-k="hw"></div>
       <div class="dchart" data-k="chart"></div>
@@ -1891,7 +1894,7 @@ async function chooseRole(role, cityChosen = false) {
 async function presetNetwork(t0 = 7.5 * 3600) {
   const R = await realLines();
   resetGame(false, 'creative');
-  sim.time = t0;
+  sim.time = t0; sim.works.reset();
   for (const r of R) {
     const ids = r.stops.filter(id => stopsById.has(id)); if (ids.length < 2) continue;
     const hs = Object.keys(r.headway).map(Number); if (!hs.length) continue;
@@ -2126,10 +2129,93 @@ function renderInsp() {
 // ---------- סדרן: כל קו כרצועה — תחנות כקווים קטנים, אוטובוסים כנקודות לפי האיחור; צפיפות ופערים מסומנים.
 // הקשה על אוטובוס בוחרת אותו: החזקה בתחנה, ישר למסוף, רכב חלופי (בתקלה). לכל קו: "אוטובוס נוסף"
 let dispSel = null, dispT = 0;
-const ICON = { spare: '🧑', cancel: '✕', break: '⚠', late: '⏱', jam: '🚦', report: '📋', fixed: '✓', hold: '⏸', express: '⏩', reserve: '🚌' };
+
+// Refresh the line overlay without reopening forms, rebuilding the bus pool,
+// or replacing the stop IDs in the saved network.
+function roadworksChanged(message){
+  if(!G.ready)return;
+  for(const L of lines){
+    const g=lineGroups.get(L.id);
+    if(!g||g.userData.path===L.poly)continue;
+    const ribbon=g.children[0];
+    if(!ribbon?.isMesh)continue;
+    const mesh=routeMesh(L.poly,L.color).children[0];
+    ribbon.geometry.dispose();ribbon.geometry=mesh.geometry;mesh.material.dispose();
+    g.userData.path=L.poly;
+    for(let i=0;i<L.stops.length;i++){
+      const p=L.stops[i].world;
+      if(p&&g.children[i+1]?.isSprite)g.children[i+1].position.set(p.x,5.2,p.z);
+    }
+    const meta=[...document.querySelectorAll('.lcard')].find(c=>c.dataset.line===String(L.id))?.querySelector('.lhead .lmeta');
+    if(meta)meta.textContent=lineDistance(L);
+  }
+  if(message)toast(message);
+  renderDispatch(true);
+}
+function lineDistance(L){
+  return L.stops.length+' תחנות · '+(L.poly.length/1000).toFixed(1)+' ק"מ'+
+    (L.roadwork?.alt?' · תחנה חלופית '+L.roadwork.alt.name:L.roadwork?' · מעקף זמני':'');
+}
+function workPanel(){
+  const box=$('#roadworks'),W=sim.works,a=W.active;
+  const info=$('#workInfo'),options=$('#workOptions'),choice=$('#workLine');
+  box.hidden=dispView!=='live';
+  if(box.hidden)return;
+  const enabled=sim.ops.incidents&&!sim.ops.inShift;
+  const h=clockText(Math.floor(sim.time/3600)*3600);
+  const text=a?(a.ending?'הכביש נפתח · ממתינים לסיום המעקף':'חסימה עד '+clockText(a.until)):
+    enabled?'סיכוי בשעה '+h+' · '+W.chance+'%':'אירועים אוטומטיים כבויים';
+  if(info.textContent!==text)info.textContent=text;
+  options.hidden=!!a;
+  $('#workActive').hidden=!a;
+  if(a){
+    const details=a.tracks.filter(t=>!t.L.retired).map(t=>{
+      const k=t.changed[0],prefix='קו '+t.L.def.number+' · ';
+      if(t.alt)return prefix+'במקום '+t.base.stops.find((s,i)=>s!==t.diversion.stops[i]).name+' עוצרים ב'+t.alt.name+' ('+(t.alt.code||t.alt.id)+')';
+      return prefix+'בין '+t.L.stops[k].name+' ל'+t.L.stops[k+1].name+' · תוספת '+Math.round(t.extra)+' מ׳';
+    }).join('\n');
+    const desc=$('#workDescription');
+    if(desc.textContent!==details)desc.textContent=details;
+    $('#workEnd').hidden=$('#workShow').hidden=!!a.ending;
+    return;
+  }
+  const routes=lines.filter(L=>sim.inService(L));
+  const key=JSON.stringify(routes.map(L=>[L.id,L.def.number,L.stops.at(-1).name]));
+  if(choice.dataset.routes!==key){
+    const was=choice.value;
+    choice.replaceChildren(...routes.map(L=>new Option('קו '+L.def.number+' · '+L.stops.at(-1).name,L.id)));
+    if(routes.some(L=>String(L.id)===was))choice.value=was;
+    choice.dataset.routes=key;
+  }
+  options.hidden=!routes.length;
+}
+function setupWorks(){
+  $('#workStart').onclick=()=>{
+    const L=lines.find(l=>String(l.id)===$('#workLine').value);
+    const terminal=$('#workKind').value==='terminal';
+    if(!L||!sim.works.start(L,terminal)){
+      toast(terminal?'אין כרגע תחנה חלופית מתאימה לכל הקווים. נסו קו אחר או המתינו לפינוי המסוף.':'אין כרגע מעקף פנוי לכל הקווים. נסו קו אחר או המתינו שהאוטובוס יעבור.');
+      return;
+    }
+    $('#workShow').click();
+  };
+  $('#workEnd').onclick=()=>{sim.works.finish();workPanel();};
+  $('#workShow').onclick=()=>{
+    const a=sim.works.active;if(!a||a.ending)return;
+    if(cams.current!=='free')cams.set('free');
+    const pts=[[a.x,a.y]];
+    for(const t of a.tracks){
+      for(const k of t.changed)pts.push(...legPoints(t.diversion,k+1));
+    }
+    focusPlan(pts);
+  };
+}
+
+const ICON = { works:'🚧', spare: '🧑', cancel: '✕', break: '⚠', late: '⏱', jam: '🚦', report: '📋', fixed: '✓', hold: '⏸', express: '⏩', reserve: '🚌' };
 function renderDispatch(force) {
   if (!$('[data-pane="dispatch"]')?.classList.contains('on')) return;
   const now = performance.now(); if (!force && now - dispT < 900) return; dispT = now;
+  workPanel();
   if (dispView === 'sched') { renderSched(); return; }
   const act = lines.filter(L => sim.inService(L));
   const W = 360, X0 = 12, X1 = W - 12;
@@ -2275,11 +2361,11 @@ async function loadSlot(id) {
 function applySave(sl) {
   cancelPlanning(); $('#modeAsk').hidden = true;
   for (const L of [...lines]) removeLine(L, false);
-  sim.time = sl.time; sim.resetStops(); sim.resetToday(); sim.pending = []; sim.ops.shift = null;
+  sim.time = sl.time; sim.works.reset(); sim.resetStops(); sim.resetToday(); sim.pending = []; sim.ops.shift = null;
   const nb = new Bank(sl.bank, sl.time); bank.money = nb.money; bank.today = nb.today; bank.history = nb.history;
   const changedMode=bank.mode!==nb.mode;bank.mode = nb.mode;if(changedMode)rebuildDemand(); applyPrices(nb.mode); bank.career = nb.career || (MODES[nb.mode].stages ? newCareer() : null);
   bank.inspectors = nb.inspectors; bank.drivers = nb.drivers; sim.roster.plan = null; sim.roster.dirty = true; bank.reports = nb.reports; bank.settings = nb.settings; bank.role = nb.role; renderOps();
-  bank.resSeed = nb.resSeed; bank.cityNews = nb.cityNews; bank.warnings = nb.warnings; bank.inspHist = nb.inspHist; resetResidents(false);
+  bank.resSeed = nb.resSeed; sim.works.schedule(); bank.cityNews = nb.cityNews; bank.warnings = nb.warnings; bank.inspHist = nb.inspHist; resetResidents(false);
   if (nb.wasHard) setTimeout(() => toast(HARD_GONE), 3400);          // אחרי ההודעה על הטעינה
   if (MODES[nb.mode].stages && !nb.career) { career.payStops(sl.lines.flatMap(d => d.stopIds)); }
   lineDefs = [];
@@ -2398,7 +2484,7 @@ function renderOps() {
       <span class="fneed">${money(INSPECTOR_DAY)} ליום לפקח</span></div>
     <p class="hint">בלי פקחים כ-6% מהנוסעים לא משלמים. כל פקח מוריד את זה ב-1.2%, ומי שנתפס משלם קנס של ${money(FINE)}. הפקחים עולים לאוטובוסים באפוד צהוב.</p>` : ''}
     <h4>הגדרות</h4>
-    <label class="tog"><input type="checkbox" data-set="incidents" ${S.incidents !== false || !cre ? 'checked' : ''} ${cre ? '' : 'disabled'}> תקלות ואירועים (תקלה, נהג מאחר, פקק, התחמקות מתשלום)</label>
+    <label class="tog"><input type="checkbox" data-set="incidents" ${S.incidents !== false || !cre ? 'checked' : ''} ${cre ? '' : 'disabled'}> תקלות ואירועים (תקלה, נהג מאחר, פקק, עבודות בכביש, התחמקות מתשלום)</label>
     <label class="tog"><input type="checkbox" data-set="audits" ${S.audits !== false || !cre ? 'checked' : ''} ${cre ? '' : 'disabled'}> מבקרים סמויים ודוחות ביקורת</label>
     ${cre ? '' : `<p class="hint">ברמה ${M.label} הכל פעיל. אפשר לכבות ברמה "קל" ובמצב יצירתי.</p>`}`;
 }
@@ -2425,6 +2511,7 @@ function bindReset() {
   $('#stageClose').onclick = () => { $('#stageModal').hidden = true; flushToasts(); };
   $('#opsBox').onclick = e => { const b = e.target.closest('[data-insp]'); if (!b) return; bank.inspectors = Math.max(0, Math.min(sim.ops.inspRange[1], (bank.inspectors || 0) + +b.dataset.insp)); bank.save(sim.time); renderOps(); };
   $('#opsBox').onchange = e => { const c = e.target.closest('[data-set]'); if (!c) return; bank.settings[c.dataset.set] = c.checked; bank.save(sim.time); renderOps(); };
+  setupWorks();
   $('#dispBody').onclick = e => dispatchAction(e);
   $('#dhExit').onclick = () => { shift.trips = null; $('#dhDuty').hidden = true; cams.set('free'); if (bank.role === 'driver') askRole(); };
   $('#dhSkip').onclick = () => { shift.skip(); updateDriverHud(); };
@@ -2482,9 +2569,9 @@ async function startOver(delCloud) {
 function resetGame(saved, mode = bank.mode) {
   cancelPlanning();
   for (const L of [...lines]) removeLine(L, false);
-  sim.time = 6.5 * 3600; sim.resetStops(); sim.resetToday(); sim.pending = []; bank.cityNews = [];
+  sim.time = 6.5 * 3600; sim.works.reset(); sim.resetStops(); sim.resetToday(); sim.pending = []; bank.cityNews = [];
   mode = normMode(mode);
-  const changedMode=bank.mode!==mode;bank.reset(sim.time, mode, MODES[mode].stages ? newCareer() : null);if(changedMode)rebuildDemand(); resetResidents(true);
+  const changedMode=bank.mode!==mode;bank.reset(sim.time, mode, MODES[mode].stages ? newCareer() : null);if(changedMode)rebuildDemand(); resetResidents(true); sim.works.schedule();
   sim.roster.plan = null; sim.roster.dirty = true;
   sim.ops.log.length = 0; sim.ops.jams.length = 0; sim.ops.shift = null; renderOps(); applyModeUI();
   covLayer && drawCover(); renderMissions();

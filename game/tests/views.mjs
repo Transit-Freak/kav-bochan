@@ -86,21 +86,23 @@ sim.lines=[];city.stops.push({x:-45,y:0});
 assert.ok(!pedestrians.cross(camera.position),'protect the landing');
 city.stops.pop();
 assert.ok(pedestrians.cross(camera.position));
+traffic.closeRoad({x:80,y:55,ux:1,uy:0,half:4});
+const markers=traffic.markers.count;assert(markers>0);
 traffic.active=[{x:0,y:0,id:0,offset:0,routes:[r],arms:[]}];
 function tick(){
   traffic.timer=0;sim.time+=.1;traffic.update(sim,camera,target,.1);
 }
 for(let i=0;i<32;i++)tick();
 assert.ok(c.s<=13&&c.v===0);
-assert.equal(traffic.markers.count,15);assert.equal(traffic.beacons.count,3);
+assert.equal(traffic.markers.count,markers);assert.equal(traffic.beacons.count,3);
 people.walkers.length=0;
 for(let i=0;i<15;i++)tick();
 assert.ok(c.s>13);
 for(let i=0;i<3;i++)traffic.sampleFPS(16);
 tick();assert.equal(traffic.lightweight,true);
-assert.equal(traffic.beacons.count,0);assert.equal(traffic.markers.count,15);
+assert.equal(traffic.beacons.count,0);assert.equal(traffic.markers.count,markers);
 for(let i=0;i<8;i++)traffic.sampleFPS(45);
-tick();assert.equal(traffic.lightweight,false);assert.equal(traffic.beacons.count,3);assert.equal(traffic.markers.count,15);
+tick();assert.equal(traffic.lightweight,false);assert.equal(traffic.beacons.count,3);assert.equal(traffic.markers.count,markers);
 console.log('Driver and inspector cameras, seat occupancy, glass, crossings and adaptive traffic passed.');
 
 // Dynamic displays must still reference their live canvas after upload.
