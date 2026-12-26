@@ -4,38 +4,31 @@
 // הנוסע מופיע בתחנה כמו קודם. הסימולציה עצמה לא תלויה בזה. אותו מנגנון של הולכי הרגל (CrowdLayer.walk, מצב 'commute').
 import { activeChair } from './access.js';
 import * as THREE from 'three';
-import { offsetRight } from './graph.js';
-const NEAR = 300, MAX = 10, SPEED = 1.35, SIDE = 3.4, MAXLEN = 650;
+const NEAR = 300, MAX = 10, SPEED = 1.35, MAXLEN = 650;
 export class Commuters {
   constructor(g) {          // g: { city, graph, sim, people, camera, homes(), residents(), demand }
     this.g = g; this.act = []; this.later = []; this.t = 0;
-    const n = g.city.nodes.length / 2, E = g.city.edges; this.adj = Array.from({ length: n }, () => []);
-    for (let i = 0; i < E.length; i += 2) { const a = E[i], b = E[i + 1], d = Math.hypot(g.city.nodes[2 * a] - g.city.nodes[2 * b], g.city.nodes[2 * a + 1] - g.city.nodes[2 * b + 1]); this.adj[a].push([b, d]); this.adj[b].push([a, d]); }
   }
-  nearest(x, y) { const N = this.g.city.nodes; let best = -1, bd = Infinity; for (let i = 0; i < N.length; i += 2) { const d = (N[i] - x) ** 2 + (N[i + 1] - y) ** 2; if (d < bd && this.adj[i / 2].length) { bd = d; best = i / 2; } } return best; }
-  // המסלול ברחובות מנקודה לנקודה, על המדרכות (graph.walkPath: חוצים רק בצמתים). sa / sb — התחנה, כשהקצה הוא תחנה. [[x, y], ...] או null
-  route(ax, ay, bx, by, sa, sb) {
-    const G = this.g.graph;
-    if (G?.walkPath) {
-      const A = sa || G.nearEdge(ax, ay), B = sb || G.nearEdge(bx, by); if (!A || !B) return null;
-      const mid = G.walkPath(A, B, MAXLEN); if (!mid) return null;
-      // הבית או היעד — מהבניין אל המדרכה; התחנה — על המדרכה שלה
-      const pts = G.aroundBays([...(sa ? [] : [[ax, ay]]), ...mid, ...(sb ? [] : [[bx, by]])]).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.6);
-      return pts.length > 1 ? pts : null;
-    }
-    const N = this.g.city.nodes, s = this.nearest(ax, ay), t = this.nearest(bx, by); if (s < 0 || t < 0) return null;
-    const dist = new Map([[s, 0]]), prev = new Map(), open = [[0, s]], done = new Set();
-    while (open.length) { let mi = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[mi][0]) mi = i; const [d, u] = open.splice(mi, 1)[0]; if (done.has(u)) continue; done.add(u); if (u === t) break; if (d > MAXLEN) return null;
-      for (const [v, w] of this.adj[u]) { const nd = d + w; if (nd < (dist.get(v) ?? Infinity)) { dist.set(v, nd); prev.set(v, u); open.push([nd, v]); } } }
-    if (!done.has(t)) return null;
-    const mid = []; for (let u = t; u !== undefined; u = prev.get(u)) mid.push([N[2 * u], N[2 * u + 1]]); mid.reverse();
-    let pts = mid.length > 1 ? offsetRight(mid, SIDE) : mid; pts = [[ax, ay], ...pts, [bx, by]].filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 0.6);
-    return pts.length > 1 ? pts : null;
+  route(ax,ay,bx,by,sa,sb) {
+    const G=this.g.graph;
+    if(!G?.walkPath)return null;
+    const A=sa||G.nearEdge(ax,ay),B=sb||G.nearEdge(bx,by);
+    if(!A||!B)return null;
+    const mid=G.walkPath(A,B,MAXLEN);
+    if(!mid)return null;
+    // Check the final metres too. A building entrance can be across a lane
+    // from its nearest street segment. In that case use the pavement end.
+    const pts=mid.slice();
+    if(!sa && G.walkClear([ax,ay],mid[0],false))pts.unshift([ax,ay]);
+    if(!sb && G.walkClear(mid.at(-1),[bx,by],false))pts.push([bx,by]);
+    const path=G.aroundBays(pts);
+    return G.walkSafe(path)?path:mid;
   }
   static len(pts) { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return l; }
   // מדלגים על skip המטרים הראשונים (מי שכבר אמור להיות בדרך נכנס למסלול באמצע)
   static trim(pts, skip) { const out = pts.map(p => [...p]); while (out.length > 2 && skip > 0) { const d = Math.hypot(out[1][0] - out[0][0], out[1][1] - out[0][1]); if (d > skip) { const k = skip / d; out[0] = [out[0][0] + (out[1][0] - out[0][0]) * k, out[0][1] + (out[1][1] - out[0][1]) * k]; break; } skip -= d; out.shift(); } return out; }
   start(id, pts, due, info) {
+    if(!this.g.graph.walkSafe(pts))return null;
     const w = this.g.people.walk(id, pts.map(p => new THREE.Vector3(p[0], 0.14, -p[1])), 'commute', null); if (!w) return null;
     w.speed = SPEED; const c = { w, id, due, ...info }; this.act.push(c); return c;
   }

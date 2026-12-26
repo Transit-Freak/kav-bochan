@@ -2743,6 +2743,7 @@ reachPreview(pid, hasCard = true) {
         const along = this.graph.walkAlong?.(ev.stop, hash(ev.p.id) > 0.5 ? 1 : -1, 6, 6 + ev.dur * 1.35); if (!along || along.length < 2) continue;
         const i = this.seatOf(ev.stop, ev.p.id), [x, y] = this.slot(ev.stop, i);
         const pts = along.reverse().map(([a, b]) => new THREE.Vector3(a, 0.07, -b)); pts.push(new THREE.Vector3(x, CURB_HEIGHT, -y));
+        if(!this.graph.walkSafe(pts.map(v=>[v.x,-v.z])))continue;
         const w = this.walkP(ev.p, pts, 'drvwalk', null); if (w) { w.platform = this.stopFrame(ev.stop); w.platformFrom = 0; let len = 0; for (let j = 0; j + 1 < pts.length; j++) len += pts[j].distanceTo(pts[j + 1]); w.speed = Math.max(0.9, Math.min(1.8, len / Math.max(1, ev.dur))); }
       } else if (ev.type === 'alight') {
         const insp = ROLE.get(ev.p.id) === 'insp';
@@ -2764,7 +2765,16 @@ reachPreview(pid, hasCard = true) {
           if (ev.xfer === ev.stop) pts.push(frameV(f, -2.2 + (hash(ev.p.id) - 0.5) * 3, 1.5, CURB_HEIGHT));
           else {
             const A = frameV(f, ad, 1.0, CURB_HEIGHT), B = frameV(g, 0.6, 1.0, CURB_HEIGHT), Bk = frameV(g, -2.5 + (hash(ev.p.id) - 0.5) * 3, 1.5, CURB_HEIGHT);
-            const R = this.graph.walkPath?.(ev.stop, ev.xfer), mid = R ? R.map(([x, y]) => new THREE.Vector3(x, 0.07, -y)) : [A.clone().lerp(B, 0.15).setY(0.07), A.clone().lerp(B, 0.85).setY(0.07)];
+            const R=this.graph.walkPath?.(ev.stop,ev.xfer);
+            // Never interpolate directly between platforms across a road.
+            // If the transfer cannot be drawn, finish the exit at the stop.
+            if(!R||!this.graph.walkSafe([[A.x,-A.z],...R,[B.x,-B.z],[Bk.x,-Bk.z]])){
+              const exit=this.graph.sidewalkPrefix([[curb.x,-curb.z],[edge.x,-edge.z]]);
+              const w=this.walkP(ev.p,[...toOut,curb,...exit.slice(1).map(([x,y])=>new THREE.Vector3(x,CURB_HEIGHT,-y))],'alight',ev.bus,undefined,toOut.length,path.door);
+              if(w){w.platform=f;w.platformFrom=toOut.length-1;}
+              continue;
+            }
+            const mid=R.map(([x,y])=>new THREE.Vector3(x,.07,-y));
             let wl = 0; for (let j = 0; j + 1 < mid.length; j++) wl += mid[j].distanceTo(mid[j + 1]);
             // רחוק (או סיבוב ארוך ברחובות): הולכים 60 מ' בדרך ונעלמים בהדרגה
             if (wl > 450 || wl > A.distanceTo(B) * 2.5 + 60) { pts.push(A, ...cutV(mid, 60)); const w = this.walkP(ev.p, pts, 'alight', ev.bus, undefined, toOut.length, path.door); if (w) { w.platform = f; w.platformFrom = toOut.length - 1; } continue; }
@@ -2780,7 +2790,8 @@ reachPreview(pid, hasCard = true) {
         }
         // מתרחקים מהתחנה על המדרכה, לאורך הרחוב (ובצומת — ממשיכים ישר וחוצים), ונעלמים בהדרגה בסוף — לא על הכביש
         const along = this.graph.walkAlong?.(ev.stop, dir, Math.abs(end) + 2, Math.abs(end) + 2 + far);
-        const away = along?.length >= 2 ? along.map(([x, y]) => new THREE.Vector3(x, 0.07, -y)) : [frameV(f, end + dir * far, 3.2 + Math.abs(side) * 2, 0.12)];
+        const tail=this.graph.sidewalkPrefix([[curb.x,-curb.z],[edge.x,-edge.z],...(along||[])]);
+        const away=tail.slice(1).map(([x,y])=>new THREE.Vector3(x,.07,-y));
         // במבט הפקח (onboard): יוצא מהמקום שלו — קם למעבר, הולך בו עד הדלת, ורק אז יורד (לא מופיע פתאום בדלת)
         const ob = this.onboard;
         if (!rw && ob?.obj && ob.bus === ev.bus) {
@@ -2789,7 +2800,7 @@ reachPreview(pid, hasCard = true) {
             const fl = ob.floor, dz = ob.obj.worldToLocal(path.in.clone()).z, P = (x, z) => ob.obj.localToWorld(new THREE.Vector3(x, fl, z));
             pre.push(P(Math.sign(sp[0]) * 0.12, sp[2] + 0.42), P(0, sp[2] + 0.42 + Math.sign(dz - sp[2]) * 0.3), P(0, dz)); }
         }
-        const w = this.walkP(ev.p, [...pre, ...toOut, curb, edge, ...away], 'alight', ev.bus, undefined, toOut.length + pre.length, path.door);
+        const w = this.walkP(ev.p, [...pre, ...toOut, curb, ...away], 'alight', ev.bus, undefined, toOut.length + pre.length, path.door);
         if (w) { w.platform = f; w.platformFrom = pre.length + toOut.length - 1; }
       }
     }
