@@ -18,7 +18,11 @@ const A0 = -5.35, A1 = -0.95, AC = (A0 + A1) / 2, LEN = A1 - A0;   // הסככה
 const DB = 3.5, DF = 1.7, H = 2.62;       // הקיר האחורי, קצה הגג מקדימה, גובה הגג
 const DP = 2.0;                           // קצה דופן הזכוכית מקדימה
 export const POLE = { a: 1.9, d: 0.9 };   // עמוד השלט — בראש התחנה, לפני חזית האוטובוס (בתחנה בלי סככה)
-const PAD = { a0: -12.5, a1: 3.4, d1: 4.3, y: 0.12 };
+// Raised stop platform. Paint, paving and the passengers' contact plane
+// share a single level. Keep the adjoining street at its existing height.
+export const CURB_HEIGHT = .23, KERB_TOP = CURB_HEIGHT + .001;
+const WALK = .07, RAMP = 1.8;
+const PAD = { a0: -12.5, a1: 3.4, d1: 4.3, y: CURB_HEIGHT };
 // הספסל בסככה: המושב (גובה עליון y, מ-d0 מקדימה עד d1 ליד הקיר), חזית הרפפות (wall), ושלושה מקומות ישיבה לאורכו (seats, לפי a)
 export const BENCH = { h: 0.43, y: PAD.y + 0.43, d0: 2.95, d1: DB - 0.05, wall: DB - 0.03, seats: [AC - 0.64, AC + 0.64, AC] };
 const BOARD = { a: -1.62, y: 1.55, w: 1.0, h: 1.25 };
@@ -168,7 +172,7 @@ function concreteBench(list, a, d) {
   s.quadraticCurveTo(-0.42, 0.8, -0.42, 0.68); s.quadraticCurveTo(-0.42, 0.35, -0.3, 0.18); s.lineTo(-0.3, 0);
   s.closePath();
   const g = new THREE.ExtrudeGeometry(s, { depth: 0.52, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 2, curveSegments: 5 });
-  g.clearGroups(); g.translate(0, 0, -0.26); g.rotateY(Math.PI / 2); g.translate(a, 0.12, d);
+  g.clearGroups(); g.translate(0, 0, -0.26); g.rotateY(Math.PI / 2); g.translate(a, PAD.y, d);
   list.push(prep(colorize(g, 0xe2e0db)));
 }
 
@@ -185,6 +189,7 @@ function shelterParts() {
   quad(R.paint, LEN + 0.16, RD1 - RD0 - 0.05, AC, H - 0.004, (RD0 + RD1) / 2, '-y', 0xe6eefc, 1.9);   // מוארת רק מלמטה (אור הקרקע העמום) — מבהירים
   for (const d of [2.15, 2.6, 3.05]) box(R.steel, LEN + 0.12, 0.03, 0.035, AC, H - 0.02, d);
   box(R.steel, LEN + 0.22, 0.055, 0.03, AC, H - 0.02, RD0 + 0.015);
+  box(R.paint,LEN+.18,.052,.025,AC,H+.03,RD0-.008,0xf2b836);
   // קיר הרפפות: מסגרת, שתי חלוקות אנכיות ופסים אופקיים מוטים
   const wa0 = A0 + 0.15, wa1 = A1 - 0.15, wl = wa1 - wa0, wc = (wa0 + wa1) / 2;
   box(steel, wl, 0.05, 0.06, wc, 0.24, DB); box(steel, wl, 0.05, 0.06, wc, 2.3, DB);
@@ -200,6 +205,11 @@ function shelterParts() {
     box(steel, 0.055, 0.055, span, a, 0.1, dc);
     bevelBox(steel, 0.1, 0.3, span + 0.055, a, 2.32, dc - 0.027, 0.01);
     box(glass, 0.014, 2.0, span - 0.02, a, 1.15, dc);
+    // High-contrast safety markings on both side panes.
+    for (const level of [.95,1.48]) {
+      box(paint,.022,.045,span-.08,a,level,dc,0xf2eee1);
+      box(paint,.024,.024,span-.08,a,level-.043,dc,0xf8ba39);
+    }
   }
   // ספסל נירוסטה מחורר, תלוי על הקיר, עם מסגרות צד משופעות. המושב 0.43 מ' מעל המרצפות (PAD.y)
   const b0 = AC - 1.0, b1 = AC + 1.0, sd0 = BENCH.d0, sd1 = BENCH.d1, sy = BENCH.y - 0.009;
@@ -404,6 +414,16 @@ function signGeometry(nPlates, shelter) {
   return mergeGeometries(L.map(g => g.toNonIndexed()));
 }
 
+// Profile used by pedestrians on the approaches to the stop.
+export function platformHeight(f, x, z) {
+  const dx=x-f.kx, dy=-z-f.ky, a=dx*f.tx+dy*f.ty, d=dx*f.ux+dy*f.uy;
+  const bulge=f.hw-f.kerb, T=bulge>.25 ? bulge*1.6 : 0;
+  const dist=Math.max(PAD.a0-T-a, a-PAD.a1-T, 0);
+  if (dist>=RAMP || d<0 || d>Math.max(f.depth,T ? bulge+.5 : .5)) return WALK;
+  if (T && d<bulge && (a<PAD.a0-d*1.6 || a>PAD.a1+d*1.6)) return WALK;
+  return PAD.y-(PAD.y-WALK)*dist/RAMP;
+}
+
 // ---------- המרצפות והשפה (בקואורדינטות העולם, רשת אחת לכל התחנות)
 function padAndKerb(frames) {
   const P = { pos: [], uv: [] }, K = { pos: [], col: [] };
@@ -419,7 +439,27 @@ function padAndKerb(frames) {
       for (const [a, d] of [c, q, p]) { P.pos.push(...w(f, a, d, PAD.y)); P.uv.push(a / 4, 1 - d / PAD.d1); }
     }
     // אבן שפה: למעלה, החזית לכביש והצד הפנימי. אדום-צהוב לסירוגין, כל מטר
+    // Join the platform to the ordinary pavement at either end. Offset
+    // the outer end of each ramp past the bus bay on wider roads.
+    for (const dir of [-1, 1]) {
+      const a = (dir < 0 ? PAD.a0 : PAD.a1) + dir*T, b = a + dir*RAMP;
+      const p = [a, Dd, PAD.y], q = [a, D1, PAD.y], r = [b, D1, WALK], t = [b, Dd, WALK];
+      for (const [u,d,h] of (dir > 0 ? [p,r,t,p,q,r] : [p,t,r,p,r,q])) {
+        P.pos.push(...w(f,u,d,h)); P.uv.push(u/4,1-d/PAD.d1);
+      }
+    }
     const edge = T ? [[PAD.a0 - T, Dd], [PAD.a0, 0], [PAD.a1, 0], [PAD.a1 + T, Dd]] : [[PAD.a0, 0], [PAD.a1, 0]];
+    // Close the vertical faces under the ramps and at the back.
+    const wall = (a,d,h,b,e,j) => {
+      for (const v of [[a,d,h],[a,d,.005],[b,e,.005],[a,d,h],[b,e,.005],[b,e,j]]) {
+        K.pos.push(...w(f,...v)); K.col.push(GREY.r,GREY.g,GREY.b);
+      }
+    };
+    wall(PAD.a0-T,D1,PAD.y,PAD.a1+T,D1,PAD.y);
+    for (const dir of [-1,1]) {
+      const a=(dir<0?PAD.a0:PAD.a1)+dir*T, b=a+dir*RAMP;
+      for (const d of [Dd,D1]) wall(a,d,PAD.y,b,d,WALK);
+    }
     let run = 0;
     for (let i = 0; i + 1 < edge.length; i++) {
       const [a0, d0] = edge[i], [a1, d1] = edge[i + 1], L = Math.hypot(a1 - a0, d1 - d0);
@@ -428,7 +468,7 @@ function padAndKerb(frames) {
         const e = Math.min(L, s + 1), col = Math.floor(run + s + 1e-3) % 2 ? YEL : RED;
         const A = [a0 + ua * s, d0 + ud * s], B = [a0 + ua * e, d0 + ud * e];
         const Ai = [A[0] + na * 0.2, A[1] + nd * 0.2], Bi = [B[0] + na * 0.2, B[1] + nd * 0.2];
-        const yT = 0.165, yB = 0.085;
+        const yT = KERB_TOP, yB = .005;
         const q4 = (p1, p2, p3, p4, cc) => { for (const p of [p1, p2, p3, p1, p3, p4]) { K.pos.push(...p); K.col.push(cc.r, cc.g, cc.b); } };
         q4(w(f, ...A, yT), w(f, ...Ai, yT), w(f, ...Bi, yT), w(f, ...B, yT), col);
         q4(w(f, ...A, yB), w(f, ...A, yT), w(f, ...B, yT), w(f, ...B, yB), col);
@@ -485,7 +525,7 @@ export class StopLayer {
     const mats = {
       steel: new THREE.MeshStandardMaterial({ name: 'stop-steel', color: 0x2b2e32, metalness: 0.5, roughness: 0.55, envMap: env, envMapIntensity: 0.4 }),
       paint: new THREE.MeshStandardMaterial({ name: 'stop-paint', vertexColors: true, metalness: 0, roughness: 0.75, envMap: env, envMapIntensity: 0.25, emissive: 0x111111 }),
-      glass: new THREE.MeshStandardMaterial({ name: 'stop-glass', color: 0x0b0e12, metalness: 0.1, roughness: 0.06, envMap: env, envMapIntensity: 0.9, transparent: true, opacity: 0.92 }),
+      glass: new THREE.MeshStandardMaterial({ name: 'stop-glass', color: 0x355261, metalness: 0.1, roughness: 0.06, envMap: env, envMapIntensity: 0.9, transparent: true, opacity: 0.63 }),
       bench: new THREE.MeshStandardMaterial({ name: 'stop-bench', color: 0xe4e8ec, map: perforatedTexture(), metalness: 0.75, roughness: 0.38, envMap: env, envMapIntensity: 0.9 }),
     };
     mats.bench.map.repeat.set(6, 6);

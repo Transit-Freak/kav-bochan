@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { aim, turn, twoBone } from './driver.js';
+import {restHands} from './lap.js';
 import { legacyBone } from './fingers.js';
 
 const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -299,12 +300,6 @@ function placeArms(root, st, skinVerts, m, depth, pose, side, pushFore = false, 
       for (const [n, [q, sc]] of base) if (n.startsWith(s) || n === (s === 'Left' ? 'LThumb' : 'RThumb')) { const b = B(n); b.quaternion.copy(q); b.scale.copy(sc); b.updateWorldMatrix(false, true); }
       const fb = B(s + 'FingerBase'), f1 = B(s + 'HandFinger1'), th = B(s === 'Left' ? 'LThumb' : 'RThumb');
       const hq = hand.getWorldQuaternion(new THREE.Quaternion()), fw = ax[s].Fl.clone().applyQuaternion(hq), pw = ax[s].Pl.clone().applyQuaternion(hq);
-      // האצבעות סגורות: מצמצמים את עצם האצבעות לרוחב כף היד (הציר המקומי שהכי קרוב לרוחב)
-      if (f1) {
-        const latL = fw.clone().cross(pw).applyQuaternion(f1.getWorldQuaternion(new THREE.Quaternion()).invert());
-        const k = Math.abs(latL.x) >= Math.abs(latL.z) ? 'x' : 'z';
-        f1.scale[k] *= 0.45; f1.updateWorldMatrix(false, true);
-      }
       // כיפוף רפוי אל כף היד
       const axis = fw.clone().cross(pw);
       if (fb) turn(fb, axis, Q.curl * 0.3);
@@ -495,6 +490,10 @@ export function buildSitter(gltf, skinVerts, seatH, depth, armPose = 'thighs', s
     hands = placeArms(root, st, skinVerts, m, depth, armPose, side, pushFore, preset && preset.arms);
     hands.preset = { legs, arms: hands.preset };
   }
+  // Fit the articulated hand before recording the rise/sit rotations.
+  // Leave the palm supporting a phone in its grip solver's frame.
+  if(armPose==='thighs')restHands(root,gltf);
+  if(armPose==='phone')restHands(root,gltf,side==='Left'?'Right':'Left');
   hands.flex = opt.flex;
   m = measure(root, skinVerts, depth);
   const origin = new THREE.Vector3(m.hips.x, m.butt - seatH, m.back);

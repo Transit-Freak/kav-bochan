@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { keep } from './texkeep.js';
+import { upholstery } from './cabin.js';
 
 // מידות המיניבוס (bus_variants.md): חזית z = 6.0, אחור ‎-2.615, רוחב 2.55, גג 2.90, סרנים 3.35 ו-‎-0.015, דלת אחת z 4.565–5.735 בצד ‎-X
 const HW = 1.275, FZ = 6.0, RZ = -2.615, ROOF = 2.9, AX = [3.35, -0.015], WR = 0.53, DOOR = [4.565, 5.735];
@@ -39,27 +40,11 @@ class Parts {
 }
 
 // ---------- טקסטורות (קנבס קטן)
-const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(20261122);
 function canvasTex(w, h, draw, repeat = false) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = keep(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
-}
-// ריפוד: כחול כהה מאוד, עם משיכות כחולות בהירות מתפתלות וריבועים קטנים פזורים (דוגמה שלנו)
-function fabricTex() {
-  return canvasTex(256, 256, (x, w, h) => {
-    x.fillStyle = '#0b1636'; x.fillRect(0, 0, w, h);
-    x.lineCap = 'round'; x.lineJoin = 'round';
-    for (let i = 0; i < 70; i++) {
-      x.strokeStyle = rnd() < 0.6 ? '#2f5fd6' : '#1d3f9e'; x.lineWidth = 1.5 + rnd() * 2.5;
-      let px = rnd() * w, py = rnd() * h; x.beginPath(); x.moveTo(px, py);
-      for (let k = 0; k < 4; k++) { px += (rnd() - 0.5) * 30; py += (rnd() - 0.5) * 30; x.lineTo(px, py); }
-      x.stroke();
-    }
-    x.strokeStyle = '#5b7fe0'; x.lineWidth = 1;
-    for (let i = 0; i < 90; i++) { const s = 3 + rnd() * 3; x.strokeRect(Math.round(rnd() * w) + 0.5, Math.round(rnd() * h) + 0.5, s, s); }
-  }, true);
 }
 // "אוטובוס חשמלי" — לבן על כחול, לצד הגוף
 function sideTextTex() {
@@ -116,7 +101,9 @@ function exteriorParts(P, M, textG) {
     // (חצי טבעת כהה על פני הגוף, בין הצמיג לשפת הקשת — מסתירה את בית הגלגל הלבן של הדגם)
     for (const az of AX) P.add(M.liner, new THREE.RingGeometry(WR + 0.005, WR + 0.1, 28, 1, -0.3, Math.PI + 0.6).rotateY(s * Math.PI / 2).translate(s * (HW + 0.004), WR, az));
     // רצועת החלונות שחורה: מסגרת כהה מעל ומתחת לחלונות לכל האורך
-    for (const y of [1.3, 2.55]) P.add(M.trimDark, at(box(0.014, 0.06, FZ - RZ - 0.3), X, y, (FZ + RZ) / 2 - (s < 0 ? 0 : 0)));
+    const trim=s<0 ? [[RZ+.15,DOOR[0]],[DOOR[1],FZ-.15]] : [[RZ+.15,FZ-.15]];
+    for(const y of [1.3,2.55])for(const [a,b] of trim)
+      P.add(M.trimDark,at(box(.014,.06,b-a),X,y,(a+b)/2));
     // הכיתוב "אוטובוס חשמלי" על החצאית, קרוב לאחור
     // (בין הגלגלים: בצד הדלת יש מאחור פתח אוורור של הדגם, והוא מכוסה בכחול)
     const tg = new THREE.PlaneGeometry(1.6, 0.3); tg.rotateY(s * Math.PI / 2); tg.translate(X + s * 0.004, 0.8, 1.35);
@@ -194,7 +181,7 @@ export function sideSignTex(num, dest) {
 // ---------- הבנייה: פעם אחת לדגם (העותק של המיניבוס)
 export function buildEMini(root) {
   const std = (name, o) => new THREE.MeshStandardMaterial({ name, roughness: 0.6, metalness: 0, ...o });
-  const fab = fabricTex(); fab.repeat.set(3, 3);
+  const fab = upholstery('electric');
   const M = {
     white: std('M_EMiniWhite', { color: 0xf2f3f4, roughness: 0.35, metalness: 0.1 }),
     blue: std('M_EMiniBlue', { color: BLUE, roughness: 0.35, metalness: 0.15 }),

@@ -3,6 +3,8 @@
 // אוטובוס יוצא רק אם לקו יש רכב פנוי (def.fleet) ורק בשעות הפעילות של הקו; הקיבולת לפי סוג הרכב;
 // כסף נכנס בכל נסיעה (פעם אחת, גם עם מעבר) ומהסבסוד לכל ק"מ בשירות, ויוצא על ק"מ, שעות נהג וליסינג (fleet.js).
 // הנוסעים באים ממודל הביקוש (demand.js): לכל אחד מוצא ויעד, ומסלול של קו אחד עד שלושה קווים.
+import { advanceWalk } from './walkround.js';
+import { activeChair, hasBay, rearDoor, startAccess, advanceAccess } from './access.js';
 import { TYPES, FARE, DEADHEAD_SPEED, LAYOVER, typeOf, dayOf } from './fleet.js';
 import { Network, inHours, hoursOf, lineTimes } from './demand.js';
 import { Ops, ROLE } from './ops.js';
@@ -269,6 +271,7 @@ export class Sim {
     const tab = this.net.table(this.time), R = this.residents;
     // עם תושבים קבועים (residents.js): אקראי — רק קניות ושונות; עבודה, לימודים ומבקרים — לפי לוח הנסיעות של היום
     let x = (R ? D.rateAtOther(this.time) : D.rateAt(this.time)) / 3600 * h;
+    if(this.eventUntil>this.time) x*=this.eventFactor;
     for (; x > 0; x -= 1) {
       if (this.rand() >= Math.min(1, x)) continue;
       this.trip(tab, R ? D.sampleOther(this.time, this.rand) : D.sample(this.time, this.rand), null);
@@ -298,6 +301,7 @@ export class Sim {
     if ((pre && pre[4] != null ? pre[4] : this.rand()) >= tab.p[k]) { T.declined[H]++; return; }
     T.ride[H]++; T.trips++; if (legs.length > 1) T.xferTrips++;
     const p = { id: pre && pre[5] != null ? pre[5] : PID++, legs: legs.map(g => ({ ...g })), leg: 0, t0: this.time, paid: false, o: k / N | 0, d: k % N };
+    if (activeChair(p.id,p.legs)) p.wheelchair = true;
     if (who != null) p.who = who;
     for (const g of legs) g.L.stats.hWant[H]++;
     this.joinQueue(p);
@@ -322,11 +326,12 @@ export class Sim {
   // (ההחלטה פעם אחת לכל אוטובוס; נספר ב-L.stats.waitNext). מחזיר את המקום בתור, או ‎-1
   boarder(L, b, k) {
     const Q = L.queues[k]; if (!Q.length) return -1;
-    if (this.noWaitNext) return 0;                      // לבדיקות: בלי ההחלטה (כמו קודם)
-    const load = b.pax.length / b.cap; if (load < 0.8) return 0;
+    const load = b.pax.length / b.cap;
     let eta = null;
     for (let i = 0; i < Q.length; i++) {
-      const p = Q[i]; if (p.role) return i;
+      const p = Q[i];
+      if (p.wheelchair && (!hasBay(b.type) || b.chair || b.access || (b.ctl?.drv && !(b.dM>=1)))) continue;
+      if (p.role || p.wheelchair || this.noWaitNext || load < .8) return i;
       if (p.skipBus === b.id) continue;
       if (p.decBus !== b.id) {
         p.decBus = b.id;
@@ -365,14 +370,36 @@ export class Sim {
   // בלי b.ctl (כל האוטובוסים האחרים) — הכל כרגיל.
   moveBus(L, b, ahead, h) {
     const c = b.ctl?.drv ? b.ctl : null;      // (b.ctl של אוטובוס עם מבקר סמוי הוא הנוסע — ops.js — לא שליטה)
-    // כריעה: רק בעמידה; בנסיעה האוטובוס עולה
-    if (c || b.kneel) { const want = c?.kneel && b.v < 0.1 ? 1 : 0; b.kneel = Math.max(0, Math.min(1, (b.kneel || 0) + Math.sign(want - (b.kneel || 0)) * h / 1.5)); }
+    // בנהיגה ידנית הכפתור נשאר בידי הנהג. בעירוני אוטומטי המתלים
+    // יורדים עם פתיחת הדלתות וחוזרים לגובה הנסיעה בזמן הסגירה.
+    if(b.walkround && b.state==='dwell' && !b.access){
+      b.dw+=h; b.v=0; b.a=0;
+      advanceWalk(b,h);
+      return;
+    }
+    if (b.access && b.state === 'dwell') {
+      // Keep the door fully open and suspension fixed even on manual
+      // throttle or a driver change. No other walker can start across it.
+      b.dw += h; b.v = 0;
+      b.door = 1;
+      if (c) { b.dM = 1; c.mid = true; }
+      else if (b.dM != null) b.dM = 1;
+      advanceAccess(b,h);
+      return;
+    }
+    const autoLower = !c && b.type !== 'coach' && b.state === 'dwell' && b.ph !== 'close';
+    if (c || b.kneel || autoLower) {
+      const lower = b.v < 0.1 && (c ? c.kneel : autoLower);
+      const step = h / (c ? 1.5 : BUS.doorTime);
+      b.kneel = Math.max(0, Math.min(1, (b.kneel || 0) + (lower ? step : -step)));
+    }
     if (b.state === 'drive' && c?.hands) { this.handDrive(L, b, ahead, h, c); return; }
     if (b.state === 'drive') {
       let target = L.stopS[b.next];
       // עוצרים רק כשצריך: מישהו יורד, או מישהו מחכה לקו ויש מקום. ההחלטה נקבעת כשמגיעים למרחק בלימה
       // (מי שמגיע לתחנה אחרי זה — מפספס). התחנה הראשונה והאחרונה — תמיד.
-      if (b.decided !== b.next && (target - b.s <= b.v * b.v / (2 * DECEL) + 30)) {
+      const grip=this.rain ? .78 : 1;
+      if (b.decided !== b.next && (target - b.s <= b.v * b.v / (2 * DECEL * grip) + 30)) {
         b.decided = b.next;
         b.stopHere = this.needStop(L, b, b.next);
       } else if (b.decided === b.next && !b.stopHere && target - b.s > b.v * b.v / (2 * 2.2) + 1 && ((b.recheck = (b.recheck || 0) + h) >= 1)) {
@@ -392,11 +419,12 @@ export class Sim {
       // תקלה או נהג מאחר: האוטובוס עומד
       if (this.ops.stalled(b)) { b.v = 0; return; }
       const v0 = b.v;
-      let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
-      if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * Math.max(0, target - b.s)) + 0.25);
+      let v = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b) * (this.rain ? .85 : 1);
+      if (stopping) v = Math.min(v, Math.sqrt(2 * DECEL * grip * Math.max(0, target - b.s)) + 0.25);
       if (ahead && ahead.state !== 'done' && ahead.s - b.s < BUS.gap + 4) v = Math.min(v, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
-      v = Math.min(v, this.clearAhead(b, false));
-      b.v += Math.max(-2.5 * h, Math.min(1.2 * h, v - b.v));
+      const signalGap=this.traffic?.gap(L.poly,b.s,this.time) ?? Infinity;
+      v = Math.min(v, this.clearAhead(b, false),Math.sqrt(2*DECEL * grip*signalGap),signalGap/h);
+      b.v += Math.max(-2.5 * grip * h, Math.min(1.2 * h, v - b.v));
       b.v = Math.max(0, Math.min(v, b.v + 0.0001));
       b.s += b.v * h;
       this.charge(L, b.type, b.v * h, 0);
@@ -405,10 +433,10 @@ export class Sim {
     } else if (b.state === 'dwell') {
       const k = b.next, last = k === L.stops.length - 1, stop = L.stops[k], ss = this.stopStats.get(stop.id);
       b.dw += h;
-      const man = !!c;
+      const man = !!c, crossing=b.walking>0;
       if (man) {        // הדלתות בידי הנהג: כל דלת לחוד, ונפתחות רק כשהוא לוחץ
         const to = (v, open) => Math.max(0, Math.min(1, (v ?? b.door) + (open ? 1 : -1) * h / BUS.doorTime));
-        b.dF = to(b.dF, c.front); b.dM = to(b.dM, c.mid); b.door = Math.max(b.dF, b.dM);
+        b.dF = to(b.dF, c.front||crossing&&b.dF>=1); b.dM = to(b.dM, c.mid||crossing&&b.dM>=1); b.door = Math.max(b.dF, b.dM);
         if (b.door >= 0.5) b.opened = true;
         if (b.ph === 'open') b.ph = 'xchg';
       }
@@ -422,23 +450,35 @@ export class Sim {
         if (last && b.goOn === undefined) b.goOn = this.cyclic(L) && !L.retired && !L.off && !L.buses.some(o => o !== b && o.lay)
           && (!b.trip || (() => { const n = this.roster?.nextOf(L); return !!n && !n.cancel && n.veh === b.veh && b.veh?.bus === b; })());
         const off = b.pax.findIndex(p => p.to === k || (last && !(p.wrap && b.goOn)));
-        if (off >= 0 && man && b.dM < 1 && b.dF < 1) busy = true;       // יורדים רק כשדלת פתוחה
+        const rearOpen = !man || b.dM >= 1;
+        const rearClear = !(b.walking > 0) && !(b.rearUntil > this.time);
+        const chairOff = off >= 0 && b.pax[off].wheelchair;
+        if (chairOff && (!rearOpen || !rearClear)) busy = true;
+        else if (off >= 0 && man && !(c.mid&&b.dM>=1) && !(c.front&&b.dF>=1)) busy = true;       // יורדים רק כשדלת פתוחה
         else if (off >= 0) {
           busy = true;
           if (b.ta >= BUS.alightEvery) {
             b.ta = 0; const p = b.pax.splice(off, 1)[0];
             if (!p.role) { L.stats.alight++; ss.alight++; }       // פקח / מבקר: לא נוסע רגיל
-            const ev = { type: 'alight', bus: b, p, stop }; this.events.push(ev);
+            if (p.wheelchair) startAccess(b,p,true);
+            else b.rearUntil=this.time+2;
+            const ev = { type: 'alight', bus: b, p, stop, door:man&&!rearOpen?'front':undefined }; this.events.push(ev);
             if (!p.role && !p.wrap && p.leg + 1 >= p.legs.length) this.ops.rate(p, L, b, k);
             if (p.role) { if (p.role === 'drv') this.crew?.arrived(p, stop, ev); }   // נהג שבא להחליף נהג אחר (crew.js)
             else if (p.wrap) { p.wrap = false; p.legs[p.leg] = { L, from: 0, to: p.to }; this.joinQueue(p); }   // האוטובוס לא ממשיך: מחכים לבא
             else if (p.leg + 1 < p.legs.length) { const x = this.transfer(p, L, stop); if (x) { ev.xfer = x.to; ev.at = x.at; } }   // מעבר: התצוגה מראה אותו הולך לתחנה הבאה
           }
         }
-        const qi = this.boarder(L, b, k);
-        if (!last && !b.express && b.pax.length < b.cap && (!man || b.dF >= 1) && (qi >= 0 || this.sameRider(L, b, k, false) || this.altRider(L, k, stop, false))) {
+        if (b.access || chairOff) return;
+        const q = L.queues[k];
+        let qi = this.boarder(L, b, k);
+        // The back door can serve the chair even with the front shut.
+        if (man && rearOpen && b.dF < 1 && !b.chair && hasBay(b.type))
+          qi = q.findIndex(p => p.wheelchair);
+        const chairIn = qi >= 0 && q[qi].wheelchair;
+        if (!last && !b.express && b.pax.length < b.cap && (chairIn ? rearOpen : !man || c.front && b.dF >= 1 && (rearOpen || off < 0 && !(b.rearUntil>this.time))) && (qi >= 0 || this.sameRider(L, b, k, false) || this.altRider(L, k, stop, false))) {
           busy = true;
-          if (b.tb >= BUS.boardEvery) {
+          if (b.tb >= BUS.boardEvery && (!chairIn || (off < 0 && rearClear))) {
             b.tb = 0; const p = (qi >= 0 ? L.queues[k].splice(qi, 1)[0] : null) || this.sameRider(L, b, k, true) || this.altRider(L, k, stop, true); p.tb = this.time; b.pax.push(p);
             p.wait = this.time - p.t0; p.load = b.pax.length / b.cap;
             if (!p.role) {
@@ -446,10 +486,13 @@ export class Sim {
               // מעבר בחינם (כמו "רב-קו": עד 90 דק') — משלמים רק בעלייה הראשונה. חלק מהנוסעים לא משלמים (ops.pays)
               if (!p.paid) { p.paid = true; if (this.ops.pays(L)) this.bank?.earn(FARE, L.id); else p.noTicket = true; } else L.stats.xferIn++;   // noTicket — לפקח (main.js)
             }
+            if (p.wheelchair) { p.door = rearDoor(b.type); startAccess(b,p,false); }
+            else if (p.door && p.door !== 'front') b.rearUntil = this.time + 2;
             this.ops.onLoad(b);
             this.events.push({ type: 'board', bus: b, p, stop });
           }
         }
+        if (b.access) return;
         // מי שרץ לאוטובוס (מעבר, ומגיע תוך כמה שניות) — האוטובוס מחכה לו, עד דקה בתחנה
         if (!last && b.dw < 60 && this.pending.some(x => x.run && x.at - this.time < 12 && x.p.legs[x.p.leg]?.L === L && x.p.legs[x.p.leg].from === k)) busy = true;
         // הסדרן מחזיק את האוטובוס בתחנה
@@ -473,7 +516,7 @@ export class Sim {
           // בתחנה האחרונה — כשכולם ירדו והדלתות סגורות
           const shut = b.dF <= 0 && b.dM <= 0;
           if (!shut && c.gas > 0.05) { if (c.front || c.mid) c.warn?.('נסיעה עם דלת פתוחה — הדלתות נסגרות'); c.front = c.mid = false; }
-          if (shut && (last ? off < 0 && (b.opened || c.gas > 0.05) : c.hands ? c.gas > 0.05 : b.opened)) { b.door = 0; b.ph = 'close'; }
+          if (shut && !crossing && (last ? off < 0 && (b.opened || c.gas > 0.05) : c.hands ? c.gas > 0.05 : b.opened)) { b.door = 0; b.ph = 'close'; }
         } else if (!busy && b.dw >= BUS.minDwell + BUS.doorTime) b.ph = 'close';
       } else if (b.ph === 'close') {
         b.door = Math.max(0, b.door - h / BUS.doorTime);
@@ -868,13 +911,15 @@ export class Sim {
     if (this.ops.stalled(b)) { b.v = 0; b.a = 0; return; }
     const gas = c.gas || 0, brake = c.brake || 0;
     let want;
-    if (brake > 0.01) want = -DRIVE.brake * brake;
+    if (brake > 0.01) want = -DRIVE.brake * brake * (this.rain ? .78 : 1);
     else if (gas > 0.01) want = DRIVE.acc * gas * Math.min(1, DRIVE.accV / Math.max(b.v, 0.1));   // בגז מלא: מעל ~18 קמ"ש התאוצה יורדת (הספק המנוע)
     else if (b.v < 0.05) want = 0;                                   // עומד: נשאר במקום
     else if (b.v < DRIVE.creep) want = Math.min(0.5, (DRIVE.creep - b.v) * 0.6);   // זחילה
     else want = -DRIVE.coast;
     // מגביל: מהירות הדרך (עם תנועה), מרחק מהאוטובוס שלפנים, ועצירה בסוף הקו
-    let vmax = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b);
+    let vmax = Math.max(0.8, (L.profileFree || L.profile).get(b.s + 1.2)) * this.ops.speedK(L, b) * (this.rain ? .85 : 1);
+    const signalGap=this.traffic?.gap(L.poly,b.s,this.time) ?? Infinity;
+    vmax=Math.min(vmax,Math.sqrt(2*DRIVE.auto*signalGap));
     if (last) vmax = Math.min(vmax, Math.sqrt(2 * DRIVE.auto * Math.max(0, target - b.s)));
     if (ahead && ahead.state !== 'done') vmax = Math.min(vmax, Math.max(0, (ahead.s - b.s - BUS.gap) * 0.5));
     if (b.v > vmax) want = Math.min(want, Math.max(-DRIVE.auto, (vmax - b.v) * 1.5));
@@ -882,7 +927,7 @@ export class Sim {
     const a0 = b.a || 0, J = want < a0 ? DRIVE.jerkDown : DRIVE.jerkUp;
     b.a = a0 + Math.max(-J * h, Math.min(J * h, want - a0));
     if (b.v > vmax + 1.5 && b.a > -DRIVE.auto) b.a = Math.min(b.a, -DRIVE.auto * 0.5);   // נכנסים מהר מדי לעיקול — בולמים בכל זאת
-    b.v += b.a * h;
+    b.v = Math.min(b.v+b.a*h,signalGap/h);
     if (b.v <= 0) { b.v = 0; if (b.a < 0) b.a = 0; }
     b.s += b.v * h;
     if (ahead && ahead.state !== 'done' && b.s > ahead.s - BUS.gap) { b.s = Math.max(b.s - b.v * h, ahead.s - BUS.gap); b.v = Math.min(b.v, ahead.v || 0); }
@@ -908,6 +953,7 @@ export class Sim {
       const Q = L.queues[j];
       for (let i = 0; i < Q.length; i++) {
         const p = Q[i], dest = L.stops[p.to];
+        if (p.wheelchair) continue;
         let t = -1;
         for (let x = k + 1; x < n; x++) if (L.stops[x] === dest) { t = x; break; }
         const wrap = t < 0 && j < k && this.cyclic(L) && !L.retired;      // מסביב: יורד בנסיעה הבאה, ב-p.to
@@ -942,7 +988,7 @@ export class Sim {
         if (M.stops[j] !== stop) continue;
         const Q = M.queues[j];
         for (let i = 0; i < Q.length; i++) {
-          const p = Q[i]; if (p.role) continue;
+          const p = Q[i]; if (p.role || p.wheelchair) continue;
           const legs = p.legs, lastLeg = legs && legs[legs.length - 1], more = !this.noCommon && legs && p.leg < legs.length - 1 && lastLeg?.L;
           // קודם — ישר ליעד הסופי (בלי ההחלפות שנשארו); אם לא — לתחנת הירידה של הקטע הנוכחי
           let direct = false, r = more ? this.reach(L, k, lastLeg.L.stops[lastLeg.to]) : null;
@@ -991,6 +1037,10 @@ export class Sim {
   // עלות: מטרים ושניות של רכב מסוג type. dead — חזרה ריקה למסוף (בלי סבסוד)
   charge(L, type, m, sec, dead = false) {
     const T = TYPES[type];
+    if(m && (type==='elec'||type==='emini')){
+      const range=type==='elec'?250000:180000;
+      L.battery=Math.max(0,(L.battery??1)-m/(range*Math.max(1,L.def.fleet||1)));
+    }
     L.stats.km += m / 1000; L.stats.hours += sec / 3600;
     if (!this.bank || L.def.fleet == null) return;
     if (m) this.bank.spend('km', m / 1000 * T.km, L.id);

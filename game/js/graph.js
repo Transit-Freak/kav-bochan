@@ -45,6 +45,7 @@ export class RoadGraph {
   // מעברי חציה: בכל צומת (3 רחובות ומעלה, גם כניסה לכיכר) — על כל רחוב שנכנס אליה, קצת לפני הצומת, לרוחב הכביש.
   // לא על הטבעת של הכיכר, לא בדרך שירות (חניון), ולא כשהצומת הבאה קרובה מדי (שני מסלולים של שדרה)
   crossings() {
+    if(this._crossings)return this._crossings;
     const W = this.walkNet(), RN = this.ringNode || [], out = [], JN = [];
     for (let K = 0; K < this.N; K++) if (W.nb[K].length >= 3) JN.push(K);
     // פיצול של רחוב לשני מסלולים סביב אי (שני רחובות כמעט מקבילים יוצאים מאותה צומת): שם החצייה היא בצומת הגדולה, לא על השלוחות
@@ -77,9 +78,9 @@ export class RoadGraph {
         cand.push({ x, y, ux, uy, h: W.half(x, y, ux, uy), k: W.kind(x, y, ux, uy), ok });
       }
       // הסוג והרוחב נמדדים במקום של המעבר (ליד הצומת עצמה האספלט של הרחוב הראשי מכסה הכל)
-      const km = Math.min(...cand.filter(c => c.ok).map(c => c.k));
+      const km = Math.min(...cand.filter(c => c.ok && c.k>0).map(c => c.k));
       for (const c of cand) {
-        if (!c.ok || c.h < 2.5 || c.k === 0 || (!RN[J] && c.k > km)) continue;
+        if (!c.ok || c.h < 2.5 || c.k === 0 || (!RN[J] && c.k > Math.max(2,km))) continue;
         // מעבר אמיתי מחבר שתי מדרכות (או אי): שני הקצוות מחוץ לאספלט — לא באמצע צומת גדולה
         // לא באמצע צומת גדולה (כמה צמתים צפופים): רחוק מכל צומת אחרת
         if (JN.some(K => K !== J && Math.hypot(this.xy(K)[0] - c.x, this.xy(K)[1] - c.y) < c.h + 6)) continue;
@@ -104,7 +105,7 @@ export class RoadGraph {
     const done = new Set();
     for (const c of out) {
       if (done.has(c)) continue;
-      const nx = -c.uy, ny = c.ux; let best = null, ba = 20;
+      const nx = -c.uy, ny = c.ux; let best = null, ba = 3;
       for (const d of out) {
         if (d === c || done.has(d)) continue;
         const dot = c.ux * d.ux + c.uy * d.uy; if (Math.abs(dot) < 0.94) continue;
@@ -133,9 +134,27 @@ export class RoadGraph {
         out.push({ x, y, ux: c.ux, uy: c.uy, h: (b - a) / 2 - 0.2, k: c.k, w: c.w }); done.add(c); break;
       }
     }
-    return out;
+    // Refit after aligning divided roads. Use the contiguous asphalt under
+    // each crossing, stopping at the first island on either side.
+    this._crossings=out.filter(c=>{
+      const edge=sign=>{
+        const paved=t=>W.road(c.x-c.uy*sign*t,c.y+c.ux*sign*t,0);
+        let t=0;
+        if(!paved(0))return 0;
+        while(t<22&&paved(t+.16))t+=.16;
+        if(t>=22)return 0;
+        for(let step=.08;step>.002;step/=2)if(paved(t+step))t+=step;
+        return t;
+      };
+      const plus=edge(1),minus=edge(-1);
+      if(!plus||!minus||plus+minus<4||plus+minus>31)return false;
+      const shift=(plus-minus)/2;
+      c.x-=c.uy*shift;c.y+=c.ux*shift;c.h=(plus+minus)/2;
+      return true;
+    });
+    return this._crossings;
   }
-  // בתוך כיכר או צמוד אליה (עד pad מ' מהטבעת)
+  // Roundabout clearance בתוך כיכר או צמוד אליה (עד pad מ' מהטבעת)
   inRing(x, y, pad = 0) { return this.rings.some(R => Math.hypot(x - R.x, y - R.y) < R.r + pad); }
   // איפה מותר לאוטובוס להסתובב (פרסה): רק בצומת גדולה — 3 רחובות או יותר שאחד מהם ראשי או רחב (9 מ' ומעלה).
   // בכיכר לא צריך פרסה: הכיכר חד-סטרית, והאוטובוס מקיף אותה. ברחוב רגיל או ברחוב ללא מוצא — אסור

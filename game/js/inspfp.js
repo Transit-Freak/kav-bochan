@@ -5,10 +5,14 @@
 // לפי ההתחמקות בסימולציה, p.noTicket). בלי כרטיס: "קנס" או "אזהרה"; המכשיר מראה אם הנוסע כבר קיבל אזהרה (נשמר בשמירה,
 // לפי "אדם" — מוצא, יעד וסוג נוסע — כדי שאותו נוסע יחזור בימים אחרים). ניקוד: נבדק +1, תפיסה +5, החלטה נכונה (אזהרה לראשונה,
 // קנס לחוזר) +10, השנייה +3 (אזהרה שנייה — −5). בתחנה הבאה — סיכום, וירידה או המשך.
+import {liveLineDisplay} from './cabdetails.js';
+import {aisleView,lens} from './viewpoint.js';
 import * as THREE from 'three';
+import { CURB_HEIGHT } from './stops.js';
 import { FINE } from './ops.js';
 import { dayOf } from './fleet.js';
-import { STAND_POLE, STRAP, REACH_FR } from './actors.js';
+import { BAY } from './bay.js';
+import { CITY_DECK, STAND_POLE, STRAP, REACH_FR } from './actors.js';
 import { FINGERS } from './fingers.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -21,9 +25,9 @@ const CLEAR_OFFS = (() => { const a = [[0, 0, 0]]; for (const r of [0.03, 0.06, 
 // הפנים של נוסע: מרכז 5 ס"מ מעל onboardPos (צוואר), רדיוס 13 ס"מ (מתחת לסנטר עד מעל המצח) — המכשיר לא מסתיר אותן בבדיקה
 export const FACE_DY = 0.05, FACE_R = 0.13;
 // עלייה וירידה (cine): העיניים על המדרכה (15 ס"מ מעל הכביש, ועוד 1.65 מ'); מהירות הליכה; כמה מחכים להולך שבדרך
-const EYE_OUT = 0.15 + 1.57, CINE_WALK = 1.3, CINE_WAIT = 5;
+const EYE_OUT = CURB_HEIGHT + 1.57, CINE_WALK = 1.3, CINE_WAIT = 5;
 // הליכה (עלייה וירידה): גובה העיניים מעל מה שעומדים עליו, משך צעד במדרגה, ונדנוד הראש (2 צעדים בשנייה: ±1.7 ס"מ למעלה-למטה, ±0.7 ס"מ לצדדים)
-const EYE_H = 1.57, SIDEWALK = 0.15, STEP_T = 0.25, BOB = [0.017, 0.007, 2];
+const EYE_H = 1.57, SIDEWALK = CURB_HEIGHT, STEP_T = 0.25, BOB = [0.017, 0.007, 2];
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const END_CLEAR = 0.7;   // בסוף המעבר: המרחק (במישור) מכל ראש של נוסע במקום שבו המבט מסתובב
 const REACH_MAX = 0.45;  // כמה המכשיר יוצא אל הכרטיס מהמקום שלו — המרפק נשאר כפוף (קודם 0.8: זרוע מתוחה עד הפנים של הנוסע)
@@ -36,21 +40,22 @@ const PATH = [[-0.95, 5.15], [-0.3, 4.98], [0, 4.3], [0, -4.9]];       // עוק
 // זוג מושבים בכל צד: מעבר (x ≈ 0.58) וחלון (x ≈ 0.87). [x, הרצפה, z של הגב]
 const ROWS = [3.7, 2.9, 2.1, 1.3, -1.9, -2.7, -3.5, -4.3, -5.1], SIDES = { 3.7: [-1], 2.9: [-1] };
 export const SEAT_H = 1.14 + 0.012 - FLOOR, SEAT_DEPTH = 0.37;   // 1.2 ס"מ מעל הכרית (הבד נמעך קצת — בלי לשקוע בתוכה)
-// המושבים צרים (29 ס"מ בין מרכזים) — כתפיים של שני אנשים לא נכנסות בהם. לכן היושב במעבר זז מעט אל המעבר (10 ס"מ)
-// וזה שליד החלון מעט אל החלון (5 ס"מ), כמו שאנשים יושבים באמת, וכך אין חפיפה בין השכנים
+// Seat pairs have 49.5 cm between hip centres, with space for both sets of elbows.
 // העמודים האנכיים בשפת המעבר (z): ליד חלון שיש עמוד 30–80 ס"מ לפניו — היד מושטת יותר למעלה ופחות קדימה (מעל העמוד, לא דרכו)
-const POLES_Z = [5.65, 4.5, 2.84, 1.24, 0.75, -0.36, -0.7, -1.96, -3.56, -5.16];
-const SEATS = ROWS.flatMap(z => [0.872, 0.578, -0.578, -0.872].filter(x => !SIDES[z] || SIDES[z].includes(Math.sign(x))).map(x => [x + Math.sign(x) * (Math.abs(x) > 0.7 ? 0.05 : -0.1), FLOOR, z + 0.137,
+const POLES_Z = [5.65, 4.5, 2.84, 1.24, 0.75, -0.7, -1.96, -3.56, -5.16];
+const SEATS = ROWS.flatMap(z => [0.872, 0.578, -0.578, -0.872].filter(x => !SIDES[z] || SIDES[z].includes(Math.sign(x))).map(x => [x + Math.sign(x) * (Math.abs(x) > 0.7 ? 0.092 : -0.109), FLOOR, z + 0.137,
   Math.abs(x) > 0.7 && POLES_Z.some(pz => pz - (z + 0.125) > 0.25 && pz - (z + 0.125) < 0.85) ? 1 : 0]));
 // השכן באותו זוג מושבים, ומושבים בשורות הסמוכות באותו צד
 const PAIR = SEATS.map(a => SEATS.findIndex(b => b !== a && b[2] === a[2] && Math.sign(b[0]) === Math.sign(a[0])));
 const NEAR = SEATS.map(a => SEATS.map((b, k) => k).filter(k => SEATS[k] !== a && Math.sign(SEATS[k][0]) === Math.sign(a[0]) && Math.abs(SEATS[k][2] - a[2]) < 0.9));
 // מקום העמידה בעמוד ליד הדלת האמצעית: מאחורי העמוד האנכי שבשפת המעבר (x = 0.50, z = -0.70)
-// מימין, מול הדלת, יש משענת מתקפלת ב-z ≈ -0.4 — שם עומדים מאחוריה, ליד העמוד של z = -0.70),
 // פונים קדימה, והיד שבצד המעבר על העמוד (STAND_POLE ב-actors.js). [x, הרצפה, z של האגן, היד]
-// העומדים הראשונים מחזיקים ברצועה תלויה (straps.js, x = ±0.50, z = 0.08 — בין העמודים ליד הדלת); מי שבא אחריהם, ומי שנמוך
-// ולא מגיע לרצועה (STRAP ב-actors.js) — בעמוד של z = -0.70. בלי עומד לפני מי שמחזיק ברצועה: היד שמושיטה כרטיס יוצאת קדימה
-const STRAPS = [[1, 0.08], [-1, 0.08]].map(([sx, rz]) => [sx * (0.5 + STRAP.dx), FLOOR, rz - STRAP.dz, sx > 0 ? 'StrapR' : 'StrapL']);
+// הלולאה בשטח השמור תלויה במוט נמוך מעל הרצפה העירונית. מי שלא מגיע
+// ללולאה נאחז בעמוד על הבמה שמאחורי השטח השמור.
+const STRAPS = [
+  [BAY.railX + STRAP.dx, CITY_DECK, BAY.strapZ - STRAP.dz, 'StrapR'],
+  [-.5 - STRAP.dx, FLOOR, -1.16 - STRAP.dz, 'StrapL']
+];
 const STANDS = [...STRAPS, ...[[1, -0.70]].map(([sx, pz]) => [sx * (0.5 + (sx > 0 ? STAND_POLE.dx : STAND_POLE.dxL)), FLOOR, pz - (sx > 0 ? STAND_POLE.dz : STAND_POLE.dzL), sx > 0 ? 'Right' : 'Left'])];
 const hash = i => { const x = Math.sin(i * 77.7 + 3.1) * 43758.5453; return x - Math.floor(x); };
 const W12 = o => o.matrixWorld.elements.slice(12, 15).map(v => v.toFixed(3)).join(',');
@@ -104,8 +109,15 @@ class OccGrid {
 export class InspectorFP {
   constructor(g) {          // g: { camera, scene, canvas, people, sim, bank, busObject(b), toast, ui:{...}, setSpeed, speed(), onExit() }
     this.g = g; this.bus = null; this.s = 0; this.yaw = 0; this.icons = new Map();
-    this.reader = buildReader(); this.bindUI();
+    this.lcd=liveLineDisplay();
+    this.clock=()=>{
+      const m=Math.floor(this.g.sim.time/60)%1440;
+      return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+    };
+    this.reader = buildReader(this.clock); this.bindUI();
   }
+  get deck() { return this.bus?.type === 'coach' ? FLOOR : CITY_DECK; }
+  get eyeLevel() { return this.deck + EYE_H; }
   get on() { return !!this.bus; }
   enter(bus) {
     this.g.useStd?.(bus, true);          // מיניבוס ומפרקי: מבפנים — הדגם הרגיל (actors.js: useStd)
@@ -120,6 +132,7 @@ export class InspectorFP {
     // מי שעולה בוחר כמו באמת: קודם זוג מושבים ריק, ולא ליד מי שנראה בדיוק כמוהו (אותו דגם ואותם בגדים)
     const look = id => this.g.people.lookOf ? this.g.people.lookOf(id) : this.g.people.variantOf(id);
     const seatOf = id => {
+      if(bus.chair?.id===id)return -1;
       if (seat.has(id)) return seat.get(id);
       const who = new Map(); for (const [q, k] of seat) if (k >= 0) who.set(k, q);
       if (who.size >= SEATS.length) { seat.set(id, -1); return -1; }
@@ -129,22 +142,26 @@ export class InspectorFP {
         const sc = (pr ? 10 : 0) + (pr && look(who.get(PAIR[k])) === me ? 50 : 0) + NEAR[k].reduce((a, j) => a + (who.has(j) && look(who.get(j)) === me ? 5 : 0), 0);
         if (sc < bs) { bs = sc; best = k; } }
       seat.set(id, best); return best; };
-    const standOf = id => { if (!stand.has(id)) { const used = new Map(); for (const [q, j] of stand) used.set(j, q);
+    const standOf = id => {
+      const reserve=bus.chair||bus.access;
+      if(reserve&&stand.get(id)===0)stand.delete(id);
+      if (!stand.has(id)) { const used = new Map(); for (const [q, j] of stand) used.set(j, q);
       // מקום עמידה פנוי, לא צמוד למי שנראה בדיוק כמוהו (המקומות באותו צד זה ליד זה)
-      const can = i => { const V = this.g.people.variants?.[this.g.people.variantOf(id)]; return !V?.stand || !!V.stand[STANDS[i][3]]; };   // מגיע לידית?
+      const can = i => { if(reserve&&i===0)return false; const V = this.g.people.variants?.[this.g.people.variantOf(id)]; return !V?.stand || !!V.stand[STANDS[i][3]]; };   // מגיע לידית?
       let j = -1; for (const pass of [0, 1]) { for (let i = 0; i < STANDS.length && j < 0; i++) { if (used.has(i) || !can(i)) continue;
         if (!pass && [...used].some(([jj, q]) => look(q) === look(id) && Math.sign(STANDS[jj][0]) === Math.sign(STANDS[i][0]))) continue; j = i; } if (j >= 0) break; }
       stand.set(id, j); } return stand.get(id); };
     this.g.people.busSitters(SEAT_H, SEAT_DEPTH);
     this.occ = o.userData.occ || (o.userData.occ = (() => { const G = new OccGrid(); G.bus(o); return G; })()); this.occ.key = ''; this.beeps = []; this.auditLog = null;
-    // זוג מושבים תפוס בשניהם: שני היושבים "מצטמצמים" מעט לרוחב (כתפיים צמודות), אחרת הכתפיים נכנסות זו בזו
+    // Pair assignment also lets the aisle passenger yield during inspection.
     const shared = k => PAIR[k] >= 0 && [...seat.values()].includes(PAIR[k]);
     const partner = k => { if (PAIR[k] < 0) return null; for (const [q, j] of seat) if (j === PAIR[k]) return q; return null; };
     this.seatMap = seat; this.standMap = stand;   // לבדיקות
-    this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: FLOOR, seatOf, standOf, shared, partner, narrow: 0.74 };
+    this.g.people.onboard = { bus, obj: o, seats: SEATS, stands: STANDS, floor: this.deck, seatOf, standOf, shared, partner };
     const c = this.g.camera;
     this.saved = { near: c.near, far: c.far, fov: c.fov };
-    c.near = 0.05; c.far = 2500; c.fov = THREE.MathUtils.clamp(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(42)) / c.aspect)), 70, 100); c.updateProjectionMatrix();
+    c.near = 0.05; c.far = 2500; lens(c,true); c.updateProjectionMatrix();
+    this.eyeDirection=null;this.eyeTravel=null;this.gaitWeight=0;
     if (!this.handSet) { const h = this.g.people.handMesh?.(0, this.reader.handPose); if (h) { this.reader.setHand(h); this.handSet = true; } }
     this.g.scene.add(c); c.add(this.reader.group); this.reader.onTop(); this.reader.show('רב-קו · מוכן לבדיקה', 'הקישו על נוסע', null);
     // בגוף ראשון — בזמן אמת (×1): במהירות גבוהה היורדים "נורים" מהדלת. ביציאה חוזרים למהירות הקודמת
@@ -160,6 +177,7 @@ export class InspectorFP {
   }
   exit() {
     if (!this.bus) return;
+    this.lcd.off();
     for (const el of this.icons.values()) el.remove(); this.icons.clear();
     this.anim = null; this.g.people.reach = null; this.readerOff = null; this.reader.group.position.set(0, 0, 0); this.g.people.fpEye = null;
     // המהירות הקודמת חוזרת רק אחרי המעבר הרך של המצלמה (2 שניות, main.js: onExit) — בהילוך מהיר האוטובוס ברח והמצלמה לא הדביקה אותו
@@ -214,7 +232,7 @@ export class InspectorFP {
     // (ולא בתוך הסככה, העמוד של התחנה או עץ: נקודת ההתחלה הראשונה שפנויה — streetClear)
     if (out) { const door = new THREE.Vector3(f.x + sx * 0.4, EYE_OUT, f.zc); let st = null;
       for (const [dx, dz] of [[2.6, -1.1], [2.6, 1.1], [2.2, 0], [1.8, -0.8], [1.8, 0.8], [1.4, 0], [1, 0]]) { const q = new THREE.Vector3(f.x + sx * dx, EYE_OUT, f.zc + dz); if (this.streetClear(o, q, door)) { st = q; break; } }
-      pts.push(st || new THREE.Vector3(f.x + sx * 1, EYE_OUT, f.zc), door, new THREE.Vector3(f.x - sx * 0.12, EYE - 0.06, f.zc)); }
+      pts.push(st || new THREE.Vector3(f.x + sx * 1, EYE_OUT, f.zc), door, new THREE.Vector3(f.x - sx * 0.12, this.eyeLevel - 0.06, f.zc)); }
     pts.push(P0.clone()); for (let t = 0.15; t < this.s; t += 0.15) pts.push(this.pathAt(t)); pts.push(this.pathAt(this.s));
     this.cineGo('board', pts, [this.pathAt(this.s + 0.6)], -1, out ? 1 : -1);
   }
@@ -233,9 +251,9 @@ export class InspectorFP {
       const pts = [E.clone()];
       if (d.zc > AISLE_Z1) { for (let t = this.s - 0.15; t > 0; t -= 0.15) pts.push(this.pathAt(t)); pts.push(this.pathAt(0)); }
       else { const z1 = z + Math.sign(E.z - z) * 0.35, s1 = THREE.MathUtils.clamp(this.sOfZ(z1), this.sMin, this.len), st = s1 > this.s ? 0.15 : -0.15;   // לאורך המעבר
-        for (let t = this.s + st; (st > 0 ? t < s1 : t > s1); t += st) pts.push(this.pathAt(t)); pts.push(new THREE.Vector3(0, EYE, z1)); }
-      if (d.zc <= AISLE_Z1) pts.push(new THREE.Vector3(d.x - sx * 0.55, EYE, z));
-      pts.push(new THREE.Vector3(d.x - sx * 0.1, EYE - 0.05, z));
+        for (let t = this.s + st; (st > 0 ? t < s1 : t > s1); t += st) pts.push(this.pathAt(t)); pts.push(new THREE.Vector3(0, this.eyeLevel, z1)); }
+      if (d.zc <= AISLE_Z1) pts.push(new THREE.Vector3(d.x - sx * 0.55, this.eyeLevel, z));
+      pts.push(new THREE.Vector3(d.x - sx * 0.1, this.eyeLevel - 0.05, z));
       if (this.cinePathOK(pts.slice(1))) { best = { pts, z }; break; } if (!best) best = { pts, z, bad: true }; }
     const pts = best.pts, z = best.z; this.cineBad = !!best.bad;
     // למדרכה, מתרחקים 1.6 מ' מהאוטובוס ומסתובבים מעט אליו (המבט לאורך הצד שלו, אל הכיוון שאליו ייסע)
@@ -294,11 +312,10 @@ export class InspectorFP {
       pauseAt: pause >= 0 ? L[pause] : -1, paused: 0, eyeY: null, step: null, ph: 0 };
     this.v = 0; this.hold = 0; this.dragS = 0; this.slideTo = null; this.lat = 0; this.latTo = 0; this.yaw = 0; this.atEnd = false; this.endTurn = 0;
   }
-  // על מה עומדים בנקודה (x, z) במערכת האוטובוס: במעבר ובין המושבים — הרצפה; בפתח הדלת — המדרגות שבדגם (באוטובוס העירוני
-  // מדרגה אחת בפתח, M_Floor; בבין-עירוני שתיים); מחוץ לאוטובוס — המדרכה. נמדד בקרן כלפי מטה (בלי הרצפה הכללית, M_Vinyl, שמכסה
-  // גם את שולי הפתח), ונשמר
+  // Use the passenger deck inside and the actual sill or tread in the opening.
   surfAt(o, x, z) {
-    if (Math.abs(x) <= 0.88) return FLOOR;
+    if (this.deck === CITY_DECK) return Math.abs(x) <= 1.275 ? CITY_DECK : SIDEWALK;
+    if (Math.abs(x) <= 0.88) return this.deck;
     const C = o.userData.surf || (o.userData.surf = new Map()), k = Math.round(x * 50) + ',' + Math.round(z * 20); if (C.has(k)) return C.get(k);
     const rc = this.rc2 || (this.rc2 = new THREE.Raycaster()); rc.camera = this.g.camera; o.updateMatrixWorld(true); const inv = o.matrixWorld.clone().invert(), n = new THREE.Vector3();
     rc.set(new THREE.Vector3(x, 1.3, z).applyMatrix4(o.matrixWorld), new THREE.Vector3(0, -1, 0).transformDirection(o.matrixWorld)); rc.far = 1.3;
@@ -306,7 +323,7 @@ export class InspectorFP {
     for (const hit of rc.intersectObject(o, true)) { const m = hit.object; if (!m.isMesh || !m.visible || m.isSkinnedMesh || !hit.face) continue;
       const mat = [].concat(m.material)[hit.face.materialIndex || 0] || [].concat(m.material)[0]; if (/^M_Vinyl|^M_Pole/.test(mat?.name || '')) continue;
       if (n.copy(hit.face.normal).transformDirection(m.matrixWorld).y < 0.7) continue; const y = hit.point.applyMatrix4(inv).y; if (y > 0.2 && y < FLOOR + 0.02) { h = Math.max(h, y); break; } }
-    if (Math.abs(x) < 1.3 && h === SIDEWALK) h = FLOOR;   // בתוך הגוף בלי מדרגה — הרצפה
+    if (Math.abs(x) < 1.3 && h === SIDEWALK) h = this.deck;   // בתוך הגוף בלי מדרגה — הרצפה
     C.set(k, h); return h;
   }
   // נקודה על מסלול (לפי המרחק u מההתחלה)
@@ -377,7 +394,7 @@ export class InspectorFP {
     // אחרי הירידה: המבט מסתובב מעט אל האוטובוס שיוצא; ואם הוא לא זז אחרי 1.2 ש' — המבט פונה לאורך הרחוב (הלאה מהדלת)
     if (C.M) { const bw = o.getWorldPosition(new THREE.Vector3()).setY(Pw.y - 0.4), k = Math.min(1, (u2 - C.off) / Math.max(0.01, C.len - C.off)); Tw.lerp(bw, 0.6 * ease(k));
       if (C.away) { const fw = new THREE.Vector3(0, 0, 1).transformDirection(C.M), st = Pw.clone().addScaledVector(fw, -8).setY(Pw.y - 0.3); Tw.lerp(st, ease(Math.min(1, C.away))); } }
-    const dir = Tw.clone().sub(Pw); const h = Math.hypot(dir.x, dir.z) || 1; dir.y = (Pw.y > o.localToWorld(new THREE.Vector3(0, EYE - 0.2, 0)).y ? -0.28 : -0.14) * h;
+    const dir = Tw.clone().sub(Pw); const h = Math.hypot(dir.x, dir.z) || 1; dir.y = (Pw.y > o.localToWorld(new THREE.Vector3(0, this.eyeLevel - 0.2, 0)).y ? -0.28 : -0.14) * h;
     { const rt = new THREE.Vector3(-dir.z, 0, dir.x).normalize(); Pw.addScaledVector(rt, C.sway || 0); }
     c.position.copy(Pw); c.lookAt(Pw.clone().add(dir)); c.updateMatrixWorld(true); PL.fpEye = c.position.clone();
     this.reader.group.visible = true; this.occ.people(PL.onboardShapes || [], inv, null);
@@ -402,7 +419,7 @@ export class InspectorFP {
     let d = s;
     for (let i = 0; i + 1 < PATH.length; i++) {
       const [x0, z0] = PATH[i], [x1, z1] = PATH[i + 1], L = Math.hypot(x1 - x0, z1 - z0);
-      if (d <= L || i + 2 === PATH.length) { const k = Math.min(1, d / L); return out.set(x0 + (x1 - x0) * k, EYE, z0 + (z1 - z0) * k); }
+      if (d <= L || i + 2 === PATH.length) { const k = Math.min(1, d / L); return out.set(x0 + (x1 - x0) * k, this.eyeLevel, z0 + (z1 - z0) * k); }
       d -= L;
     }
     return out;
@@ -415,10 +432,11 @@ export class InspectorFP {
     const o = this.g.busObject(b);
     if (!o || b.state === 'done' || b.state === 'gone') { this.summary(true); return; }
     this.obj = o; this.g.people.onboard.obj = o;
+    this.lcd.update(o,b,dt,this.clock);
     if (this.cine) { this.cineStep(dt, o); return; }
     // תנועה: ▲▼ או חצים (לחיצה ארוכה) — חלק, עם תאוצה קטנה. "קדימה" — לאן שמסתכלים (מסתובבים לאחור — ▲ הולך אל הנהג)
     const fw = Math.cos(this.yaw) < -0.17 ? -1 : 1, mv = (this.hold || 0) * fw, want = mv * 1.3;
-    this.v += (want - this.v) * Math.min(1, dt * 6);
+    this.v += (want - this.v) * -Math.expm1(-dt * (want?6:10));
     // גרירה: הדרך שהאצבע ביקשה נצברת ונצרכת בהדרגה, דרך אותה בדיקת התנגשות — בלי לקפוץ ובלי לחזור אחורה
     const ds = THREE.MathUtils.clamp(this.dragS || 0, -2.5 * dt, 2.5 * dt); this.dragS = (this.dragS || 0) - ds;
     const user = !!this.hold || Math.abs(ds) > 1e-4; if (user && !this.atEnd) this.slideTo = null;
@@ -432,6 +450,13 @@ export class InspectorFP {
     // (רק כשהשחקן לא הולך בעצמו — אחרת זה מושך אותו אחורה)
     if (blk && !user) { const P0 = this.pathAt(this.s), P1 = this.pathAt(Math.min(this.len, this.s + 0.2)); const away = (P1.x - P0.x) * (blk.x - P0.x) + (P1.z - P0.z) * (blk.z - P0.z) > 0 ? -1 : 1; ns = THREE.MathUtils.clamp(this.s + away * 0.8 * dt, this.sMin, this.len); }
     // המצלמה לא נכנסת בגוף: לא מתקרבים לפחות מ-40 ס"מ ממי שהולך במעבר, ולא לתוך תא תפוס
+    // Clear the entire pivot before the chair reaches the rear threshold.
+    if(b.access){
+      const z=this.pathAt(this.s).z, next=this.pathAt(ns).z;
+      const side=z<0?-1:1;
+      if(side*next<1.04)ns=this.sOfZ(side*Math.min(1.04,Math.abs(z)+dt*1.6));
+      this.v=0;
+    }
     const E = this.pathAt(ns), E0 = this.pathAt(this.s);
     const near = q => PL.walkers.some(w => w.obj.visible && w.mode !== 'ride' && !w.fpHold && (() => { const l = o.worldToLocal(w.obj.getWorldPosition(new THREE.Vector3())); return Math.hypot(l.x - q.x, l.z - q.z) < 0.4; })());
     // ולא מתקרבים לראש של נוסע יושב/עומד לפחות מ-35 ס"מ (במישור) — הפקח עומד במעבר, לא מעל הכתף של אף אחד
@@ -461,7 +486,7 @@ export class InspectorFP {
     const base = Math.atan2(dir.x, dir.z) + (this.s < 0.4 ? 0 : 0);
     // בבדיקה: המבט מסתובב אל החזה של הנוסע (בעדינות), כדי שהכרטיס והמכשיר ייפגשו לפניו ולא מעל הפנים
     if (this.anim && this.lookPid === this.anim.pid) { const hw = this.g.people.onboardPos?.get(this.anim.pid);
-      if (hw) { const cw = this.g.people.cardWorld, h = cw ? o.worldToLocal(cw.clone()).lerp(o.worldToLocal(hw.clone()), 0.45) : o.worldToLocal(hw.clone()), a = Math.atan2(h.x - P.x, h.z - P.z) - base, want = THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -1.4, 1.4); let d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); this.yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -2.4 * dt, 2.4 * dt); } }   // לא מסתובבים אל קדמת האוטובוס (מחיצת הנהג)
+      if (hw) { const cw = this.g.people.cardWorld, h = cw ? o.worldToLocal(cw.clone()).lerp(o.worldToLocal(hw.clone()), 0.45) : o.worldToLocal(hw.clone()), a = Math.atan2(h.x - P.x, h.z - P.z) - base, want = THREE.MathUtils.clamp(Math.atan2(Math.sin(a), Math.cos(a)), -Math.PI, Math.PI); let d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)); this.yaw += THREE.MathUtils.clamp(d * Math.min(1, dt * 6), -3.4 * dt, 3.4 * dt); } }   // לא מסתובבים אל קדמת האוטובוס (מחיצת הנהג)
     // אחרי בדיקה (ואחרי ההחלטה על קנס/אזהרה) המבט חוזר בהדרגה אל כיוון ההליכה (עד שגוררים את המבט ביד)
     if (this.yawHome && !this.anim && this.g.ui.decide.hidden) { this.yaw *= Math.exp(-dt * 3.5); if (Math.abs(this.yaw) < 0.01) { this.yaw = 0; this.yawHome = false; } }
     // בסוף המעבר (הקיר האחורי): המבט מסתובב בחזרה אל המעבר, ולא נשאר מול הקיר והחלון
@@ -493,6 +518,7 @@ export class InspectorFP {
     if (this.anim) this.pitch = (this.pitch || 0) * Math.exp(-dt * 4);
     const sl = THREE.MathUtils.clamp(this.slope + (this.pitch || 0), -1.3, 0.8);
     const c = this.g.camera, T = P.clone().add(new THREE.Vector3(Math.sin(yaw), sl, Math.cos(yaw)));
+    aisleView(this,c,P,T,dt,!!(this.anim||!this.g.ui.decide.hidden||b.access||b.walkround||this.atEnd));
     c.position.copy(o.localToWorld(P.clone())); c.lookAt(o.localToWorld(T)); c.updateMatrixWorld(true);
     PL.fpEye = c.position.clone();
     this.reader.group.visible = this.s >= this.sMin - 0.01;   // ליד הדלת, מחיצת הנהג ומכונת הכרטיסים — בלי היד והמכשיר
@@ -611,14 +637,15 @@ export class InspectorFP {
         // כשהכרטיס של עומד צמוד לעמוד. בכל מקרה היד עצמה נבדקת בכל פריים ב-clearance)
         // maxA — הזווית בין כיוון ההליכה לנוסע: מולו (עד 60°), ואם אין מקום — באלכסון (עד 75°, וגם 18 ס"מ מהמרכז, בצד הרחוק של המעבר).
         // לא עומדים לצדו (מבט של 90°: המכשיר והיד יוצאים מהקצה של המסך) — אם אין מקום טוב, מוותרים על הבדיקה שלו (שלמה 15.11)
-        for (const [fr, tr, se, maxA] of [[0.1, 0.09, 0.1, 1.05], [0.06, 0.09, 0.1, 1.05], [0.06, 0.06, 0.18, 1.05], [0.06, 0.06, 0.18, 1.3], [0.04, 0.04, 0.25, 1.3]]) { if (best) break; for (let dz = -0.5; dz <= 1.2501; dz += 0.05) for (const lx of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18]) {
-          const E = new THREE.Vector3(lx, EYE, h.z + dz); if (E.z > AISLE_Z1 || E.z < PATH[PATH.length - 1][1]) continue;
+        for (const [fr, tr, se, maxA] of [[0.1, 0.09, 0.1, 1.05], [0.06, 0.09, 0.1, 1.05], [0.06, 0.06, 0.18, 1.05], [0.06, 0.06, 0.18, 1.3], [0.04, 0.04, 0.25, 1.3], [0.06, 0.06, 0.15, 2.65], [0.04, 0.04, 0.22, 2.95]]) { if (best) break; for (let dz = maxA > 1.3 ? -1.05 : -0.5; dz <= 1.2501; dz += 0.05) for (const lx of [0, 0.06, -0.06, 0.12, -0.12, 0.18, -0.18]) {
+          const E = new THREE.Vector3(lx, this.eyeLevel, h.z + dz); if (E.z > AISLE_Z1 || E.z < PATH[PATH.length - 1][1]) continue;
           const dh = Math.hypot(E.x - face.x, E.z - face.z); if (dh < 0.5 || dh > 1.25) continue;
           if (Math.atan2(Math.abs(face.x - E.x), E.z - face.z) > maxA) continue;
           if (heads.some(([q, v]) => q !== pid && Math.hypot(v.x - E.x, v.z - E.z) < 0.4) || this.occ.has(E.x, E.y, E.z) || this.occ.ring(E.x, E.z, 1.45, E.y, 0.17)) continue;
           if (this.occ.tube(E, face, fr, 0.14) || this.occ.blocked(E, face, face, 0.28)) continue;
           let cost = Math.abs(Math.atan2(E.x - face.x, E.z - face.z)) / (Math.PI / 2) + Math.abs(dh - 0.8) * 0.4 + Math.abs(lx) * 0.5;
-          if (card) { const d = E.distanceTo(card); if (d > 0.84 || d < 0.42) continue;
+          if(maxA>1.3 && card)cost+=1.5*Math.abs(card.x-E.x)+.5*Math.abs(card.z-E.z);
+          if (card) { const d = E.distanceTo(card); if (d > (maxA>1.3 ? .91 : .84) || d < 0.42) continue;
             // הכתף הימנית והמכשיר במנוחה — כשהמבט אל הכרטיס (ימין = קדימה × למעלה)
             const f = new THREE.Vector3(card.x - E.x, 0, card.z - E.z).normalize(), r = new THREE.Vector3(-f.z, 0, f.x);
             const sh = E.clone().addScaledVector(r, 0.18).addScaledVector(f, -0.1).add(new THREE.Vector3(0, -0.32, 0)), rest = E.clone().addScaledVector(r, 0.09).addScaledVector(f, 0.32).add(new THREE.Vector3(0, -0.135, 0));
@@ -627,8 +654,10 @@ export class InspectorFP {
             if (this.occ.tube(sh, card, tr, se) || this.occ.tube(rest, card, tr, se) || this.occ.tube(E, card, 0.06, se) || this.occ.blocked(sh, card, card, 0.3)) continue;
             cost += Math.abs(d - 0.62) * 0.6; }
           if (cost < bs) { bs = cost; best = E; } } }
-        if (!best) { this.anim = null; this.g.people.reach = null; this.slideTo = null; this.latTo = 0; this.lookPid = null; this.stance = null; p.noReach = true;
-          this.reader.show('אין גישה לנוסע', 'אין מקום לעמוד מולו', 'warn'); this.g.toast('אין מקום לעמוד מול הנוסע הזה — ממשיכים הלאה'); return; }
+        // The front row is ahead of the standing limit. Scan from the side
+        // without moving through the partition. The normal per-frame reader
+        // clearance and card checks still run for a stationary inspection.
+        if (!best) { this.slideTo=null;this.latTo=0;this.stance=null; }
         p.noReach = false;
         if (best) { this.slideTo = THREE.MathUtils.clamp(this.sOfZ(best.z), this.sMin, this.len); this.latTo = best.x; }
         this.stance = best ? [+best.x.toFixed(2), +(best.z - h.z).toFixed(2), +bs.toFixed(2)] : null; }
@@ -692,7 +721,7 @@ export class InspectorFP {
     if (!A.done && card && A.down == null) {
       const face = this.reader.face.getWorldPosition(new THREE.Vector3()), d = face.distanceTo(card);
       // המכשיר נעצר לפני הכרטיס (מרפק כפוף, לא אל הפנים): קריאה מקרוב
-      if (d < 0.1 || (A.lim && (d < 0.3 || t > 2.4))) { A.done = true; const hw = PL.reachHandWorld; const hl = hw && this.obj ? this.obj.worldToLocal(hw.clone()) : null;
+      if (d < 0.1 || (A.lim && d < 0.3 && !this.lastHits)) { A.done = true; const hw = PL.reachHandWorld; const hl = hw && this.obj ? this.obj.worldToLocal(hw.clone()) : null;
         const f3 = v => v.toArray().map(x => +x.toFixed(2)), hh = PL.onboardPos?.get(A.pid);
         this.beeps.push({ pid: A.pid, t: +t.toFixed(2), cardDist: +d.toFixed(3), handAboveSeat: hl ? +(hl.y - (FLOOR + SEAT_H)).toFixed(3) : null,
           cam: f3(this.obj.worldToLocal(c.position.clone())), head: hh ? f3(this.obj.worldToLocal(hh.clone())) : null, card: f3(this.obj.worldToLocal(card.clone())) }); this.result(A.pid, true); A.down = t + 0.15; }
@@ -792,7 +821,7 @@ export class InspectorFP {
 }
 
 // ---------- היד והמכשיר (ילדים של המצלמה, בתחתית המסך)
-function buildReader() {
+function buildReader(now) {
   const group = new THREE.Group(); group.name = 'InspReader';
   // היד, האמה, השרוול והמכשיר של הפקח מוארים באור קבוע משלהם (מלמעלה-משמאל, במערכת המצלמה) ולא באור של הסצנה: השמש
   // האירה את כף היד ואת האמה אחרת לפי הכיוון של האוטובוס, וכף היד יצאה כהה מהאמה. הצבע ב-emissive, והצללה לפי הנורמל
@@ -902,10 +931,10 @@ function buildReader() {
     const rr = (x0, y0, w, h, r) => { x.beginPath(); x.roundRect(x0, y0, w, h, r); };
     x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#07080a'; x.fillRect(0, 0, CW, CH); x.scale(k, k);
     const W2 = 320, H2 = CH / k, m = 3; x.save(); rr(m, m, W2 - 2 * m, H2 - 2 * m, 6); x.clip();
-    const col = kind === 'ok' ? ['#15803d', '#22c55e'] : kind === 'bad' ? ['#b91c1c', '#ef4444'] : kind === 'warn' ? ['#b45309', '#f59e0b'] : null;
+    const col = kind === 'ok' ? ['#06503a', '#138150'] : kind === 'bad' ? ['#851d2b', '#c52e3c'] : kind === 'warn' ? ['#713607', '#a75b0c'] : null;
     if (col) { const gr = x.createLinearGradient(0, 0, 0, H2); gr.addColorStop(0, col[1]); gr.addColorStop(1, col[0]); x.fillStyle = gr; } else x.fillStyle = '#e6edf5'; x.fillRect(0, 0, W2, H2);
     // שורת המצב
-    x.fillStyle = '#1f2a37'; x.fillRect(0, 0, W2, 24); x.fillStyle = '#fff'; x.font = '600 15px Heebo, Arial'; x.direction = 'ltr'; x.textAlign = 'left'; x.fillText('08:42', 10, 17);
+    x.fillStyle = '#1f2a37'; x.fillRect(0, 0, W2, 24); x.fillStyle = '#fff'; x.font = '600 15px Heebo, Arial'; x.direction = 'ltr'; x.textAlign = 'left'; x.fillText(now(),10,17);
     x.fillRect(W2 - 34, 7, 20, 10); x.fillRect(W2 - 14, 10, 2.5, 4); x.fillStyle = '#1f2a37'; x.fillRect(W2 - 32.5, 8.5, 4, 7); x.fillStyle = '#fff';   // סוללה
     for (let i = 0; i < 4; i++) x.fillRect(W2 - 64 + i * 6, 17 - i * 3 - 3, 4, i * 3 + 3);   // קליטה
     // הכותרת: ☰ ו"בקרה חדשה" מימין, מצלמה ומיקרופון משמאל
@@ -936,8 +965,8 @@ function buildReader() {
       if (kind === 'ok') { x.beginPath(); x.moveTo(cx - R * 0.45, cy + R * 0.02); x.lineTo(cx - R * 0.1, cy + R * 0.38); x.lineTo(cx + R * 0.5, cy - R * 0.36); x.stroke(); }
       else if (kind === 'bad') { x.beginPath(); x.moveTo(cx - R * 0.38, cy - R * 0.38); x.lineTo(cx + R * 0.38, cy + R * 0.38); x.moveTo(cx + R * 0.38, cy - R * 0.38); x.lineTo(cx - R * 0.38, cy + R * 0.38); x.stroke(); }
       else { x.beginPath(); x.moveTo(cx, cy - R * 0.5); x.lineTo(cx, cy + R * 0.12); x.stroke(); x.fillStyle = col[0]; x.beginPath(); x.arc(cx, cy + R * 0.45, R * 0.12, 0, Math.PI * 2); x.fill(); }
-      const y2 = wrap(String(a || '').replace(/^[✓✗]\s*/, ''), '800 28px Heebo, Arial', cy + R + 40, 34, '#ffffff');
-      wrap(b || '', '500 19px Heebo, Arial', y2 + 6, 24, 'rgba(255,255,255,0.93)');
+      const y2 = wrap(String(a || '').replace(/^[✓✗]\s*/, ''), '800 31px Heebo, Arial', cy + R + 40, 36, '#ffffff');
+      wrap(b || '', '600 21px Heebo, Arial', y2 + 6, 26, 'rgba(255,255,255,0.93)');
     }
     x.restore(); tex.needsUpdate = true;
   };
