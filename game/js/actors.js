@@ -9,10 +9,9 @@ import { REAR_Z, DOOR_Z, PIVOT, chairStart, chairPose, hasBay } from './access.j
 import { installRamp, hingePose } from './manualRamp.js';
 import {bodyOffset,seatMaterial} from './seatMotion.js';
 import { cabinMotion,glance,cabinPassengers } from './passengerView.js';
-import { chairCandidate } from './access.js';
+import { chairCandidate, wheelchairEnabled } from './access.js';
 import { walkSample } from './walkround.js';
 import { makeHelper, poseHelper } from './assist.js';
-import { FOOT, newChair, placeChair, chairFrame, lapHeight } from './wheelchair.js';
 import { BAY, installBay } from './bay.js';
 import { finishCabin, deckUV, deckTexture } from './cabin.js';
 import { keep } from './texkeep.js';
@@ -33,6 +32,11 @@ import { buildCoach, coachClone, coachTick, monitorDisplay, monitorData, coachSe
 import { buildEMini, eminiClone } from './emini.js';
 import { addCitySigns, cityClone, cityDisplays, cityData, EMINI_SIGNS } from './citysigns.js';
 import { applyFingers, poseFingers, legacyBone, fingerPoint, thumbPoint, fingerDirs, handInfo, FINGERS } from './fingers.js';
+// The unfinished rider is a development-only asset. A regular driver
+// walkround and the installed bay do not depend on the rider model.
+const { FOOT, newChair, placeChair, chairFrame, lapHeight } =
+  wheelchairEnabled ? await import('./wheelchair.js') : {};
+
 // כריעה: הצד של הדלתות יורד (סיבוב קטן סביב הציר האורכי, הצד השני ‎x = far‏ נשאר). bus.kneel — 0..1 (כפתור במבט נהג)
 export const KNEEL = { th: 0.0304, far: 1.25 };
 // Ease just the visible travel. Opening times and passenger release
@@ -2231,7 +2235,7 @@ export class PeopleLayer {
   // איפה יהיו הכרטיס והראש של עומד כשיושיט את הכרטיס עד הסוף (במערכת הצירים של האוטובוס) — בשביל הפקח, שבוחר איפה לעמוד
 reachPreview(pid, hasCard = true) {
     const ob = this.onboard; if (!ob) return null; const vi = this.variantOf(pid); let pose, o;
-    if(ob.bus.chair?.id===pid){
+    if(wheelchairEnabled && ob.bus.chair?.id===pid){
       const slot=chairPose(Infinity);
       pose=this.reachPose(vi,{kind:'seat',x:-.64},1,!hasCard);
       if(!pose)return null;
@@ -2570,7 +2574,7 @@ reachPreview(pid, hasCard = true) {
     const frame=this.chairSpace ||= new THREE.Matrix4();
     const eye=this.camera?.getWorldPosition(this.chairEye ||= new THREE.Vector3());
     for(const L of sim.lines)for(const bus of L.buses){
-      const p=bus.access?.p||bus.chair;
+      const p=wheelchairEnabled && (bus.access?.p||bus.chair);
       const v=busLayer.map.get(bus.id);
       if(!v)continue;
       const near=v.obj.visible&&!v.isLite&&L.visible!==false&&bus.state!=='done';
@@ -2600,6 +2604,7 @@ reachPreview(pid, hasCard = true) {
       }
     }
     for(let i=drivers;i<helpers.length;i++)if(helpers[i])helpers[i].obj.visible=false;
+    if(!wheelchairEnabled)return;
     for(const [stop,list] of per){
       if(!this.rampStops.has(stop.id))continue;
       const serving=this.rampStops.get(stop.id);

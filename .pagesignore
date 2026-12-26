@@ -51,3 +51,7 @@
 
 # המחירון — בדיקות
 /fares/checks/
+
+# משחק הקווים 0.10 — מודל הנוסע הניסיוני ובדיקת האנימציה נשארים בפיתוח
+/game/js/wheelchair.js
+/game/tests/wheelchair.mjs
