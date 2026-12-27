@@ -78,8 +78,9 @@ SOLID_DIST = 500
 TIME_WIN = 45 * 60    # שניות — חלון סביב הזמן המתוכנן
 ONTIME_MAX = 5.0      # דקות — "בזמן": איחור עד 5 דקות
 # גרסת מבנה הקובץ היומי — יום שנכתב בגרסה ישנה מחושב מחדש מעצמו. ברכבת הקלה 3 (27.12): הימים שחושבו מה-API
-# של דאטאבוס כשהארכיון היה סגור (24.12–26.12), שבהם רוב נסיעות כפיר לא הוצמדו (split_zero_rides), יחושבו מחדש
-FMT = 3 if LIGHT else 2
+# של דאטאבוס כשהארכיון היה סגור (24.12–26.12), שבהם רוב נסיעות כפיר לא הוצמדו (split_zero_rides), יחושבו מחדש.
+# 4 (27.12): סיכום לכל עיר ב-index.json (cities) ועיר לכל תחנה ב-stations.json — לבורר העיר בדף
+FMT = 4 if LIGHT else 2
 BUCKETS = ((-1e9, 5), (5, 10), (10, 20), (20, 1e9))   # דקות; הראשון = בזמן
 T0 = time.time()
 # מקור הנתונים: s3 — ארכיון ה-GTFS וקובצי ה-SIRI של דאטאבוס ב-S3 (ברירת מחדל); api — ה-API שלהם (להשוואה)
@@ -621,6 +622,10 @@ def process_day(d, stations, fetched=None):
         ob_final.extend(x for x, last in obs if last)
         srows = [[r[0], day_minutes(r[1], start), r[2], r[3]] for r in rows]
         raw = (first.get('gtfs_route__route_long_name') or '').strip()
+        if LIGHT and not ride_city(raw) and LR_CITY.get(str(first.get('gtfs_route__operator_ref'))):
+            # מה-API של דאטאבוס השם בלי העיר (archive_schedule מוסיף אותה) — בלעדיה הנסיעה לא שייכת לעיר בדף
+            short = str(first.get('gtfs_route__route_short_name') or '').strip()
+            raw = f"{LR_CITY[str(first.get('gtfs_route__operator_ref'))]} · קו {short} · {raw}"
         ride = {'id': rid, 'ln': first.get('gtfs_route__line_ref'), 'nm': pretty_name(raw),
                 'tn': vehs.get(rid) or '', 'fx': len(fx), 's': srows}
         if raw != ride['nm']:
@@ -652,6 +657,48 @@ def _agg(vals):
             'avg': round(statistics.mean(vals), 1), 'med': round(vals[n // 2], 1),
             'p90': round(vals[int(n * 0.9) if n > 1 else 0], 1),
             'b': [sum(1 for x in vals if lo < x <= hi) for lo, hi in BUCKETS]}
+
+
+def ride_city(nm):
+    """הרכבת הקלה: העיר בתחילת שם הקו ("ירושלים · קו 1 · …"), או '' כשאין."""
+    c = str(nm or '').split(' · ', 1)[0]
+    return c if c in LR_CITY.values() else ''
+
+
+def city_blocks(rides, stations):
+    """הרכבת הקלה (שלמה 27.12, בורר העיר): לכל עיר אותם שדות כמו סיכום היום, ולפי שעה. החציון ו-90%
+    לא מצטברים, ולכן מחושבים כאן ולא בדף. בדרך — העיר של כל תחנה נרשמת ב-stations.json (האיבר החמישי)."""
+    by = {}
+    for r in rides:
+        c = ride_city(r.get('nm'))
+        if not c:
+            continue
+        by.setdefault(c, []).append(r)
+        for row in r['s']:
+            for k in (row[0], str(row[0])):
+                v = stations.get(k)
+                if isinstance(v, list) and len(v) >= 4:
+                    v[4:] = [c]
+    out = {}
+    for c, rs in sorted(by.items()):
+        finals, by_hour = [], {}
+        o = {'rides': len(rs), 'fix': 0, 'meas': 0, 'term': 0}
+        for r in rs:
+            s = r['s']
+            o['fix'] += bool(r['fx'])
+            fi = r.get('fi')
+            fd = s[fi][2] if fi is not None else None
+            if fd is not None:
+                finals.append(fd)
+                o['meas'] += 1
+                o['term'] += fi == len(s) - 1
+            if s and s[0][1] is not None:
+                by_hour.setdefault((s[0][1] // 60) % 24, []).append(fd)
+        o.update(_agg(finals) or {})
+        o['hours'] = {str(h): {'rides': len(v), **(_agg([x for x in v if x is not None]) or {})}
+                      for h, v in sorted(by_hour.items())}
+        out[c] = o
+    return out
 
 
 def summarize(day, stations):
@@ -693,6 +740,8 @@ def summarize(day, stations):
                     for h, v in sorted(by_hour.items())}
     out['stations'] = {str(k): {'rides': len(v), **(_agg([x for x in v if x is not None]) or {})}
                        for k, v in sorted(by_station.items())}
+    if LIGHT:
+        out['cities'] = city_blocks(rides, stations)
     return out
 
 
@@ -785,6 +834,22 @@ def main():
     os.makedirs(DAYS, exist_ok=True)
     stations = jload(STATIONS, {})
     index = jload(INDEX, {'days': []})
+
+    if LIGHT and not DRY:
+        # ימים שחושבו לפני בורר העיר — הסיכום (עם cities) נבנה מחדש מקובץ היום, בלי להוריד שוב את השידורים
+        n_re = 0
+        for i, x in enumerate(index['days']):
+            p = f"{DAYS}/{x['d']}.json"
+            if 'cities' not in x and os.path.exists(p):
+                day = jload(p, None)
+                if day and day.get('rides'):
+                    index['days'][i] = summarize(day, stations)
+                    n_re += 1
+        if n_re:
+            log(f'סיכום לפי עיר נבנה מחדש מקובצי היום: {n_re} ימים')
+            index['updated'] = iso(datetime.datetime.now(IL))
+            jdump(index, INDEX)
+            jdump(stations, STATIONS)
 
     def needs(d):
         p = f'{DAYS}/{d.isoformat()}.json'

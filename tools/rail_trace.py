@@ -60,6 +60,14 @@ CANCEL_AFTER = 20     # דקות אחרי ההגעה הצפויה לתחנה ה�
 # "הפסיקה לשדר" — רק כשנותרו לפחות כך תחנות. ברכבת הקלה התחנות צפופות, והשידור נפסק לעתים 3–4 תחנות
 # לפני היעד (תבל, 26.12: 10 מתוך 19)
 CUT_MIN_STOPS = 5 if LIGHT else 3
+# גרסת הסיכום (trace/sum); סיכום בגרסה אחרת נבנה מחדש מהקובץ המפורט. ברכבת הקלה 6 (27.12): סיכום לכל עיר
+SUM_FMT = 6 if LIGHT else 5
+LR_CITIES = ('ירושלים', 'גוש דן')     # כמו LR_CITY ב-rail_reliability.py — העיר בתחילת שם הקו
+
+
+def city_of(nm):
+    c = str(nm or '').split(' · ', 1)[0]
+    return c if c in LR_CITIES else ''
 
 
 def log(*a):
@@ -442,8 +450,9 @@ def nearest_station(la, lo, ST):
     return best or (None, None)
 
 
-def gps_faults(T, sched, ST, last_any):
-    """סיכום תקלות ה-GPS של יום: לכל רכבת בלו"ז קטגוריה אחת (החמורה), ורשימת ההקפאות."""
+def gps_faults(T, sched, ST, last_any, key_city=None):
+    """סיכום תקלות ה-GPS של יום: לכל רכבת בלו"ז קטגוריה אחת (החמורה), ורשימת ההקפאות.
+    key_city — הרכבת הקלה: מפתח ברצף השידורים → עיר; אז נוסף גם סיכום לכל עיר (cities)."""
     by_min = {}
     for tn, seq in T.items():
         prev = None
@@ -453,11 +462,12 @@ def gps_faults(T, sched, ST, last_any):
                 if moving:
                     by_min.setdefault(int(x[0]), []).append((tn, x[4], x[5]))
                 prev = (x[4], x[5])
-    cat, runs, now = {}, [], 0
+    cat, runs, now, tcity, nowc = {}, [], 0, {}, {}
     for r in sched:
         tn = str(r.get('tn') or '')
         if not tn or not r.get('s') or tn in cat:
             continue
+        tcity[tn] = city_of(r.get('nm'))
         seq = T.get(tn)
         if not seq:
             cat[tn] = 'none'
@@ -488,15 +498,31 @@ def gps_faults(T, sched, ST, last_any):
             runs.append([tn, r.get('nm') or '', round(a), round(b), round(b - a), c, round(dist) if dist is not None else None,
                          round(vel), seq[j][1], near])
         cat[tn] = k
-    for seq in T.values():       # עכשיו: כל הרכבות שמשדרות, גם אלה שהנסיעה שלהן עוד לא הסתיימה
+    for tk, seq in T.items():       # עכשיו: כל הרכבות שמשדרות, גם אלה שהנסיעה שלהן עוד לא הסתיימה
         fr = frozen_runs(seq)
         if fr and fr[-1][6] == len(seq) - 1 and last_any - fr[-1][1] <= 3 and (fr[-1][4] > 0 or len(fr[-1][5]) >= 3):
             now += 1
+            if key_city is not None:
+                c = key_city.get(tk) or tcity.get(tk)
+                nowc[c] = nowc.get(c, 0) + 1
     cnt = {}
     for v in cat.values():
         cnt[v] = cnt.get(v, 0) + 1
     runs.sort(key=lambda x: -x[4])
-    return {'n': len(cat), 'c': cnt, 'runs': runs[:40], 'now': now, 'at': round(last_any)}
+    out = {'n': len(cat), 'c': cnt, 'runs': runs[:40], 'now': now, 'at': round(last_any)}
+    if key_city is not None:
+        cities = {}
+        for tn, k in cat.items():
+            c = tcity.get(tn)
+            if c:
+                x = cities.setdefault(c, {'n': 0, 'c': {}, 'runs': [], 'now': 0})
+                x['n'] += 1
+                x['c'][k] = x['c'].get(k, 0) + 1
+        for c, x in cities.items():
+            x['runs'] = [r for r in runs if city_of(r[1]) == c][:40]
+            x['now'] = nowc.get(c, 0)
+        out['cities'] = cities
+    return out
 
 
 def plausible(seq, r, ST, vmax=1600, slack=250, look=15):
@@ -524,9 +550,10 @@ def plausible(seq, r, ST, vmax=1600, slack=250, look=15):
     return [x for k, x in enumerate(pts) if k in keep]
 
 
-def light_match(T, rides):
+def light_match(T, rides, key_line=None):
     """הרכבת הקלה: לכל נסיעה בלו"ז (קו + דקת היציאה מהמוצא) — רצף השידורים שלה, והמפתחות מוחלפים בשם
-    קריא, "רכב (שעת יציאה)". כמה רכבים באותה נסיעה — הרצף הארוך. נסיעה בלי שידור — "קו@דקה"."""
+    קריא, "רכב (שעת יציאה)". כמה רכבים באותה נסיעה — הרצף הארוך. נסיעה בלי שידור — "קו@דקה".
+    key_line — מילון שמתמלא: השם הקריא → הקו (LineRef), לשיוך לעיר גם של רכב שלא הוצמד לנסיעה."""
     best = {}
     for k, seq in T.items():
         ln, m, _ = k.split('@', 2)
@@ -540,6 +567,8 @@ def light_match(T, rides):
             nm += f' · {ln}'      # אותו מספר רכב בשני המפעילים
         if nm not in T2:
             names[k], T2[nm] = nm, T[k]
+            if key_line is not None:
+                key_line[nm] = ln
     for r in rides:
         if r.get('s') and r['s'][0][1] is not None:
             k = best.get((str(r.get('ln')), str(r['s'][0][1])))
@@ -571,8 +600,12 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
         log(f'  {day}: פחות ממחצית הדקות בארכיון — לא נכתב')
         return None
     plan = D.get('rides', [])
+    key_city = None
     if LIGHT:
-        T, plan = light_match(T, plan)
+        key_line = {}
+        T, plan = light_match(T, plan, key_line)
+        line_city = {str(r.get('ln')): city_of(r.get('nm')) for r in plan}
+        key_city = {k: line_city.get(str(ln), '') for k, ln in key_line.items()}
     rides = {}
     for r in plan:
         tn = str(r.get('tn') or '')
@@ -613,7 +646,7 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
         rides[tn] = rec
     built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
     det = {'d': day, 'fmt': 1, 'built': built, 'cover': round(cover, 3), 'rides': rides}
-    det['gf'] = gps_faults(T, plan, ST, last_any)
+    det['gf'] = gps_faults(T, plan, ST, last_any, key_city)
     if sum_path:
         summ = summarize(det, sum_path)
         log(f'  {day} עד עכשיו: נמדדו {summ["meas"]}/{summ["plan"]} הגעות · {len(summ["seg"])} קטעים · {len(summ["cut"])} בוטלו באמצע')
@@ -753,7 +786,7 @@ def summarize(det, path=None):
     meas = sum(1 for x in rides.values() for i, s in enumerate(x.get('s', [])) if i > 0 and s[2] is not None)
     plan = sum(len(x.get('s', [])) - 1 for x in rides.values() if 's' in x)
     gsrc = sum(1 for x in rides.values() for i, s in enumerate(x.get('s', [])) if i > 0 and s[2] is not None and s[4] == 'g')
-    summ = {'d': day, 'fmt': 5, 'rides': len(rides), 'sent': sum(1 for x in rides.values() if 's' in x),
+    summ = {'d': day, 'fmt': SUM_FMT, 'rides': len(rides), 'sent': sum(1 for x in rides.values() if 's' in x),
             'meas': meas, 'plan': plan, 'gps': gsrc, 'cover': det.get('cover'),
             'seg': rnd(seg), 'lines': {k: rnd(v) for k, v in lines.items()},
             'origin': {k: [v[0], round(v[1], 1), v[2]] for k, v in origin.items()},
@@ -766,6 +799,25 @@ def summarize(det, path=None):
             'holds': sorted([{'tn': tn, 'nm': rec['nm'], 'lat': h[0], 'lon': h[1], 'm': h[2], 'dur': h[3], 'a': h[4], 'b': h[5],
                               'with': [[w, rides.get(w, {}).get('nm', '')] for w in (h[6] if len(h) > 6 else [])]}
                              for tn, rec in rides.items() for h in rec.get('hold', [])], key=lambda x: x['m'])}
+    if LIGHT:
+        # לכל עיר (בורר העיר בדף): מה שלא אפשר לסנן בדף לפי שם הקו או התחנה — כמה הגעות נמדדו, ותקלות GPS
+        cities = {}
+        for x in rides.values():
+            c = city_of(x.get('nm'))
+            if not c:
+                continue
+            o = cities.setdefault(c, {'rides': 0, 'sent': 0, 'meas': 0, 'plan': 0, 'gps': 0})
+            o['rides'] += 1
+            if 's' in x:
+                o['sent'] += 1
+                o['plan'] += len(x['s']) - 1
+                for i, st in enumerate(x['s']):
+                    if i > 0 and st[2] is not None:
+                        o['meas'] += 1
+                        o['gps'] += st[4] == 'g'
+        for c, g in ((det.get('gf') or {}).get('cities') or {}).items():
+            cities.setdefault(c, {'rides': 0, 'sent': 0, 'meas': 0, 'plan': 0, 'gps': 0})['gf'] = g
+        summ['cities'] = cities
     path = path or os.path.join(OUT, 'sum', f'{day}.json')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(summ, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
@@ -800,7 +852,7 @@ def main():
             old = json.load(open(sp, encoding='utf-8')) if os.path.exists(sp) else {}
         except ValueError:
             old = {}
-        if old.get('fmt') != 5:
+        if old.get('fmt') != SUM_FMT:
             det = json.load(open(os.path.join(OUT, f'{d}.json'), encoding='utf-8'))
             det.setdefault('cover', old.get('cover'))
             summarize(det)
