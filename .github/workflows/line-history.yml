@@ -19,6 +19,7 @@ on:
       - 'tools/drop_rename_only.py'
       - 'tools/enrich_2017.py'
       - 'tools/fix_false_removed.py'
+      - 'tools/mark_vanished.py'
       - 'tools/mark_reverted_changes.py'
       - 'tools/build_stop_shards.py'
       - 'tools/build_city_search.py'
@@ -129,6 +130,8 @@ jobs:
           # קובץ סימון ליישור חד-פעמי (תיקון גאומטריות בלי רישום אירועים)
           REBASE=0; [ -f line-history/data/.rebase ] && REBASE=1
           echo "REBASE=$REBASE"
+          # חלופות שנעלמו מהרישום ועוד לא סומנו "ירד" — בתאריך שבו נעלמו, לפי הארכיון (שלמה 27.12)
+          ROUTES=routes.txt TRIPS=trips.txt OUTDIR=line-history/data timeout 60m python3 tools/mark_vanished.py || echo "חלופות שנעלמו — נשלים בריצה הבאה"
           STOPS=stops.txt STOP_TIMES=stop_times.txt TRIPS=trips.txt ROUTES=routes.txt \
             SHAPES=shapes.txt AGENCY=agency.txt CALENDAR=calendar.txt MAIN=data-main.json \
             OUTDIR=line-history/data REBASE=$REBASE python3 tools/linehistory.py

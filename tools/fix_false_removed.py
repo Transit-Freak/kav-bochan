@@ -45,6 +45,8 @@ def main():
             continue
         if vs[-1].get('src') == 'rail-now':   # קווי הרכבת מ-2021 (rail_now.py) — ביטול מהלו"ז, לא מהסורק
             continue
+        if vs[-1].get('src') == 'vanished':   # mark_vanished.py: נעלם מהרישום, בתאריך שנמצא בארכיון (27.12)
+            continue
         rd = lf.get('rd')
         if rd in tracked:
             kept += 1          # הסורק אכן ראה אותו חי — הביטול אמיתי
