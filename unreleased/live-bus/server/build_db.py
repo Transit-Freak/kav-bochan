@@ -238,7 +238,7 @@ CREATE TABLE lightrail_dark (date TEXT, city TEXT, line TEXT, scheduled_rides IN
 -- BEFORE the timetable (usually extra time padded into the timetable's last stretch; very common in גוש דן). line = 'city · קו N · from ← to'.
 -- lightrail_cut.kind: 'silent'/'stuck' = the train stopped mid-route; 'feed' = suspected feed error (the train went on under another trip
 -- label), not a real cancellation — never count 'feed' as cancelled. lightrail_dark = lines in the timetable that ran but sent no positions
--- that day (e.g. ירושלים 3 and 4), so they are not measured; say so when asked about them. Data since 20.12.2026 for ירושלים.
+-- that day (e.g. ירושלים 3 and 4), so they are not measured; say so when asked about them. ירושלים is counted only from 23.12.2026 (earlier broadcasts were partial), so compare cities with care until it has more days.
 
 CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoints TEXT, operator TEXT, mode TEXT, last_change TEXT, last_change_date TEXT, change_kinds TEXT, historical_only INTEGER, wheelchair TEXT);
 -- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: NULL = bus (most bus lines, including every current one), 'bus' = only old operator-website records, 'rail','taxi','lightrail','demand' = other modes.
@@ -1022,13 +1022,18 @@ def _build(path, tmp):
         city_of = lambda c: (N.get(str(c)) or [None] * 5)[4]
         es = lambda v: round(v['e'] / v['n'], 3) if v.get('n') and v.get('e') is not None else None
         row = lambda v: (v.get('rides'), v.get('n'), v.get('on'), es(v), v.get('avg'), v.get('med'), v.get('p90'))
+        FROM = {'ירושלים': '2026-12-23'}   # כפיר משדר באופן אמין רק מ-23.12 (כמו בדף): לפני כן לא נחשב
+        on = lambda c, day: not (c in FROM and day < FROM[c])
         for d in I['days']:
-            db.execute('INSERT INTO lightrail_daily VALUES (?,?,?,?,?,?,?,?,?)', (d['d'], 'הכל') + row(d))
-            db.executemany('INSERT INTO lightrail_daily VALUES (?,?,?,?,?,?,?,?,?)', [(d['d'], c) + row(v) for c, v in (d.get('cities') or {}).items()])
-            db.executemany('INSERT INTO lightrail_line_daily VALUES (?,?,?,?,?,?,?,?,?,?)', [(d['d'], ln.split(' · ')[0], ln) + row(v) for ln, v in (d.get('lines') or {}).items()])
+            cs = {c: v for c, v in (d.get('cities') or {}).items() if on(c, d['d'])}
+            tot = d if len(cs) == len(d.get('cities') or {}) else (next(iter(cs.values())) if len(cs) == 1 else None)
+            if tot:
+                db.execute('INSERT INTO lightrail_daily VALUES (?,?,?,?,?,?,?,?,?)', (d['d'], 'הכל') + row(tot))
+            db.executemany('INSERT INTO lightrail_daily VALUES (?,?,?,?,?,?,?,?,?)', [(d['d'], c) + row(v) for c, v in cs.items()])
+            db.executemany('INSERT INTO lightrail_line_daily VALUES (?,?,?,?,?,?,?,?,?,?)', [(d['d'], ln.split(' · ')[0], ln) + row(v) for ln, v in (d.get('lines') or {}).items() if on(ln.split(' · ')[0], d['d'])])
             db.executemany('INSERT INTO lightrail_station_daily VALUES (?,?,?,?,?,?,?,?,?)', [
-                (d['d'], city_of(k), k, nm(k), v.get('rides'), v.get('n'), v.get('on'), es(v), v.get('avg')) for k, v in (d.get('stations') or {}).items()])
-            db.executemany('INSERT INTO lightrail_dark VALUES (?,?,?,?)', [(d['d'], x.get('c'), x.get('ln'), x.get('rides')) for x in d.get('dark') or [] if not x.get('part')])
+                (d['d'], city_of(k), k, nm(k), v.get('rides'), v.get('n'), v.get('on'), es(v), v.get('avg')) for k, v in (d.get('stations') or {}).items() if on(city_of(k), d['d'])])
+            db.executemany('INSERT INTO lightrail_dark VALUES (?,?,?,?)', [(d['d'], x.get('c'), x.get('ln'), x.get('rides')) for x in d.get('dark') or [] if not x.get('part') and on(x.get('c'), d['d'])])
         days = (get(B + 'trace/index.json').get('days') or [])[-60:]
         def one(d):
             try:
@@ -1041,12 +1046,16 @@ def _build(path, tmp):
         for S in sums:
             d, rows = S.get('d'), []
             for line, segs in [(None, S.get('seg') or {})] + list((S.get('lines') or {}).items()):
+                if line and not on(line.split(' · ')[0], d):
+                    continue
                 for k, v in segs.items():
                     a, b = k.split('>')
+                    if not line and not (on(city_of(a), d) and on(city_of(b), d)):
+                        continue
                     n = v[0] or 0
                     rows.append((d, line, nm(a), nm(b), n, round(v[1] / n, 2) if n else None, round(v[3] / n, 3) if n else None))
             db.executemany('INSERT INTO lightrail_segment_gain VALUES (?,?,?,?,?,?,?)', rows)
-            db.executemany('INSERT INTO lightrail_cut VALUES (?,?,?,?,?,?)', [(d, c.get('tn'), c.get('nm'), nm(c.get('at')), c.get('m'), c.get('k')) for c in S.get('cut') or []])
+            db.executemany('INSERT INTO lightrail_cut VALUES (?,?,?,?,?,?)', [(d, c.get('tn'), c.get('nm'), nm(c.get('at')), c.get('m'), c.get('k')) for c in S.get('cut') or [] if on((c.get('nm') or '').split(' · ')[0], d)])
         meta('lightrail_daily', 'מדד אמינות הרכבת הקלה', I['days'][0]['d'], I['days'][-1]['d'], I.get('updated'), None)
 
     def riders():
