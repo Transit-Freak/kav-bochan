@@ -512,8 +512,10 @@ class H(BaseHTTPRequestHandler):
             own, em = owner(), sb_email(tok if isinstance(tok, str) else '')
             if not own:
                 return self.send(403, 'עוד לא הוגדר בשרת מי בעל האתר.')
-            if not em or not secrets.compare_digest(em.encode(), own.encode()):
-                return self.send(403, 'החשבון הזה לא מורשה לדף הניהול.')
+            if not em:   # החיבור לא אומת: פג תוקף, מייל לא מאושר או תקלה ברשת — לא "חשבון אחר"
+                return self.send(403, 'לא הצלחתי לאמת את החיבור לחשבון (אולי פג תוקפו). התחברו מחדש.')
+            if not secrets.compare_digest(em.encode(), own.encode()):
+                return self.send(403, f'החשבון {em} לא מורשה לדף הניהול.')
             t = new_session()
             return self.send(200, 'ok', extra={'Set-Cookie': f'{COOKIE}={t}; Path=/admin; Max-Age={SESS_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax'})
         if not self.authed():
