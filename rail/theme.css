@@ -293,5 +293,6 @@ details.how p b{color:var(--ink)}
 .citybar .cb.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 9%,var(--panel));box-shadow:0 0 0 3px rgba(14,165,233,.15)}
 .citybar .cb:focus-visible{outline:3px solid var(--brand);outline-offset:2px}
 .citybar .cdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:7px;vertical-align:middle}
+.citybar .cb small{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin-top:2px}.citybar .cbnote{grid-column:1/-1;margin:0;font-size:13.5px;color:var(--mut)}
 .citybar .cdot.jlm{background:#e11d48}.citybar .cdot.gd{background:#7c3aed}
 @media (max-width:760px){.citybar{grid-template-columns:1fr;gap:8px}.citybar .cb b{font-size:21px}}
