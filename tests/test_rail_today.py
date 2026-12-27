@@ -145,6 +145,10 @@ class OutputTests(unittest.TestCase):
         for k in ('lines', 'hours', 'stations', 'updated'):
             self.assertIn(k, summ)
         self.assertEqual({'100', '200'}, set(summ['st']))
+        # רכבת ישראל: בלי "הקדימו" ובלי רשימת קווים שלא שידרו — הפלט כמו קודם
+        self.assertNotIn('e', rail._agg([-9.0, 1.0]))
+        self.assertNotIn('dark', day)
+        self.assertEqual((stops, None), rail.live_lines(stops, []))
 
 
 if __name__ == '__main__':

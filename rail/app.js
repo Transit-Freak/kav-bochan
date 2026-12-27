@@ -9,6 +9,9 @@ const T = Object.assign({data: 'data/', hero: 'board', tiles: 'dark', c: {}}, wi
 const OPN = T.opName || 'רכבת ישראל';
 const C = Object.assign({ok: '#3DD68C', warn: '#F6B93B', late: '#FB8A4B', bad: '#F26D6D', grid: '#24324A', axis: '#6B7D96', bg: '#0C131D', line: '#6CA8FF', accent: '#F6B93B', none: '#5B6C85', seg: '#F6B93B', dash: '#8FA1B6'}, T.c);
 const BCOL = [C.ok, C.warn, C.late, C.bad];
+// הרכבת הקלה (שלמה 27.12): "הקדימו" — יותר מ-3 דק׳ לפני הלו״ז (e בנתונים). נספרות גם בתוך "בזמן", כמו קודם
+const EARLY = 3, ECOL = C.early || '#6366F1';
+const epct = (e, n) => n ? pct(e || 0, n) : '—';     // n — en (ההגעות שנספרו בהן הקדמות)
 const GRID = C.grid, AXIS = C.axis, BG = C.bg;
 const DAYNAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 let IDX = null, ST = {}, SEG = {}, DAYS = [], HIST = [], TODAY = null, period = '30', dayD = null, dayData = null, dayCache = {};
@@ -23,7 +26,7 @@ const shortDate = d => { const [, m, dd] = d.split('-'); return `${+dd}.${+m}`; 
 const hhmm = m => m == null ? '—' : `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const bucketOf = v => v == null ? -1 : v <= 5 ? 0 : v <= 10 ? 1 : v <= 20 ? 2 : 3;
 const delayTxt = v => v == null ? '—' : v > 0.05 ? `+${fmt1(v)}` : v < -0.05 ? `−${fmt1(-v)}` : '0.0';
-const dcls = v => v == null ? 'dn' : 'd' + bucketOf(v);
+const dcls = v => v == null ? 'dn' : T.light && v < -EARLY ? 'de' : 'd' + bucketOf(v);
 let RAILPTS = null;
 function railPts() {   // כל נקודות קטעי המסילה (לבדיקת שידורי GPS שגויים)
   if (RAILPTS && RAILPTS.length) return RAILPTS;
@@ -48,24 +51,25 @@ function decodeShape(str) {
 function load(url) { return fetch(url + '?v=' + Date.now()).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }); }
 
 // ---------------------------------------------------------------- צבירה
-function emptyAgg() { return {rides: 0, fix: 0, meas: 0, term: 0, n: 0, sum: 0, b: [0, 0, 0, 0], med: null, p90: null}; }
+// e — הקדימו, en — מתוך כמה נמדדו בימים שיש בהם e (סיכום מגרסה ישנה בלי e לא נספר באחוז)
+function emptyAgg() { return {rides: 0, fix: 0, meas: 0, term: 0, n: 0, sum: 0, b: [0, 0, 0, 0], e: 0, en: 0, med: null, p90: null}; }
 function addAgg(t, s) {
   t.rides += s.rides || 0; t.fix += s.fix || 0; t.meas += s.meas || 0; t.term += s.term || 0;
-  if (s.n) { t.n += s.n; t.sum += (s.avg || 0) * s.n; (s.b || []).forEach((v, i) => t.b[i] += v); }
+  if (s.n) { t.n += s.n; t.sum += (s.avg || 0) * s.n; (s.b || []).forEach((v, i) => t.b[i] += v); if (s.e != null) { t.e += s.e; t.en += s.n; } }
 }
 function finish(t) { t.avg = t.n ? t.sum / t.n : null; t.ok = t.b[0]; t.on = t.n ? t.ok / t.n : null; return t; }
 // כל ההגעות לתחנות ביום (כולל תחנות ביניים, בלי המוצא): סכום התחנות — [n, b]
 function stopsOf(d) {
-  const o = {n: 0, b: [0, 0, 0, 0], st: 0};
-  for (const s of Object.values(d.stations || {})) { if (s.n) { o.n += s.n; o.st++; (s.b || []).forEach((v, i) => o.b[i] += v); } }
+  const o = {n: 0, b: [0, 0, 0, 0], st: 0, e: 0, en: 0};
+  for (const s of Object.values(d.stations || {})) { if (s.n) { o.n += s.n; o.st++; if (s.e != null) { o.e += s.e; o.en += s.n; } (s.b || []).forEach((v, i) => o.b[i] += v); } }
   return o;
 }
 function aggregate(days) {
   const acc = emptyAgg(); const lines = {}, hours = {}, stations = {};
-  acc.sn = 0; acc.sb = [0, 0, 0, 0]; acc.sst = 0;
+  acc.sn = 0; acc.sb = [0, 0, 0, 0]; acc.sst = 0; acc.se = 0; acc.sen = 0;
   for (const d of days) {
     addAgg(acc, d);
-    const so = stopsOf(d); acc.sn += so.n; so.b.forEach((v, i) => acc.sb[i] += v); acc.sst = Math.max(acc.sst, so.st);
+    const so = stopsOf(d); acc.sn += so.n; acc.se += so.e; acc.sen += so.en; so.b.forEach((v, i) => acc.sb[i] += v); acc.sst = Math.max(acc.sst, so.st);
     for (const [k, s] of Object.entries(d.lines || {})) addAgg(lines[k] || (lines[k] = emptyAgg()), s);
     for (const [k, s] of Object.entries(d.hours || {})) addAgg(hours[k] || (hours[k] = emptyAgg()), s);
     for (const [k, s] of Object.entries(d.stations || {})) addAgg(stations[k] || (stations[k] = emptyAgg()), s);
@@ -95,7 +99,8 @@ function cv(d) {
   const base = {d: d.d, today: d.today, until: d.until, now: d.now};
   if (!d.cities) return Object.assign(base, {nocity: true, rides: 0, fix: 0, meas: 0, term: 0, lines: {}, hours: {}, stations: {}});
   const c = d.cities[city] || {rides: 0, fix: 0, meas: 0, term: 0};
-  return Object.assign({}, c, base, {lines: pick(d.lines, k => cityOf(k) === city), stations: pick(d.stations, k => stCity(k) === city), hours: c.hours || {}});
+  return Object.assign({}, c, base, {lines: pick(d.lines, k => cityOf(k) === city), stations: pick(d.stations, k => stCity(k) === city), hours: c.hours || {}},
+    d.dark ? {dark: d.dark.filter(x => x.c === city)} : {});
 }
 const hasCities = () => DAYS.some(d => d.cities);
 function setCity(c) {
@@ -248,6 +253,7 @@ function heroHtml(a, days) {
     ['נסיעות בלו״ז', num(a.rides), '', `נמדדו ${pct(a.n, a.rides)} · רק ${pct(a.term, a.n)} נמדדו עד התחנה האחרונה`],
     ['ללא שידור', pct(noFix, a.rides), '', `${num(noFix)} נסיעות · ביטול או תקלת שידור`],
   ];
+  if (T.light) items.unshift(['הגיעו ליעד מוקדם', epct(a.e, a.en), '', `יותר מ-${EARLY} דק׳ לפני הלו״ז · ${num(a.e)} רכבות`]);
   const cap = `${city ? (CITIES.find(c => c[0] === city) || [])[1] + ' · ' : ''}${title} · ${num(a.n)} רכבות`;
   if (T.hero === 'headline') {
     // עיתון: כותרת-ענק ושורת נתונים
@@ -260,13 +266,13 @@ function heroHtml(a, days) {
   }
   if (T.hero === 'ring') {
     const r = 54, circ = 2 * Math.PI * r, share = a.n ? a.ok / a.n : 0;
-    const segs = a.n ? a.b.map(v => v / a.n) : [0, 0, 0, 0];
+    const segs = T.light ? bands(a).map(([v, col]) => [a.n ? v / a.n : 0, col]) : (a.n ? a.b.map(v => v / a.n) : [0, 0, 0, 0]).map((v, i) => [v, BCOL[i]]);
     let off = 0, arcs = '';
-    segs.forEach((s, i) => { if (s > 0) arcs += `<circle r="${r}" cx="70" cy="70" fill="none" stroke="${BCOL[i]}" stroke-width="14" stroke-dasharray="${(s * circ).toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-off * circ).toFixed(1)}" transform="rotate(-90 70 70)"/>`; off += s; });
+    segs.forEach(([s, col]) => { if (s > 0) arcs += `<circle r="${r}" cx="70" cy="70" fill="none" stroke="${col}" stroke-width="14" stroke-dasharray="${(s * circ).toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-off * circ).toFixed(1)}" transform="rotate(-90 70 70)"/>`; off += s; });
     // המדד השני (שלמה 06.09): גם תחנות הביניים — כל הגעה לתחנה נספרת, לא רק היעד
-    const stopsLine = a.sn ? `<div class="stopsline"><b>${pct(a.sb[0], a.sn)}</b> מההגעות לתחנות היו בזמן, כולל תחנות הביניים <small>· ${num(a.sn)} הגעות שנמדדו ב-${num(a.sst)} תחנות · ${pct(a.sb[3], a.sn)} מעל 20 דק׳</small></div>` : '';
+    const stopsLine = a.sn ? `<div class="stopsline"><b>${pct(a.sb[0], a.sn)}</b> מההגעות לתחנות היו בזמן, כולל תחנות הביניים <small>· ${num(a.sn)} הגעות שנמדדו ב-${num(a.sst)} תחנות · ${pct(a.sb[3], a.sn)} מעל 20 דק׳${T.light && a.sen ? ` · ${pct(a.se, a.sen)} הקדימו ביותר מ-${EARLY} דק׳` : ''}</small></div>` : '';
     return `<div class="ringwrap"><div class="ring"><svg viewBox="0 0 140 140"><circle r="${r}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${on}</b><span>בזמן ביעד</span></div></div>
-      <div class="rtext"><h2>${Math.round(share * 100) || 0}% מהרכבות הגיעו בזמן ליעד</h2><p>${esc(cap)}</p><div class="rstats">${items.map(([l, v, u, c]) => `<div><b>${v}${u ? `<i>${u}</i>` : ''}</b><span>${l}</span><small>${c}</small></div>`).join('')}</div>${stopsLine}</div>${cityBar()}</div>`;
+      <div class="rtext"><h2>${Math.round(share * 100) || 0}% מהרכבות הגיעו בזמן ליעד</h2><p>${esc(cap)}</p><div class="rstats${T.light ? ' r5' : ''}">${items.map(([l, v, u, c]) => `<div><b>${v}${u ? `<i>${u}</i>` : ''}</b><span>${l}</span><small>${c}</small></div>`).join('')}</div>${stopsLine}</div>${cityBar()}</div>`;
   }
   if (T.hero === 'signage') {
     return `<div class="sign"><div class="sign-main"><span class="sl">רכבות בזמן</span><b>${on}</b><span class="sc">${esc(cap)}</span></div>
@@ -277,8 +283,19 @@ function heroHtml(a, days) {
     ${items.map(([l, v, u, c]) => `<div class="cell"><span class="lbl">${l}</span><span class="num">${v}${u ? `<i>${u}</i>` : ''}</span><span class="cap">${c}</span></div>`).join('')}
   </div>`;
 }
+// הרכבת הקלה: "בזמן" מתפצל לשני פסים — הקדימו (יותר מ-3 דק׳ לפני הלו״ז) ובזמן בלי להקדים. [ערך, צבע, תווית]
+function bands(a) {
+  if (a.en !== a.n) return BUCKETS.map((t, i) => [a.b[i], BCOL[i], t]);     // בתקופה יש ימים בלי ספירת הקדמות
+  return [[a.e || 0, ECOL, `הקדימו (יותר מ-${EARLY} דק׳ לפני הלו״ז)`], [a.b[0] - (a.e || 0), C.ok, `בזמן (מ-${EARLY} דק׳ לפני עד 5 דק׳ איחור)`],
+    ...BUCKETS.slice(1).map((t, i) => [a.b[i + 1], BCOL[i + 1], t])];
+}
 function distHtml(a) {
   if (!a.n) return '';
+  if (T.light) {
+    const B = bands(a);
+    return `<div class="dist">${B.map(([v, col, t]) => v ? `<i style="flex:${v};background:${col}" title="${t}: ${num(v)}"></i>` : '').join('')}</div>
+    <div class="legend">${B.map(([v, col, t]) => `<span><i style="background:${col}"></i>${t} · ${pct(v, a.n)} (${num(v)})</span>`).join('')}</div>`;
+  }
   return `<div class="dist">${a.b.map((v, i) => v ? `<i class="s${i}" style="flex:${v}" title="${BUCKETS[i]}: ${num(v)}"></i>` : '').join('')}</div>
     <div class="legend">${a.b.map((v, i) => `<span><i style="background:${BCOL[i]}"></i>${BUCKETS[i]} · ${pct(v, a.n)} (${num(v)})</span>`).join('')}</div>`;
 }
@@ -297,18 +314,20 @@ function isMine(nm) {
   return MYL.some(p => p.length === 1 ? (a || '').includes(p[0]) || (b || '').includes(p[0]) : ((a || '').includes(p[0]) && (b || '').includes(p[1])) || ((a || '').includes(p[1]) && (b || '').includes(p[0])));
 }
 function linesTable(lines, id) {
-  const rows = Object.entries(lines).map(([nm, s]) => ({nm, rides: s.rides, n: s.n, on: s.on, avg: s.avg, b3: s.n ? s.b[3] / s.n : null, med: s.med, mine: isMine(nm)}));
+  const rows = Object.entries(lines).map(([nm, s]) => ({nm, rides: s.rides, n: s.n, on: s.on, ea: s.en ? s.e / s.en : null, avg: s.avg, b3: s.n ? s.b[3] / s.n : null, med: s.med, mine: isMine(nm)}));
   sortRows(rows, sortL);
   if (MYL.length) rows.sort((x, y) => y.mine - x.mine);   // הקווים שלי ראשונים (המיון יציב)
   const single = period === 'day';
-  return `<div class="tblbox"><table id="${id || 'tl'}"><thead><tr>${th('קו', 'nm', sortL)}${th('נסיעות', 'rides', sortL)}${th('נמדדו', 'n', sortL)}${th('בזמן', 'on', sortL)}${th('איחור ממוצע', 'avg', sortL)}${single ? th('חציון', 'med', sortL) : ''}${th('מעל 20 דק׳', 'b3', sortL)}</tr></thead><tbody>` +
-    rows.map(r => `<tr class="v" tabindex="0" data-nm="${esc(r.nm)}" ${T.light ? '' : ' title="לחיצה: באיזו תחנה הקו מתעכב"'}><td class="nm">${r.mine ? '<span title="מהקווים שלי">⭐</span> ' : ''}${T.light ? esc(r.nm) || '—' : `<a class="vl" href="${railHref('lines', {ln: r.nm})}">${esc(r.nm) || '—'}</a>`}${T.light ? '' : ' <small class="go">פירוט לפי תחנה ←</small>'}</td><td>${num(r.rides)}</td><td>${num(r.n)}</td><td>${r.on == null ? '—' : Math.round(r.on * 100) + '%'}<span class="bar"><i style="width:${Math.round((r.on || 0) * 100)}%"></i></span></td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td>${single ? `<td>${r.med == null ? '—' : fmt1(r.med) + ' דק׳'}</td>` : ''}<td>${r.b3 == null ? '—' : Math.round(r.b3 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>';
+  return `<div class="tblbox"><table id="${id || 'tl'}"><thead><tr>${th('קו', 'nm', sortL)}${th('נסיעות', 'rides', sortL)}${th('נמדדו', 'n', sortL)}${th('בזמן', 'on', sortL)}${T.light ? th('הקדימו', 'ea', sortL) : ''}${th('איחור ממוצע', 'avg', sortL)}${single ? th('חציון', 'med', sortL) : ''}${th('מעל 20 דק׳', 'b3', sortL)}</tr></thead><tbody>` +
+    rows.map(r => `<tr class="v" tabindex="0" data-nm="${esc(r.nm)}" ${T.light ? '' : ' title="לחיצה: באיזו תחנה הקו מתעכב"'}><td class="nm">${r.mine ? '<span title="מהקווים שלי">⭐</span> ' : ''}${T.light ? esc(r.nm) || '—' : `<a class="vl" href="${railHref('lines', {ln: r.nm})}">${esc(r.nm) || '—'}</a>`}${T.light ? '' : ' <small class="go">פירוט לפי תחנה ←</small>'}</td><td>${num(r.rides)}</td><td>${num(r.n)}</td><td>${r.on == null ? '—' : Math.round(r.on * 100) + '%'}<span class="bar"><i style="width:${Math.round((r.on || 0) * 100)}%"></i></span></td>${T.light ? eaCell(r.ea) : ''}<td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td>${single ? `<td>${r.med == null ? '—' : fmt1(r.med) + ' דק׳'}</td>` : ''}<td>${r.b3 == null ? '—' : Math.round(r.b3 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>';
 }
+// עמודת "הקדימו" ברכבת הקלה: אחוז ההגעות יותר מ-3 דק׳ לפני הלו״ז
+const eaCell = v => `<td${v >= .5 ? ' class="de"' : ''}>${v == null ? '—' : Math.round(v * 100) + '%'}</td>`;
 function stationsTable(stations) {
-  const rows = Object.entries(stations).map(([c, s]) => ({c, nm: (ST[c] || [])[0] || c, rides: s.rides, n: s.n, on: s.on, avg: s.avg, b3: s.n ? s.b[3] / s.n : null}));
+  const rows = Object.entries(stations).map(([c, s]) => ({c, nm: (ST[c] || [])[0] || c, rides: s.rides, n: s.n, on: s.on, ea: s.en ? s.e / s.en : null, avg: s.avg, b3: s.n ? s.b[3] / s.n : null}));
   sortRows(rows, sortS);
-  return `<div class="tblbox"><table id="ts"><thead><tr>${th('תחנה', 'nm', sortS)}${th('נסיעות', 'rides', sortS)}${th('נמדדו', 'n', sortS)}${th('בזמן', 'on', sortS)}${th('איחור ממוצע', 'avg', sortS)}${th('מעל 20 דק׳', 'b3', sortS)}</tr></thead><tbody>` +
-    rows.map(r => `<tr><td class="nm">${esc(r.nm)}</td><td>${num(r.rides)}</td><td>${num(r.n)} <small style="color:var(--dim)">(${pct(r.n, r.rides)})</small></td><td>${r.on == null ? '—' : Math.round(r.on * 100) + '%'}<span class="bar"><i style="width:${Math.round((r.on || 0) * 100)}%"></i></span></td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b3 == null ? '—' : Math.round(r.b3 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>';
+  return `<div class="tblbox"><table id="ts"><thead><tr>${th('תחנה', 'nm', sortS)}${th('נסיעות', 'rides', sortS)}${th('נמדדו', 'n', sortS)}${th('בזמן', 'on', sortS)}${T.light ? th('הקדימו', 'ea', sortS) : ''}${th('איחור ממוצע', 'avg', sortS)}${th('מעל 20 דק׳', 'b3', sortS)}</tr></thead><tbody>` +
+    rows.map(r => `<tr><td class="nm">${esc(r.nm)}</td><td>${num(r.rides)}</td><td>${num(r.n)} <small style="color:var(--dim)">(${pct(r.n, r.rides)})</small></td><td>${r.on == null ? '—' : Math.round(r.on * 100) + '%'}<span class="bar"><i style="width:${Math.round((r.on || 0) * 100)}%"></i></span></td>${T.light ? eaCell(r.ea) : ''}<td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b3 == null ? '—' : Math.round(r.b3 * 100) + '%'}</td></tr>`).join('') + '</tbody></table></div>';
 }
 
 // קטגוריות (שלמה 17.09: "העמוד עמוס, במיוחד בטלפון"): הסיכום הגדול תמיד למעלה, מתחתיו רק הקטגוריה שנבחרה.
@@ -348,6 +367,30 @@ function showTab(k) {
   if (k === 'gain') renderGain();
   if (k === 'gps') renderGps();
 }
+// הרכבת הקלה: קווים שפועלים לפי הלו״ז אבל לא משדרים מיקום כלל (dark ב-index.json, tools/rail_reliability.py
+// live_lines) — ולכן לא נמדדים. קו שרק חלק מהכיוונים שלו לא שידר (part) לא מוזכר
+function darkNote(days) {
+  if (!T.light) return '';
+  const ds = days.filter(d => d.dark);
+  const by = {};
+  for (const d of ds) for (const x of d.dark) {
+    if (x.part) continue;
+    const o = by[x.c + '|' + x.ln] || (by[x.c + '|' + x.ln] = {c: x.c, ln: String(x.ln), days: 0, rides: 0});
+    o.days++; o.rides += x.rides || 0;
+  }
+  const L = Object.values(by);
+  if (!L.length) return '';
+  const and = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' ו-' + a[a.length - 1];
+  const order = c => { const i = CITIES.findIndex(x => x[0] === c); return i < 0 ? 9 : i; };
+  const cs = [...new Set(L.map(x => x.c))].sort((a, b) => order(a) - order(b));
+  const txt = cs.map(c => {
+    const ls = L.filter(x => x.c === c).sort((a, b) => a.ln.localeCompare(b.ln, 'he', {numeric: true}));
+    const one = ls.length === 1;
+    return `${one ? 'קו' : 'קווים'} ${and(ls.map(x => x.ln + (x.days < ds.length ? ` (ב-${x.days} מתוך ${ds.length} ימים)` : '')))}${c ? ' ב' + c : ''} ${one ? 'פועל אבל לא משדר מיקום, ולכן לא נמדד' : 'פועלים אבל לא משדרים מיקום, ולכן לא נמדדים'}.`;
+  }).join(' ');
+  const rides = L.reduce((a, x) => a + x.rides, 0);
+  return `<p class="darkn">${esc(txt)} <small>${num(rides)} נסיעות בלו״ז ${ds.length > 1 ? `ב-${ds.length} ימים` : ds[0].today ? 'שהסתיימו עד עכשיו' : period === 'day' ? 'ביום הזה' : `ב-${shortDate(ds[0].d)}`}</small></p>`;
+}
 function render() {
   renderPeriods();
   const days = selectedDays();
@@ -368,14 +411,14 @@ function render() {
   const noc = city && period !== 'day' ? windowDays().filter(d => d.nocity) : [];
   if (noc.length) html += `<div class="warn">${noc.length === 1 ? 'יום אחד' : `${noc.length} ימים`} בתקופה עוד בלי חלוקה לפי עיר, ולא נכללו: ${noc.length > 4 ? `${shortDate(noc[0].d)}–${shortDate(noc[noc.length - 1].d)}` : noc.map(d => shortDate(d.d)).join(', ')}</div>`;
   html += `<div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { if (k === 'rides' && period !== 'day') return `<span class="tab dis" aria-disabled="true" title="בחרו יום כדי לראות כל נסיעה">${t}<small>בחרו יום כדי לראות כל נסיעה</small></span>`; const b = tabBadge(k, A, days); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${railHref(k)}">${t}${b ? `<small>${b}</small>` : ''}</a>`; }).join('')}</div>`;
-  html += `<div class="tabsec" data-tab="overview">`;
+  html += `<div class="tabsec" data-tab="overview">` + darkNote(days);
   if (MYL.length) {
     const mine = Object.fromEntries(Object.entries(A.lines).filter(([nm]) => isMine(nm)));
     html += `<div class="panel"><p class="ptitle">⭐ הקווים שלי <small>נבחרו באזור האישי</small></p>${Object.keys(mine).length ? linesTable(mine, 'tlm') : `<div class="empty">אין נסיעות של הקווים שלך ${period === 'day' ? 'ביום הזה' : 'בתקופה הזו'}: ${esc(TP.lines.join(' · '))}</div>`}</div>`;
   }
   html += `<div class="cols2">
-    <div class="panel"><p class="ptitle">התפלגות האיחור ביעד <small>${num(A.acc.n)} רכבות</small></p><p class="pdesc">איחור ביעד בלבד. עיכוב בדרך שהושלם עד היעד לא נספר.</p>${distHtml(A.acc) || '<div class="empty">אין רכבות שנמדדו</div>'}</div>
-    <div class="panel"><p class="ptitle">התפלגות ההגעות לתחנות <small>${num(A.acc.sn)} הגעות, כולל תחנות ביניים</small></p><p class="pdesc">כל עצירה בכל תחנה בדרך. כאן גם עיכוב באמצע הדרך נספר.</p>${distHtml({n: A.acc.sn, b: A.acc.sb}) || '<div class="empty">אין הגעות שנמדדו</div>'}</div>
+    <div class="panel"><p class="ptitle">התפלגות האיחור ביעד <small>${num(A.acc.n)} רכבות</small></p><p class="pdesc">איחור ביעד בלבד. עיכוב בדרך שהושלם עד היעד לא נספר.${T.light ? ` הגעה מוקדמת לתחנה האחרונה מראה בדרך כלל שבלו״ז יש יותר זמן ממה שהנסיעה צריכה. ההגעות המוקדמות נספרות גם ב"בזמן".` : ''}</p>${distHtml(A.acc) || '<div class="empty">אין רכבות שנמדדו</div>'}</div>
+    <div class="panel"><p class="ptitle">התפלגות ההגעות לתחנות <small>${num(A.acc.sn)} הגעות, כולל תחנות ביניים</small></p><p class="pdesc">כל עצירה בכל תחנה בדרך. כאן גם עיכוב באמצע הדרך נספר.</p>${distHtml({n: A.acc.sn, b: A.acc.sb, e: A.acc.se, en: A.acc.sen}) || '<div class="empty">אין הגעות שנמדדו</div>'}</div>
   </div>`;
   if (period !== 'day') {
     html += `<div class="cols2">
@@ -385,7 +428,7 @@ function render() {
     <div class="panel"><p class="ptitle">איחור ממוצע ביעד, יום אחרי יום <small>דקות</small></p><div class="chart" id="c-avg"></div></div>`;
   }
   html += `<div class="panel"><p class="ptitle">בזמן לפי שעת היציאה <small>אחוז הרכבות שנמדדו באיחור של עד 5 דק׳</small></p><div class="chart" id="c-hours"></div><div class="legend"><span><i style="background:${C.ok}"></i>90% ומעלה</span><span><i style="background:${C.warn}"></i>75–90%</span><span><i style="background:${C.bad}"></i>מתחת ל-75%</span></div></div></div>`;
-  if (period === 'day') html += `<div class="tabsec" data-tab="rides"><div class="panel" id="rides-panel"><p class="ptitle">לוח הנסיעות של היום <small id="rides-n"></small></p><div class="filters"><input id="rq" placeholder="חיפוש: קו, תחנה, מספר רכבת" value="${esc(rq)}">${[['all', 'הכול'], ['late', 'איחור מעל 5 דק׳'], ['bad', 'מעל 20 דק׳'], ['none', 'ללא שידור']].map(([k, t]) => `<button class="fchip${rfilter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}</div><p class="pdesc">איחור קל — 5 עד 10 דק׳. איחור — 10 עד 20 דק׳. איחור חמור — מעל 20 דק׳. "לא נמדד" — היה שידור, אבל לא ליד התחנות.</p><div id="rides"><div class="empty">טוען…</div></div></div></div>`;
+  if (period === 'day') html += `<div class="tabsec" data-tab="rides"><div class="panel" id="rides-panel"><p class="ptitle">לוח הנסיעות של היום <small id="rides-n"></small></p><div class="filters"><input id="rq" placeholder="חיפוש: קו, תחנה, מספר רכבת" value="${esc(rq)}">${[['all', 'הכול'], ...(T.light ? [['early', 'הקדימו']] : []), ['late', 'איחור מעל 5 דק׳'], ['bad', 'מעל 20 דק׳'], ['none', 'ללא שידור']].map(([k, t]) => `<button class="fchip${rfilter === k ? ' on' : ''}" data-f="${k}">${t}</button>`).join('')}</div><p class="pdesc">${T.light ? `הקדימה — הגיעה יותר מ-${EARLY} דק׳ לפני הלו״ז. ` : ''}איחור קל — 5 עד 10 דק׳. איחור — 10 עד 20 דק׳. איחור חמור — מעל 20 דק׳. "לא נמדד" — היה שידור, אבל לא ליד התחנות.</p><div id="rides"><div class="empty">טוען…</div></div></div></div>`;
   html += `<div class="tabsec" data-tab="lines"><div class="panel"><p class="ptitle">לפי קו <small>${Object.keys(A.lines).length} קווים</small></p><p class="pdesc">"נמדדו" — נסיעות שהיה בהן שידור מיקום. לחיצה על כותרת ממיינת.</p>${linesTable(A.lines)}</div></div>`;
   html += `<div class="tabsec" data-tab="gps"><div id="gpsbox"><div class="panel"><div class="empty">טוען…</div></div></div></div>`;
   html += `<div class="tabsec" data-tab="gain"><div id="gainbox"><div class="panel"><div class="empty">טוען…</div></div></div></div>`;
@@ -396,11 +439,11 @@ function render() {
   showTab(tab);
   if (period !== 'day') {
     const wd = windowDays();
-    lineChart($('#c-on'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? Math.round(d.b[0] / d.n * 1000) / 10 : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>בזמן: ${d.n ? pct(d.b[0], d.n) : '—'} מתוך ${num(d.n)} רכבות שנמדדו<br>ממוצע ${fmt1(d.avg)} דק׳ · ללא שידור ${pct(d.rides - d.fix, d.rides)}`})), {min: 0, max: 100, unit: '%', color: C.ok});
-    lineChart($('#c-son'), wd.map(d => { const so = stopsOf(d); return {x: shortDate(d.d), y: partial(d) || !so.n ? null : Math.round(so.b[0] / so.n * 1000) / 10, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי — לא נכלל` : `<b>${heDate(d.d)}</b><br>בזמן: ${pct(so.b[0], so.n)} מתוך ${num(so.n)} הגעות לתחנות<br>מעל 20 דק׳: ${pct(so.b[3], so.n)}`}; }), {min: 0, max: 100, unit: '%', color: C.line});
+    lineChart($('#c-on'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? Math.round(d.b[0] / d.n * 1000) / 10 : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>בזמן: ${d.n ? pct(d.b[0], d.n) : '—'} מתוך ${num(d.n)} רכבות שנמדדו${T.light && d.e != null ? `<br>הקדימו: ${epct(d.e, d.n)}` : ''}<br>ממוצע ${fmt1(d.avg)} דק׳ · ללא שידור ${pct(d.rides - d.fix, d.rides)}`})), {min: 0, max: 100, unit: '%', color: C.ok});
+    lineChart($('#c-son'), wd.map(d => { const so = stopsOf(d); return {x: shortDate(d.d), y: partial(d) || !so.n ? null : Math.round(so.b[0] / so.n * 1000) / 10, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי — לא נכלל` : `<b>${heDate(d.d)}</b><br>בזמן: ${pct(so.b[0], so.n)} מתוך ${num(so.n)} הגעות לתחנות<br>מעל 20 דק׳: ${pct(so.b[3], so.n)}${T.light && so.en ? `<br>הקדימו: ${epct(so.e, so.en)}` : ''}`}; }), {min: 0, max: 100, unit: '%', color: C.line});
     lineChart($('#c-avg'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? d.avg : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>איחור ממוצע ${fmt1(d.avg)} דק׳ · חציון ${fmt1(d.med)}<br>90% מהרכבות עד ${fmt1(d.p90)} דק׳`})), {min: Math.min(0, ...wd.map(d => !partial(d) && d.n && d.avg != null ? d.avg : 0)), color: C.line, fmtY: v => v.toFixed(1)});
   }
-  barChart($('#c-hours'), Array.from({length: 24}, (_, h) => { const s = A.hours[String(h)]; const y = s && s.n ? Math.round(s.ok / s.n * 100) : null; return {x: String(h), y, color: y == null ? GRID : y >= 90 ? C.ok : y >= 75 ? C.warn : C.bad, tip: s ? `<b>יציאה בשעה ${h}:00–${h}:59</b><br>בזמן ${y == null ? '—' : y + '%'} מתוך ${num(s.n)} שנמדדו (${num(s.rides)} בלו״ז)<br>איחור ממוצע ${fmt1(s.avg)} דק׳` : `<b>${h}:00</b><br>אין נסיעות`}; }), {max: 100, unit: '%', color: C.ok});
+  barChart($('#c-hours'), Array.from({length: 24}, (_, h) => { const s = A.hours[String(h)]; const y = s && s.n ? Math.round(s.ok / s.n * 100) : null; return {x: String(h), y, color: y == null ? GRID : y >= 90 ? C.ok : y >= 75 ? C.warn : C.bad, tip: s ? `<b>יציאה בשעה ${h}:00–${h}:59</b><br>בזמן ${y == null ? '—' : y + '%'} מתוך ${num(s.n)} שנמדדו (${num(s.rides)} בלו״ז)<br>איחור ממוצע ${fmt1(s.avg)} דק׳${T.light && s.en ? `<br>הקדימו ${epct(s.e, s.en)}` : ''}` : `<b>${h}:00</b><br>אין נסיעות`}; }), {max: 100, unit: '%', color: C.ok});
   if (!T.light) app.querySelectorAll('#tl tr.v, #tlm tr.v').forEach(tr => { const go = () => openLine(tr.dataset.nm); tr.onclick = go; tr.onkeydown = e => { if (e.key === 'Enter') go(); }; });
   app.querySelectorAll('#tl th, #tlm th').forEach(h => h.onclick = () => { const k = h.dataset.k; sortL = {k, dir: sortL.k === k ? -sortL.dir : (k === 'nm' ? 1 : -1)}; render(); });
   app.querySelectorAll('#ts th').forEach(h => h.onclick = () => { const k = h.dataset.k; sortS = {k, dir: sortS.k === k ? -sortS.dir : (k === 'nm' ? 1 : -1)}; render(); });
@@ -424,6 +467,7 @@ function statusOf(r) {
   const fd = rideFinal(r), b = bucketOf(fd);
   if (!r.fx) return '<span class="st sn">ללא שידור</span>';
   if (fd == null) return '<span class="st sn">לא נמדד</span>';
+  if (T.light && fd < -EARLY) return '<span class="st se">הקדימה</span>';
   return `<span class="st s${b}">${['בזמן', 'איחור קל', 'איחור', 'איחור חמור'][b]}</span>`;
 }
 function renderRides() {
@@ -433,6 +477,7 @@ function renderRides() {
   const all = city ? dayData.rides.filter(r => cityOf(r.nm) === city) : dayData.rides;
   let rides = all.filter(r => {
     const fd = rideFinal(r);
+    if (rfilter === 'early' && !(fd != null && fd < -EARLY)) return false;
     if (rfilter === 'late' && !(fd != null && fd > 5)) return false;
     if (rfilter === 'bad' && !(fd != null && fd > 20)) return false;
     if (rfilter === 'none' && r.fx) return false;
@@ -528,7 +573,7 @@ async function renderGain() {
   const sums = (await Promise.all(ds.map(loadSum))).filter(Boolean);
   if (my !== gToken || !document.body.contains(box)) return;
   if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד לא חושב ${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
-  const seg = {}, origin = {}, cut = [], meet = [], hold = [], names = new Set();
+  const seg = {}, origin = {}, cut = [], meet = [], hold = [], names = new Set(), edep = {};
   let meas = 0, plan = 0, gps = 0;
   if (gLine && city && cityOf(gLine) !== city) gLine = '';
   const inCity = nm => !city || cityOf(nm) === city;
@@ -544,6 +589,8 @@ async function renderGain() {
     }
     if (!gLine) for (const [k, v] of Object.entries(s.origin || {})) { if (city && stCity(k) !== city) continue; const o = origin[k] || (origin[k] = [0, 0, 0]); o[0] += v[0]; o[1] += v[1]; o[2] += v[2]; }
     for (const c of s.cut || []) if (gLine ? c.nm === gLine : inCity(c.nm)) cut.push(Object.assign({d: s.d}, c));
+    // יציאות מוקדמות מתחנות ביניים (הרכבת הקלה, edep: קו → תחנה → [נמדדו, יצאו מוקדם])
+    for (const [nm, L] of Object.entries(s.edep || {})) if (gLine ? nm === gLine : inCity(nm)) for (const [c, v] of Object.entries(L)) { const x = edep[c] || (edep[c] = [0, 0]); x[0] += v[0]; x[1] += v[1]; }
     for (const m of s.meet || []) if (gLine ? m.nm === gLine || m.wnm === gLine : inCity(m.nm) || inCity(m.wnm)) meet.push(Object.assign({d: s.d}, m));
     for (const h of s.holds || []) if (gLine ? h.nm === gLine || (h.with || []).some(w => w[1] === gLine) : inCity(h.nm)) hold.push(Object.assign({d: s.d}, h));
   }
@@ -567,22 +614,44 @@ async function renderGain() {
       `<p class="note">"3 דק׳ ומעלה": אחוז הרכבות שיצאו באיחור כזה. ${T.light ? '' : 'תחנות תת-קרקעיות (יצחק נבון, מודיעין מרכז) כמעט לא נמדדות — אין בהן GPS.'}</p></div>`;
   }
   if (!T.light) h += `<div class="panel"><p class="ptitle">המתנות במפגש רכבות <small>${num(meet.length)} המתנות · מסילה יחידה</small></p>${meetTable(meet.sort((x, y) => (y.dd || 0) - (x.dd || 0)).slice(0, 80), multi)}${MEET_NOTE}</div>`;
+  if (T.light) {
+    const er = Object.entries(edep).filter(([, v]) => v[0] >= minN).map(([c, v]) => ({c, n: v[0], e: v[1], p: v[1] / v[0]})).sort((x, y) => y.p - x.p || y.e - x.e);
+    const tn = Object.values(edep).reduce((a, v) => a + v[0], 0), te = Object.values(edep).reduce((a, v) => a + v[1], 0);
+    h += `<div class="panel"><p class="ptitle">יצאו מוקדם מתחנה <small>${tn ? `${pct(te, tn)} מהיציאות מתחנות ביניים · ${num(te)} מתוך ${num(tn)}` : 'אין מדידות'}</small></p><p class="pdesc">רכבת שיצאה מתחנת ביניים יותר מ-${EARLY} דק׳ לפני הזמן בלו״ז. מי שמגיע לתחנה לפי הלו״ז עלול לפספס אותה.</p>` +
+      (er.length ? `<div class="tblbox"><table><thead><tr><th>תחנה</th><th>יצאו מוקדם</th><th>מתוך</th></tr></thead><tbody>` +
+        er.slice(0, 40).map(r => `<tr><td class="nm">${esc(stn(r.c))}</td><td${r.p >= .25 ? ' class="de"' : ''}>${Math.round(r.p * 100)}% <small style="color:var(--dim)">(${num(r.e)})</small></td><td>${num(r.n)}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">אין מדידות</div>') +
+      `<p class="note">היציאה נמדדת בשידור הראשון שבו הרכבת כבר זזה, כך שהיא לא נמדדת מוקדם מהיציאה בפועל.</p></div>`;
+  }
   h += `<div class="panel"><p class="ptitle">עצירות בדרך, בין תחנות <small>${num(hold.length)} עצירות · מסומנות במפה בכתום</small></p>` + (hold.length ? `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>שעה</th><th>רכבת</th><th>קו</th><th>בין</th><th>עמדה</th><th>עברה ליד באותו זמן</th></tr></thead><tbody>` +
     hold.sort((x, y) => y.dur - x.dur).slice(0, 80).map(x => `<tr>${multi ? `<td>${shortDate(x.d)}</td>` : ''}<td>${hhmm(Math.round(x.m))}</td><td>${esc(x.tn)}</td><td class="nm">${esc(x.nm)}</td><td class="nm">${esc(stn(x.a))} – ${esc(stn(x.b))}</td><td>${fmt1(x.dur)} דק׳</td><td class="nm">${(x.with || []).map(w => esc(w[0]) + ' · ' + esc(w[1])).join('<br>') || '—'}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">לא נמצאו (נאסף מ-07.10.2026)</div>') +
     `<p class="note">רכבת שעמדה מעל דקה וחצי ${T.light ? 'יותר מ-200 מ׳ מכל תחנה' : 'רחוק מתחנה'} — לרוב רמזור אדום. "עברה ליד": ${T.light ? 'רכבת אחרת שעברה עד 1.5 ק״מ משם באותו זמן' : 'כנראה הרכבת שבגללה חיכתה'}.</p></div>`;
-  h += `<div class="panel"><p class="ptitle">בוטלו באמצע המסלול <small>${num(cut.length)} רכבות · מסומנות במפה בעיגול אדום</small></p>` + (cut.length ? `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>רכבת</th><th>קו</th><th>נעצרה ב</th><th>שעה</th><th>מה קרה</th><th>תחנות שלא הגיעה אליהן</th><th>המשיכה מהתחנה</th></tr></thead><tbody>` +
-    cut.sort((x, y) => (x.d + hhmm(Math.round(x.m))).localeCompare(y.d + hhmm(Math.round(y.m)))).map(c => `<tr>${multi ? `<td>${shortDate(c.d)}</td>` : ''}<td>${esc(c.tn)}</td><td class="nm">${esc(c.nm)}</td><td>${esc(stn(c.at))}</td><td>${hhmm(Math.round(c.m))}</td><td>${c.k === 'stuck' ? 'המשיכה לשדר ולא התקדמה' : 'הפסיקה לשדר'}</td><td>${num(c.left)}</td><td class="nm">${nxTxt(c)}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">לא נמצאו</div>') +
+  // הרכבת הקלה: נסיעות שנקטעו בגלל תקלה בשידור (k='feed', tools/rail_trace.py feed_continues) — בקבוצה נפרדת, לא בספירה
+  const feed = T.light ? cut.filter(c => c.k === 'feed') : [], real = T.light ? cut.filter(c => c.k !== 'feed') : cut;
+  const byTime = (x, y) => (x.d + hhmm(Math.round(x.m))).localeCompare(y.d + hhmm(Math.round(y.m)));
+  const cutRow = c => `<tr>${multi ? `<td>${shortDate(c.d)}</td>` : ''}<td>${esc(c.tn)}</td><td class="nm">${esc(c.nm)}</td><td>${esc(stn(c.at))}</td><td>${hhmm(Math.round(c.m))}</td><td${c.k === 'feed' ? ' class="nm"' : ''}>${c.k === 'feed' ? feedTxt(c) : c.k === 'stuck' ? 'המשיכה לשדר ולא התקדמה' : 'הפסיקה לשדר'}</td><td>${num(c.left)}</td><td class="nm">${c.k === 'feed' ? '—' : nxTxt(c)}</td></tr>`;
+  h += `<div class="panel"><p class="ptitle">בוטלו באמצע המסלול <small>${num(real.length)} רכבות${feed.length ? ` · ועוד ${num(feed.length)} בחשד לתקלה בשידור` : ''} · מסומנות במפה בעיגול אדום</small></p>` + (real.length || feed.length ? `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>רכבת</th><th>קו</th><th>נעצרה ב</th><th>שעה</th><th>מה קרה</th><th>תחנות שלא הגיעה אליהן</th><th>המשיכה מהתחנה</th></tr></thead><tbody>` +
+    real.sort(byTime).map(cutRow).join('') +
+    (feed.length ? `<tr class="grp"><td colspan="${multi ? 8 : 7}"><span class="feedb">חשד לתקלה בשידור</span> ${num(feed.length)} נסיעות שלא נספרו כביטול: הרכבת המשיכה במסלול, רק השידור שלה התחלף</td></tr>` + feed.sort(byTime).map(cutRow).join('') : '') +
+    '</tbody></table></div>' : '<div class="empty">לא נמצאו</div>') +
     `<p class="note">רכבת שלא הגיעה לתחנה הבאה גם 20 דקות אחרי הזמן. תקלת משדר עלולה להיראות כמו ביטול.</p></div>`;
   h += `<div class="panel"><p class="pdesc" style="margin:0">${T.light ? 'ההגעה לפי GPS.' : `ההגעה לפי GPS, ובלעדיו לפי התחנה ששידרה ${OPN}.`}</p>${GAIN_HOW(plan && !T.light ? `בתקופה שנבחרה: ${num(gps)} הגעות לפי GPS ו-${num(meas - gps)} לפי שידור התחנה.` : '')}</div>`;
   box.innerHTML = h;
   $('#gline').onchange = e => { gLine = e.target.value; renderGain(); };
-  GMAP = drawGainMap(seg, minN, 'gmap', GMAP, cut, meet, hold);
+  GMAP = drawGainMap(seg, minN, 'gmap', GMAP, real, meet, hold);
 }
 // קטע שברוב המדידות שלו אין GPS (שלמה 06.10: "שאין קליטת GPS תסמן את המקטע בלבן") — נמדד רק לפי
 // שידור "התחנה הנוכחית". הנתון v[5] קיים מגרסה 2 של הסיכום.
 const NOGPS = .2;
 const HOVER = !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
 // הרכבת שהמשיכה מהתחנה שבה נעצרה רכבת שבוטלה (שלמה 07.10)
+// תקלה בשידור: איפה הנסיעה "המשיכה" — via = [השם הקריא, הקו]: אותו קרון בתווית אחרת, אותה תווית בקרון אחר, או הנסיעה עצמה
+const feedTxt = c => {
+  const v = c.via || [], car = s => String(s || '').split(' (')[0];
+  if (!v[0] || v[0] === c.tn) return 'השידורים של הנסיעה המשיכו במסלול, אבל קפצו בין מקומות';
+  if (car(v[0]) === car(c.tn)) { const dir = x => String(x || '').split(' · ').pop().split(' ← ');
+    return `הקרון המשיך במסלול, אבל שודר כנסיעה ${dir(v[1]).reverse().join('|') === dir(c.nm).join('|') ? 'בכיוון ההפוך' : 'אחרת'}: ${esc(v[0])}`; }
+  return `הנסיעה המשיכה במסלול, בשידור של קרון ${esc(car(v[0]))}`;
+};
 const nxTxt = c => c.nx ? `רכבת ${esc(c.nx.tn)} (${esc(c.nx.nm)}) ב-${hhmm(Math.round(c.nx.dep))}, ${Math.round(c.nx.wait)} דק׳ אחרי` : 'לא נמצאה רכבת באותו יום';
 const noGps = u => u.gn > 0 && u.g / u.gn < NOGPS;
 function drawGainMap(seg, minN, elId, prev, cuts, meets, holds) {
@@ -684,6 +753,8 @@ const GAIN_HOW_LIGHT = `<details class="how"><summary>איך זה מחושב</su
     <p><b>יציאה מתחנת המוצא:</b> נמדדת רק כשה-GPS מראה את הרכבת זזה ליד התחנה.</p>
     <p><b>עצירה בדרך:</b> רכבת שעמדה לפי ה-GPS יותר מדקה וחצי במקום שרחוק יותר מ-200 מ׳ מכל תחנה — לרוב רמזור אדום.</p>
     <p><b>בוטלה באמצע המסלול:</b> לא הגיעה לתחנה הבאה 20 דקות אחרי שהייתה אמורה (ההגעה בפועל לתחנה האחרונה + זמן הנסיעה המתוכנן). או שהמשיכה לשדר ונשארה במקום, או שהפסיקה לשדר בזמן שרכבות אחרות המשיכו — ובמקרה השני רק כשנותרו לה לפחות 5 תחנות, כי השידור נפסק לפעמים כמה תחנות לפני היעד.</p>
+    <p><b>חשד לתקלה בשידור:</b> נסיעה שנראית כאילו בוטלה, אבל אחרי שנעצרה אותו קרון עבר לפי ה-GPS לפחות 3 מהתחנות שנותרו לה, לפי הסדר ובזמן סביר — תחת תווית של נסיעה אחרת, או שאותה נסיעה המשיכה בשידור של קרון אחר. הרכבת המשיכה, רק השידור התחלף, ולכן היא לא נספרת כביטול. קרון שחזר על עקבותיו עובר בתחנות בסדר הפוך, ונשאר ביטול.</p>
+    <p><b>יצאו מוקדם מתחנה:</b> יציאה מתחנת ביניים יותר מ-3 דק׳ לפני הזמן בלו״ז. היציאה היא השידור הראשון שבו הרכבת כבר זזה, או ההגעה עצמה כשהרכבת עברה בתחנה בלי לעמוד דקה שלמה.</p>
   </details>`;
 const gainLegend = T.light ? `<div class="legend"><span><b>איחור שנוסף בקטע:</b></span><span><i style="background:${C.ok}"></i>עד 0.3 דק׳</span><span><i style="background:${C.warn}"></i>0.3–1</span><span><i style="background:${C.late}"></i>1–2</span><span><i style="background:${C.bad}"></i>מעל 2 דק׳</span><span>קו עבה יותר — יותר רכבות</span><span><i style="background:#F59E0B;border-radius:50%"></i>עצירה בדרך</span><span><i style="background:${C.bad};border-radius:50%"></i>רכבת שבוטלה</span></div>` : `<div class="legend"><span><b>איחור שנוסף בקטע:</b></span><span><i style="background:${C.ok}"></i>עד 0.3 דק׳</span><span><i style="background:${C.warn}"></i>0.3–1</span><span><i style="background:${C.late}"></i>1–2</span><span><i style="background:${C.bad}"></i>מעל 2 דק׳</span><span><i style="background:#fff;outline:2px solid #334155"></i>אין קליטת GPS (נמדד לפי שידור התחנה)</span><span>קו עבה יותר — יותר רכבות</span><span><i style="background:#7C3AED;border-radius:50%"></i>מפגש רכבות</span><span><i style="background:#F59E0B;border-radius:50%"></i>עצירה בדרך</span><span><i style="background:${C.bad};border-radius:50%"></i>רכבת שבוטלה</span></div>`;
 

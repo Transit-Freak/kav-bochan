@@ -60,8 +60,22 @@ CANCEL_AFTER = 20     # דקות אחרי ההגעה הצפויה לתחנה ה�
 # "הפסיקה לשדר" — רק כשנותרו לפחות כך תחנות. ברכבת הקלה התחנות צפופות, והשידור נפסק לעתים 3–4 תחנות
 # לפני היעד (תבל, 26.12: 10 מתוך 19)
 CUT_MIN_STOPS = 5 if LIGHT else 3
-# גרסת הסיכום (trace/sum); סיכום בגרסה אחרת נבנה מחדש מהקובץ המפורט. ברכבת הקלה 6 (27.12): סיכום לכל עיר
-SUM_FMT = 6 if LIGHT else 5
+# גרסת הסיכום (trace/sum); סיכום בגרסה אחרת נבנה מחדש מהקובץ המפורט. ברכבת הקלה 6 (27.12): סיכום לכל עיר;
+# 7 (27.12): יציאות מוקדמות מתחנות ביניים (edep) ונסיעות שנקטעו בגלל תקלה בשידור ('feed')
+SUM_FMT = 7 if LIGHT else 5
+# הרכבת הקלה: "יצאה מוקדם" — יציאה מתחנת ביניים יותר מ-3 דקות לפני הזמן בלו"ז (כמו "הקדימו" ב-rail_reliability).
+# היציאה נמדדת בשידור הראשון שבו הרכבת כבר זזה, כלומר לכל המוקדם ברגע היציאה עצמו — לא מוקדם ממנו
+EARLY_DEP = 3.0
+# "חשד לתקלה בשידור" (שלמה 27.12, תבל 27.12 בבוקר): נסיעה שנקטעה (silent/stuck), אבל הרכבת עצמה המשיכה
+# במסלול שלה — רק השידור החליף לה תווית. הכלל: אחרי הרגע שבו נקטעה, אותו קרון (באותה עיר) תחת תווית נסיעה
+# אחרת — או אותה תווית (קו + שעת יציאה) על קרון אחר, או השידורים הגולמיים של הנסיעה עצמה — עובר לפי ה-GPS
+# (עד NEAR_M) לפחות FEED_HITS מהתחנות שנותרו לה, לפי הסדר ובמהירות אפשרית, והראשונה שבהן לא יותר מ-FEED_SLACK
+# דקות אחרי הזמן שהיה לוקח לפי הלו"ז. קרון שחזר על עקבותיו (קיצור מסלול אמיתי) עובר בתחנות בסדר הפוך — ולא נספר
+FEED_HITS = 3
+FEED_SLACK = 10
+# גרסת הקובץ המפורט (trace/<יום>.json). ברכבת הקלה 2 (27.12): עם 'feed' — יום בגרסה ישנה בטווח הימים של
+# הריצה מחושב מחדש מהשידורים (התקלה בשידור נקבעת מהשידורים הגולמיים, שלא נשמרים בקובץ)
+DET_FMT = 2 if LIGHT else 1
 LR_CITIES = ('ירושלים', 'גוש דן')     # כמו LR_CITY ב-rail_reliability.py — העיר בתחילת שם הקו
 
 
@@ -550,10 +564,11 @@ def plausible(seq, r, ST, vmax=1600, slack=250, look=15):
     return [x for k, x in enumerate(pts) if k in keep]
 
 
-def light_match(T, rides, key_line=None):
+def light_match(T, rides, key_line=None, key_meta=None):
     """הרכבת הקלה: לכל נסיעה בלו"ז (קו + דקת היציאה מהמוצא) — רצף השידורים שלה, והמפתחות מוחלפים בשם
     קריא, "רכב (שעת יציאה)". כמה רכבים באותה נסיעה — הרצף הארוך. נסיעה בלי שידור — "קו@דקה".
-    key_line — מילון שמתמלא: השם הקריא → הקו (LineRef), לשיוך לעיר גם של רכב שלא הוצמד לנסיעה."""
+    key_line — מילון שמתמלא: השם הקריא → הקו (LineRef), לשיוך לעיר גם של רכב שלא הוצמד לנסיעה.
+    key_meta — מילון שמתמלא: השם הקריא → (קו, דקת יציאה, רכב), לזיהוי תקלה בשידור (feed_continues)."""
     best = {}
     for k, seq in T.items():
         ln, m, _ = k.split('@', 2)
@@ -569,12 +584,67 @@ def light_match(T, rides, key_line=None):
             names[k], T2[nm] = nm, T[k]
             if key_line is not None:
                 key_line[nm] = ln
+            if key_meta is not None:
+                key_meta[nm] = (ln, m, veh)
     for r in rides:
         if r.get('s') and r['s'][0][1] is not None:
             k = best.get((str(r.get('ln')), str(r['s'][0][1])))
             r = dict(r, tn=names.get(k) or f"{r.get('ln')}@{r['s'][0][1]}")
         out.append(r)
     return T2, out
+
+
+def _forward_hits(seq, rest, t0, t1, slack_of):
+    """כמה מהתחנות שנותרו (rest: [(אינדקס, מתוכנן, lat, lon)]) הרצף עובר לפי הסדר בין t0 ל-t1: שרשרת שידורים
+    עד NEAR_M מתחנה, שהאינדקס שלהן עולה והמרחק ביניהן אפשרי בזמן שעבר. slack_of(אינדקס) — עד מתי מותר
+    להגיע לתחנה הראשונה בשרשרת. מחזיר את מספר התחנות השונות בשרשרת הארוכה."""
+    hits = []
+    for x in seq:
+        if not (t0 < x[0] <= t1) or not x[4]:
+            continue
+        best = None
+        for k, pl, la, lo in rest:
+            d = hav(x[4], x[5], la, lo)
+            if d <= NEAR_M and (best is None or d < best[1]):
+                best = (k, d)
+        if best:
+            hits.append((x[0], best[0], x[4], x[5]))
+    n = len(hits)
+    cnt = [0] * n
+    for i, (m, k, la, lo) in enumerate(hits):
+        cnt[i] = 1 if m <= slack_of(k) else 0
+        for j in range(i):
+            if cnt[j] and hits[j][1] < k and m > hits[j][0] and \
+                    hav(hits[j][2], hits[j][3], la, lo) <= 1600 * (m - hits[j][0]) + 250:
+                cnt[i] = max(cnt[i], cnt[j] + 1)
+    return max(cnt, default=0)
+
+
+def feed_continues(tn, rows, last_i, T, meta, kcity, ST):
+    """הכלל של FEED_HITS (ראו למעלה): השם הקריא של הרצף שבו הנסיעה "המשיכה", או None."""
+    if tn not in meta:
+        return None
+    ln, m, veh = meta[tn]
+    lr = rows[last_i]
+    t0 = lr[1] + (lr[2] if lr[2] is not None else (lr[3] or 0))       # ההגעה (או היציאה) בתחנה האחרונה
+    rest = []
+    for k in range(last_i + 1, len(rows)):
+        s = ST.get(str(rows[k][0]))
+        if s and len(s) > 2 and s[1] is not None:
+            rest.append((k, rows[k][1], s[1], s[2]))
+    if len(rest) < FEED_HITS:
+        return None
+    t1 = t0 + (rows[-1][1] - lr[1]) + 30
+    slack = lambda k: t0 + (rows[k][1] - lr[1]) + FEED_SLACK  # noqa: E731
+    for nm, seq in T.items():
+        if nm not in meta:
+            continue
+        ln2, m2, veh2 = meta[nm]
+        same_car = nm != tn and veh2 == veh and veh and kcity.get(nm) == kcity.get(tn)
+        same_label = (ln2, m2) == (ln, m)       # כולל הנסיעה עצמה, בשידורים הגולמיים
+        if (same_car or same_label) and _forward_hits(seq, rest, t0, t1, slack) >= FEED_HITS:
+            return nm
+    return None
 
 
 def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
@@ -600,10 +670,10 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
         log(f'  {day}: פחות ממחצית הדקות בארכיון — לא נכתב')
         return None
     plan = D.get('rides', [])
-    key_city = None
+    key_city, key_meta = None, {}
     if LIGHT:
         key_line = {}
-        T, plan = light_match(T, plan, key_line)
+        T, plan = light_match(T, plan, key_line, key_meta)
         line_city = {str(r.get('ln')): city_of(r.get('nm')) for r in plan}
         key_city = {k: line_city.get(str(ln), '') for k, ln in key_line.items()}
     rides = {}
@@ -641,11 +711,16 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
                 # ברכבת הקלה: המיקום התקלקל (קפץ לרכב אחר), אבל הנסיעה המשיכה לשדר תחנות הלאה — לא בוטלה
                 if LIGHT and len({x[1] for x in raw if x[0] > last_m + 1}) >= 3:
                     kind = None
+        via = None
+        if kind and LIGHT:
+            via = feed_continues(tn, rows, last_i, T, key_meta, key_city, ST)
+            if via:
+                kind = 'feed'     # הרכבת המשיכה במסלול; רק התווית בשידור התחלפה או נקטעה
         if kind:
-            rec['cut'] = [rows[last_i][0], round(last_m, 1), kind]
+            rec['cut'] = [rows[last_i][0], round(last_m, 1), kind] + ([via] if via else [])
         rides[tn] = rec
     built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
-    det = {'d': day, 'fmt': 1, 'built': built, 'cover': round(cover, 3), 'rides': rides}
+    det = {'d': day, 'fmt': DET_FMT, 'built': built, 'cover': round(cover, 3), 'rides': rides}
     det['gf'] = gps_faults(T, plan, ST, last_any, key_city)
     if sum_path:
         summ = summarize(det, sum_path)
@@ -741,7 +816,7 @@ def summarize(det, path=None):
     """הסיכום הקטן של יום לתצוגת התקופה — מחושב מקובץ המעקב המפורט, כך שאפשר לבנות אותו מחדש
     בלי להוריד שוב את השידורים (SUMMARIZE=1)."""
     day, rides = det['d'], det['rides']
-    seg, lines, cut, origin, lst, lorig, lord = {}, {}, [], {}, {}, {}, {}
+    seg, lines, cut, origin, lst, lorig, lord, edep = {}, {}, [], {}, {}, {}, {}, {}
     for tn, rec in rides.items():
         rows, nm = rec.get('s'), rec['nm']
         if not rows:
@@ -753,6 +828,15 @@ def summarize(det, path=None):
             last_i = next(i for i, x in enumerate(rows) if x[0] == at)
             cut.append({'tn': tn, 'nm': nm, 'at': at, 'm': m, 'k': kind,
                         'left': len(rows) - 1 - last_i, 'pl_end': rows[-1][1], 'dep': rows[0][1]})
+            if len(rec['cut']) > 3:      # תקלה בשידור: הרצף שבו הנסיעה המשיכה, ושם הקו שלו
+                cut[-1]['via'] = [rec['cut'][3], (rides.get(rec['cut'][3]) or {}).get('nm', '')]
+        if LIGHT:
+            # יציאה מתחנת ביניים (לא המוצא ולא היעד): [יציאות שנמדדו, יצאו יותר מ-EARLY_DEP דק׳ לפני הלו"ז]
+            for x in rows[1:-1]:
+                if x[3] is not None:
+                    e = edep.setdefault(nm, {}).setdefault(str(x[0]), [0, 0])
+                    e[0] += 1
+                    e[1] += x[3] < -EARLY_DEP
         if rows[0][3] is not None:
             for tgt, key in ((origin, str(rows[0][0])), (lorig, nm)):
                 o = tgt.setdefault(key, [0, 0.0, 0])
@@ -793,7 +877,7 @@ def summarize(det, path=None):
             'lorig': {k: [v[0], round(v[1], 1), v[2]] for k, v in lorig.items()},
             'lst': {nm: {c: [v[0], round(v[1], 1), v[2], round(v[3], 1), v[4]] for c, v in L.items()} for nm, L in lst.items()},
             'lord': lord,
-            'cut': sorted([dict(c, nx=continuation(rides, c)) for c in cut], key=lambda c: c['m']),
+            'cut': sorted([dict(c, nx=None if c['k'] == 'feed' else continuation(rides, c)) for c in cut], key=lambda c: c['m']),
             'meet': meetings(rides),
             'gf': det.get('gf'),
             'holds': sorted([{'tn': tn, 'nm': rec['nm'], 'lat': h[0], 'lon': h[1], 'm': h[2], 'dur': h[3], 'a': h[4], 'b': h[5],
@@ -817,7 +901,20 @@ def summarize(det, path=None):
                         o['gps'] += st[4] == 'g'
         for c, g in ((det.get('gf') or {}).get('cities') or {}).items():
             cities.setdefault(c, {'rides': 0, 'sent': 0, 'meas': 0, 'plan': 0, 'gps': 0})['gf'] = g
+        for nm, L in edep.items():
+            o = cities.get(city_of(nm))
+            if o is not None:
+                d = o.setdefault('dep', [0, 0])
+                for v in L.values():
+                    d[0] += v[0]
+                    d[1] += v[1]
+        for c in summ['cut']:
+            o = cities.get(city_of(c['nm']))
+            if o is not None:
+                o.setdefault('cutk', {})[c['k']] = o.setdefault('cutk', {}).get(c['k'], 0) + 1
         summ['cities'] = cities
+        summ['edep'] = edep
+        summ['dep'] = [sum(v[0] for L in edep.values() for v in L.values()), sum(v[1] for L in edep.values() for v in L.values())]
     path = path or os.path.join(OUT, 'sum', f'{day}.json')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(summ, open(path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
@@ -828,7 +925,12 @@ def main():
     ST = json.load(open(os.path.join(DATA, 'stations.json'), encoding='utf-8'))
     have = sorted(f[:-5] for f in os.listdir(os.path.join(DATA, 'days')) if f.endswith('.json'))
     os.makedirs(OUT, exist_ok=True)
-    done = {f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f[:4].isdigit()}
+    done = alld = {f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f[:4].isdigit()}
+    if DET_FMT != 1:
+        def cur(d):
+            with open(os.path.join(OUT, f'{d}.json'), encoding='utf-8') as f:
+                return f'"fmt":{DET_FMT},' in f.read(200)
+        done = {d for d in done if cur(d)}
     fr, to = os.environ.get('FROM') or '', os.environ.get('TO') or ''
     redo = os.environ.get('REDO') == '1'
     days = [d for d in have if (not fr or d >= fr) and (not to or d <= to)]
@@ -846,7 +948,7 @@ def main():
             build_day(d, ST)
         except Exception as e:  # noqa: BLE001 — יום אחד שנכשל לא עוצר את השאר
             log(f'  {d}: נכשל — {e}')
-    for d in sorted(x for x in done | set(todo) if os.path.exists(os.path.join(OUT, f'{x}.json'))):
+    for d in sorted(x for x in alld | set(todo) if os.path.exists(os.path.join(OUT, f'{x}.json'))):
         sp = os.path.join(OUT, 'sum', f'{d}.json')
         try:
             old = json.load(open(sp, encoding='utf-8')) if os.path.exists(sp) else {}
