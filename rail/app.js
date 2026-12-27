@@ -79,16 +79,41 @@ function aggregate(days) {
   }
   return {acc, lines, hours, stations, days};
 }
+// בורר העיר ברכבת הקלה (שלמה 27.12): ירושלים (כפיר) או גוש דן (תבל). החציון ו-90% לא מצטברים, ולכן כל יום
+// מגיע עם סיכום לכל עיר (cities ב-index.json, מ-tools/rail_reliability.py); קווים ונסיעות — לפי העיר שבתחילת
+// שם הקו, תחנות — לפי העיר שלהן ב-stations.json. ימים מלפני הבורר (בלי cities) — רק "הכל"
+const CITIES = T.light ? [['ירושלים', 'ירושלים · כפיר', 'jlm'], ['גוש דן', 'גוש דן · תבל', 'gd']] : [];
+let city = '';
+const cityKey = () => (CITIES.find(c => c[0] === city) || [])[2] || '';
+const cityOf = nm => { const c = String(nm || '').split(' · ')[0]; return CITIES.some(x => x[0] === c) ? c : ''; };
+// תחנה: העיר מ-stations.json (האיבר החמישי); בנתונים ישנים — לפי שם העיר של התחנה ב-GTFS
+const stCity = c => { const s = ST[c]; if (!s) return ''; if (s[4]) return s[4]; return s[3] === 'ירושלים' ? 'ירושלים' : s[3] ? 'גוש דן' : ''; };
+const pick = (o, f) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => f(k)));
+// היום כפי שהוא נראה בעיר שנבחרה (אותו מבנה כמו רשומה ב-index.json); nocity — יום בלי סיכום לפי עיר
+function cv(d) {
+  if (!city || !d) return d;
+  const base = {d: d.d, today: d.today, until: d.until, now: d.now};
+  if (!d.cities) return Object.assign(base, {nocity: true, rides: 0, fix: 0, meas: 0, term: 0, lines: {}, hours: {}, stations: {}});
+  const c = d.cities[city] || {rides: 0, fix: 0, meas: 0, term: 0};
+  return Object.assign({}, c, base, {lines: pick(d.lines, k => cityOf(k) === city), stations: pick(d.stations, k => stCity(k) === city), hours: c.hours || {}});
+}
+const hasCities = () => DAYS.some(d => d.cities);
+function setCity(c) {
+  city = c;
+  try { localStorage.setItem('kb-lightrail-city', c); } catch (e) { /* פרטיות/אחסון חסום */ }
+  if (gLine && cityOf(gLine) !== city && city) gLine = '';
+  render();
+}
 // יום שבו דאטאבוס קלט שידורים מפחות ממחצית הרכבות (16.08: 17 מתוך 660) —
 // המדד שלו אינו מייצג: מוחרג מצבירות התקופה, מסומן בגרף כפער, ומוצג בנפרד
 const partial = d => !d.today && d.rides > 0 && d.fix < d.rides * 0.5;
 // היום עד עכשיו (TODAY, מהענף rail-today) — יום לבחירה בבורר הימים, אבל לא בצבירות התקופה ובמגמות
 function windowDays() {
-  if (period === 'day') return DAYS.filter(d => d.d === dayD);
-  if (period === 'all') return HIST;
-  return HIST.slice(-Number(period));
+  if (period === 'day') return DAYS.filter(d => d.d === dayD).map(cv);
+  if (period === 'all') return HIST.map(cv);
+  return HIST.slice(-Number(period)).map(cv);
 }
-function selectedDays() { return period === 'day' ? windowDays() : windowDays().filter(d => !partial(d)); }
+function selectedDays() { return period === 'day' ? windowDays() : windowDays().filter(d => !partial(d) && !d.nocity && (!city || d.rides)); }
 
 // ---------------------------------------------------------------- תרשימים
 function lineChart(el, pts, o) {
@@ -164,7 +189,7 @@ function calHtml() {
   for (let i = 0; i < startDow; i++) cells.push('<span></span>');
   for (let day = 1; day <= nDays; day++) {
     const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const d = byD.get(iso);
+    const d = cv(byD.get(iso));
     if (!d) { cells.push(`<span class="cd off">${day}</span>`); continue; }
     const cls = ['cd', partial(d) ? 'part' : '', iso === dayD && period === 'day' ? 'on' : ''].filter(Boolean).join(' ');
     const tip = partial(d) ? `שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות` : d.n ? `${pct(d.b[0], d.n)} בזמן · ${num(d.rides)} רכבות` : `${num(d.rides)} רכבות`;
@@ -194,7 +219,7 @@ function renderPeriods() {
   if (!calYM) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1];
   el.innerHTML = `<div class="seg">${chips.map(([k, t]) => `<button class="pchip${period === k ? ' on' : ''}" data-p="${k}">${t}</button>`).join('')}</div>` +
     (period === 'day' ? '' : '<span class="dlab">או יום אחד:</span>') + `<div class="daynav${period === 'day' ? ' on' : ''}"><button id="dprev" title="${period === 'day' ? 'יום קודם' : 'מעבר ליום האחרון'}">‹</button><div class="dwrap"><button id="dpick" class="dbtn" title="בחירת יום">${period === 'day' ? heDate(curD) : 'בחירת יום ▾'}</button><div id="cal" class="cal" hidden></div></div><button id="dnext" title="${period === 'day' ? 'יום הבא' : 'מעבר ליום האחרון'}">›</button></div>`;
-  el.querySelectorAll('.pchip').forEach(b => b.onclick = () => { period = b.dataset.p; render(); });
+  el.querySelectorAll('.pchip[data-p]').forEach(b => b.onclick = () => { period = b.dataset.p; render(); });
   const setDay = d => { if (!DAYS.some(x => x.d === d)) return; dayD = d; period = 'day'; render(); };
   $('#dpick').onclick = e => { e.stopPropagation(); calOpen = !calOpen; if (calOpen) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1]; renderCal(); };
   const cur = () => DAYS.findIndex(x => x.d === curD);
@@ -203,6 +228,16 @@ function renderPeriods() {
   renderCal();
 }
 
+// השורה הגדולה בכרטיס המדד (שלמה 27.12): לכל עיר — כמה הגיעו בזמן באותה תקופה, ולחיצה מחליפה את המדד
+function cityShare(c) {
+  const keep = city; city = c;
+  try { const a = aggregate(selectedDays()).acc; return a.n ? pct(a.ok, a.n) : '—'; } finally { city = keep; }
+}
+function cityBar() {
+  if (!CITIES.length || !hasCities()) return '';
+  return `<div class="citybar" role="group" aria-label="בחירת עיר"><span class="cbl">לבחור עיר:</span>${[['', 'הכל', ''], ...CITIES].map(([k, t]) => `<button type="button" class="cb${city === k ? ' on' : ''}" data-c="${esc(k)}" aria-pressed="${city === k}"><span>${k ? `<i class="cdot ${CITIES.find(x => x[0] === k)[2]}" aria-hidden="true"></i>` : ''}${esc(t)}</span><b>${cityShare(k)}</b></button>`).join('')}</div>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.citybar .cb'); if (b && b.dataset.c !== city) setCity(b.dataset.c); });
 function heroHtml(a, days) {
   const noFix = a.rides - a.fix;
   const title = days.length === 1 ? heDate(days[0].d) : days.length ? `${shortDate(days[0].d)} – ${shortDate(days[days.length - 1].d)}.${days[days.length - 1].d.slice(0, 4)} · ${days.length} ימים` : '';
@@ -213,7 +248,7 @@ function heroHtml(a, days) {
     ['נסיעות בלו״ז', num(a.rides), '', `נמדדו ${pct(a.n, a.rides)} · רק ${pct(a.term, a.n)} נמדדו עד התחנה האחרונה`],
     ['ללא שידור', pct(noFix, a.rides), '', `${num(noFix)} נסיעות · ביטול או תקלת שידור`],
   ];
-  const cap = `${title} · ${num(a.n)} רכבות`;
+  const cap = `${city ? (CITIES.find(c => c[0] === city) || [])[1] + ' · ' : ''}${title} · ${num(a.n)} רכבות`;
   if (T.hero === 'headline') {
     // עיתון: כותרת-ענק ושורת נתונים
     return `<div class="head"><div class="big">${on}</div><div class="deck"><b>מהרכבות הגיעו בזמן</b><span>${esc(cap)}</span></div></div>
@@ -231,7 +266,7 @@ function heroHtml(a, days) {
     // המדד השני (שלמה 06.09): גם תחנות הביניים — כל הגעה לתחנה נספרת, לא רק היעד
     const stopsLine = a.sn ? `<div class="stopsline"><b>${pct(a.sb[0], a.sn)}</b> מההגעות לתחנות היו בזמן, כולל תחנות הביניים <small>· ${num(a.sn)} הגעות שנמדדו ב-${num(a.sst)} תחנות · ${pct(a.sb[3], a.sn)} מעל 20 דק׳</small></div>` : '';
     return `<div class="ringwrap"><div class="ring"><svg viewBox="0 0 140 140"><circle r="${r}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${on}</b><span>בזמן ביעד</span></div></div>
-      <div class="rtext"><h2>${Math.round(share * 100) || 0}% מהרכבות הגיעו בזמן ליעד</h2><p>${esc(cap)}</p><div class="rstats">${items.map(([l, v, u, c]) => `<div><b>${v}${u ? `<i>${u}</i>` : ''}</b><span>${l}</span><small>${c}</small></div>`).join('')}</div>${stopsLine}</div></div>`;
+      <div class="rtext"><h2>${Math.round(share * 100) || 0}% מהרכבות הגיעו בזמן ליעד</h2><p>${esc(cap)}</p><div class="rstats">${items.map(([l, v, u, c]) => `<div><b>${v}${u ? `<i>${u}</i>` : ''}</b><span>${l}</span><small>${c}</small></div>`).join('')}</div>${stopsLine}</div>${cityBar()}</div>`;
   }
   if (T.hero === 'signage') {
     return `<div class="sign"><div class="sign-main"><span class="sl">רכבות בזמן</span><b>${on}</b><span class="sc">${esc(cap)}</span></div>
@@ -296,7 +331,7 @@ function nv(e) { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.butto
 // קישור בתוך שורה: לחיצה רגילה — השורה פותחת את החלון כמו קודם; Ctrl/אמצעית — רק הלשונית החדשה
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('a.vl')) nv(e); }, true);
 function railHref(k, q) {
-  q = Object.assign(period !== 'day' ? {p: period} : {}, q || {});
+  q = Object.assign(period !== 'day' ? {p: period} : {}, city ? {c: cityKey()} : {}, q || {});
   const qs = Object.entries(q).filter(([, v]) => v != null && v !== '').map(([a, v]) => a + '=' + encodeURIComponent(v)).join('&');
   const h = (period === 'day' && dayD ? dayD : '') + (k !== 'overview' || qs ? '/' + k : '') + (qs ? '/' + qs : '');
   return esc(h ? '#' + h : location.pathname + location.search);
@@ -307,7 +342,8 @@ function showTab(k) {
   tab = k;
   document.querySelectorAll('.tabsec').forEach(el => el.classList.toggle('off', el.dataset.tab !== k));
   document.querySelectorAll('#tabbar .tab').forEach(b => { const on = b.dataset.t === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-  const h = (period === 'day' && dayD ? dayD : '') + (k !== 'overview' ? '/' + k : '');
+  const cq = city ? 'c=' + cityKey() : '';
+  const h = (period === 'day' && dayD ? dayD : '') + (k !== 'overview' || cq ? '/' + k : '') + (cq ? '/' + cq : '');
   history.replaceState(null, '', h ? '#' + h : location.pathname + location.search);
   if (k === 'gain') renderGain();
   if (k === 'gps') renderGps();
@@ -323,10 +359,14 @@ function render() {
   const skipped = period === 'day' ? [] : windowDays().filter(partial);
   let html = '';
   if (period === 'day' && days[0] && partial(days[0])) html += `<div class="warn">ביום זה דאטאבוס קלט שידורי מיקום רק מ-${num(days[0].fix)} מתוך ${num(days[0].rides)} רכבות שבלו״ז. המספרים של היום הזה אינם מייצגים, והוא אינו נכלל בממוצעי התקופה.</div>`;
+  if (city && period === 'day' && days[0] && days[0].nocity) html += `<div class="warn">ליום הזה אין חלוקה לפי עיר. אפשר לבחור "הכל".</div>`;
   if (period === 'day' && days[0] && days[0].today) html += `<div class="warn">חלקי — רק רכבות שסיימו את הנסיעה עד ${esc(days[0].until)} (עודכן ב-${esc(TODAY && TODAY.now || '')})</div>`;
-  if (TODAY && !(period === 'day' && dayD === TODAY.d)) html += `<button type="button" class="todaybtn" id="todaybtn"><span class="tdot" aria-hidden="true"></span><span><b>היום עד עכשיו:</b> ${TODAY.n ? `${pct(TODAY.b[0], TODAY.n)} מהרכבות הגיעו בזמן ליעד` : `${num(TODAY.rides)} רכבות`} <small>· רכבות שסיימו עד ${esc(TODAY.until)} · עודכן ${esc(TODAY.now || '')}</small></span><span class="tgo" aria-hidden="true">‹</span></button>`;
+  const TD = cv(TODAY);
+  if (TODAY && !(period === 'day' && dayD === TODAY.d)) html += `<button type="button" class="todaybtn" id="todaybtn"><span class="tdot" aria-hidden="true"></span><span><b>היום עד עכשיו:</b> ${TD.n ? `${pct(TD.b[0], TD.n)} מהרכבות הגיעו בזמן ליעד` : TD.nocity ? 'אין חלוקה לפי עיר' : `${num(TD.rides)} רכבות`} <small>· רכבות שסיימו עד ${esc(TODAY.until)} · עודכן ${esc(TODAY.now || '')}</small></span><span class="tgo" aria-hidden="true">‹</span></button>`;
   html += heroHtml(A.acc, days);
   if (skipped.length) html += `<div class="warn">לא נכללו ${skipped.length} ימים עם שידור חלקי: ${skipped.map(d => shortDate(d.d)).join(', ')}</div>`;
+  const noc = city && period !== 'day' ? windowDays().filter(d => d.nocity) : [];
+  if (noc.length) html += `<div class="warn">${noc.length === 1 ? 'יום אחד' : `${noc.length} ימים`} בתקופה עוד בלי חלוקה לפי עיר, ולא נכללו: ${noc.length > 4 ? `${shortDate(noc[0].d)}–${shortDate(noc[noc.length - 1].d)}` : noc.map(d => shortDate(d.d)).join(', ')}</div>`;
   html += `<div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { if (k === 'rides' && period !== 'day') return `<span class="tab dis" aria-disabled="true" title="בחרו יום כדי לראות כל נסיעה">${t}<small>בחרו יום כדי לראות כל נסיעה</small></span>`; const b = tabBadge(k, A, days); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${railHref(k)}">${t}${b ? `<small>${b}</small>` : ''}</a>`; }).join('')}</div>`;
   html += `<div class="tabsec" data-tab="overview">`;
   if (MYL.length) {
@@ -358,7 +398,7 @@ function render() {
     const wd = windowDays();
     lineChart($('#c-on'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? Math.round(d.b[0] / d.n * 1000) / 10 : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>בזמן: ${d.n ? pct(d.b[0], d.n) : '—'} מתוך ${num(d.n)} רכבות שנמדדו<br>ממוצע ${fmt1(d.avg)} דק׳ · ללא שידור ${pct(d.rides - d.fix, d.rides)}`})), {min: 0, max: 100, unit: '%', color: C.ok});
     lineChart($('#c-son'), wd.map(d => { const so = stopsOf(d); return {x: shortDate(d.d), y: partial(d) || !so.n ? null : Math.round(so.b[0] / so.n * 1000) / 10, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי — לא נכלל` : `<b>${heDate(d.d)}</b><br>בזמן: ${pct(so.b[0], so.n)} מתוך ${num(so.n)} הגעות לתחנות<br>מעל 20 דק׳: ${pct(so.b[3], so.n)}`}; }), {min: 0, max: 100, unit: '%', color: C.line});
-    lineChart($('#c-avg'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? d.avg : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>איחור ממוצע ${fmt1(d.avg)} דק׳ · חציון ${fmt1(d.med)}<br>90% מהרכבות עד ${fmt1(d.p90)} דק׳`})), {min: 0, color: C.line, fmtY: v => v.toFixed(1)});
+    lineChart($('#c-avg'), wd.map(d => ({x: shortDate(d.d), y: partial(d) ? null : d.n ? d.avg : null, tip: partial(d) ? `<b>${heDate(d.d)}</b><br>שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות — לא נכלל` : `<b>${heDate(d.d)}</b><br>איחור ממוצע ${fmt1(d.avg)} דק׳ · חציון ${fmt1(d.med)}<br>90% מהרכבות עד ${fmt1(d.p90)} דק׳`})), {min: Math.min(0, ...wd.map(d => !partial(d) && d.n && d.avg != null ? d.avg : 0)), color: C.line, fmtY: v => v.toFixed(1)});
   }
   barChart($('#c-hours'), Array.from({length: 24}, (_, h) => { const s = A.hours[String(h)]; const y = s && s.n ? Math.round(s.ok / s.n * 100) : null; return {x: String(h), y, color: y == null ? GRID : y >= 90 ? C.ok : y >= 75 ? C.warn : C.bad, tip: s ? `<b>יציאה בשעה ${h}:00–${h}:59</b><br>בזמן ${y == null ? '—' : y + '%'} מתוך ${num(s.n)} שנמדדו (${num(s.rides)} בלו״ז)<br>איחור ממוצע ${fmt1(s.avg)} דק׳` : `<b>${h}:00</b><br>אין נסיעות`}; }), {max: 100, unit: '%', color: C.ok});
   if (!T.light) app.querySelectorAll('#tl tr.v, #tlm tr.v').forEach(tr => { const go = () => openLine(tr.dataset.nm); tr.onclick = go; tr.onkeydown = e => { if (e.key === 'Enter') go(); }; });
@@ -390,7 +430,8 @@ function renderRides() {
   const box = $('#rides'); if (!box) return;
   if (!dayData || dayData.d !== dayD) { box.innerHTML = '<div class="empty">אין פירוט נסיעות ליום הזה</div>'; return; }
   const q = rq.trim().toLowerCase();
-  let rides = dayData.rides.filter(r => {
+  const all = city ? dayData.rides.filter(r => cityOf(r.nm) === city) : dayData.rides;
+  let rides = all.filter(r => {
     const fd = rideFinal(r);
     if (rfilter === 'late' && !(fd != null && fd > 5)) return false;
     if (rfilter === 'bad' && !(fd != null && fd > 20)) return false;
@@ -399,7 +440,7 @@ function renderRides() {
     const hay = (r.nm + ' ' + r.tn + ' ' + r.s.map(x => (ST[x[0]] || [])[0] || '').join(' ')).toLowerCase();
     return hay.includes(q);
   });
-  $('#rides-n').textContent = `${num(rides.length)} מתוך ${num(dayData.rides.length)}`;
+  $('#rides-n').textContent = `${num(rides.length)} מתוך ${num(all.length)}`;
   const shown = showAll ? rides : rides.slice(0, 120);
   box.innerHTML = `<div class="tblbox"><table><thead><tr><th>יציאה</th><th>קו</th><th>רכבת</th><th title="בכמה מהתחנות נמדדה ההגעה">תחנות שנמדדו</th><th>איחור</th><th></th></tr></thead><tbody>` +
     shown.map(r => { const fd = rideFinal(r); const idx = dayData.rides.indexOf(r); const reach = rideReach(r);
@@ -441,15 +482,18 @@ async function renderGps() {
   const idx = await loadTraceIdx();
   const have = new Set(idx.days || []);
   const ds = selectedDays().map(d => d.d).filter(d => have.has(d));
-  const sums = (await Promise.all(ds.map(loadSum))).filter(s => s && s.gf);
+  // בעיר שנבחרה — הסיכום של העיר (gf.cities); יום בלי סיכום כזה נחשב יום בלי נתונים
+  const gfOf = s => !s || !s.gf ? null : !city ? s.gf : (s.gf.cities || {})[city] ? Object.assign({}, s.gf.cities[city], {at: s.gf.at}) : null;
+  const sums = (await Promise.all(ds.map(loadSum))).filter(gfOf);
   if (my !== gpsToken || !document.body.contains(box)) return;
-  if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד אין נתוני תקלות GPS ${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
+  if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד אין נתוני תקלות GPS ${city ? 'לפי עיר ' : ''}${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
   const c = {}, runs = [];
   let n = 0;
   for (const s of sums) {
-    n += s.gf.n || 0;
-    for (const [k, v] of Object.entries(s.gf.c || {})) c[k] = (c[k] || 0) + v;
-    for (const r of s.gf.runs || []) runs.push([s.d, ...r]);
+    const g = gfOf(s);
+    n += g.n || 0;
+    for (const [k, v] of Object.entries(g.c || {})) c[k] = (c[k] || 0) + v;
+    for (const r of g.runs || []) runs.push([s.d, ...r]);
   }
   runs.sort((a, b) => b[5] - a[5]);
   const bad = (c.ghost || 0) + (c.frozen || 0) + (c.hop || 0);
@@ -460,11 +504,11 @@ async function renderGps() {
   const cap = single ? heDate(sums[0].d) : `${sums.length} ימים`;
   const longest = runs[0];
   const stat = k => { const v = c[k] || 0; const extra = k === 'ghost' && longest ? ` · ההקפאה הארוכה ${hmm(longest[5]).replace(/^0/, '')} שע׳` : (GPS_DESC[k] ? ' · ' + GPS_DESC[k] : ''); return `<div><b>${pctOf(v, n)}</b><span>${GPS_CATS.find(x => x[0] === k)[1]}</span><small>${num(v)} רכבות${extra}</small></div>`; };
-  const nowLine = today ? `<div class="stopsline"><b>${num(sums[0].gf.now || 0)}</b> רכבות משדרות עכשיו מיקום תקוע <small>· עודכן ${esc(TODAY.now || '')} · מתעדכן כל 10 דקות</small></div>`
+  const nowLine = today ? `<div class="stopsline"><b>${num(gfOf(sums[0]).now || 0)}</b> רכבות משדרות עכשיו מיקום תקוע <small>· עודכן ${esc(TODAY.now || '')} · מתעדכן כל 10 דקות</small></div>`
     : `<div class="stopsline"><b>${num(bad)}</b> רכבות עם תקלת GPS <small>· ${pctOf(bad, n)} מ-${num(n)} רכבות בלו״ז</small></div>`;
-  const missing = ds.length > sums.length ? `<p class="note">${num(ds.length - sums.length)} מהימים בתקופה עוד בלי נתוני תקלות GPS.</p>` : '';
+  const missing = ds.length > sums.length ? `<p class="note">${num(ds.length - sums.length)} מהימים בתקופה עוד בלי נתוני תקלות GPS${city ? ' לפי עיר' : ''}.</p>` : '';
   box.innerHTML = `<div class="ringwrap"><div class="ring"><svg viewBox="0 0 140 140"><circle r="${r0}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${pctOf(c.ok || 0, n)}</b><span>שידור תקין</span></div></div>
-    <div class="rtext"><h2>${pctOf(c.ok || 0, n)} מהרכבות שידרו מיקום תקין</h2><p>${esc(cap)} · ${num(n)} רכבות בלו״ז</p><div class="rstats gpsst">${['ghost', 'frozen', 'hop', 'none'].map(stat).join('')}</div>${nowLine}${missing}</div></div>
+    <div class="rtext"><h2>${pctOf(c.ok || 0, n)} מהרכבות שידרו מיקום תקין</h2><p>${city ? esc((CITIES.find(x => x[0] === city) || [])[1]) + ' · ' : ''}${esc(cap)} · ${num(n)} רכבות בלו״ז</p><div class="rstats gpsst">${['ghost', 'frozen', 'hop', 'none'].map(stat).join('')}</div>${nowLine}${missing}</div></div>
     <div class="panel"><p class="ptitle">ההקפאות הארוכות <small>${num(Math.min(runs.length, 30))} הארוכות</small></p><p class="pdesc">רכבת שמשדרת את אותו מיקום 20 דקות ומעלה, בזמן שהתחנה שלה ממשיכה להתקדם. באפליקציות היא נראית עומדת, ולפעמים ליד רכבת אחרת שבאמת נוסעת.</p>` +
     (runs.length ? `<div class="tblbox"><table><thead><tr><th>רכבת</th>${single ? '' : '<th>יום</th>'}<th>קפואה</th><th>משך</th><th>איפה נתקעה</th><th>התחנה האחרונה שמשדרת</th><th>עברה לידה</th></tr></thead><tbody>` +
       runs.slice(0, 30).map(r => `<tr><td class="nm"><b>${esc(r[1])}</b> ${esc(r[2])}</td>${single ? '' : `<td>${esc(heDate(r[0]))}</td>`}<td>${hmm(r[3])}–${hmm(r[4])}</td><td class="${r[5] >= 60 ? 'd3' : 'd2'}">${hmm(r[5]).replace(/^0/, '')} שע׳</td><td>${r[6] == null ? '—' : r[7] < 700 ? `בתחנת ${esc(stn(r[6]))}` : `${fmt1(r[7] / 1000)} ק״מ מ${esc(stn(r[6]))}`}</td><td>${r[9] ? esc(stn(r[9])) : '—'}</td><td>${r[10] ? 'רכבת ' + esc(r[10]) : '—'}</td></tr>`).join('') + '</tbody></table></div>'
@@ -486,26 +530,30 @@ async function renderGain() {
   if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד לא חושב ${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
   const seg = {}, origin = {}, cut = [], meet = [], hold = [], names = new Set();
   let meas = 0, plan = 0, gps = 0;
+  if (gLine && city && cityOf(gLine) !== city) gLine = '';
+  const inCity = nm => !city || cityOf(nm) === city;
   for (const s of sums) {
-    meas += s.meas || 0; plan += s.plan || 0; gps += s.gps || 0;
-    Object.keys(s.lines || {}).forEach(k => names.add(k));
-    const src = gLine ? ((s.lines || {})[gLine] || {}) : (s.seg || {});
-    for (const [k, v] of Object.entries(src)) {
+    // בעיר שנבחרה: הקטעים מהקווים שלה (s.lines), ומספר ההגעות שנמדדו מהסיכום שלה (s.cities)
+    const sc = city ? (s.cities || {})[city] : s;
+    if (sc) { meas += sc.meas || 0; plan += sc.plan || 0; gps += sc.gps || 0; }
+    Object.keys(s.lines || {}).filter(inCity).forEach(k => names.add(k));
+    const srcs = gLine ? [(s.lines || {})[gLine] || {}] : city ? Object.entries(s.lines || {}).filter(([k]) => inCity(k)).map(([, v]) => v) : [s.seg || {}];
+    for (const src of srcs) for (const [k, v] of Object.entries(src)) {
       const x = seg[k] || (seg[k] = [0, 0, 0, 0, -99, 0]);
       x[0] += v[0]; x[1] += v[1]; x[2] += v[2]; x[3] += v[3]; x[4] = Math.max(x[4], v[4]); x[5] += v[5] || 0;
     }
-    if (!gLine) for (const [k, v] of Object.entries(s.origin || {})) { const o = origin[k] || (origin[k] = [0, 0, 0]); o[0] += v[0]; o[1] += v[1]; o[2] += v[2]; }
-    for (const c of s.cut || []) if (!gLine || c.nm === gLine) cut.push(Object.assign({d: s.d}, c));
-    for (const m of s.meet || []) if (!gLine || m.nm === gLine || m.wnm === gLine) meet.push(Object.assign({d: s.d}, m));
-    for (const h of s.holds || []) if (!gLine || h.nm === gLine || (h.with || []).some(w => w[1] === gLine)) hold.push(Object.assign({d: s.d}, h));
+    if (!gLine) for (const [k, v] of Object.entries(s.origin || {})) { if (city && stCity(k) !== city) continue; const o = origin[k] || (origin[k] = [0, 0, 0]); o[0] += v[0]; o[1] += v[1]; o[2] += v[2]; }
+    for (const c of s.cut || []) if (gLine ? c.nm === gLine : inCity(c.nm)) cut.push(Object.assign({d: s.d}, c));
+    for (const m of s.meet || []) if (gLine ? m.nm === gLine || m.wnm === gLine : inCity(m.nm) || inCity(m.wnm)) meet.push(Object.assign({d: s.d}, m));
+    for (const h of s.holds || []) if (gLine ? h.nm === gLine || (h.with || []).some(w => w[1] === gLine) : inCity(h.nm)) hold.push(Object.assign({d: s.d}, h));
   }
   if (gLine && !names.has(gLine)) gLine = '';
   const multi = ds.length > 1, minN = multi ? 5 : 2;
   const rows = Object.entries(seg).map(([k, v]) => { const [a, b] = k.split('>'); return {a, b, n: v[0], avg: v[1] / v[0], add: v[2], p2: v[3] / v[0], mx: v[4], nogps: v[5] != null && v[5] / v[0] < NOGPS}; })
     .filter(r => r.n >= minN).sort((x, y) => y.add - x.add);
   const lineOpts = [...names].sort((a, b) => a.localeCompare(b, 'he'));
-  let h = `<div class="panel"><p class="ptitle">איפה הרכבות צוברות איחור <small>${multi ? `${ds.length} ימים` : heDate(ds[0])} · נמדדו ${pct(meas, plan)} מההגעות לתחנות</small></p>
-    <div class="filters"><label class="glab" for="gline">סינון לפי קו:</label><select id="gline" class="gsel"><option value="">כל הקווים</option>${lineOpts.map(n => `<option${n === gLine ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+  let h = `<div class="panel"><p class="ptitle">איפה הרכבות צוברות איחור <small>${city ? esc((CITIES.find(x => x[0] === city) || [])[1]) + ' · ' : ''}${multi ? `${ds.length} ימים` : heDate(ds[0])}${plan ? ` · נמדדו ${pct(meas, plan)} מההגעות לתחנות` : ''}</small></p>
+    <div class="filters"><label class="glab" for="gline">סינון לפי קו:</label><select id="gline" class="gsel"><option value="">${city ? 'כל הקווים בעיר' : 'כל הקווים'}</option>${lineOpts.map(n => `<option${n === gLine ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
     <p class="pdesc">כל קטע צבוע לפי כמה דקות איחור נוספו בו בממוצע. במינוס — הרכבת צמצמה את האיחור.</p>
     <div id="gmap"></div>
     ${gainLegend}
@@ -745,7 +793,7 @@ Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch((
   DAYS = HIST.slice();
   if (td && td.rides && td.d === ilDate() && Date.now() - Date.parse(td.updated) < 3 * 3600e3 && HIST.length && !HIST.some(d => d.d === td.d)) {
     TODAY = Object.assign(td, {today: true}); DAYS.push(TODAY);
-    for (const [c, v] of Object.entries(td.st || {})) if (!ST[c]) ST[c] = v;
+    for (const [c, v] of Object.entries(td.st || {})) if (!ST[c] || (v[4] && !ST[c][4])) ST[c] = v;
   }
   if (!DAYS.length) { $('#app').innerHTML = '<div class="msg">עדיין אין נתונים — הריצה הראשונה מתבצעת הלילה</div>'; $('#sub').textContent = ''; return; }
   const [h, t0, q0] = location.hash.replace('#', '').split('/');
@@ -759,6 +807,12 @@ Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch((
   else if (HIST.length <= 30) period = 'all';   // כל עוד אין יותר מחודש, 'כל התקופה' היא ברירת המחדל (הכפתור 30 ימים מוסתר)
   dayD = dayD || HIST[HIST.length - 1].d;
   if (u.get('gl')) gLine = u.get('gl');
+  if (CITIES.length && hasCities()) {
+    let saved = '';
+    try { saved = localStorage.getItem('kb-lightrail-city') || ''; } catch (e) { /* אחסון חסום */ }
+    const fromUrl = CITIES.find(c => c[2] === u.get('c'));
+    city = fromUrl ? fromUrl[0] : CITIES.some(c => c[0] === saved) ? saved : '';
+  }
   render();
   if (u.get('ln')) openLine(u.get('ln'));
   if (u.get('ride') && period === 'day') loadDay(dayD).then(() => { const r = dayData && dayData.rides[+u.get('ride')]; if (r) openRide(r); });
