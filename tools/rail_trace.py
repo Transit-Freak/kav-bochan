@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 DATA = os.path.join(ROOT, 'rail', 'data')
 OUT = os.path.join(DATA, 'trace')
-S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/stride-siri-requester/'
+S3 = 'https://open-bus-data.hasadna.org.il/stride-siri-requester/'
 TZ = ZoneInfo('Asia/Jerusalem')
 NEAR_M = 350          # "בתחנה" לפי GPS
 CANCEL_AFTER = 20     # דקות אחרי ההגעה הצפויה לתחנה הבאה — בלי הגעה, הרכבת נחשבת שבוטלה

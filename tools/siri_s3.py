@@ -26,7 +26,7 @@ def s3_open():
     import urllib.error
     import urllib.request
     d = (datetime.datetime.now(UTC) - datetime.timedelta(hours=3)).strftime('%Y/%m/%d/%H/00')
-    url = f'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/stride-siri-requester/{d}.br'
+    url = f'https://open-bus-data.hasadna.org.il/stride-siri-requester/{d}.br'
     try:
         urllib.request.urlopen(urllib.request.Request(url, method='HEAD'), timeout=30).close()
         return True

@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gtfs_zip  # noqa: E402
 
 
-S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/stride-siri-requester/'
+S3 = 'https://open-bus-data.hasadna.org.il/stride-siri-requester/'
 CACHE = os.environ.get('SPEED_CACHE', '/tmp/speed-days')
 OUT = os.environ.get('SPEED_OUT', 'bus-speed/data')
 CY, CX = 0.0009, 0.00105
@@ -304,7 +304,7 @@ def route_stops(ds):
         d = datetime.date.fromisoformat(ds)
         zp = f'{CACHE}/gtfs-{ds}.zip'
         for back in range(4):
-            u = f"https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive/{d - datetime.timedelta(days=back):%Y/%m/%d}/israel-public-transportation.zip"
+            u = f"https://open-bus-data.hasadna.org.il/gtfs_archive/{d - datetime.timedelta(days=back):%Y/%m/%d}/israel-public-transportation.zip"
             try:
                 os.makedirs(CACHE, exist_ok=True)
                 urllib.request.urlretrieve(u, zp)
