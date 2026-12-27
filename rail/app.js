@@ -610,7 +610,7 @@ async function renderGain() {
   const sums = (await Promise.all(ds.map(loadSum))).filter(Boolean);
   if (my !== gToken || !document.body.contains(box)) return;
   if (!sums.length) { box.innerHTML = `<div class="panel"><div class="empty">עוד לא חושב ${period === 'day' ? 'ליום הזה' : 'לתקופה הזו'}.</div></div>`; return; }
-  const seg = {}, origin = {}, cut = [], meet = [], hold = [], names = new Set(), edep = {};
+  const seg = {}, origin = {}, cut = [], meet = [], hold = [], names = new Set(), edep = {}, junc = {};
   let meas = 0, plan = 0, gps = 0;
   if (gLine && city && cityOf(gLine) !== city) gLine = '';
   const inCity = nm => !city || cityOf(nm) === city;
@@ -630,6 +630,13 @@ async function renderGain() {
     for (const [nm, L] of Object.entries(s.edep || {})) if (gLine ? nm === gLine : inCity(nm)) for (const [c, v] of Object.entries(L)) { const x = edep[c] || (edep[c] = [0, 0]); x[0] += v[0]; x[1] += v[1]; }
     for (const m of s.meet || []) if (gLine ? m.nm === gLine || m.wnm === gLine : inCity(m.nm) || inCity(m.wnm)) meet.push(Object.assign({d: s.d}, m));
     for (const h of s.holds || []) if (gLine ? h.nm === gLine || (h.with || []).some(w => w[1] === gLine) : inCity(h.nm)) hold.push(Object.assign({d: s.d}, h));
+    // צמתים ברכבת הקלה (s.junc, tools/rail_trace.py junctions): תנועה → [עברו, איבדו דקה ומעלה, דקות], והמתנות לרכבת מהתנועה המתנגשת
+    for (const [j, v] of Object.entries(s.junc || {})) {
+      if (!JUNC[j] || (city && JUNC[j].c !== city)) continue;
+      const o = junc[j] || (junc[j] = {mv: {}, w: []});
+      for (const [k, m] of Object.entries(v.mv || {})) { const x = o.mv[k] || (o.mv[k] = [0, 0, 0]); x[0] += m[0]; x[1] += m[1]; x[2] += m[2]; }
+      for (const w of v.w || []) if (!gLine || w.nm === gLine || w.wnm === gLine) o.w.push(Object.assign({d: s.d}, w));
+    }
   }
   if (gLine && !names.has(gLine)) gLine = '';
   const multi = ds.length > 1, minN = multi ? 5 : 2;
@@ -659,6 +666,7 @@ async function renderGain() {
         er.slice(0, 40).map(r => `<tr><td class="nm">${esc(stn(r.c))}</td><td${r.p >= .25 ? ' class="de"' : ''}>${Math.round(r.p * 100)}% <small style="color:var(--dim)">(${num(r.e)})</small></td><td>${num(r.n)}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">אין מדידות</div>') +
       `<p class="note">היציאה נמדדת בשידור הראשון שבו הרכבת כבר זזה, כך שהיא לא נמדדת מוקדם מהיציאה בפועל.</p></div>`;
   }
+  if (T.light && Object.keys(junc).length) h += juncPanel(junc, multi);
   h += `<div class="panel"><p class="ptitle">עצירות בדרך, בין תחנות <small>${num(hold.length)} עצירות · מסומנות במפה בכתום</small></p>` + (hold.length ? `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>שעה</th><th>רכבת</th><th>קו</th><th>בין</th><th>עמדה</th><th>עברה ליד באותו זמן</th></tr></thead><tbody>` +
     hold.sort((x, y) => y.dur - x.dur).slice(0, 80).map(x => `<tr>${multi ? `<td>${shortDate(x.d)}</td>` : ''}<td>${hhmm(Math.round(x.m))}</td><td>${esc(x.tn)}</td><td class="nm">${esc(x.nm)}</td><td class="nm">${esc(stn(x.a))} – ${esc(stn(x.b))}</td><td>${fmt1(x.dur)} דק׳</td><td class="nm">${(x.with || []).map(w => esc(w[0]) + ' · ' + esc(w[1])).join('<br>') || '—'}</td></tr>`).join('') + '</tbody></table></div>' : '<div class="empty">לא נמצאו (נאסף מ-07.10.2026)</div>') +
     `<p class="note">רכבת שעמדה מעל דקה וחצי ${T.light ? 'יותר מ-200 מ׳ מכל תחנה' : 'רחוק מתחנה'} — לרוב רמזור אדום. "עברה ליד": ${T.light ? 'רכבת אחרת שעברה עד 1.5 ק״מ משם באותו זמן' : 'כנראה הרכבת שבגללה חיכתה'}.</p></div>`;
@@ -766,6 +774,27 @@ function drawGainMap(seg, minN, elId, prev, cuts, meets, holds) {
   return map;
 }
 // מפגשי רכבות במסילה יחידה (שלמה 06.10: "איזו רכבת היא נפגשה במפגש שבגללה התעכבה")
+// צמתים ברכבת הקלה (שלמה 27.12): המקומות שבהם ענף מצטרף למסילה של קו אחר. התנועות — לפי JUNCTIONS ב-tools/rail_trace.py
+const JUNC = {
+  aharonovitch: {nm: 'הצומת באהרונוביץ׳', c: 'גוש דן', mv: {inM: 'קו 1 מפתח תקווה אל אהרונוביץ׳', inB: 'קווים 2 ו-3 מקרית אריה אל אהרונוביץ׳', outM: 'קו 1 מאהרונוביץ׳ לפתח תקווה', outB: 'קווים 2 ו-3 מאהרונוביץ׳ לקרית אריה'}},
+  turim: {nm: 'הצומת ליד התחנה המרכזית', c: 'ירושלים', dark: 'קווים 3 ו-4 לא משדרים מיקום, ולכן רואים כאן רק כמה זמן קו 1 מאבד בצומת, בלי לדעת אם חיכה להם או לרמזור.',
+    mv: {inM: 'קו 1 מהתחנה המרכזית אל הטורים', inB: 'קווים 3 ו-4 אל הטורים', outM: 'קו 1 מהטורים לתחנה המרכזית', outB: 'קווים 3 ו-4 מהטורים'}},
+};
+const JUNC_K = {merge: 'נכנסו לאותה מסילה', cross: 'חצתה את המסילה שלה'};
+function juncPanel(junc, multi) {
+  let h = `<div class="panel"><p class="ptitle">המתנות בצמתים <small>איפה ענף מצטרף למסילה של קו אחר</small></p><p class="pdesc">בצומת רכבת עלולה לחכות לרכבת של קו אחר: כששתיהן נכנסות לאותה מסילה, או כשרכבת שפונה לענף חוצה את המסילה של הרכבת שמגיעה מולה. "איבדו זמן" — איחור של דקה ומעלה שנוסף בקטע שבין הצומת לתחנה הסמוכה.</p>`;
+  for (const [j, o] of Object.entries(junc)) {
+    const J = JUNC[j], mv = Object.entries(o.mv).sort((x, y) => Object.keys(J.mv).indexOf(x[0]) - Object.keys(J.mv).indexOf(y[0]));
+    h += `<p class="ptitle" style="margin-top:14px">${esc(J.nm)} <small>${esc(J.c)}${o.w.length ? ` · ${num(o.w.length)} פעמים חיכתה רכבת לרכבת של קו אחר` : ''}</small></p>
+      <div class="tblbox"><table><thead><tr><th>נסיעה בצומת</th><th>רכבות שנמדדו</th><th>איבדו זמן</th><th>סך הדקות שאבדו</th></tr></thead><tbody>` +
+      mv.map(([k, m]) => `<tr><td class="nm">${esc(J.mv[k] || k)}</td><td>${num(m[0])}</td><td${m[0] && m[1] / m[0] >= .25 ? ' class="de"' : ''}>${pct(m[1], m[0])}</td><td>${num(Math.round(m[2]))}</td></tr>`).join('') + '</tbody></table></div>';
+    if (J.dark) h += `<p class="note">${esc(J.dark)}</p>`;
+    if (o.w.length) h += `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>שעה</th><th>הרכבת שחיכתה</th><th>איבדה</th><th>חיכתה לרכבת</th><th>מה קרה</th></tr></thead><tbody>` +
+      o.w.sort((x, y) => y.lost - x.lost).slice(0, 40).map(w => `<tr>${multi ? `<td>${shortDate(w.d)}</td>` : ''}<td>${hhmm(Math.round(w.t))}</td><td class="nm">${esc(w.tn)} · ${esc(w.nm)}</td><td>${fmt1(w.lost)} דק׳</td><td class="nm">${esc(w.with)} · ${esc(w.wnm)}</td><td>${JUNC_K[w.k] || ''}</td></tr>`).join('') + '</tbody></table></div>';
+  }
+  const anyWait = Object.values(junc).some(o => o.w.length);
+  return h + (anyWait ? `<p class="note">"חיכתה לרכבת": רכבת שאיבדה דקה ומעלה, כשבאותו זמן עברה בצומת רכבת שהתנועה שלה מתנגשת בשלה. זו הערכה לפי זמני ההגעה לתחנות, לא לפי הרמזורים בצומת.</p>` : '') + '</div>';
+}
 function meetTable(list, multi) {
   if (!list.length) return '<div class="empty">לא נמצאו המתנות במפגש</div>';
   return `<div class="tblbox"><table><thead><tr>${multi ? '<th>יום</th>' : ''}<th>תחנה</th><th>הרכבת שחיכתה</th><th>עמדה</th><th>יצאה באיחור</th><th>חיכתה לרכבת</th><th>שהגיעה באיחור</th></tr></thead><tbody>` +
@@ -791,6 +820,7 @@ const GAIN_HOW_LIGHT = `<details class="how"><summary>איך זה מחושב</su
     <p><b>עצירה בדרך:</b> רכבת שעמדה לפי ה-GPS יותר מדקה וחצי במקום שרחוק יותר מ-200 מ׳ מכל תחנה — לרוב רמזור אדום.</p>
     <p><b>בוטלה באמצע המסלול:</b> לא הגיעה לתחנה הבאה 20 דקות אחרי שהייתה אמורה (ההגעה בפועל לתחנה האחרונה + זמן הנסיעה המתוכנן). או שהמשיכה לשדר ונשארה במקום, או שהפסיקה לשדר בזמן שרכבות אחרות המשיכו — ובמקרה השני רק כשנותרו לה לפחות 5 תחנות, כי השידור נפסק לפעמים כמה תחנות לפני היעד.</p>
     <p><b>חשד לתקלה בשידור:</b> נסיעה שנראית כאילו בוטלה, אבל אחרי שנעצרה אותו קרון עבר לפי ה-GPS לפחות 3 מהתחנות שנותרו לה, לפי הסדר ובזמן סביר — תחת תווית של נסיעה אחרת, או שאותה נסיעה המשיכה בשידור של קרון אחר. הרכבת המשיכה, רק השידור התחלף, ולכן היא לא נספרת כביטול. קרון שחזר על עקבותיו עובר בתחנות בסדר הפוך, ונשאר ביטול.</p>
+    <p><b>המתנות בצמתים:</b> בצומת באהרונוביץ׳ ובצומת ליד התחנה המרכזית בירושלים. "איבדו זמן" — איחור של דקה ומעלה שנוסף בין התחנה שלפני הצומת לתחנה שאחריו. "חיכתה לרכבת" — באותו זמן עברה בצומת רכבת של קו אחר שהתנועה שלה מתנגשת: שתיהן נכנסו לאותה מסילה, או שאחת פנתה לענף וחצתה את המסילה של השנייה.</p>
     <p><b>יצאו מוקדם מתחנה:</b> יציאה מתחנת ביניים יותר מ-3 דק׳ לפני הזמן בלו״ז. היציאה היא השידור הראשון שבו הרכבת כבר זזה, או ההגעה עצמה כשהרכבת עברה בתחנה בלי לעמוד דקה שלמה.</p>
   </details>`;
 const gainLegend = T.light ? `<div class="legend"><span><b>איחור שנוסף בקטע:</b></span><span><i style="background:${C.ok}"></i>עד 0.3 דק׳</span><span><i style="background:${C.warn}"></i>0.3–1</span><span><i style="background:${C.late}"></i>1–2</span><span><i style="background:${C.bad}"></i>מעל 2 דק׳</span><span>קו עבה יותר — יותר רכבות</span><span><i style="background:#F59E0B;border-radius:50%"></i>עצירה בדרך</span><span><i style="background:${C.bad};border-radius:50%"></i>רכבת שבוטלה</span></div>` : `<div class="legend"><span><b>איחור שנוסף בקטע:</b></span><span><i style="background:${C.ok}"></i>עד 0.3 דק׳</span><span><i style="background:${C.warn}"></i>0.3–1</span><span><i style="background:${C.late}"></i>1–2</span><span><i style="background:${C.bad}"></i>מעל 2 דק׳</span><span><i style="background:#fff;outline:2px solid #334155"></i>אין קליטת GPS (נמדד לפי שידור התחנה)</span><span>קו עבה יותר — יותר רכבות</span><span><i style="background:#7C3AED;border-radius:50%"></i>מפגש רכבות</span><span><i style="background:#F59E0B;border-radius:50%"></i>עצירה בדרך</span><span><i style="background:${C.bad};border-radius:50%"></i>רכבת שבוטלה</span></div>`;

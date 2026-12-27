@@ -61,8 +61,8 @@ CANCEL_AFTER = 20     # דקות אחרי ההגעה הצפויה לתחנה ה�
 # לפני היעד (תבל, 26.12: 10 מתוך 19)
 CUT_MIN_STOPS = 5 if LIGHT else 3
 # גרסת הסיכום (trace/sum); סיכום בגרסה אחרת נבנה מחדש מהקובץ המפורט. ברכבת הקלה 6 (27.12): סיכום לכל עיר;
-# 7 (27.12): יציאות מוקדמות מתחנות ביניים (edep) ונסיעות שנקטעו בגלל תקלה בשידור ('feed')
-SUM_FMT = 7 if LIGHT else 5
+# 7 (27.12): יציאות מוקדמות מתחנות ביניים (edep) ונסיעות שנקטעו בגלל תקלה בשידור ('feed'); 8 (27.12): המתנות בצמתים (junc)
+SUM_FMT = 8 if LIGHT else 5
 # הרכבת הקלה: "יצאה מוקדם" — יציאה מתחנת ביניים יותר מ-3 דקות לפני הזמן בלו"ז (כמו "הקדימו" ב-rail_reliability).
 # היציאה נמדדת בשידור הראשון שבו הרכבת כבר זזה, כלומר לכל המוקדם ברגע היציאה עצמו — לא מוקדם ממנו
 EARLY_DEP = 3.0
@@ -785,6 +785,71 @@ def meetings(rides):
     return sorted(out, key=lambda m: m['dep'])
 
 
+# צמתים ברכבת הקלה (שלמה 27.12: "בקטע הזה הם מתחברים לאותה מסילה"): ענף מצטרף למסילה של קו אחר.
+# s — התחנה בצד המשותף, הקרובה לצומת; shared — התחנה הבאה בצד המשותף; main — התחנה של הקו הראשי מעבר
+# לצומת (כל תחנה אחרת שם היא הענף). נוסעים בצד ימין, ובשני הצמתים הענף נמצא מימין לרכבת שנוסעת אל s
+# בקו הראשי. לכן יש שתי התנגשויות: מיזוג — רכבת מהענף ורכבת מהקו הראשי נכנסות לאותה מסילה לכיוון s;
+# חצייה — רכבת שיוצאת מ-s לענף חוצה את המסילה של הרכבת שמגיעה מהקו הראשי.
+JUNCTIONS = {
+    'turim': {'c': 'ירושלים', 's': 6174, 'shared': {6172}, 'main': {6176}},
+    'aharonovitch': {'c': 'גוש דן', 's': 20719, 'shared': {20717}, 'main': {36309}},
+}
+JUNC_LOST = 1.0       # דקות שהרכבת איבדה בקטע של הצומת — מתחת לזה לא נחשב עיכוב
+JUNC_CONFLICT = {frozenset(('inM', 'inB')): 'merge', frozenset(('outB', 'inM')): 'cross'}
+
+
+def junctions(rides):
+    """לכל צומת: כמה רכבות עברו בו בכל תנועה ([עברו, איבדו דקה ומעלה, סך הדקות שאיבדו]), ועיכובים
+    שבהם רכבת של התנועה המתנגשת עברה בצומת בזמן שהרכבת איבדה את הזמן — כנראה חיכתה לה.
+    "נכנסת" (in) — הגעה ל-s מהקו הראשי (M) או מהענף (B): מה שאבד מהיציאה מהתחנה הקודמת עד ההגעה ל-s.
+    "יוצאת" (out) — מ-s לקו הראשי או לענף: מההגעה ל-s עד ההגעה לתחנה הבאה (כולל עמידה ב-s עד שהצומת התפנה)."""
+    out = {}
+    for jid, J in JUNCTIONS.items():
+        mv, passes = {}, []
+        for tn, rec in rides.items():
+            rows = rec.get('s') or []
+            for i, x in enumerate(rows):
+                if x[0] != J['s']:
+                    continue
+                for side, nb in (('in', rows[i - 1] if i else None), ('out', rows[i + 1] if i + 1 < len(rows) else None)):
+                    if nb is None or nb[0] in J['shared']:
+                        continue
+                    key = side + ('M' if nb[0] in J['main'] else 'B')
+                    if side == 'in':
+                        base = nb[3] if nb[3] is not None else nb[2]
+                        if base is None or x[2] is None:
+                            continue
+                        lost, t = x[2] - base, x[1] + x[2] - 0.5
+                    else:
+                        base = x[2] if x[2] is not None else x[3]
+                        if base is None or nb[2] is None:
+                            continue
+                        lost, t = nb[2] - base, x[1] + (x[3] if x[3] is not None else x[2]) + 0.5
+                    m = mv.setdefault(key, [0, 0, 0.0])
+                    m[0] += 1
+                    if lost >= JUNC_LOST:
+                        m[1] += 1
+                        m[2] += lost
+                    passes.append((tn, key, t, lost))
+        waits = []
+        for tn, key, t, lost in passes:
+            if lost < JUNC_LOST:
+                continue
+            best = None
+            for tb, kb, tt, _ in passes:
+                k = JUNC_CONFLICT.get(frozenset((key, kb)))
+                if tb == tn or not k or kb == key:
+                    continue
+                if t - lost - 0.5 <= tt <= t + 0.5 and (best is None or abs(tt - t) < abs(best[2] - t)):
+                    best = (tb, k, tt)
+            if best:
+                waits.append({'tn': tn, 'nm': rides[tn]['nm'], 'mv': key, 't': round(t, 1), 'lost': round(lost, 1),
+                              'with': best[0], 'wnm': rides[best[0]]['nm'], 'k': best[1]})
+        if mv:
+            out[jid] = {'mv': {k: [v[0], v[1], round(v[2], 1)] for k, v in mv.items()}, 'w': sorted(waits, key=lambda w: w['t'])}
+    return out
+
+
 def continuation(rides, c):
     """רכבת שבוטלה באמצע (שלמה 07.10: "איפה הרכבת הפסיקה, ומאיפה הרכבת האחרת המשיכה"): הרכבת
     הראשונה שיצאה מהתחנה שבה נעצרה, אחרי שנעצרה, לכיוון התחנה הבאה שלה — כלומר הרכבת שבה נוסעיה
@@ -914,6 +979,7 @@ def summarize(det, path=None):
                 o.setdefault('cutk', {})[c['k']] = o.setdefault('cutk', {}).get(c['k'], 0) + 1
         summ['cities'] = cities
         summ['edep'] = edep
+        summ['junc'] = junctions(rides)
         summ['dep'] = [sum(v[0] for L in edep.values() for v in L.values()), sum(v[1] for L in edep.values() for v in L.values())]
     path = path or os.path.join(OUT, 'sum', f'{day}.json')
     os.makedirs(os.path.dirname(path), exist_ok=True)
