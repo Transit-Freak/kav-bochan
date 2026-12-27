@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>כניסה לניהול · הקו הבוחן</title>
+<style>
+body{margin:0;font:17px/1.55 system-ui,sans-serif;background:#f1f5f9;color:#0f172a;display:grid;place-items:center;min-height:100vh;padding:20px;box-sizing:border-box}
+main{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:26px 22px;max-width:380px;width:100%;text-align:center}
+h1{font-size:22px;margin:0 0 6px}p{margin:0 0 16px;color:#475569;font-size:15px}
+button,input{font:inherit;width:100%;min-height:48px;border-radius:12px;box-sizing:border-box}
+button{border:0;background:#0b4a75;color:#fff;font-weight:700;cursor:pointer;margin-top:8px}
+button.alt{background:#fff;color:#0b4a75;border:2px solid #0b4a75}
+input{border:1px solid #cbd5e1;padding:0 12px;margin-top:14px;direction:ltr;text-align:left}
+#msg{margin-top:14px;font-weight:600;min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+  <h1>כניסה לדף הניהול</h1>
+  <p>בלי סיסמה: עם חשבון Google, או עם קישור שנשלח למייל.</p>
+  <button id="g">כניסה עם Google</button>
+  <input id="em" type="email" placeholder="המייל שלך" autocomplete="email" aria-label="המייל שלך">
+  <button id="mail" class="alt">שליחת קישור כניסה למייל</button>
+  <div id="msg" role="status"></div>
+</main>
+<script src="../account.js?v=7"></script>
+<script>
+{
+  const ADMIN = 'https://api.kavbochan.app/admin/auth#t=';
+  const msg = t => { document.getElementById('msg').textContent = t; };
+  const go = () => KBAccount.client().then(sb => sb.auth.getSession()).then(r => {
+    const s = r.data && r.data.session;
+    if (s && s.access_token) { msg('מעביר לדף הניהול…'); location.replace(ADMIN + encodeURIComponent(s.access_token)); return true; }
+    return false;
+  }).catch(() => false);
+  go();
+  document.getElementById('g').onclick = () => { msg('פותח את Google…'); KBAccount.google().catch(() => msg('הכניסה עם Google לא נפתחה. נסו שוב.')); };
+  document.getElementById('mail').onclick = () => {
+    const em = document.getElementById('em').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('צריך מייל תקין');
+    msg('שולח…');
+    KBAccount.client().then(sb => sb.auth.signInWithOtp({email: em, options: {emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false}}))
+      .then(r => msg(r && r.error ? 'לא הצלחתי לשלוח: ' + r.error.message : 'נשלח. פותחים את הקישור מהמייל, מאותו מכשיר.'))
+      .catch(() => msg('לא הצלחתי לשלוח. נסו שוב.'));
+  };
+}
+</script>
+</body>
+</html>
