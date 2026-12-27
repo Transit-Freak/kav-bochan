@@ -20,7 +20,7 @@
 
 - כל כלי מציג בתחתית הדף "שם הכלי · גרסה X.Y", ולחיצה פותחת את מה שהשתנה (`version.js`).
   הנתונים ב-`versions.json` בשורש — מפתח לכל כלי: home (האתר כולו), kavpach, line-history, fleet,
-  bus, rail, reception, feeder, alerts (הקו המודיע), bus-speed (איפה האוטובוס נתקע), fares, ratzif, skip-stops, next-station, live-bus (האוטובוס הבא), line-changes (מצגת לשינוי בקו), kavbug (קו באג, ריפו נפרד — טוען מכאן).
+  bus, rail, light-rail (מדד אמינות הרכבת הקלה), reception, feeder, alerts (הקו המודיע), bus-speed (איפה האוטובוס נתקע), fares, ratzif, skip-stops, next-station, live-bus (האוטובוס הבא), line-changes (מצגת לשינוי בקו), kavbug (קו באג, ריפו נפרד — טוען מכאן).
   bochani (בוחני — בכותרת החלון שלו, בבטא גרסאות 0.x; כולל שינויים בשרת שלו שהמשתמש רואה בתשובות).
   נגישות אזורי תעשייה (parks) — בלי גרסה, לבקשת שלמה.
 - **באותו PR** של כל שינוי שהמשתמש רואה בכלי (עיצוב, תכונה, תיקון שנראה באתר) — לעדכן את

@@ -2,23 +2,24 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script src="../../theme-boot.js?v=20261120c"></script>
-<link rel="stylesheet" href="../../dark/rail.css?v=20261119">
+<script src="../theme-boot.js?v=20261120c"></script>
+<link rel="stylesheet" href="../dark/rail.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script src="../../nav-restore.js?v=20261120b"></script><script src="../../home-link.js"></script>
-<script src="../../version.js" defer></script>
-<script src="../../april.js" defer></script>
+  <script src="../nav-restore.js?v=20261120b"></script><script src="../home-link.js"></script>
+<script src="../version.js" defer></script>
+<script src="../april.js" defer></script>
 <meta name="theme-color" content="#f7fafd">
-<meta name="robots" content="noindex, nofollow">
-<!-- לא עלה לאתר (unreleased): בלי קישור מאף דף, בלי גרסה ובלי כרטיס שיתוף -->
+<meta name="description" content="מדד אמינות הרכבת הקלה בירושלים ובגוש דן: כל נסיעה בלו״ז מול המיקום ששידרה בפועל, לפי קו, תחנה ושעה">
+<link rel="canonical" href="https://kavbochan.app/light-rail/">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="apple-touch-icon" href="https://kavbochan.app/rail/icon-180.png">
+<link rel="apple-touch-icon" href="https://kavbochan.app/light-rail/icon-180.png">
 <meta property="og:title" content="מדד אמינות הרכבת הקלה — הקו הבוחן">
 <meta property="og:description" content="הרכבת הקלה בגוש דן ובירושלים: כל נסיעה בלו״ז מול המיקום ששידרה בפועל, לפי קו, תחנה ושעה">
-<meta property="og:image" content="https://kavbochan.app/rail/og-image.png?v=2">
+<meta property="og:url" content="https://kavbochan.app/light-rail/">
+<meta property="og:image" content="https://kavbochan.app/light-rail/og-image.png?v=1">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
@@ -29,7 +30,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <!-- הקוד והעיצוב נטענים עם חותמת זמן, כמו קובצי הנתונים: כל רענון מביא את הגרסה
      החדשה, בלי מטמון. הקובץ הזה עצמו הוא מעטפת קבועה שאינה משתנה. -->
-<script>document.write('<link rel="stylesheet" href="../../rail/base.css?v='+Date.now()+'"><link rel="stylesheet" href="../../rail/theme.css?v='+Date.now()+'">')</script>
+<script>document.write('<link rel="stylesheet" href="../rail/base.css?v='+Date.now()+'"><link rel="stylesheet" href="../rail/theme.css?v='+Date.now()+'">')</script>
 <!-- לשוניות ושורות הן קישורים (פתיחה בלשונית חדשה) — נראים כמו קודם -->
 <style>.tabbar a.tab{text-decoration:none}a.vl{color:inherit;text-decoration:none}a.more{display:block;box-sizing:border-box;text-align:center;text-decoration:none}</style>
 <!-- הקדימו (יותר מ-3 דק׳ לפני הלו״ז), קווים שלא משדרים ונסיעות שנקטעו בגלל תקלה בשידור — רק ברכבת הקלה -->
@@ -46,14 +47,14 @@ tr.grp td{background:color-mix(in srgb,var(--early) 7%,transparent);font-size:12
 <body>
 <!-- העטיפה .wrap נדרשת לכפתור הנגישות (a11y.js מגדיל תצוגה דרך body > .wrap) -->
 <div class="wrap">
-  <header class="hdr"><div class="hdr-in"><a class="brand" href="../../">הקו הבוחן</a><span class="crumb">מדד אמינות הרכבת הקלה</span><span data-a11y-slot style="display:inline-flex;flex:none;width:44px;height:44px"></span></div></header>
+  <header class="hdr"><div class="hdr-in"><a class="brand" href="../">הקו הבוחן</a><span class="crumb">מדד אמינות הרכבת הקלה</span><span data-a11y-slot style="display:inline-flex;flex:none;width:44px;height:44px"></span></div></header>
   <div class="sky" aria-hidden="true"></div>
   <div class="shell">
   <div class="top">
     <div class="hico" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><linearGradient id="kb-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"></stop><stop offset="1" stop-color="#fff" stop-opacity="0"></stop></linearGradient><filter id="kb-blur" x="-30%" y="-200%" width="160%" height="500%"><feGaussianBlur stdDeviation="1.8"></feGaussianBlur></filter><filter id="kb-drop" x="-25%" y="-25%" width="150%" height="160%"><feDropShadow dx="0" dy="2.4" stdDeviation="2.2" flood-color="#000" flood-opacity=".32"></feDropShadow></filter><linearGradient id="kb-glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#46669a"></stop><stop offset="1" stop-color="#121d36"></stop></linearGradient><linearGradient id="bg-rail" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0ea5e9"></stop><stop offset="1" stop-color="#0b1324"></stop></linearGradient><clipPath id="cl-rail"><rect width="120" height="120" rx="28"></rect></clipPath></defs><g clip-path="url(#cl-rail)"><rect width="120" height="120" fill="url(#bg-rail)"></rect><circle cx="22" cy="10" r="62" fill="#fff" opacity=".07"></circle><rect width="120" height="64" fill="url(#kb-sheen)"></rect><defs><linearGradient id="lrBody" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d6dee9"/><stop offset=".45" stop-color="#fff"/><stop offset="1" stop-color="#c3cdda"/></linearGradient></defs><path d="M0 17 H120" stroke="#cbd5e1" stroke-width="1.6"/><path d="M52 33 L60 19 L68 33" fill="none" stroke="#e2e8f0" stroke-width="2.2" stroke-linejoin="round"/><rect x="54" y="17.6" width="12" height="2.4" rx="1" fill="#e2e8f0"/><path d="M55 104 L30 120 M65 104 L90 120" stroke="#cbd5e1" stroke-width="2.6"/><path d="M34 46 Q34 33 60 33 Q86 33 86 46 V96 Q86 104 78 104 H42 Q34 104 34 96 Z" fill="url(#lrBody)"/><path d="M39 48 Q39 39 60 39 Q81 39 81 48 V72 H39 Z" fill="url(#kb-glass)"/><path d="M42 44 Q50 41 58 41" stroke="#fff" stroke-opacity=".45" stroke-width="2" fill="none" stroke-linecap="round"/><rect x="49" y="35" width="22" height="3" rx="1.5" fill="#0ea5e9"/><rect x="34" y="78" width="52" height="6" fill="#e11d48"/><circle cx="44" cy="92" r="3.6" fill="#fffbe6"/><circle cx="76" cy="92" r="3.6" fill="#fffbe6"/><rect x="52" y="90" width="16" height="4" rx="2" fill="#334155"/></g><rect x=".75" y=".75" width="118.5" height="118.5" rx="27.25" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1.5"></rect></svg></div>
     <div class="ttl">
       <h1>מדד אמינות הרכבת הקלה</h1>
-      <div class="trynav">מדד הדיוק בתחבורה הציבורית: <a href="../../rail/">🚆 רכבת</a><a class="on" href="./">🚈 רכבת קלה</a><a href="../../bus/">🚌 אוטובוסים</a></div>
+      <div class="trynav">מדד הדיוק בתחבורה הציבורית: <a href="../rail/">🚆 רכבת</a><a class="on" href="./">🚈 רכבת קלה</a><a href="../bus/">🚌 אוטובוסים</a></div>
     </div>
   </div>
   <p class="sub" id="sub">טוען נתונים…</p>
@@ -64,9 +65,9 @@ tr.grp td{background:color-mix(in srgb,var(--early) 7%,transparent);font-size:12
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>window.RAIL_THEME = {light: true, opName: 'הרכבת הקלה', hero: 'ring', tiles: 'light', data: 'data/', today: 'https://raw.githubusercontent.com/Transit-Freak/kav-bochan/lightrail-today/', c: {ok: '#10B981', warn: '#F59E0B', late: '#F97316', bad: '#EF4444', grid: '#E6EDF5', axis: '#8A94A8', bg: '#FFFFFF', line: '#0EA5E9', accent: '#0369A1', none: '#CBD5E1', seg: '#0284C7', dash: '#8A94A8', early: '#6366F1'}};</script>
-<script>document.write('<script src="../../rail/app.js?v='+Date.now()+'"><\/script>')</script>
-<script src="../../birthday.js" defer></script>
-<script src="../../hagim.js?v=20261118" defer></script>
-<script src="../../a11y.js?v=20261119" defer></script>
+<script>document.write('<script src="../rail/app.js?v='+Date.now()+'"><\/script>')</script>
+<script src="../birthday.js" defer></script>
+<script src="../hagim.js?v=20261207" defer></script>
+<script src="../a11y.js?v=20261119" defer></script>
 </body>
 </html>

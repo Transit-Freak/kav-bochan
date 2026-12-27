@@ -1,8 +1,8 @@
 name: lightrail-trace
 
 # הרכבת הקלה — איפה נצבר איחור, תקלות GPS ונסיעות שנקטעו באמצע (שלמה 27.12): tools/rail_trace.py עם
-# RAIL_OPS=21,22 על הלו"ז של המדד הלילי (unreleased/light-rail/data/days). מוזנק בסוף lightrail-reliability.
-# לא עלה לאתר: הפלט ב-unreleased/light-rail/data/trace.
+# RAIL_OPS=21,22 על הלו"ז של המדד הלילי (light-rail/data/days). מוזנק בסוף lightrail-reliability.
+# הפלט ב-light-rail/data/trace.
 
 on:
   schedule:
@@ -29,7 +29,7 @@ concurrency:
 
 env:
   RAIL_OPS: '21,22'
-  OUTDIR: unreleased/light-rail/data
+  OUTDIR: light-rail/data
 
 jobs:
   run:
@@ -41,7 +41,7 @@ jobs:
           sparse-checkout: |
             /tools/
             /tests/
-            /unreleased/light-rail/
+            /light-rail/
           sparse-checkout-cone-mode: false
 
       - name: בדיקות
@@ -62,9 +62,9 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A unreleased/light-rail/data/trace
+          git add -A light-rail/data/trace
           git diff --cached --quiet && { echo "אין שינוי"; exit 0; }
-          git commit -m "data: unreleased/light-rail — איפה נצבר איחור ותקלות GPS"
+          git commit -m "data: light-rail — איפה נצבר איחור ותקלות GPS"
           ok=
           for i in 1 2 3 4 5 6; do
             git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && { ok=1; break; }
