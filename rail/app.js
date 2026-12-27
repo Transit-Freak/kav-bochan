@@ -103,8 +103,17 @@ function cv(d) {
     d.dark ? {dark: d.dark.filter(x => x.c === city)} : {});
 }
 const hasCities = () => DAYS.some(d => d.cities);
+// כמה ימים מלאים יש לעיר שנבחרה (ירושלים התחילה לשדר מאוחר) — כפתורי תקופה ארוכים מזה מוסתרים
+const cityDays = () => HIST.map(cv).filter(d => !partial(d) && !d.nocity && (!city || d.rides)).length;
+let wantP = null;
+function fitPeriod() {
+  if (!T.light || period === 'day') return;
+  const w = wantP || period;
+  period = w !== 'all' && cityDays() > Number(w) ? w : 'all';
+}
 function setCity(c) {
   city = c;
+  fitPeriod();
   try { localStorage.setItem('kb-lightrail-city', c); } catch (e) { /* פרטיות/אחסון חסום */ }
   if (gLine && cityOf(gLine) !== city && city) gLine = '';
   render();
@@ -195,7 +204,7 @@ function calHtml() {
   for (let day = 1; day <= nDays; day++) {
     const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const d = cv(byD.get(iso));
-    if (!d) { cells.push(`<span class="cd off">${day}</span>`); continue; }
+    if (!d || (city && (d.nocity || !d.rides))) { cells.push(`<span class="cd off">${day}</span>`); continue; }
     const cls = ['cd', partial(d) ? 'part' : '', iso === dayD && period === 'day' ? 'on' : ''].filter(Boolean).join(' ');
     const tip = partial(d) ? `שידור חלקי: ${num(d.fix)} מתוך ${num(d.rides)} רכבות` : d.n ? `${pct(d.b[0], d.n)} בזמן · ${num(d.rides)} רכבות` : `${num(d.rides)} רכבות`;
     cells.push(`<button class="${cls}" data-d="${iso}" title="${tip}">${day}</button>`);
@@ -217,14 +226,20 @@ function renderCal() {
 document.addEventListener('click', e => { if (calOpen && !e.target.closest('.dwrap')) { calOpen = false; renderCal(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && calOpen) { calOpen = false; renderCal(); } });
 
+// ימים רצופים מתקצרים לטווח: 29.11–1.12, 8.12–10.12, 20.12
+function dateRanges(ds) {
+  const t = d => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)), out = [];
+  ds.slice().sort().forEach(d => { const g = out[out.length - 1]; if (g && t(d) - t(g[1]) === 864e5) g[1] = d; else out.push([d, d]); });
+  return out.map(([a, b]) => a === b ? shortDate(a) : `${shortDate(a)}–${shortDate(b)}`).join(', ');
+}
 function renderPeriods() {
   const el = $('#periods');
-  const chips = [['7', '7 ימים'], ['30', '30 ימים'], ['90', '90 ימים'], ['all', 'כל התקופה']].filter(([k]) => k === 'all' || HIST.length > Number(k) || k === '7');
+  const chips = [['7', '7 ימים'], ['30', '30 ימים'], ['90', '90 ימים'], ['all', 'כל התקופה']].filter(([k]) => k === 'all' || (T.light ? cityDays() > Number(k) : HIST.length > Number(k) || k === '7'));
   const curD = dayD || HIST[HIST.length - 1].d;
   if (!calYM) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1];
   el.innerHTML = `<div class="seg">${chips.map(([k, t]) => `<button class="pchip${period === k ? ' on' : ''}" data-p="${k}">${t}</button>`).join('')}</div>` +
     (period === 'day' ? '' : '<span class="dlab">או יום אחד:</span>') + `<div class="daynav${period === 'day' ? ' on' : ''}"><button id="dprev" title="${period === 'day' ? 'יום קודם' : 'מעבר ליום האחרון'}">‹</button><div class="dwrap"><button id="dpick" class="dbtn" title="בחירת יום">${period === 'day' ? heDate(curD) : 'בחירת יום ▾'}</button><div id="cal" class="cal" hidden></div></div><button id="dnext" title="${period === 'day' ? 'יום הבא' : 'מעבר ליום האחרון'}">›</button></div>`;
-  el.querySelectorAll('.pchip[data-p]').forEach(b => b.onclick = () => { period = b.dataset.p; render(); });
+  el.querySelectorAll('.pchip[data-p]').forEach(b => b.onclick = () => { period = wantP = b.dataset.p; render(); });
   const setDay = d => { if (!DAYS.some(x => x.d === d)) return; dayD = d; period = 'day'; render(); };
   $('#dpick').onclick = e => { e.stopPropagation(); calOpen = !calOpen; if (calOpen) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1]; renderCal(); };
   const cur = () => DAYS.findIndex(x => x.d === curD);
@@ -407,7 +422,7 @@ function render() {
   const TD = cv(TODAY);
   if (TODAY && !(period === 'day' && dayD === TODAY.d)) html += `<button type="button" class="todaybtn" id="todaybtn"><span class="tdot" aria-hidden="true"></span><span><b>היום עד עכשיו:</b> ${TD.n ? `${pct(TD.b[0], TD.n)} מהרכבות הגיעו בזמן ליעד` : TD.nocity ? 'אין חלוקה לפי עיר' : `${num(TD.rides)} רכבות`} <small>· רכבות שסיימו עד ${esc(TODAY.until)} · עודכן ${esc(TODAY.now || '')}</small></span><span class="tgo" aria-hidden="true">‹</span></button>`;
   html += heroHtml(A.acc, days);
-  if (skipped.length) html += `<div class="warn">לא נכללו ${skipped.length} ימים עם שידור חלקי: ${skipped.map(d => shortDate(d.d)).join(', ')}</div>`;
+  if (skipped.length) html += `<div class="warn">לא נכללו ${skipped.length} ימים עם שידור חלקי: ${dateRanges(skipped.map(d => d.d))}</div>`;
   const noc = city && period !== 'day' ? windowDays().filter(d => d.nocity) : [];
   if (noc.length) html += `<div class="warn">${noc.length === 1 ? 'יום אחד' : `${noc.length} ימים`} בתקופה עוד בלי חלוקה לפי עיר, ולא נכללו: ${noc.length > 4 ? `${shortDate(noc[0].d)}–${shortDate(noc[noc.length - 1].d)}` : noc.map(d => shortDate(d.d)).join(', ')}</div>`;
   html += `<div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { if (k === 'rides' && period !== 'day') return `<span class="tab dis" aria-disabled="true" title="בחרו יום כדי לראות כל נסיעה">${t}<small>בחרו יום כדי לראות כל נסיעה</small></span>`; const b = tabBadge(k, A, days); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${railHref(k)}">${t}${b ? `<small>${b}</small>` : ''}</a>`; }).join('')}</div>`;
@@ -556,7 +571,7 @@ async function renderGps() {
     <div class="rtext"><h2>${pctOf(c.ok || 0, n)} מהרכבות שידרו מיקום תקין</h2><p>${city ? esc((CITIES.find(x => x[0] === city) || [])[1]) + ' · ' : ''}${esc(cap)} · ${num(n)} רכבות בלו״ז</p><div class="rstats gpsst">${['ghost', 'frozen', 'hop', 'none'].map(stat).join('')}</div>${nowLine}${missing}</div></div>
     <div class="panel"><p class="ptitle">ההקפאות הארוכות <small>${num(Math.min(runs.length, 30))} הארוכות</small></p><p class="pdesc">רכבת שמשדרת את אותו מיקום 20 דקות ומעלה, בזמן שהתחנה שלה ממשיכה להתקדם. באפליקציות היא נראית עומדת, ולפעמים ליד רכבת אחרת שבאמת נוסעת.</p>` +
     (runs.length ? `<div class="tblbox"><table><thead><tr><th>רכבת</th>${single ? '' : '<th>יום</th>'}<th>קפואה</th><th>משך</th><th>איפה נתקעה</th><th>התחנה האחרונה שמשדרת</th><th>עברה לידה</th></tr></thead><tbody>` +
-      runs.slice(0, 30).map(r => `<tr><td class="nm"><b>${esc(r[1])}</b> ${esc(r[2])}</td>${single ? '' : `<td>${esc(heDate(r[0]))}</td>`}<td>${hmm(r[3])}–${hmm(r[4])}</td><td class="${r[5] >= 60 ? 'd3' : 'd2'}">${hmm(r[5]).replace(/^0/, '')} שע׳</td><td>${r[6] == null ? '—' : r[7] < 700 ? `בתחנת ${esc(stn(r[6]))}` : `${fmt1(r[7] / 1000)} ק״מ מ${esc(stn(r[6]))}`}</td><td>${r[9] ? esc(stn(r[9])) : '—'}</td><td>${r[10] ? 'רכבת ' + esc(r[10]) : '—'}</td></tr>`).join('') + '</tbody></table></div>'
+      runs.slice(0, 30).map(r => `<tr><td class="nm"><b>${esc(r[1])}</b> ${esc(r[2])}</td>${single ? '' : `<td>${esc(heDate(r[0]))}</td>`}<td>${hmm(r[3])}–${hmm(r[4])}</td><td class="${r[5] >= 60 ? 'd3' : 'd2'}">${num(Math.round(r[5]))} דק׳</td><td>${r[6] == null ? '—' : r[7] < 700 ? `בתחנת ${esc(stn(r[6]))}` : `${fmt1(r[7] / 1000)} ק״מ מ${esc(stn(r[6]))}`}</td><td>${r[9] ? esc(stn(r[9])) : '—'}</td><td>${r[10] ? 'רכבת ' + esc(r[10]) : '—'}</td></tr>`).join('') + '</tbody></table></div>'
       : '<div class="empty">אין הקפאות</div>') +
     `<p class="note">לא נספרות עמידה בתחנה והקפאות קצרות בתחנות מקורות ותת-קרקעיות, שבהן ה-GPS לא קולט.</p></div>`;
 }
@@ -883,6 +898,7 @@ Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch((
     try { saved = localStorage.getItem('kb-lightrail-city') || ''; } catch (e) { /* אחסון חסום */ }
     const fromUrl = CITIES.find(c => c[2] === u.get('c'));
     city = fromUrl ? fromUrl[0] : CITIES.some(c => c[0] === saved) ? saved : '';
+    wantP = period; fitPeriod();
   }
   render();
   if (u.get('ln')) openLine(u.get('ln'));
