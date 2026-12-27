@@ -1,29 +1,35 @@
 <!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8">
+<script src="../theme-boot.js?v=20261120c"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
 <title>כניסה לניהול · הקו הבוחן</title>
-<style>
-body{margin:0;font:17px/1.55 system-ui,sans-serif;background:#f1f5f9;color:#0f172a;display:grid;place-items:center;min-height:100vh;padding:20px;box-sizing:border-box}
-main{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:26px 22px;max-width:380px;width:100%;text-align:center}
-h1{font-size:22px;margin:0 0 6px}p{margin:0 0 16px;color:#475569;font-size:15px}
-button,input{font:inherit;width:100%;min-height:48px;border-radius:12px;box-sizing:border-box}
-button{border:0;background:#0b4a75;color:#fff;font-weight:700;cursor:pointer;margin-top:8px}
-button.alt{background:#fff;color:#0b4a75;border:2px solid #0b4a75}
-input{border:1px solid #cbd5e1;padding:0 12px;margin-top:14px;direction:ltr;text-align:left}
-#msg{margin-top:14px;font-weight:600;min-height:1.5em}
-</style>
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;800;900&family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../account/account.css?v=8">
+<style>#msg{margin-top:12px;font-weight:600;min-height:1.5em}#em{direction:ltr;text-align:left}</style>
 </head>
 <body>
-<main>
+<header class="top">
+  <div class="in">
+    <a class="home" href="../"><img class="lg" src="../favicon.svg" alt="" width="34" height="34">הקו הבוחן</a>
+  </div>
+</header>
+<main class="in">
   <h1>כניסה לדף הניהול</h1>
-  <p>בלי סיסמה: עם חשבון Google, או עם קישור שנשלח למייל.</p>
-  <button id="g">כניסה עם Google</button>
-  <input id="em" type="email" placeholder="המייל שלך" autocomplete="email" aria-label="המייל שלך">
-  <button id="mail" class="alt">שליחת קישור כניסה למייל</button>
-  <div id="msg" role="status"></div>
+  <p class="lead">בלי סיסמה: עם חשבון Google, או עם קישור שנשלח למייל.</p>
+  <div class="card">
+    <button type="button" class="btn" id="g">כניסה עם Google</button>
+    <div class="or">או</div>
+    <label for="em">המייל שלך</label>
+    <input id="em" type="email" autocomplete="email">
+    <button type="button" class="btn2" id="mail">שליחת קישור כניסה למייל</button>
+    <div id="msg" role="status"></div>
+  </div>
 </main>
 <script src="../account.js?v=7"></script>
 <script>
