@@ -90,9 +90,13 @@ AUTH_PAGE = '''<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><m
 const t = new URLSearchParams(location.hash.slice(1)).get('t'); history.replaceState(null, '', location.pathname);
 const m = document.getElementById('m');
 if (!t) { location.replace('%s'); } else fetch('/admin/auth', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t})})
-  .then(r => r.text().then(x => { if (r.ok) location.replace('/admin/'); else m.textContent = x || ('הכניסה נכשלה (' + r.status + '). נסו שוב מדף הכניסה.'); }))
+  .then(r => r.text().then(x => { if (r.ok) return location.replace('/admin/');
+    m.textContent = x || ('הכניסה נכשלה (' + r.status + '). נסו שוב מדף הכניסה.');
+    const a = document.createElement('a'); a.href = '%s?switch=1'; a.textContent = 'כניסה עם חשבון אחר או עם קישור למייל';
+    a.style.cssText = 'display:inline-block;margin-top:18px;padding:12px 18px;border-radius:10px;background:#0f766e;color:#fff;text-decoration:none';
+    m.after(a); }))
   .catch(() => { m.textContent = 'החיבור נכשל. נסו שוב.'; });
-</script>''' % LOGIN_URL
+</script>''' % (LOGIN_URL, LOGIN_URL)
 
 MODEL_FILE = os.path.join(DATA, 'model.json')
 OA_KEY_FILE = os.path.join(DATA, 'openai.key')
