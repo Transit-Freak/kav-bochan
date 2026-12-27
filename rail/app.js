@@ -94,13 +94,25 @@ const cityOf = nm => { const c = String(nm || '').split(' · ')[0]; return CITIE
 const stCity = c => { const s = ST[c]; if (!s) return ''; if (s[4]) return s[4]; return s[3] === 'ירושלים' ? 'ירושלים' : s[3] ? 'גוש דן' : ''; };
 const pick = (o, f) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => f(k)));
 // היום כפי שהוא נראה בעיר שנבחרה (אותו מבנה כמו רשומה ב-index.json); nocity — יום בלי סיכום לפי עיר
-function cv(d) {
-  if (!city || !d) return d;
+// ירושלים (כפיר) משדרת באופן אמין רק מ-23.12.2026 (שלמה 27.12): לפני כן השידור היה חלקי, והימים האלה לא נחשבים בכלל
+const CITY_FROM = T.light ? {'ירושלים': '2026-12-23'} : {};
+const cityOn = (c, d) => !(CITY_FROM[c] && d.d < CITY_FROM[c]);
+function cvCity(d, c) {
   const base = {d: d.d, today: d.today, until: d.until, now: d.now};
-  if (!d.cities) return Object.assign(base, {nocity: true, rides: 0, fix: 0, meas: 0, term: 0, lines: {}, hours: {}, stations: {}});
-  const c = d.cities[city] || {rides: 0, fix: 0, meas: 0, term: 0};
-  return Object.assign({}, c, base, {lines: pick(d.lines, k => cityOf(k) === city), stations: pick(d.stations, k => stCity(k) === city), hours: c.hours || {}},
-    d.dark ? {dark: d.dark.filter(x => x.c === city)} : {});
+  if (!d.cities || !cityOn(c, d)) return Object.assign(base, {nocity: !d.cities, rides: 0, fix: 0, meas: 0, term: 0, lines: {}, hours: {}, stations: {}});
+  const v = d.cities[c] || {rides: 0, fix: 0, meas: 0, term: 0};
+  return Object.assign({}, v, base, {lines: pick(d.lines, k => cityOf(k) === c), stations: pick(d.stations, k => stCity(k) === c), hours: v.hours || {}},
+    d.dark ? {dark: d.dark.filter(x => x.c === c)} : {});
+}
+function cv(d) {
+  if (!d) return d;
+  if (city) return cvCity(d, city);
+  // "הכל" ביום שבו עיר אחת עוד לא נחשבת: רק העיר השנייה
+  if (d.cities && CITIES.some(([c]) => !cityOn(c, d))) {
+    const on = CITIES.filter(([c]) => cityOn(c, d) && d.cities[c]);
+    return on.length === 1 ? cvCity(d, on[0][0]) : Object.assign({d: d.d, today: d.today}, {rides: 0, fix: 0, meas: 0, term: 0, lines: {}, hours: {}, stations: {}});
+  }
+  return d;
 }
 const hasCities = () => DAYS.some(d => d.cities);
 // כמה ימים מלאים יש לעיר שנבחרה (ירושלים התחילה לשדר מאוחר) — כפתורי תקופה ארוכים מזה מוסתרים
