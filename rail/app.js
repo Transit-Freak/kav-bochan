@@ -447,7 +447,7 @@ function render() {
   if (skipped.length) html += `<div class="warn">לא נכללו ${skipped.length} ימים עם שידור חלקי: ${dateRanges(skipped.map(d => d.d))}</div>`;
   const noc = city && period !== 'day' ? windowDays().filter(d => d.nocity) : [];
   if (noc.length) html += `<div class="warn">${noc.length === 1 ? 'יום אחד' : `${noc.length} ימים`} בתקופה עוד בלי חלוקה לפי עיר, ולא נכללו: ${noc.length > 4 ? `${shortDate(noc[0].d)}–${shortDate(noc[noc.length - 1].d)}` : noc.map(d => shortDate(d.d)).join(', ')}</div>`;
-  html += `<div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { if (k === 'rides' && period !== 'day') return `<span class="tab dis" aria-disabled="true" title="בחרו יום כדי לראות כל נסיעה">${t}<small>בחרו יום כדי לראות כל נסיעה</small></span>`; const b = tabBadge(k, A, days); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${railHref(k)}">${t}${b ? `<small>${b}</small>` : ''}</a>`; }).join('')}</div>`;
+  html += `<div class="tabbar" id="tabbar" role="tablist">${TABS.map(([k, t]) => { if (k === 'rides' && period !== 'day') return ''; /* לוח הנסיעות רק ביום אחד (שלמה 27.12) */ const b = tabBadge(k, A, days); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${railHref(k)}">${t}${b ? `<small>${b}</small>` : ''}</a>`; }).join('')}</div>`;
   html += `<div class="tabsec" data-tab="overview">` + darkNote(days);
   if (MYL.length) {
     const mine = Object.fromEntries(Object.entries(A.lines).filter(([nm]) => isMine(nm)));
