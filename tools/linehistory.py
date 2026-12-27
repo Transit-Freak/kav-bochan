@@ -800,10 +800,14 @@ for rdesc in gone:
             os.remove(p)
             n_gone+=1
             continue
-    chm['changes'].append({'d':TODAY,'rd':rdesc,'line':prev[rdesc].get('line',''),'k':'removed'})
-    # רושמים removed גם בקובץ הקו — אם יחזור תוך חודש הרשומה תימחק בשקט (למעלה)
     p=f'{OUTDIR}/lines/{fsafe(rdesc)}.json'
     lf=materialize(jload(p,None))
+    # כבר סומן "ירד" בתאריך שבו נעלם (mark_vanished.py רץ לפני הסורק) — לא רושמים שוב היום
+    if lf is not None and lf.get('versions') and lf['versions'][-1].get('src')=='vanished':
+        n_gone+=1
+        continue
+    chm['changes'].append({'d':TODAY,'rd':rdesc,'line':prev[rdesc].get('line',''),'k':'removed'})
+    # רושמים removed גם בקובץ הקו — אם יחזור תוך חודש הרשומה תימחק בשקט (למעלה)
     if lf is not None:
         lf['versions']=[v for v in lf['versions'] if not (v.get('d')==TODAY and v.get('k')=='removed')]
         lf['versions'].append({'d':TODAY,'k':'removed','shp':'','stops':[],
