@@ -79,9 +79,13 @@ TIME_WIN = 45 * 60    # שניות — חלון סביב הזמן המתוכנן
 ONTIME_MAX = 5.0      # דקות — "בזמן": איחור עד 5 דקות
 # גרסת מבנה הקובץ היומי — יום שנכתב בגרסה ישנה מחושב מחדש מעצמו. ברכבת הקלה 3 (27.12): הימים שחושבו מה-API
 # של דאטאבוס כשהארכיון היה סגור (24.12–26.12), שבהם רוב נסיעות כפיר לא הוצמדו (split_zero_rides), יחושבו מחדש.
-# 4 (27.12): סיכום לכל עיר ב-index.json (cities) ועיר לכל תחנה ב-stations.json — לבורר העיר בדף
-FMT = 4 if LIGHT else 2
+# 4 (27.12): סיכום לכל עיר ב-index.json (cities) ועיר לכל תחנה ב-stations.json — לבורר העיר בדף.
+# 5 (27.12): הגעות מוקדמות (e) וקווים שפועלים בלי לשדר (dark)
+FMT = 5 if LIGHT else 2
 BUCKETS = ((-1e9, 5), (5, 10), (10, 20), (20, 1e9))   # דקות; הראשון = בזמן
+# הרכבת הקלה (שלמה 27.12): "הקדימו" — הגיעו יותר מ-3 דקות לפני הזמן בלו"ז. נספרות גם בתוך "בזמן" (BUCKETS
+# לא משתנים), כדי שהמדד הראשי יישאר כמו שהיה; הגעה מוקדמת ליעד מראה בדרך כלל זמן עודף בלו"ז
+EARLY_MIN = 3.0
 T0 = time.time()
 # מקור הנתונים: s3 — ארכיון ה-GTFS וקובצי ה-SIRI של דאטאבוס ב-S3 (ברירת מחדל); api — ה-API שלהם (להשוואה)
 def _src():
@@ -295,21 +299,52 @@ def fetch_day_s3(d):
         raise ValueError('אין נסיעות רכבת בקובץ ה-GTFS של היום בארכיון — ננסה שוב בריצה הבאה')
     locs = siri_s3.vehicle_locations(OP, start, end)
     log(f'  שידורים: {len(locs)} ({elapsed_min():.1f} דק׳)')
-    return start, live_lines(stops, locs), locs
+    return start, stops, locs
+
+
+def ride_name(first):
+    """שם הקו של נסיעה מתחנת-הנסיעה הראשונה שלה. ברכבת הקלה מה-API של דאטאבוס השם בלי העיר (archive_schedule
+    מוסיף אותה) — בלעדיה הנסיעה לא שייכת לעיר בדף."""
+    raw = (first.get('gtfs_route__route_long_name') or '').strip()
+    if LIGHT and not ride_city(raw) and LR_CITY.get(str(first.get('gtfs_route__operator_ref'))):
+        short = str(first.get('gtfs_route__route_short_name') or '').strip()
+        raw = f"{LR_CITY[str(first.get('gtfs_route__operator_ref'))]} · קו {short} · {raw}"
+    return raw
 
 
 def live_lines(stops, locs):
-    """הרכבת הקלה: קו שלא שידר כלל באותו יום (כפיר מאז 19.11, קו 2 של תבל, הקווים החדשים בירושלים) — לא
-    "רכבות בלי שידור" אלא קו שאין לו זמן אמת בכלל; בלעדיו הוא היה נספר כמחצית מהנסיעות. כשיתחיל לשדר — ייכנס לבד."""
+    """הרכבת הקלה: קו שלא שידר כלל באותו יום (קו 2 של תבל, הקווים החדשים בירושלים) — לא "רכבות בלי שידור"
+    אלא קו שאין לו זמן אמת בכלל; בלעדיו הוא היה נספר כמחצית מהנסיעות. כשיתחיל לשדר — ייכנס לבד.
+    מחזיר (התחנות של הקווים ששידרו, הקווים שלא שידרו). הקווים שלא שידרו — לפי עיר ומספר קו (שני הכיוונים
+    יחד): [{'c': עיר, 'ln': מספר הקו, 'rides': נסיעות בלו"ז}], ו-'part': 1 כשכיוון אחר של אותו קו כן שידר.
+    ברכבת ישראל — (stops, None) בלי שינוי."""
     if not LIGHT:
-        return stops
+        return stops, None
     live = {l.get('siri_route__line_ref') for l in locs}
     n0 = len({s.get('gtfs_route__line_ref') for s in stops})
+    names, rides = {}, {}
+    for s in stops:
+        lr = s.get('gtfs_route__line_ref')
+        if lr not in names:
+            p = ride_name(s).split(' · ')
+            names[lr] = (p[0] if ride_city(p[0]) else '', p[1].replace('קו', '', 1).strip() if len(p) > 2 else p[0])
+        rides.setdefault(lr, set()).add(s.get('gtfs_ride_id'))
+    dark = {}
+    for lr, key in names.items():
+        o = dark.setdefault(key, {'c': key[0], 'ln': key[1], 'rides': 0, 'dark': 0, 'live': 0})
+        if lr in live:
+            o['live'] += 1
+        else:
+            o['dark'] += 1
+            o['rides'] += len(rides[lr])
+    dark = [dict({k: o[k] for k in ('c', 'ln', 'rides')}, **({'part': 1} if o['live'] else {}))
+            for _, o in sorted(dark.items(), key=lambda kv: (kv[0][0], kv[0][1].zfill(4))) if o['dark']]
     stops = [s for s in stops if s.get('gtfs_route__line_ref') in live]
-    log(f'  קווים עם שידורים: {len({s.get("gtfs_route__line_ref") for s in stops})} מתוך {n0}')
+    log(f'  קווים עם שידורים: {len({s.get("gtfs_route__line_ref") for s in stops})} מתוך {n0}'
+        + (' · בלי שידור: ' + ', '.join(f"{x['c']} {x['ln']}" for x in dark) if dark else ''))
     if not stops:
         raise ValueError('אף קו של הרכבת הקלה לא שידר ביום הזה')
-    return stops
+    return stops, dark
 
 
 def fetch_day(d):
@@ -378,7 +413,7 @@ def fetch_day(d):
             for rows in ex.map(locs_of, line_refs):
                 locs.extend(rows)
         log(f'  שידורים: {len(locs)} ({elapsed_min():.1f} דק׳)')
-    return start, live_lines(stops, locs), locs
+    return start, stops, locs
 
 
 # ---------------------------------------------------------------- הצמדה
@@ -605,6 +640,9 @@ def diagnose(by_ride, fixes):
 def process_day(d, stations, fetched=None):
     """fetched — (start, stops, locs) מוכנים ("היום עד עכשיו", fetch_today); בלעדיו — fetch_day."""
     start, stops, locs = fetched or fetch_day(d)
+    dark = None
+    if stops:
+        stops, dark = live_lines(stops, locs)
     by_ride, fixes, vehs = build_rides(stops, locs)
     if os.environ.get('DIAG') == '1':
         diagnose(by_ride, fixes)
@@ -621,11 +659,7 @@ def process_day(d, stations, fetched=None):
         rows, obs = analyse_ride(v, fx)
         ob_final.extend(x for x, last in obs if last)
         srows = [[r[0], day_minutes(r[1], start), r[2], r[3]] for r in rows]
-        raw = (first.get('gtfs_route__route_long_name') or '').strip()
-        if LIGHT and not ride_city(raw) and LR_CITY.get(str(first.get('gtfs_route__operator_ref'))):
-            # מה-API של דאטאבוס השם בלי העיר (archive_schedule מוסיף אותה) — בלעדיה הנסיעה לא שייכת לעיר בדף
-            short = str(first.get('gtfs_route__route_short_name') or '').strip()
-            raw = f"{LR_CITY[str(first.get('gtfs_route__operator_ref'))]} · קו {short} · {raw}"
+        raw = ride_name(first)
         ride = {'id': rid, 'ln': first.get('gtfs_route__line_ref'), 'nm': pretty_name(raw),
                 'tn': vehs.get(rid) or '', 'fx': len(fx), 's': srows}
         if raw != ride['nm']:
@@ -638,6 +672,8 @@ def process_day(d, stations, fetched=None):
         rides.append(ride)
     day = {'d': d.isoformat(), 'fmt': FMT, 'rides': rides,
            'n_fix': len(locs), 'built': iso(datetime.datetime.now(IL))}
+    if dark is not None:
+        day['dark'] = dark      # הרכבת הקלה: קווים שפעלו לפי הלו"ז ולא שידרו מיקום כלל
     summ = summarize(day, stations)
     if ob_final:
         ob_on = sum(1 for x in ob_final if -1 <= x <= 5) / len(ob_final)
@@ -656,7 +692,8 @@ def _agg(vals):
     return {'n': n, 'on': round(sum(1 for x in vals if x <= ONTIME_MAX) / n, 3),
             'avg': round(statistics.mean(vals), 1), 'med': round(vals[n // 2], 1),
             'p90': round(vals[int(n * 0.9) if n > 1 else 0], 1),
-            'b': [sum(1 for x in vals if lo < x <= hi) for lo, hi in BUCKETS]}
+            'b': [sum(1 for x in vals if lo < x <= hi) for lo, hi in BUCKETS],
+            **({'e': sum(1 for x in vals if x < -EARLY_MIN)} if LIGHT else {})}
 
 
 def ride_city(nm):
@@ -742,6 +779,9 @@ def summarize(day, stations):
                        for k, v in sorted(by_station.items())}
     if LIGHT:
         out['cities'] = city_blocks(rides, stations)
+        out['fmt'] = FMT          # סיכום בגרסה אחרת נבנה מחדש מקובץ היום (main)
+        if 'dark' in day:
+            out['dark'] = day['dark']
     return out
 
 
@@ -791,7 +831,7 @@ def fetch_today(d, now, siri_dir, sched_cache='', margin=PARTIAL_MARGIN):
     log(f'  לו"ז: {len(stops)} תחנות-נסיעה בנסיעות שהסתיימו עד {cutoff.astimezone(IL):%H:%M}')
     siri_s3.sync_minutes(OP, siri_dir, start, now)
     locs = siri_s3.vehicle_locations(OP, start, end, upto=now, rows_of=siri_s3.cached_rows(siri_dir))
-    return start, live_lines(stops, locs) if stops else stops, locs
+    return start, stops, locs        # live_lines — ב-process_day
 
 
 def partial_main(argv):
@@ -836,17 +876,18 @@ def main():
     index = jload(INDEX, {'days': []})
 
     if LIGHT and not DRY:
-        # ימים שחושבו לפני בורר העיר — הסיכום (עם cities) נבנה מחדש מקובץ היום, בלי להוריד שוב את השידורים
+        # ימים שהסיכום שלהם בגרסה ישנה (לפני בורר העיר, לפני ההגעות המוקדמות) — הסיכום נבנה מחדש מקובץ היום,
+        # בלי להוריד שוב את השידורים. הקווים שלא שידרו (dark) לא נשמרו בקובצי היום הישנים, ולכן אין להם
         n_re = 0
         for i, x in enumerate(index['days']):
             p = f"{DAYS}/{x['d']}.json"
-            if 'cities' not in x and os.path.exists(p):
+            if x.get('fmt') != FMT and os.path.exists(p):
                 day = jload(p, None)
                 if day and day.get('rides'):
                     index['days'][i] = summarize(day, stations)
                     n_re += 1
         if n_re:
-            log(f'סיכום לפי עיר נבנה מחדש מקובצי היום: {n_re} ימים')
+            log(f'הסיכום נבנה מחדש מקובצי היום (גרסה {FMT}): {n_re} ימים')
             index['updated'] = iso(datetime.datetime.now(IL))
             jdump(index, INDEX)
             jdump(stations, STATIONS)

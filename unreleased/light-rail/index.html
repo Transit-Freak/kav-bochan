@@ -32,6 +32,16 @@
 <script>document.write('<link rel="stylesheet" href="../../rail/base.css?v='+Date.now()+'"><link rel="stylesheet" href="../../rail/theme.css?v='+Date.now()+'">')</script>
 <!-- לשוניות ושורות הן קישורים (פתיחה בלשונית חדשה) — נראים כמו קודם -->
 <style>.tabbar a.tab{text-decoration:none}a.vl{color:inherit;text-decoration:none}a.more{display:block;box-sizing:border-box;text-align:center;text-decoration:none}</style>
+<!-- הקדימו (יותר מ-3 דק׳ לפני הלו״ז), קווים שלא משדרים ונסיעות שנקטעו בגלל תקלה בשידור — רק ברכבת הקלה -->
+<style>:root{--early:#6366f1;--early-ink:#4338ca}
+.de{color:var(--early-ink)}.st.se{color:var(--early-ink);background:color-mix(in srgb,var(--early) 12%,transparent)}
+.rstats.r5 div:nth-child(1)::before{background:var(--early)}.rstats.r5 div:nth-child(2)::before{background:var(--ok)}.rstats.r5 div:nth-child(3)::before{background:var(--bad)}.rstats.r5 div:nth-child(4)::before{background:var(--brand)}.rstats.r5 div:nth-child(5)::before{background:var(--warn)}
+@media (min-width:900px){.rstats.r5{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-width:899px){.rstats.r5 div:nth-child(1){grid-column:1 / -1}}
+.darkn{margin:0 0 14px;padding:11px 15px;border-radius:14px;border:1px dashed var(--line2);background:var(--panel);font-size:13.5px;font-weight:600;line-height:1.6;color:var(--ink2)}
+.darkn small{color:var(--mut);font-weight:500;margin-inline-start:4px}
+tr.grp td{background:color-mix(in srgb,var(--early) 7%,transparent);font-size:12.5px;font-weight:600;color:var(--ink2);white-space:normal}
+.feedb{display:inline-block;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--early) 14%,transparent);color:var(--early-ink);font-size:11.5px;font-weight:700;margin-inline-end:6px}</style>
 </head>
 <body>
 <!-- העטיפה .wrap נדרשת לכפתור הנגישות (a11y.js מגדיל תצוגה דרך body > .wrap) -->
@@ -53,7 +63,7 @@
   </div>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script>window.RAIL_THEME = {light: true, opName: 'הרכבת הקלה', hero: 'ring', tiles: 'light', data: 'data/', today: 'https://raw.githubusercontent.com/Transit-Freak/kav-bochan/lightrail-today/', c: {ok: '#10B981', warn: '#F59E0B', late: '#F97316', bad: '#EF4444', grid: '#E6EDF5', axis: '#8A94A8', bg: '#FFFFFF', line: '#0EA5E9', accent: '#0369A1', none: '#CBD5E1', seg: '#0284C7', dash: '#8A94A8'}};</script>
+<script>window.RAIL_THEME = {light: true, opName: 'הרכבת הקלה', hero: 'ring', tiles: 'light', data: 'data/', today: 'https://raw.githubusercontent.com/Transit-Freak/kav-bochan/lightrail-today/', c: {ok: '#10B981', warn: '#F59E0B', late: '#F97316', bad: '#EF4444', grid: '#E6EDF5', axis: '#8A94A8', bg: '#FFFFFF', line: '#0EA5E9', accent: '#0369A1', none: '#CBD5E1', seg: '#0284C7', dash: '#8A94A8', early: '#6366F1'}};</script>
 <script>document.write('<script src="../../rail/app.js?v='+Date.now()+'"><\/script>')</script>
 <script src="../../birthday.js" defer></script>
 <script src="../../hagim.js?v=20261118" defer></script>
