@@ -1,31 +1,28 @@
 {
  "causes": {
-  "other": 16,
-  "works": 188,
+  "other": 13,
+  "works": 192,
   "protest": 2,
-  "event": 6,
-  "stuck": 4,
-  "accident": 20,
-  "police": 3,
-  "relocate": 1
+  "event": 3,
+  "relocate": 1,
+  "stuck": 1
  },
  "route": {
-  "no-text": 57,
+  "no-text": 54,
   "ok": 134,
   "no-match": 16
  },
  "kinds": {
-  "route": 194,
-  "info": 41,
-  "stops": 5
+  "route": 190,
+  "info": 22
  },
- "merged": 13,
- "groups": 51,
- "gen": "2026-12-27T19:42+00:00",
- "n": 240,
+ "merged": 14,
+ "groups": 47,
+ "gen": "2026-12-27T23:43+00:00",
+ "n": 212,
  "tpl": {
   "stops": {
-   "no-text": 39
+   "no-text": 41
   },
   "junction": {
    "ok": 115,
@@ -35,17 +32,15 @@
    "no-match": 11,
    "ok": 19
   },
-  "skip": {
-   "no-text": 6
-  },
   "general": {
-   "no-text": 8
+   "no-text": 6
   },
   "short": {
    "no-text": 4
+  },
+  "skip": {
+   "no-text": 3
   }
  },
- "fail": {
-  "fetch": 5
- }
+ "fail": {}
 }
