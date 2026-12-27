@@ -29,6 +29,7 @@ def archive_url(d):
 # הארכיון של דאטאבוס ב-S3 נסגר ב-23.12.2026 (403 לכולם). לקובץ של יום מהימים האחרונים יש עותק בשחרור
 # gtfs-shared של הקו הבוחן (gtfs_publish.sh, שלושה ימים אחורה), ושם הוא נקרא במקום.
 SHARED = 'https://github.com/Transit-Freak/kav-bochan/releases/download/gtfs-shared'
+MIRROR = 'https://open-bus-data.hasadna.org.il'
 _ARCH = re.compile(r'/gtfs_archive/(\d{4})/(\d{2})/(\d{2})/israel-public-transportation\.zip$')
 _RESOLVED = {}
 
@@ -48,13 +49,15 @@ def _probe(url):
 def resolve(url):
     """כתובת ארכיון S3 שנחסמה → העותק של אותו יום בשחרור gtfs-shared, אם יש. אחרת הכתובת כמו שהיא."""
     m = _ARCH.search(str(url))
-    if not m or url.startswith(SHARED):
+    if not m or url.startswith((SHARED, MIRROR)):
         return url
     if url not in _RESOLVED:
+        # קודם האתר של דאטאבוס (open-bus-data.hasadna.org.il — אותו ארכיון, פתוח, עם בקשות טווח), ואז gtfs-shared
+        mir = f'{MIRROR}/gtfs_archive/{m[1]}/{m[2]}/{m[3]}/israel-public-transportation.zip'
         alt = f'{SHARED}/gtfs-{m[1]}-{m[2]}-{m[3]}.zip'
-        _RESOLVED[url] = url if _probe(url) else (alt if _probe(alt) else url)
+        _RESOLVED[url] = next((u for u in (url, mir, alt) if _probe(u)), url)
         if _RESOLVED[url] != url:
-            print(f'  הארכיון סגור — העותק המשותף: {alt}', file=sys.stderr)
+            print(f'  הארכיון סגור — עותק: {_RESOLVED[url]}', file=sys.stderr)
     return _RESOLVED[url]
 
 

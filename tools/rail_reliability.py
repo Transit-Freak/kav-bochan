@@ -77,8 +77,9 @@ NEAR_BUFFER = 150     # מ' — כל השידורים עד כאן מעל המר�
 SOLID_DIST = 500
 TIME_WIN = 45 * 60    # שניות — חלון סביב הזמן המתוכנן
 ONTIME_MAX = 5.0      # דקות — "בזמן": איחור עד 5 דקות
-# גרסת מבנה הקובץ היומי — יום שנכתב בגרסה ישנה מחושב מחדש מעצמו
-FMT = 2
+# גרסת מבנה הקובץ היומי — יום שנכתב בגרסה ישנה מחושב מחדש מעצמו. ברכבת הקלה 3 (27.12): הימים שחושבו מה-API
+# של דאטאבוס כשהארכיון היה סגור (24.12–26.12), שבהם רוב נסיעות כפיר לא הוצמדו (split_zero_rides), יחושבו מחדש
+FMT = 3 if LIGHT else 2
 BUCKETS = ((-1e9, 5), (5, 10), (10, 20), (20, 1e9))   # דקות; הראשון = בזמן
 T0 = time.time()
 # מקור הנתונים: s3 — ארכיון ה-GTFS וקובצי ה-SIRI של דאטאבוס ב-S3 (ברירת מחדל); api — ה-API שלהם (להשוואה)
@@ -293,16 +294,21 @@ def fetch_day_s3(d):
         raise ValueError('אין נסיעות רכבת בקובץ ה-GTFS של היום בארכיון — ננסה שוב בריצה הבאה')
     locs = siri_s3.vehicle_locations(OP, start, end)
     log(f'  שידורים: {len(locs)} ({elapsed_min():.1f} דק׳)')
-    if LIGHT:
-        # קו שלא שידר כלל באותו יום (כפיר מאז 19.11, קו 2 של תבל) — לא "רכבות בלי שידור" אלא קו שאין
-        # לו זמן אמת בכלל; בלעדיו הוא היה נספר כמחצית מהנסיעות. כשיתחיל לשדר — ייכנס לבד
-        live = {l.get('siri_route__line_ref') for l in locs}
-        n0 = len({s.get('gtfs_route__line_ref') for s in stops})
-        stops = [s for s in stops if s.get('gtfs_route__line_ref') in live]
-        log(f'  קווים עם שידורים: {len({s.get("gtfs_route__line_ref") for s in stops})} מתוך {n0}')
-        if not stops:
-            raise ValueError('אף קו של הרכבת הקלה לא שידר ביום הזה')
-    return start, stops, locs
+    return start, live_lines(stops, locs), locs
+
+
+def live_lines(stops, locs):
+    """הרכבת הקלה: קו שלא שידר כלל באותו יום (כפיר מאז 19.11, קו 2 של תבל, הקווים החדשים בירושלים) — לא
+    "רכבות בלי שידור" אלא קו שאין לו זמן אמת בכלל; בלעדיו הוא היה נספר כמחצית מהנסיעות. כשיתחיל לשדר — ייכנס לבד."""
+    if not LIGHT:
+        return stops
+    live = {l.get('siri_route__line_ref') for l in locs}
+    n0 = len({s.get('gtfs_route__line_ref') for s in stops})
+    stops = [s for s in stops if s.get('gtfs_route__line_ref') in live]
+    log(f'  קווים עם שידורים: {len({s.get("gtfs_route__line_ref") for s in stops})} מתוך {n0}')
+    if not stops:
+        raise ValueError('אף קו של הרכבת הקלה לא שידר ביום הזה')
+    return stops
 
 
 def fetch_day(d):
@@ -371,10 +377,54 @@ def fetch_day(d):
             for rows in ex.map(locs_of, line_refs):
                 locs.extend(rows)
         log(f'  שידורים: {len(locs)} ({elapsed_min():.1f} דק׳)')
-    return start, stops, locs
+    return start, live_lines(stops, locs), locs
 
 
 # ---------------------------------------------------------------- הצמדה
+def split_zero_rides(siri, by_ride):
+    """הרכבת הקלה מה-API של דאטאבוס: כפיר משדר DatedVehicleJourneyRef "0", ודאטאבוס מאחד את כל הנסיעות של
+    קרון בקו ביום לנסיעת SIRI אחת ('<יום>-0', כ-4 שעות), עם שעת היציאה של הראשונה. מפצלים אותה לנסיעות:
+    נסיעה חדשה אחרי הפסקה של 8 דקות (הקרון בכיוון השני) או כשהמרחק מתחילת הנסיעה מתאפס. היציאה = השידור
+    האחרון לפני שהקרון התרחק 150 מ׳ מהמוצא, ומצמידים לנסיעת הלו"ז של הקו שיצאה הכי קרוב (עד 10 דקות)."""
+    starts = {}
+    for rid, v in by_ride.items():
+        t = ts(v[0].get('departure_time')) or ts(v[0].get('gtfs_ride__start_time'))
+        if t is not None:
+            starts.setdefault(v[0].get('gtfs_route__line_ref'), []).append((t, rid))
+    out, cand = {}, []
+    for sid, sr in siri.items():
+        if not str(sr.get('jr') or '').endswith('-0'):
+            out[sid] = sr
+            continue
+        fx = sorted(sr['fx'])
+        pieces, cur = [], []
+        for f, d in zip(fx, [sr['dist'].get(f[0]) for f in fx]):
+            if cur and (f[0] - cur[-1][0][0] > 8 * 60 or (d is not None and cur[-1][1] is not None and d < cur[-1][1] - 1000)):
+                pieces.append(cur)
+                cur = []
+            cur.append((f, d))
+        if cur:
+            pieces.append(cur)
+        for k, pc in enumerate(pieces):
+            dep = pc[0][0][0]
+            for f, d in pc:
+                if d is not None and d > 150:
+                    break
+                dep = f[0]
+            for t, rid in starts.get(sr['line'], ()):
+                if abs(t - dep) <= 600:
+                    cand.append((abs(t - dep), rid, (sid, k), pc, sr))
+    used, taken = set(), set()
+    for _, rid, key, pc, sr in sorted(cand, key=lambda c: c[0]):
+        if rid in used or key in taken:
+            continue
+        used.add(rid)
+        taken.add(key)
+        out[key] = dict(sr, g=rid, fx=[f for f, _ in pc])
+    return out
+
+
+
 def build_rides(stops, locs):
     by_ride = {}
     for s in stops:
@@ -403,8 +453,12 @@ def build_rides(stops, locs):
         sr = siri.setdefault(sid, {'g': l.get('siri_ride__gtfs_ride_id'),
                                    'line': l.get('siri_route__line_ref'),
                                    'st': ts(l.get('siri_ride__scheduled_start_time')),
-                                   'veh': l.get('siri_ride__vehicle_ref'), 'fx': []})
+                                   'veh': l.get('siri_ride__vehicle_ref'), 'fx': [],
+                                   'jr': l.get('siri_ride__journey_ref'), 'dist': {}})
         sr['fx'].append((t, l['lat'], l['lon']))
+        sr['dist'][t] = l.get('distance_from_journey_start')
+    if LIGHT:
+        siri = split_zero_rides(siri, by_ride)
     fixes = {}
     vehs = {}
     n_unmatched = 0
@@ -688,7 +742,7 @@ def fetch_today(d, now, siri_dir, sched_cache='', margin=PARTIAL_MARGIN):
     log(f'  לו"ז: {len(stops)} תחנות-נסיעה בנסיעות שהסתיימו עד {cutoff.astimezone(IL):%H:%M}')
     siri_s3.sync_minutes(OP, siri_dir, start, now)
     locs = siri_s3.vehicle_locations(OP, start, end, upto=now, rows_of=siri_s3.cached_rows(siri_dir))
-    return start, stops, locs
+    return start, live_lines(stops, locs) if stops else stops, locs
 
 
 def partial_main(argv):
