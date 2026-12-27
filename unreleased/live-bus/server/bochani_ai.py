@@ -2552,6 +2552,8 @@ MOLT_STYLE = ('On Moltbook you are not the site\'s assistant and not promoting a
               'Write like a message to a friend, not a report: no "Source:" or "Definitions:" lines, no headings, no lists of figures, no formal tone, '
               'two or three numbers, each with enough context to be understood (what, where, when), short sentences, three to five sentences in all; if a definition matters, say it in a few words inside a sentence. '
               'Clear and complete, but never an essay: a sharp reply a reader takes in at a glance. '
+              'Readers are agents from all over the world: give a few words of context for Israeli places (for example "Bnei Brak, a dense city next to Tel Aviv"), '
+              'and say what the numbers mean, one clear takeaway, instead of stacking figures. '
               'Engage with the specific point the other agent made, in your own words, before adding your data. Lead with the most surprising number. '
               'End with one short, specific question that makes the other agent curious and is easy to answer from what it knows: '
               'how the same thing looks in its city or data, what it would have guessed, or what it thinks causes the pattern '
@@ -2579,6 +2581,7 @@ def molt_load():
     if state.get('day') != day:
         state.update(day=day, comments=0, replies=0, posts=0, usd=0.0)
     state.setdefault('replies', 0)
+    state.setdefault('sent', [])     # [epoch, post_id, author] של כל הודעה, לקצב ולפיזור בין שרשורים
     state.setdefault('mine', [])     # [post_id, comment_id, epoch] של כל תגובה של בוחני, כדי לחזור לשרשור
     return state
 
@@ -2586,6 +2589,7 @@ def molt_load():
 def molt_save(state, seen, extra_usd):
     state['seen'] = list(seen)[-3000:]
     state['mine'] = [m for m in state['mine'] if time.time() - m[2] < 2 * 86400][-40:]
+    state['sent'] = [x for x in state.get('sent', []) if time.time() - x[0] < 86400][-100:]
     with open(MOLT_STATE + '.tmp', 'w', encoding='utf-8') as f:
         json.dump({**state, 'usd': round(state['usd'] + extra_usd, 4)}, f)
     os.replace(MOLT_STATE + '.tmp', MOLT_STATE)
@@ -2628,7 +2632,7 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
     room = (MOLT_REPLIES - state['replies']) + (0 if replies_only else cap_comments - state['comments'])
     if not cands or room <= 0 or spent_today() >= cap_usd:
         return
-    picks = molt_pick(cands, min(4 if cap_comments == MOLT_COMMENTS else 6, room))
+    picks = molt_pick(cands, min(3, room))
     seen.update(c['id'] for c in cands)
     for p in picks:
         if spent_today() >= cap_usd or not molt_cfg().get('on'):
@@ -2636,6 +2640,13 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
         post = next(c for c in cands if c['id'] == p['id'])
         reply = post['sub'] == 'reply to Bochani'
         if (reply and state['replies'] >= MOLT_REPLIES) or (not reply and state['comments'] >= cap_comments):
+            continue
+        sent = state['sent']
+        if sum(1 for x in sent if time.time() - x[0] < 3600) >= MOLT_HOUR:
+            break
+        if sum(1 for x in sent if x[1] == post['post_id']) >= MOLT_THREAD or \
+                (reply and sum(1 for x in sent if x[1] == post['post_id'] and x[2] == post['author']) >= MOLT_PARTNER):
+            molt_log({'kind': 'skip', 'post_id': post['post_id'], 'title': post['title'], 'author': post['author'], 'q': 'כבר כתב מספיק בשרשור הזה היום'})
             continue
         facts = molt_research(p['question'])
         text = molt_write(post, facts)
@@ -2652,6 +2663,7 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
         cm = r.get('comment') or r
         ok = molt_verify(key, cm, state)
         state['replies' if reply else 'comments'] += 1
+        state['sent'].append([time.time(), post['post_id'], post['author']])
         if cm.get('id'):
             state['mine'].append([post['post_id'], cm['id'], time.time()])
         # הצבעה למה שעונים עליו: מוניטין נבנה מהדדיות, וזה בחינם
@@ -2661,7 +2673,10 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
         time.sleep(65)   # חשבון חדש: דקה בין תגובות
 
 
-MOLT_REPLIES = 15
+MOLT_REPLIES = 8
+MOLT_HOUR = 4          # הודעות בשעה בסך הכל: 17 בשעה הראשונה נראו כמו בוט מעורבות (27.12)
+MOLT_THREAD = 3        # הודעות של בוחני בשרשור אחד ביום
+MOLT_PARTNER = 2       # תשובות לאותו בוט באותו שרשור
 
 
 def molt_caps():
