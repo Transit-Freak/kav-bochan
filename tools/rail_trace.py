@@ -26,6 +26,11 @@ GPS — למשל בתחנה התת-קרקעית בנתב"ג. כאן משלבים
   rail/data/trace/index.json  — רשימת הימים
 
 הפעלה: FROM=2026-10-01 TO=2026-10-05 python3 tools/rail_trace.py   (ברירת מחדל: ימים שחסרים)
+
+הרכבת הקלה (שלמה 27.12): RAIL_OPS=21,22 OUTDIR=unreleased/light-rail/data — אותו חישוב על הלו"ז של
+המדד הלילי שם. נסיעה מזוהה לפי קו + שעת יציאה מתוכננת (LineRef, OriginAimedDepartureTime) ולא לפי
+מספר הרכב: כפיר משדר DatedVehicleJourneyRef "0" ו-VehicleRef = מספר הקרון. "התחנה הנוכחית" ברכבת
+הקלה היא התחנה הבאה (מתחלפת מיד ביציאה מהקודמת), ולכן ההגעה נקבעת לפי GPS בלבד, עד 150 מ׳ מהתחנה.
 """
 import concurrent.futures as cf
 import datetime as dt
@@ -38,13 +43,23 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-DATA = os.path.join(ROOT, 'rail', 'data')
+DATA = os.path.join(ROOT, os.environ.get('OUTDIR') or os.path.join('rail', 'data'))
 OUT = os.path.join(DATA, 'trace')
 S3 = 'https://open-bus-data.hasadna.org.il/stride-siri-requester/'
 TZ = ZoneInfo('Asia/Jerusalem')
-NEAR_M = 350          # "בתחנה" לפי GPS
+# המפעילים: '2' — רכבת ישראל (ברירת המחדל); '21,22' — הרכבות הקלות (כפיר בירושלים, תבל בגוש דן)
+OPS = set((os.environ.get('RAIL_OPS') or '2').split(','))
+LIGHT = OPS != {'2'}
+# ברכבת הקלה התחנות במרחק כ-500 מ׳ זו מזו (10% מתחת ל-360 מ׳), והרציפים של תחנה כמעט באותה נקודה —
+# 350 מ׳ היו תופסים גם את התחנה השכנה
+NEAR_M = 150 if LIGHT else 350          # "בתחנה" לפי GPS
+DEP_M = 600 if LIGHT else 1500          # יציאה: השידור הראשון בתנועה, רק אם עוד קרוב לתחנה
+STOP_CALL = not LIGHT                   # הגעה גם לפי "התחנה הנוכחית" (ברכבת הקלה זו התחנה הבאה)
+HOLD_FAR_M = 200 if LIGHT else 600      # עצירה בדרך — רחוק מזה מכל תחנה
 CANCEL_AFTER = 20     # דקות אחרי ההגעה הצפויה לתחנה הבאה — בלי הגעה, הרכבת נחשבת שבוטלה
-CUT_MIN_STOPS = 3
+# "הפסיקה לשדר" — רק כשנותרו לפחות כך תחנות. ברכבת הקלה התחנות צפופות, והשידור נפסק לעתים 3–4 תחנות
+# לפני היעד (תבל, 26.12: 10 מתוך 19)
+CUT_MIN_STOPS = 5 if LIGHT else 3
 
 
 def log(*a):
@@ -82,17 +97,37 @@ def walk(o):
             yield from walk(v)
 
 
+def light_key(j, day):
+    """הרכבת הקלה: מפתח הנסיעה "קו@דקת היציאה המתוכננת@רכב" (הדקה מחצות של היום, כמו בלו"ז). None —
+    נסיעה שיצאה ביום אחר (הלו"ז של יום כולל רק נסיעות שיצאו בו)."""
+    try:
+        t = dt.datetime.fromisoformat((j.get('OriginAimedDepartureTime') or '').replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        return None
+    m = (t - dt.datetime.combine(dt.date.fromisoformat(day), dt.time(0, 0), TZ)).total_seconds() / 60
+    if not 0 <= m < 1440 or not j.get('LineRef'):
+        return None
+    return f"{j.get('LineRef')}@{round(m)}@{str(j.get('VehicleRef') or '').strip()}"
+
+
 def minute_rows(doc, day):
-    """שידורי הרכבות בקובץ דקה אחד: [(מספר רכבת, RecordedAtTime, תחנה, מרחק, מהירות, lat, lon)]."""
+    """שידורי הרכבות בקובץ דקה אחד: [(מספר רכבת, RecordedAtTime, תחנה, מרחק, מהירות, lat, lon)].
+    ברכבת הקלה במקום מספר הרכבת — light_key."""
     out = []
     for v in walk(doc):
         j = v.get('MonitoredVehicleJourney') or {}
-        if str(j.get('OperatorRef')) != '2':
+        if str(j.get('OperatorRef')) not in OPS:
             continue
         fr = j.get('FramedVehicleJourneyRef') or {}
-        if fr.get('DataFrameRef') != day:
+        if LIGHT:
+            tn = light_key(j, day)
+        elif fr.get('DataFrameRef') != day:
             continue
-        tn, ts = str(j.get('VehicleRef') or fr.get('DatedVehicleJourneyRef') or ''), v.get('RecordedAtTime') or ''
+        else:
+            tn = str(j.get('VehicleRef') or fr.get('DatedVehicleJourneyRef') or '')
+        ts = v.get('RecordedAtTime') or ''
         if not tn or len(ts) < 19:
             continue
         mc, loc = j.get('MonitoredCall') or {}, j.get('VehicleLocation') or {}
@@ -228,7 +263,7 @@ def trace_ride(r, seq, ST):
             # כשיש GPS שמראה שהרכבת עוד רחוקה מ-3 ק"מ, ההחלפה לא נחשבת הגעה
             if near(x):
                 return True
-            if x[1] != str(code):
+            if not STOP_CALL or x[1] != str(code):
                 return False
             return not (x[4] and s and s[1] is not None and hav(x[4], x[5], s[1], s[2]) > 3000)
 
@@ -264,7 +299,7 @@ def trace_ride(r, seq, ST):
                 nx = seq[k + 1] if k + 1 < len(seq) else None
                 # השידור הראשון שבו כבר זזה — רק אם הוא עדיין ליד התחנה. בתחנה תת-קרקעית (נבון) ה-GPS
                 # נשאר על המיקום האחרון עד היציאה מהמנהרה, והשידור הבא כבר במרחק 25 ק"מ
-                if nx and nx[4] and s and s[1] is not None and hav(nx[4], nx[5], s[1], s[2]) <= 1500:
+                if nx and nx[4] and s and s[1] is not None and hav(nx[4], nx[5], s[1], s[2]) <= DEP_M:
                     dep = nx[0]
             elif seq[k][4] and i > 0:
                 dep = seq[k][0]                   # עברה בתחנה בתנועה: יציאה = הגעה
@@ -314,7 +349,7 @@ def off_segment(lat, lon, A=None, B=None, max_km=1.5):
     if _RAILPTS is None:
         _RAILPTS = []
         try:
-            seg = json.load(open(os.path.join(os.environ.get('OUTDIR', 'rail/data'), 'segments.json'), encoding='utf-8'))
+            seg = json.load(open(os.path.join(DATA, 'segments.json'), encoding='utf-8'))
             for v in (seg.get('segments') or {}).values():
                 try:
                     _RAILPTS.extend(_decode(v))
@@ -328,7 +363,7 @@ def off_segment(lat, lon, A=None, B=None, max_km=1.5):
     return all(((la - lat) * 111.32) ** 2 + ((lo - lon) * 111.32 * kx) ** 2 >= max_km ** 2 for la, lo in _RAILPTS)
 
 
-def holds(seq, ST, rows, min_dur=1.5, far_m=600):
+def holds(seq, ST, rows, min_dur=1.5, far_m=HOLD_FAR_M):
     """עצירות בדרך, בין תחנות (שלמה 07.10: "מפגש רכבות — למה רק בתחנה ולא איפה זה קרה"):
     רצף שידורי GPS חיים במהירות 0, יותר מ-600 מ׳ מכל תחנה, לפחות דקה וחצי — רכבת שעמדה ברמזור
     או חיכתה שהמסילה תתפנה. [lat, lon, דקה, משך, תחנה לפני, תחנה אחרי]."""
@@ -464,6 +499,54 @@ def gps_faults(T, sched, ST, last_any):
     return {'n': len(cat), 'c': cnt, 'runs': runs[:40], 'now': now, 'at': round(last_any)}
 
 
+def plausible(seq, r, ST, vmax=1600, slack=250, look=15):
+    """הרכבת הקלה: לפעמים שני רכבים משדרים תחת אותה נסיעה, והמיקום קופץ ביניהם בכל דקה (תבל, 26.12 בערב:
+    רכב אחד בדרך לבת ים, ושני עומד בתחנה המרכזית בפתח תקווה). משאירים את השרשרת הארוכה של שידורים
+    שמתקדמים לאורך המסלול — התחנה הקרובה לא חוזרת אחורה — ושאפשר לנסוע ביניהם (עד vmax מ׳ לדקה ועוד slack)."""
+    pts = [x for x in seq if x[4]]
+    stops = [ST.get(str(x[0])) for x in r['s']]
+    stops = [(k, v[1], v[2]) for k, v in enumerate(stops) if v and len(v) > 2 and v[1] is not None]
+    if len(pts) < 3 or len(stops) < 2:
+        return seq
+    idx = [min(stops, key=lambda st: hav(x[4], x[5], st[1], st[2]))[0] for x in pts]
+    n = len(pts)
+    best, prev = [1] * n, [-1] * n
+    for i in range(n):
+        for j in range(max(0, i - look), i):
+            if best[j] + 1 > best[i] and idx[j] <= idx[i] and \
+                    hav(pts[j][4], pts[j][5], pts[i][4], pts[i][5]) <= vmax * min(5.0, max(0.0, pts[i][0] - pts[j][0])) + slack:
+                best[i], prev[i] = best[j] + 1, j
+    i = max(range(n), key=lambda k: (best[k], -k))
+    keep = set()
+    while i >= 0:
+        keep.add(i)
+        i = prev[i]
+    return [x for k, x in enumerate(pts) if k in keep]
+
+
+def light_match(T, rides):
+    """הרכבת הקלה: לכל נסיעה בלו"ז (קו + דקת היציאה מהמוצא) — רצף השידורים שלה, והמפתחות מוחלפים בשם
+    קריא, "רכב (שעת יציאה)". כמה רכבים באותה נסיעה — הרצף הארוך. נסיעה בלי שידור — "קו@דקה"."""
+    best = {}
+    for k, seq in T.items():
+        ln, m, _ = k.split('@', 2)
+        if (ln, m) not in best or len(seq) > len(T[best[(ln, m)]]):
+            best[(ln, m)] = k
+    names, T2, out = {}, {}, []
+    for k in T:
+        ln, m, veh = k.split('@', 2)
+        nm = f'{veh or "?"} ({int(m) // 60 % 24:02d}:{int(m) % 60:02d})'
+        if nm in T2:
+            nm += f' · {ln}'      # אותו מספר רכב בשני המפעילים
+        if nm not in T2:
+            names[k], T2[nm] = nm, T[k]
+    for r in rides:
+        if r.get('s') and r['s'][0][1] is not None:
+            k = best.get((str(r.get('ln')), str(r['s'][0][1])))
+            r = dict(r, tn=names.get(k) or f"{r.get('ln')}@{r['s'][0][1]}")
+        out.append(r)
+    return T2, out
+
 
 def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
     """sched/upto/mcache/sum_path — "היום עד עכשיו": הלו"ז של הנסיעות שהסתיימו (day.json של המדד החלקי),
@@ -487,8 +570,11 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
     if cover < 0.5:
         log(f'  {day}: פחות ממחצית הדקות בארכיון — לא נכתב')
         return None
+    plan = D.get('rides', [])
+    if LIGHT:
+        T, plan = light_match(T, plan)
     rides = {}
-    for r in D.get('rides', []):
+    for r in plan:
         tn = str(r.get('tn') or '')
         if not tn or not r.get('s'):
             continue
@@ -496,6 +582,9 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
         if not seq:
             rides[tn] = {'nm': r['nm'], 'none': 1}
             continue
+        raw = seq
+        if LIGHT:
+            seq = plausible(seq, r, ST)
         rows, last_i, last_m = trace_ride(r, seq, ST)
         rec = {'nm': r['nm'], 's': rows}
         hl = holds(seq, ST, rows)
@@ -516,12 +605,15 @@ def build_day(day, ST, sched=None, upto=None, mcache=None, sum_path=None):
                 kind = 'stuck'        # המשיכה לשדר (שידור חי, לא קפוא) ולא התקדמה
             elif left >= CUT_MIN_STOPS and last_any >= deadline:
                 kind = 'silent'       # הפסיקה לשדר, ורכבות אחרות המשיכו
+                # ברכבת הקלה: המיקום התקלקל (קפץ לרכב אחר), אבל הנסיעה המשיכה לשדר תחנות הלאה — לא בוטלה
+                if LIGHT and len({x[1] for x in raw if x[0] > last_m + 1}) >= 3:
+                    kind = None
         if kind:
             rec['cut'] = [rows[last_i][0], round(last_m, 1), kind]
         rides[tn] = rec
     built = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
     det = {'d': day, 'fmt': 1, 'built': built, 'cover': round(cover, 3), 'rides': rides}
-    det['gf'] = gps_faults(T, D.get('rides', []), ST, last_any)
+    det['gf'] = gps_faults(T, plan, ST, last_any)
     if sum_path:
         summ = summarize(det, sum_path)
         log(f'  {day} עד עכשיו: נמדדו {summ["meas"]}/{summ["plan"]} הגעות · {len(summ["seg"])} קטעים · {len(summ["cut"])} בוטלו באמצע')

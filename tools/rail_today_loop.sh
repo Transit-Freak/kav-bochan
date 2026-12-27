@@ -10,11 +10,16 @@
 # והישנה נמחקת. בסוף נכתב d=<התאריך> ל-GITHUB_OUTPUT (למפתח של actions/cache).
 # משתנים לבדיקה מקומית: RT_EVERY (שניות בין סבבים, ברירת מחדל 600), RT_SHIFT (שניות שמוסיפים לשעון —
 # למשל כדי לעבור חצות), RT_DRY=1 (בלי דחיפה; הפלט נשאר ב-pub/), RT_MAX (מספר סבבים מרבי).
+# הרכבת הקלה (.github/workflows/lightrail-today.yml): RAIL_OPS=21,22 ו-OUTDIR עוברים לכלים כמו שהם,
+# RT_BRANCH — ענף הפרסום (ברירת מחדל rail-today), RT_MSG — הודעת ה-commit.
 set -uo pipefail
 STOP=${1:?STOP_EPOCH}
 EVERY=${RT_EVERY:-600}
 SHIFT=${RT_SHIFT:-0}
-B=https://openbus-stride-public.s3.eu-west-1.amazonaws.com
+BRANCH=${RT_BRANCH:-rail-today}
+MSG=${RT_MSG:-"data: rail — היום עד עכשיו"}
+# ארכיון ה-GTFS: הכתובת הישנה ב-S3 חסומה מאז 23.12 — קודם האתר של דאטאבוס, ואז S3
+GTFS_HOSTS="https://open-bus-data.hasadna.org.il https://openbus-stride-public.s3.eu-west-1.amazonaws.com"
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 D=''
 n=0
@@ -22,10 +27,10 @@ n=0
 publish() {
   if [ "${RT_DRY:-}" = 1 ]; then echo "  (בדיקה: בלי דחיפה) $(ls pub | tr '\n' ' ')"; return 0; fi
   (
-    cd pub && rm -rf .git && git init -q -b rail-today && git add summary.json day.json && { [ ! -s trace-sum.json ] || git add trace-sum.json; } &&
+    cd pub && rm -rf .git && git init -q -b "$BRANCH" && git add summary.json day.json && { [ ! -s trace-sum.json ] || git add trace-sum.json; } &&
     git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-      commit -q -m "data: rail — היום עד עכשיו" &&
-    git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" rail-today
+      commit -q -m "$MSG" &&
+    git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
   ) && echo "  פורסם" || echo "  הפרסום נכשל"
 }
 
@@ -39,9 +44,11 @@ once() {
   mkdir -p "cache/$D/siri"
   if [ ! -s "cache/$D/sched.json.gz" ]; then
     # ה-GTFS של היום עולה לארכיון בסביבות 02:00 בישראל — עד אז אין מה לחשב
-    if ! curl -fsSI -o /dev/null "$B/gtfs_archive/${D:0:4}/${D:5:2}/${D:8:2}/israel-public-transportation.zip"; then
-      echo "  אין עדיין GTFS של $D בארכיון — מדלגים"; return 0
-    fi
+    local ok='' h
+    for h in $GTFS_HOSTS; do
+      curl -fsSI -o /dev/null "$h/gtfs_archive/${D:0:4}/${D:5:2}/${D:8:2}/israel-public-transportation.zip" && { ok=1; break; }
+    done
+    [ -n "$ok" ] || { echo "  אין עדיין GTFS של $D בארכיון — מדלגים"; return 0; }
   fi
   rm -rf pub
   if ! python3 "$TOOLS/rail_reliability.py" --partial --day "$D" --now "$now" --siri "cache/$D/siri" \
