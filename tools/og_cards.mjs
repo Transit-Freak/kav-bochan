@@ -101,6 +101,9 @@ async function shot(html, out) {
   await p.setContent(html, { waitUntil: 'networkidle' });
   await p.evaluate(() => document.fonts.ready);
   await p.screenshot({ path: path.join(ROOT, out) });
+  // ווטסאפ מציג תמונה גדולה רק עד כ-600KB, ומעליה רק סמל קטן (שלמה 27.12) — מזהירים כדי לדחוס (צבעים מוגבלים) לפני שמעלים
+  const kb = Math.round(fs.statSync(path.join(ROOT, out)).size / 1024);
+  if (kb > 500) console.warn(`${out}: ${kb}KB — גדול מדי לווטסאפ, צריך לדחוס מתחת ל-500KB`);
   console.log('נוצר', out);
 }
 if (all || want.includes('home')) {
