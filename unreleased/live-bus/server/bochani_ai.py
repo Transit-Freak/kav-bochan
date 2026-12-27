@@ -2451,13 +2451,14 @@ def molt_http(method, path, key, body=None, timeout=30):
 
 
 def molt_llm(system, text, max_tokens=800):
+    max_tokens = max(max_tokens, 3000)   # במודל הזה החשיבה תמיד פועלת ונספרת בתוך max_tokens: 600 קטעו תגובה באמצע משפט (27.12)
     """קריאה קצרה בלי כלים. העלות נספרת ב-molt_usd."""
     r = client.with_options(timeout=60, max_retries=1).beta.messages.create(
         model=MODEL, max_tokens=max_tokens, system=system, messages=[{'role': 'user', 'content': text}],
         output_config={'effort': 'low'})
     with lock:
         add_tokens(r.usage)
-    if r.stop_reason == 'refusal':
+    if r.stop_reason in ('refusal', 'max_tokens'):   # תשובה שנקטעה לא נשלחת (החשיבה נספרת בתוך max_tokens)
         return ''
     return ''.join(b.text for b in r.content if getattr(b, 'type', '') == 'text').strip()
 
