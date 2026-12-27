@@ -16,7 +16,7 @@ set -uo pipefail
 CACHE=${CACHE:-cache}
 SITE=${SITE:-.}
 INTERVAL=${INTERVAL:-600}
-B=${B:-https://openbus-stride-public.s3.eu-west-1.amazonaws.com}
+B=${B:-https://open-bus-data.hasadna.org.il}
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 now() { if [ -n "${NOW_CMD:-}" ]; then eval "$NOW_CMD"; else date -u +%s; fi; }
 ilday() { TZ=Asia/Jerusalem date -d "@$1" +%F; }

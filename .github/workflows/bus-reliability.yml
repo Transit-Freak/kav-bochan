@@ -62,7 +62,7 @@ jobs:
             FROM=${FROM:-$(date -u -d 'yesterday' +%F)}
             echo "from=$FROM" >> "$GITHUB_OUTPUT"; echo "to=${TO:-$FROM}" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          B="https://openbus-stride-public.s3.eu-west-1.amazonaws.com"
+          B="https://open-bus-data.hasadna.org.il"
           first=""; last=""
           # The index omits unusable days. A raw file alone is not proof of coverage.
           valid=$(gh api "repos/$GITHUB_REPOSITORY/contents/bus/data/index.json?ref=main" --jq '.content | @base64d | fromjson | .days[].d')
@@ -114,7 +114,7 @@ jobs:
           BUNCH_ONLY: ${{ github.event.inputs.bunch_only }}
         run: |
           set -euo pipefail
-          B="https://openbus-stride-public.s3.eu-west-1.amazonaws.com"
+          B="https://open-bus-data.hasadna.org.il"
           FROM=${FROM:-$(date -u -d 'yesterday' +%F)}
           TO=${TO:-$FROM}
           d="$FROM"
@@ -146,7 +146,7 @@ jobs:
             # הרשימה מ-siri_hours ב-bus_reliability.py; התיקיות לפי שעת UTC (YYYYMMDDHH) כדי שהמיון יישאר כרונולוגי
             python3 tools/bus_reliability.py --day "$d" --siri-list > list.txt
             cut -d' ' -f2 list.txt | xargs -n1 dirname | sort -u | xargs mkdir -p
-            cat list.txt | xargs -P 16 -n 2 sh -c 'curl -fsS --retry 3 -o "$1.part" "https://openbus-stride-public.s3.eu-west-1.amazonaws.com/$0" && mv "$1.part" "$1" || rm -f "$1.part"'
+            cat list.txt | xargs -P 16 -n 2 sh -c 'curl -fsS --retry 3 -o "$1.part" "https://open-bus-data.hasadna.org.il/$0" && mv "$1.part" "$1" || rm -f "$1.part"'
             echo "קבצי SIRI: $(find siri -name '*.br' | wc -l) · $(du -sh siri | cut -f1)"
             # אשכולות מאותו יום בלבד
             CL=""
