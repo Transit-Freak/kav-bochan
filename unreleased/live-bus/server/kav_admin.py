@@ -2,13 +2,18 @@
 """דף הניהול של השרת (שלמה 15.12.2026): מה בוחני רושם — רעיונות, שאלות בלי תשובה, כשלים, טעויות ושימוש —
 וכפתורים קבועים לפעולות בשרת, בעברית ומותאם לטלפון.
 
-רץ כמשתמש kavlive על 127.0.0.1:8790, מאחורי Caddy שדורש סיסמה (basic_auth) בכתובת /admin.
+רץ כמשתמש kavlive על 127.0.0.1:8790 מאחורי Caddy. הכניסה (שלמה 27.12): חשבון באתר (Google או קישור במייל) —
+kavbochan.app/admin-login/ שולח לכאן את החיבור, השרת שואל את Supabase של מי הוא, ורק המייל שב-admin_owner
+מקבל עוגייה ל-90 יום. כל בקשה בלי עוגייה תקפה נחסמת כאן, גם אם Caddy כבר לא מבקש סיסמה.
 הפעולות לא מריצות פקודה חופשית: כל כפתור הוא שם קבוע שעובר ל-/usr/local/sbin/kav-admin דרך sudo,
 והסקריפט הזה (של root) מקבל רק את השמות שברשימה שלו.
 רק ספריות שבאות עם Python.
 """
 import csv
 import datetime
+import hashlib
+import secrets
+import time
 import io
 import json
 import os
@@ -34,6 +39,60 @@ MODELS = {'claude-opus-5-5': 'Claude Opus 5.5', 'gpt-6.1-terra': 'GPT-6.1 Terra'
 OA_PRICE = {'gpt_terra': (1.0, 0.05, 5.0), 'gpt_luna': (0.10, 0.01, 0.50), 'gpt_sol': (2.0, 0.10, 10.0)}
 for _p, (_in, _cached, _out) in OA_PRICE.items():
     PRICE.update({_p + '_in': _in, _p + '_cached': _cached, _p + '_write': _in * 1.25, _p + '_out': _out})
+OWNER_FILE = os.environ.get('KAV_ADMIN_OWNER', '/opt/kav-live/admin_owner')   # המייל של בעל האתר, נכתב בהתקנה (לא במאגר)
+SESS_FILE = os.path.join(DATA, 'admin_sessions.json')
+SB_URL, SB_KEY = 'https://nisqpjkxrltodvuicieg.supabase.co', 'sb_publishable_XM85T3S1d5WOZrWd6go0hQ_k4R9kWoX'
+COOKIE, SESS_DAYS = 'kavadm', 90
+LOGIN_URL = 'https://kavbochan.app/admin-login/'
+
+
+def owner():
+    try:
+        return open(OWNER_FILE, encoding='utf-8').read().strip().lower()
+    except OSError:
+        return ''
+
+
+def sessions():
+    try:
+        d = json.load(open(SESS_FILE))
+        return {k: v for k, v in d.items() if isinstance(v, (int, float)) and v > time.time()}
+    except (OSError, ValueError):
+        return {}
+
+
+def new_session():
+    t = secrets.token_urlsafe(32)
+    d = sessions()
+    d[hashlib.sha256(t.encode()).hexdigest()] = time.time() + SESS_DAYS * 86400
+    write_private(SESS_FILE, json.dumps(d))
+    return t
+
+
+def sb_email(token):
+    """של מי החיבור: Supabase בודק את החתימה. מחזיר מייל מאומת, או '' """
+    if not re.fullmatch(r'[A-Za-z0-9_\-\.]{20,4000}', token or ''):
+        return ''
+    req = urllib.request.Request(SB_URL + '/auth/v1/user', headers={'apikey': SB_KEY, 'Authorization': 'Bearer ' + token})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            u = json.load(r)
+    except (urllib.error.URLError, ValueError, OSError):
+        return ''
+    return (u.get('email') or '').strip().lower() if u.get('email_confirmed_at') or u.get('confirmed_at') else ''
+
+
+AUTH_PAGE = '''<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>כניסה לניהול</title>
+<body style="font:17px system-ui;margin:40px 20px;text-align:center;color:#0f172a"><p id="m">מתחבר…</p>
+<script>
+const t = new URLSearchParams(location.hash.slice(1)).get('t'); history.replaceState(null, '', location.pathname);
+const m = document.getElementById('m');
+if (!t) { location.replace('%s'); } else fetch('/admin/auth', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t})})
+  .then(r => r.text().then(x => { if (r.ok) location.replace('/admin/'); else m.textContent = x; }))
+  .catch(() => { m.textContent = 'החיבור נכשל. נסו שוב.'; });
+</script>''' % LOGIN_URL
+
 MODEL_FILE = os.path.join(DATA, 'model.json')
 OA_KEY_FILE = os.path.join(DATA, 'openai.key')
 
@@ -333,8 +392,25 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def authed(self):
+        if not owner():   # עוד לא עברו לכניסה עם חשבון: הסיסמה של Caddy (basic_auth) היא השמירה. setup_login.sh כותב את admin_owner לפני שהוא מוריד אותה
+            return True
+        c = self.headers.get('Cookie') or ''
+        m = re.search(r'(?:^|;\s*)' + COOKIE + r'=([A-Za-z0-9_\-]{20,100})', c)
+        return bool(m) and hashlib.sha256(m.group(1).encode()).hexdigest() in sessions()
+
     def do_GET(self):
         p = self.path.split('?')[0]
+        if p == '/admin/auth':
+            return self.send(200, AUTH_PAGE, 'text/html; charset=utf-8')
+        if not self.authed():
+            if p in ('/admin', '/admin/'):
+                self.send_response(302)
+                self.send_header('Location', LOGIN_URL)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            return self.send(401, 'צריך להתחבר: ' + LOGIN_URL)
         if p == '/admin':   # בלי לוכסן בסוף הכתובות היחסיות בדף (api/summary) הולכות למקום הלא נכון
             self.send_response(301)
             self.send_header('Location', '/admin/')
@@ -357,6 +433,26 @@ class H(BaseHTTPRequestHandler):
         # רק מהדף עצמו: דפדפן ששמר את הסיסמה לא ילחץ על כפתור בשביל אתר אחר
         if self.headers.get('Origin') != ORIGIN:
             return self.send(403, 'רק מתוך דף הניהול')
+        if self.path == '/admin/auth':
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                tok = json.loads(self.rfile.read(min(n, 8000)) or b'{}').get('t')
+            except (ValueError, AttributeError):
+                tok = None
+            own, em = owner(), sb_email(tok if isinstance(tok, str) else '')
+            if not own:
+                return self.send(403, 'עוד לא הוגדר בשרת מי בעל האתר.')
+            if not em or not secrets.compare_digest(em, own):
+                return self.send(403, 'החשבון הזה לא מורשה לדף הניהול.')
+            t = new_session()
+            return self.send(200, 'ok', extra={'Set-Cookie': f'{COOKIE}={t}; Path=/admin; Max-Age={SESS_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax'})
+        if not self.authed():
+            return self.send(401, 'צריך להתחבר מחדש: ' + LOGIN_URL)
+        if self.path == '/admin/logout':
+            c = re.search(r'(?:^|;\s*)' + COOKIE + r'=([A-Za-z0-9_\-]{20,100})', self.headers.get('Cookie') or '')
+            d = sessions(); d.pop(hashlib.sha256(c.group(1).encode()).hexdigest(), None) if c else None
+            write_private(SESS_FILE, json.dumps(d))
+            return self.send(200, 'ok', extra={'Set-Cookie': f'{COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; Secure; SameSite=Lax'})
         if self.path == '/admin/done':
             try:
                 n = int(self.headers.get('Content-Length') or 0)
