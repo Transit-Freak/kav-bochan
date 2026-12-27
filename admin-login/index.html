@@ -36,12 +36,19 @@
 {
   const ADMIN = 'https://api.kavbochan.app/admin/auth#t=';
   const msg = t => { document.getElementById('msg').textContent = t; };
+  // ?switch=1 (מדף הניהול, כשהחשבון המחובר לא מורשה): מתנתקים ובוחרים חשבון אחר, בלי מעבר אוטומטי
+  const sw = new URLSearchParams(location.search).get('switch') === '1';
   const go = () => KBAccount.client().then(sb => sb.auth.getSession()).then(r => {
     const s = r.data && r.data.session;
     if (s && s.access_token) { msg('מעביר לדף הניהול…'); location.replace(ADMIN + encodeURIComponent(s.access_token)); return true; }
     return false;
   }).catch(() => false);
-  go();
+  if (sw) {
+    KBAccount.client().then(sb => sb.auth.signOut()).then(() => {
+      history.replaceState(null, '', location.pathname);
+      msg('התנתקת מהחשבון הקודם. בחרו חשבון אחר.');
+    }).catch(() => msg('בחרו חשבון אחר.'));
+  } else go();
   document.getElementById('g').onclick = () => { msg('פותח את Google…'); KBAccount.google().catch(() => msg('הכניסה עם Google לא נפתחה. נסו שוב.')); };
   document.getElementById('mail').onclick = () => {
     const em = document.getElementById('em').value.trim();
