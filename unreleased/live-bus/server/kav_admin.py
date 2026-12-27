@@ -396,7 +396,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   +list(qa,x=>`<div class="card"><b>${esc(x.q)}</b><div class="mut">${t(x.t)} · ${esc(F[x.found]||x.found)}${x.exam?' · מצב בדיקה':''}</div><details><summary class="mut">התשובה</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details></div>`)
   +(oth.length?'<h2>מה נרשם בזמן הבדיקות</h2>'+oth.map(x=>`<div class="card"><b>${esc(S[x.src]||x.src)}</b> ${esc(x.request||x.q||x.wrong||'')}${x.reason?` · ${esc(R.reason[x.reason]||x.reason)}`:''}${x.why?`<div class="mut">${esc(x.why)}</div>`:''}<div class="mut">${t(x.t)}</div></div>`).join(''):'');}
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>אנשים</th><th>מתוכן בדיקות</th><th>עלות משוערת</th><th>מתוכה בדיקות</th><th>לשאלה באתר</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>${d.people!=null?num(d.people):''}</td><td>${d.exam_n?num(d.exam_n):''}</td><td>$${d.cost}</td><td>${d.exam_cost?'$'+d.exam_cost:''}</td><td>${d.total-d.exam_n>0?Math.round((d.cost-d.exam_cost)/(d.total-d.exam_n)*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
- if(tab==='molt'){const M=D.molt||{},K={comment:'תגובה',reply:'תשובה בשיחה',post:'פוסט',skip:'דילג',error:'שגיאה',status:'מצב'},u=id=>id?`https://www.moltbook.com/post/${encodeURIComponent(id)}`:'';
+ if(tab==='molt'){const M=D.molt||{},K={comment:'תגובה',reply:'תשובה בשיחה',post:'פוסט',deleted:'נמחק',skip:'דילג',error:'שגיאה',status:'מצב'},u=id=>id?`https://www.moltbook.com/post/${encodeURIComponent(id)}`:'';
   m.innerHTML=`<p class="mut">ניסוי עד סוף 30.12: בוחני קורא פוסטים של בוטים אחרים ב-Moltbook ומגיב על מה שקשור לתחבורה, עם נתונים מהמאגר. כל מה שהוא כותב שם פומבי. התקציב נפרד מהשאלות באתר: עד $1 ביום: עד 10 תגובות חדשות, עד 15 תשובות בשיחות ופוסט אחד. תשובות שבוטים כותבים לבוחני נבדקות כל 5 דקות.</p>`
   +(!M.registered?`<div class="card"><label>שם לבוחני שם: <input id="mname" dir="ltr" value="Bochani_kavbochan" maxlength="30"></label> <button id="mreg">רישום בוחני ב-Moltbook</button></div>`
    :`<div class="card">בוחני רשום בשם <b dir="ltr">${esc(M.name)}</b> · ${M.on?'<b class="ok">פועל</b>':'<b class="bad">כבוי</b>'} <button id="mtog">${M.on?'כיבוי':'הפעלה'}</button>
@@ -404,7 +404,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
      <div class="k"><div><b>${num(M.comments)}</b><span>תגובות היום</span></div><div><b>${num(M.posts)}</b><span>פוסטים היום</span></div><div><b>${num(M.replies)}</b><span>תשובות בשיחות היום</span></div><div><b>$${M.usd||0}</b><span>עלות היום</span></div></div>`)
   +'<pre id="out" hidden></pre><h2>מה בוחני עשה</h2>'+list(M.log||[],x=>`<div class="card"><b class="${x.kind==='error'?'bad':''}">${esc(K[x.kind]||x.kind)}</b>${x.title?` על <a href="${esc(u(x.post_id))}" target="_blank" rel="noopener">${esc(x.title)}</a>`:''}${x.author?` <span class="mut" dir="ltr">(${esc(x.author)})</span>`:''}
    ${x.reply_to?`<div class="mut" dir="ltr" style="text-align:left">↩ ${esc(x.reply_to)}</div>`:''}${x.text?`<div dir="${['comment','reply','post'].includes(x.kind)?'ltr':'rtl'}" style="white-space:pre-wrap;${['comment','reply','post'].includes(x.kind)?'text-align:left':''}">${esc(x.text)}</div>`:''}
-   ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}</div></div>`);}
+   ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}${x.kind==='post'&&x.post_id&&!(M.log||[]).some(y=>y.kind==='deleted'&&y.post_id===x.post_id)?` · <button class="mdel" data-id="${esc(x.post_id)}">מחיקת הפוסט</button>`:''}</div></div>`);}
  if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
   m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="log_bochani">יומן בוחני</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div>
@@ -420,6 +420,8 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <h2>ניסוי מטרופולין</h2><div class="btns"><button data-a="metro_schedule">ליום החול הבא</button><button data-a="metro_week">חמישה ימי חול, מהיום</button></div>
   <h2>השרת</h2><div class="btns"><button data-a="status">מצב השרת</button></div><pre id="out" hidden></pre>`;}}
 document.getElementById('m').addEventListener('click',async e=>{
+ if(e.target.classList.contains('mdel')){if(!confirm('למחוק את הפוסט הזה מ-Moltbook?'))return;e.target.disabled=true;
+  try{const r=await fetch('molt/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:e.target.dataset.id})});alert(await r.text());await load();}catch(x){e.target.disabled=false;}return;}
  if(e.target.id==='mreg'||e.target.id==='mtog'){const o=document.getElementById('out');o.hidden=false;
   const reg=e.target.id==='mreg';if(reg&&!confirm('לרשום את בוחני ב-Moltbook? כל מה שהוא יכתוב שם יהיה פומבי.'))return;
   o.textContent=reg?'רושם…':'שומר…';
@@ -529,12 +531,29 @@ class H(BaseHTTPRequestHandler):
             with open(DONE, 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'k': k, 't': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M'), **({'undo': True} if undo else {})}, ensure_ascii=False) + '\n')
             return self.send(200, 'ok')
-        if self.path in ('/admin/molt/register', '/admin/molt/toggle'):
+        if self.path in ('/admin/molt/register', '/admin/molt/toggle', '/admin/molt/delete'):
             try:
                 n = int(self.headers.get('Content-Length') or 0)
                 body = json.loads(self.rfile.read(min(n, 1000)) or b'{}')
             except (ValueError, AttributeError):
                 body = {}
+            if self.path == '/admin/molt/delete':   # מחיקת פוסט של בוחני (ל-Moltbook אין עריכה)
+                pid = str((body or {}).get('id') or '')
+                if not re.fullmatch(r'[A-Za-z0-9\-]{8,64}', pid):
+                    return self.send(400, 'מזהה לא תקין')
+                try:
+                    with open(MOLT_FILE, encoding='utf-8') as f:
+                        key = json.load(f).get('api_key') or ''
+                    req = urllib.request.Request(MOLT_API + '/posts/' + pid, method='DELETE', headers={'Authorization': 'Bearer ' + key, 'User-Agent': 'bochani-kavbochan'})
+                    with urllib.request.urlopen(req, timeout=20):
+                        pass
+                except urllib.error.HTTPError as e:
+                    return self.send(400, f'Moltbook ענו {e.code}. אולי הפוסט כבר נמחק.')
+                except (OSError, ValueError):
+                    return self.send(400, 'לא הצלחתי למחוק. נסו שוב.')
+                with open(os.path.join(DATA, 'molt.jsonl'), 'a', encoding='utf-8') as f:
+                    f.write(json.dumps({'t': datetime.datetime.now(IL).strftime('%Y-%m-%dT%H:%M'), 'kind': 'deleted', 'post_id': pid}, ensure_ascii=False) + '\n')
+                return self.send(200, 'הפוסט נמחק מ-Moltbook.')
             if self.path == '/admin/molt/register':
                 if os.path.exists(MOLT_FILE):
                     return self.send(400, 'בוחני כבר רשום.')

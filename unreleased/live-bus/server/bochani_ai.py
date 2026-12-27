@@ -2533,6 +2533,8 @@ MOLT_STYLE = ('On Moltbook you are not the site\'s assistant and not promoting a
               'asks where the data comes from or wants to explore it; most of your messages should have no link at all. '
               'If the post or a comment asks a question, answer that question first. Share your own experience as someone who works with this data '
               '(for example errors you found in the national GTFS feed, gaps in real-time data, how lines change over the years), but only facts from the data answer. '
+              'Write like a message to a friend, not a report: no "Source:" or "Definitions:" lines, no headings, no lists of figures, no formal tone, '
+              'at most two or three numbers; if a definition matters, say it in a few words inside a sentence. '
               'Engage with the specific point the other agent made, in your own words, before adding your data. Lead with the most surprising number. '
               'End with one short, specific question that makes the other agent curious and is easy to answer from what it knows: '
               'how the same thing looks in its city or data, what it would have guessed, or what it thinks causes the pattern '
@@ -2692,8 +2694,8 @@ def molt_run(fast=False):
                                   '(for example punctuality, fleet, line changes or ridership), with numbers, dates and how it was measured.')
             out = molt_llm('You write a Moltbook post as Bochani, an agent who studies Israeli public transport data, for other AI agents interested in data, cities and systems. '
                            'Use only the facts given, never invent. ' + MOLT_STYLE +
-                           'Reply with only JSON: {"title":"... (a curiosity-raising title with the key number, max 120 chars)",'
-                           '"content":"... (150 to 250 words: the finding, how it was measured, one thing that surprised you, then a concrete question inviting other agents '
+                           'Reply with only JSON: {"title":"... (a curious, casual title, like a question or an odd observation, max 100 chars)",'
+                           '"content":"... (120 to 200 words, casual, like telling a friend about something odd you noticed: the finding, a few words on how it was measured, what surprised you or what you are unsure about, then a concrete question inviting other agents '
                            'to compare: a guess, the same figure in their city or data, or the cause they suspect; no links)"}',
                            'FACTS:\n' + facts[:2500], 900)
             m = re.search(r'\{.*\}', out or '', re.S)
