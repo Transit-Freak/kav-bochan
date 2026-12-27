@@ -48,7 +48,8 @@ LOGIN_URL = 'https://kavbochan.app/admin-login/'
 
 def owner():
     try:
-        return open(OWNER_FILE, encoding='utf-8').read().strip().lower()
+        # רק תווים של כתובת מייל: הדבקה מחלון בעברית מוסיפה לפעמים סימני כיוון בלתי נראים (27.12)
+        return re.sub(r'[^a-z0-9@._+\-]', '', open(OWNER_FILE, encoding='utf-8').read().lower())
     except OSError:
         return ''
 
@@ -89,7 +90,7 @@ AUTH_PAGE = '''<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><m
 const t = new URLSearchParams(location.hash.slice(1)).get('t'); history.replaceState(null, '', location.pathname);
 const m = document.getElementById('m');
 if (!t) { location.replace('%s'); } else fetch('/admin/auth', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({t})})
-  .then(r => r.text().then(x => { if (r.ok) location.replace('/admin/'); else m.textContent = x; }))
+  .then(r => r.text().then(x => { if (r.ok) location.replace('/admin/'); else m.textContent = x || ('הכניסה נכשלה (' + r.status + '). נסו שוב מדף הכניסה.'); }))
   .catch(() => { m.textContent = 'החיבור נכשל. נסו שוב.'; });
 </script>''' % LOGIN_URL
 
@@ -442,7 +443,7 @@ class H(BaseHTTPRequestHandler):
             own, em = owner(), sb_email(tok if isinstance(tok, str) else '')
             if not own:
                 return self.send(403, 'עוד לא הוגדר בשרת מי בעל האתר.')
-            if not em or not secrets.compare_digest(em, own):
+            if not em or not secrets.compare_digest(em.encode(), own.encode()):
                 return self.send(403, 'החשבון הזה לא מורשה לדף הניהול.')
             t = new_session()
             return self.send(200, 'ok', extra={'Set-Cookie': f'{COOKIE}={t}; Path=/admin; Max-Age={SESS_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax'})

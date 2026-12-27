@@ -7,7 +7,7 @@
 set -e
 OWN=/opt/kav-live/admin_owner
 read -r -p "המייל של החשבון שלכם באתר (Google): " EM
-EM=$(echo "$EM" | tr -d '[:space:]' | tr 'A-Z' 'a-z')
+EM=$(printf '%s' "$EM" | LC_ALL=C tr -cd 'A-Za-z0-9@._+-' | tr 'A-Z' 'a-z')   # גם סימני כיוון בלתי נראים מהדבקה
 [[ "$EM" =~ ^[^@]+@[^@]+\.[^@]+$ ]] || { echo "זה לא נראה כמו מייל. לא שיניתי כלום."; exit 1; }
 printf '%s\n' "$EM" > $OWN.tmp && chown root:kavlive $OWN.tmp && chmod 640 $OWN.tmp && mv $OWN.tmp $OWN
 sleep 1
