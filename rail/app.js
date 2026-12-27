@@ -232,6 +232,12 @@ function dateRanges(ds) {
   ds.slice().sort().forEach(d => { const g = out[out.length - 1]; if (g && t(d) - t(g[1]) === 864e5) g[1] = d; else out.push([d, d]); });
   return out.map(([a, b]) => a === b ? shortDate(a) : `${shortDate(a)}–${shortDate(b)}`).join(', ');
 }
+// בלשוניות של המעקב המפורט יש פחות ימים מבמדד (המעקב שומר חלון קצר יותר) — אומרים על כמה ימים זה מבוסס
+function coverNote(used) {
+  if (period === 'day') return '';
+  const all = selectedDays().length;
+  return used.length && used.length < all ? `<div class="warn">מבוסס על ${num(used.length)} ימים שיש להם מעקב מפורט (${dateRanges(used)}), מתוך ${num(all)} הימים בתקופה.</div>` : '';
+}
 function renderPeriods() {
   const el = $('#periods');
   const chips = [['7', '7 ימים'], ['30', '30 ימים'], ['90', '90 ימים'], ['all', 'כל התקופה']].filter(([k]) => k === 'all' || (T.light ? cityDays() > Number(k) : HIST.length > Number(k) || k === '7'));
@@ -251,11 +257,15 @@ function renderPeriods() {
 // השורה הגדולה בכרטיס המדד (שלמה 27.12): לכל עיר — כמה הגיעו בזמן באותה תקופה, ולחיצה מחליפה את המדד
 function cityShare(c) {
   const keep = city; city = c;
-  try { const a = aggregate(selectedDays()).acc; return a.n ? pct(a.ok, a.n) : '—'; } finally { city = keep; }
+  try { const ds = selectedDays(), a = aggregate(ds).acc; return [a.n ? pct(a.ok, a.n) : '—', period === 'day' ? 0 : ds.length]; } finally { city = keep; }
 }
 function cityBar() {
   if (!CITIES.length || !hasCities()) return '';
-  return `<div class="citybar" role="group" aria-label="בחירת עיר"><span class="cbl">לבחור עיר:</span>${[['', 'הכל', ''], ...CITIES].map(([k, t]) => `<button type="button" class="cb${city === k ? ' on' : ''}" data-c="${esc(k)}" aria-pressed="${city === k}"><span>${k ? `<i class="cdot ${CITIES.find(x => x[0] === k)[2]}" aria-hidden="true"></i>` : ''}${esc(t)}</span><b>${cityShare(k)}</b></button>`).join('')}</div>`;
+  const rows = [['', 'הכל', ''], ...CITIES].map(([k, t]) => [k, t, ...cityShare(k)]);
+  const few = rows.filter(r => r[0] && r[3] && r[3] < 7);
+  const most = Math.max(...rows.filter(r => r[0]).map(r => r[3]));
+  return `<div class="citybar" role="group" aria-label="בחירת עיר"><span class="cbl">לבחור עיר:</span>${rows.map(([k, t, v, n]) => `<button type="button" class="cb${city === k ? ' on' : ''}" data-c="${esc(k)}" aria-pressed="${city === k}"><span>${k ? `<i class="cdot ${CITIES.find(x => x[0] === k)[2]}" aria-hidden="true"></i>` : ''}${esc(t)}${n ? `<small>${n === 1 ? 'יום אחד' : `${num(n)} ימים`}</small>` : ''}</span><b>${v}</b></button>`).join('')}` +
+    (few.length && most >= 7 ? `<p class="cbnote">${few.map(r => `ב${esc(r[0])} יש עדיין רק ${r[3] === 1 ? 'יום אחד' : `${num(r[3])} ימים`} מלאים`).join(', ')}, ולכן ההשוואה בין הערים עוד לא מדויקת.</p>` : '') + '</div>';
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.citybar .cb'); if (b && b.dataset.c !== city) setCity(b.dataset.c); });
 function heroHtml(a, days) {
@@ -567,7 +577,7 @@ async function renderGps() {
   const nowLine = today ? `<div class="stopsline"><b>${num(gfOf(sums[0]).now || 0)}</b> רכבות משדרות עכשיו מיקום תקוע <small>· עודכן ${esc(TODAY.now || '')} · מתעדכן כל 10 דקות</small></div>`
     : `<div class="stopsline"><b>${num(bad)}</b> רכבות עם תקלת GPS <small>· ${pctOf(bad, n)} מ-${num(n)} רכבות בלו״ז</small></div>`;
   const missing = ds.length > sums.length ? `<p class="note">${num(ds.length - sums.length)} מהימים בתקופה עוד בלי נתוני תקלות GPS${city ? ' לפי עיר' : ''}.</p>` : '';
-  box.innerHTML = `<div class="ringwrap"><div class="ring"><svg viewBox="0 0 140 140"><circle r="${r0}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${pctOf(c.ok || 0, n)}</b><span>שידור תקין</span></div></div>
+  box.innerHTML = coverNote(sums.map(x => x.d)) + `<div class="ringwrap"><div class="ring"><svg viewBox="0 0 140 140"><circle r="${r0}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${pctOf(c.ok || 0, n)}</b><span>שידור תקין</span></div></div>
     <div class="rtext"><h2>${pctOf(c.ok || 0, n)} מהרכבות שידרו מיקום תקין</h2><p>${city ? esc((CITIES.find(x => x[0] === city) || [])[1]) + ' · ' : ''}${esc(cap)} · ${num(n)} רכבות בלו״ז</p><div class="rstats gpsst">${['ghost', 'frozen', 'hop', 'none'].map(stat).join('')}</div>${nowLine}${missing}</div></div>
     <div class="panel"><p class="ptitle">ההקפאות הארוכות <small>${num(Math.min(runs.length, 30))} הארוכות</small></p><p class="pdesc">רכבת שמשדרת את אותו מיקום 20 דקות ומעלה, בזמן שהתחנה שלה ממשיכה להתקדם. באפליקציות היא נראית עומדת, ולפעמים ליד רכבת אחרת שבאמת נוסעת.</p>` +
     (runs.length ? `<div class="tblbox"><table><thead><tr><th>רכבת</th>${single ? '' : '<th>יום</th>'}<th>קפואה</th><th>משך</th><th>איפה נתקעה</th><th>התחנה האחרונה שמשדרת</th><th>עברה לידה</th></tr></thead><tbody>` +
@@ -650,7 +660,7 @@ async function renderGain() {
     '</tbody></table></div>' : '<div class="empty">לא נמצאו</div>') +
     `<p class="note">רכבת שלא הגיעה לתחנה הבאה גם 20 דקות אחרי הזמן. תקלת משדר עלולה להיראות כמו ביטול.</p></div>`;
   h += `<div class="panel"><p class="pdesc" style="margin:0">${T.light ? 'ההגעה לפי GPS.' : `ההגעה לפי GPS, ובלעדיו לפי התחנה ששידרה ${OPN}.`}</p>${GAIN_HOW(plan && !T.light ? `בתקופה שנבחרה: ${num(gps)} הגעות לפי GPS ו-${num(meas - gps)} לפי שידור התחנה.` : '')}</div>`;
-  box.innerHTML = h;
+  box.innerHTML = coverNote(sums.map(x => x.d)) + h;
   $('#gline').onchange = e => { gLine = e.target.value; renderGain(); };
   GMAP = drawGainMap(seg, minN, 'gmap', GMAP, real, meet, hold);
 }
