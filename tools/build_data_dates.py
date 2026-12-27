@@ -26,6 +26,7 @@ SOURCES = {
     "alerts": ("alerts/data/alerts.json", "gen"),
     "fleet": ("fleet/data/fleet.json", "updated"),
     "rail": ("rail/data/index.json", "updated"),
+    "light-rail": ("light-rail/data/index.json", "updated"),
     "feeder": ("bus/data/feeder/index.json", "max:days"),
     "fares": ("fares/data/current.json", "gen"),
     "ratzif": ("ratzif/data/conflicts.json", "updated"),

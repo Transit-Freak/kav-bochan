@@ -2,8 +2,8 @@ name: lightrail-today
 
 # הרכבת הקלה — "היום עד עכשיו" (שלמה 27.12): אותה לולאה כמו rail-today.yml (tools/rail_today_loop.sh, סבב כל 10 דקות,
 # שרשור של ריצות של כ-5:45 שעות), עם RAIL_OPS=21,22: המדד החלקי, ואחריו איפה נצבר איחור ותקלות GPS של היום.
-# הפרסום — commit יחיד (force) בענף lightrail-today, שממנו הדף unreleased/light-rail/ קורא (RAIL_THEME.today).
-# המטמון: מפתח lightrail-today-<התאריך בישראל>-…, נפרד מזה של rail-today. לא עלה לאתר.
+# הפרסום — commit יחיד (force) בענף lightrail-today, שממנו הדף light-rail/ קורא (RAIL_THEME.today).
+# המטמון: מפתח lightrail-today-<התאריך בישראל>-…, נפרד מזה של rail-today.
 
 on:
   schedule:
@@ -25,9 +25,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RAIL_OPS: '21,22'
-      OUTDIR: unreleased/light-rail/data
+      OUTDIR: light-rail/data
       RT_BRANCH: lightrail-today
-      RT_MSG: 'data: unreleased/light-rail — היום עד עכשיו'
+      RT_MSG: 'data: light-rail — היום עד עכשיו'
     steps:
       - name: ריצה אחרת כבר פעילה?
         id: guard
@@ -43,7 +43,7 @@ jobs:
         with:
           sparse-checkout: |
             /tools/
-            /unreleased/light-rail/data/stations.json
+            /light-rail/data/stations.json
           sparse-checkout-cone-mode: false
           fetch-depth: 1
 

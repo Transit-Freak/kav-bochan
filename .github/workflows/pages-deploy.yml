@@ -29,6 +29,8 @@ on:
       - bus-reliability
       - rail-reliability
       - rail-trace
+      - lightrail-reliability   # מדד אמינות הרכבת הקלה (27.12)
+      - lightrail-trace
       - gis-layers
       - fleet-registry
       - update-weekly

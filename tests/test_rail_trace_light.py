@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 # המעקב ברכבת הקלה (RAIL_OPS=21,22): המודול נטען מחדש עם המשתנים, בלי לגעת בטעינה של רכבת ישראל
-with mock.patch.dict(os.environ, {'RAIL_OPS': '21,22', 'OUTDIR': 'unreleased/light-rail/data'}):
+with mock.patch.dict(os.environ, {'RAIL_OPS': '21,22', 'OUTDIR': 'light-rail/data'}):
     spec = importlib.util.spec_from_file_location('rail_trace_light', Path(__file__).parents[1] / 'tools' / 'rail_trace.py')
     t = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(t)

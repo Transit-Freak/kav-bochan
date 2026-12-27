@@ -398,6 +398,9 @@ const ICON={
     <path d="M28.6 96 V46 C28.6 28 40 18.5 55 16.8" stroke="#fff" stroke-opacity=".85" stroke-width="1.2" fill="none"/>
   </g>`)},
 
+/* מדד אמינות הרכבת הקלה — חזית רכבת קלה עם פנטוגרף */
+'light-rail':()=>tile('light-rail','#0ea5e9','#0b1324',`<defs><linearGradient id="lrBody" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d6dee9"/><stop offset=".45" stop-color="#fff"/><stop offset="1" stop-color="#c3cdda"/></linearGradient></defs><path d="M0 17 H120" stroke="#cbd5e1" stroke-width="1.6"/><path d="M52 33 L60 19 L68 33" fill="none" stroke="#e2e8f0" stroke-width="2.2" stroke-linejoin="round"/><rect x="54" y="17.6" width="12" height="2.4" rx="1" fill="#e2e8f0"/><path d="M55 104 L30 120 M65 104 L90 120" stroke="#cbd5e1" stroke-width="2.6"/><path d="M34 46 Q34 33 60 33 Q86 33 86 46 V96 Q86 104 78 104 H42 Q34 104 34 96 Z" fill="url(#lrBody)"/><path d="M39 48 Q39 39 60 39 Q81 39 81 48 V72 H39 Z" fill="url(#kb-glass)"/><path d="M42 44 Q50 41 58 41" stroke="#fff" stroke-opacity=".45" stroke-width="2" fill="none" stroke-linecap="round"/><rect x="49" y="35" width="22" height="3" rx="1.5" fill="#0ea5e9"/><rect x="34" y="78" width="52" height="6" fill="#e11d48"/><circle cx="44" cy="92" r="3.6" fill="#fffbe6"/><circle cx="76" cy="92" r="3.6" fill="#fffbe6"/><rect x="52" y="90" width="16" height="4" rx="2" fill="#334155"/>`),
+
 /* קליטה ברכבת — פסי קליטה, אנטנה ורכבת שנכנסת למנהרה */
 'reception':()=>{const bars=[[50,14],[63,26],[76,38],[89,50]].map(([x,h],i)=>i<3?`<rect x="${x}" y="${80-h}" width="10" height="${h}" rx="3" fill="url(#reBar)"/><rect x="${x+1.5}" y="${81.5-h}" width="1.6" height="${h-3}" rx=".8" fill="#fff" opacity=".8"/>`:`<rect x="${x}" y="${80-h}" width="10" height="${h}" rx="3" fill="#fff" opacity=".14"/><rect x="${x+.6}" y="${80.6-h}" width="8.8" height="${h-1.2}" rx="2.6" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1" stroke-dasharray="2 2"/>`).join('');
   return tile('recep','#7c3aed','#0d0a24',`
@@ -541,6 +544,7 @@ const GROUPS = [
   {k:'fleet',n:'צי הרכבים',d:'כל האוטובוסים שנצפו בשידורי האיכון — לאיזו חברה כל רכב שייך, מאיזו שנה, מתי נצפה ומה פרטיו במאגר הרישוי',h:'fleet/',vk:'fleet',a:'#2563eb'}]},
  {id:'g-rail',name:'רכבת',tools:[
   {k:'rail',n:'מדד אמינות הרכבת',d:'האם כל רכבת הגיעה בזמן, לפי קו, תחנה ושעה',h:'rail/',vk:'rail',a:'#0284c7'},
+  {k:'light-rail',n:'מדד אמינות הרכבת הקלה',d:'כמה רכבות קלות מגיעות בזמן, בירושלים ובגוש דן',h:'light-rail/',vk:'light-rail',a:'#e11d48'},
   {k:'reception',n:'קליטה ברכבת',d:'איפה יש קליטה סלולרית לאורך המסילה, לכל חברה, בדור 4 ובדור 5',h:'rail/reception/',vk:'reception',a:'#7c3aed'},
   {k:'feeder',n:'הקו המזין',d:'כלי למתכננים: האם האוטובוסים ליד תחנות הרכבת מגיעים בזמן לרכבת ויוצאים אחריה, עם המלצה כמה דקות להזיז',h:'feeder/',vk:'feeder',a:'#16a34a'}]},
  {id:'g-plan',name:'מחירים ומסופים',tools:[
@@ -550,7 +554,7 @@ const GROUPS = [
   {k:'game',n:'🔒 משחק הקווים · בטא',on:'🔒 משחק הקווים · בבנייה',d:'מתכננים קווי אוטובוס בקריית מלאכי בתלת־ממד. גרסת בטא — בכל שבוע נפתחים 2 מקומות לבודקים',h:'game/',vk:'game',a:'#e11d48'}]}
 ];
 const PARKS = {k:'parks',n:'נגישות אזורי תעשייה',d:'ציון נגישות לתחבורה ציבורית ל-414 אזורי תעשייה',h:'parks/'};
-const COUNT = 'שמונה-עשר';
+const COUNT = 'תשעה-עשר';
 const ALL = GROUPS.flatMap(g => g.tools).concat([PARKS]);
 
 /* ===== HTML ===== */
