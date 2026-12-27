@@ -227,6 +227,19 @@ CREATE TABLE rail_cut (date TEXT, train TEXT, line TEXT, at_code TEXT, at_statio
 -- trains that stopped in the middle of their route (kind 'silent' = stopped reporting), minute = minutes after midnight.
 CREATE TABLE rail_hourly (date TEXT, hour INTEGER, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL);
 
+CREATE TABLE lightrail_daily (date TEXT, city TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, early_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
+CREATE TABLE lightrail_line_daily (date TEXT, city TEXT, line TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, early_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
+CREATE TABLE lightrail_station_daily (date TEXT, city TEXT, station_code TEXT, station TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, early_share REAL, avg_delay_min REAL);
+CREATE TABLE lightrail_segment_gain (date TEXT, line TEXT, from_station TEXT, to_station TEXT, trains INTEGER, avg_gain_min REAL, share_over_2min REAL);
+CREATE TABLE lightrail_cut (date TEXT, train TEXT, line TEXT, at_station TEXT, minute REAL, kind TEXT);
+CREATE TABLE lightrail_dark (date TEXT, city TEXT, line TEXT, scheduled_rides INTEGER);
+-- מדד אמינות הרכבת הקלה (light-rail/): ירושלים (כפיר) and גוש דן (תבל), per day. city 'הכל' in lightrail_daily = both together.
+-- on_time_share = arrived at the last measured station up to 5 min late (early counts as on time); early_share = arrived more than 3 min
+-- BEFORE the timetable (usually extra time padded into the timetable's last stretch; very common in גוש דן). line = 'city · קו N · from ← to'.
+-- lightrail_cut.kind: 'silent'/'stuck' = the train stopped mid-route; 'feed' = suspected feed error (the train went on under another trip
+-- label), not a real cancellation — never count 'feed' as cancelled. lightrail_dark = lines in the timetable that ran but sent no positions
+-- that day (e.g. ירושלים 3 and 4), so they are not measured; say so when asked about them. Data since 20.12.2026 for ירושלים.
+
 CREATE TABLE lines_catalog (rd TEXT PRIMARY KEY, makat TEXT, line TEXT, endpoints TEXT, operator TEXT, mode TEXT, last_change TEXT, last_change_date TEXT, change_kinds TEXT, historical_only INTEGER, wheelchair TEXT);
 -- הקו בזמן: every line variant ever seen (rd = 'makat-direction-alternative'), back to 2003. mode: NULL = bus (most bus lines, including every current one), 'bus' = only old operator-website records, 'rail','taxi','lightrail','demand' = other modes.
 -- last_change: kind of the latest event ('removed' = the line no longer runs, 'new', 'route', 'freq', 'stops-add', 'snapshot'/'baseline' = only recorded, no change).
@@ -418,7 +431,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'rishui': ['line_rishui'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'street_speed': ['street_speed'], 'dep_hourly': ['dep_hourly'], 'stops': ['stops', 'line_stops'],
-          'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'],
+          'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'], 'lightrail': ['lightrail_daily', 'lightrail_line_daily', 'lightrail_station_daily', 'lightrail_segment_gain', 'lightrail_cut', 'lightrail_dark'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
           'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues'], 'site_files': ['site_files']}
@@ -1001,6 +1014,41 @@ def _build(path, tmp):
             db.executemany('INSERT INTO rail_hourly VALUES (?,?,?,?,?,?)', [
                 (d['d'], int(h), v.get('rides'), v.get('n'), v.get('on'), v.get('avg')) for h, v in (d.get('hours') or {}).items()])
 
+    def lightrail():
+        from concurrent.futures import ThreadPoolExecutor
+        B = 'light-rail/data/'
+        I, N = get(B + 'index.json'), get(B + 'stations.json')
+        nm = lambda c: (N.get(str(c)) or [None])[0]
+        city_of = lambda c: (N.get(str(c)) or [None] * 5)[4]
+        es = lambda v: round(v['e'] / v['n'], 3) if v.get('n') and v.get('e') is not None else None
+        row = lambda v: (v.get('rides'), v.get('n'), v.get('on'), es(v), v.get('avg'), v.get('med'), v.get('p90'))
+        for d in I['days']:
+            db.execute('INSERT INTO lightrail_daily VALUES (?,?,?,?,?,?,?,?,?)', (d['d'], 'הכל') + row(d))
+            db.executemany('INSERT INTO lightrail_daily VALUES (?,?,?,?,?,?,?,?,?)', [(d['d'], c) + row(v) for c, v in (d.get('cities') or {}).items()])
+            db.executemany('INSERT INTO lightrail_line_daily VALUES (?,?,?,?,?,?,?,?,?,?)', [(d['d'], ln.split(' · ')[0], ln) + row(v) for ln, v in (d.get('lines') or {}).items()])
+            db.executemany('INSERT INTO lightrail_station_daily VALUES (?,?,?,?,?,?,?,?,?)', [
+                (d['d'], city_of(k), k, nm(k), v.get('rides'), v.get('n'), v.get('on'), es(v), v.get('avg')) for k, v in (d.get('stations') or {}).items()])
+            db.executemany('INSERT INTO lightrail_dark VALUES (?,?,?,?)', [(d['d'], x.get('c'), x.get('ln'), x.get('rides')) for x in d.get('dark') or [] if not x.get('part')])
+        days = (get(B + 'trace/index.json').get('days') or [])[-60:]
+        def one(d):
+            try:
+                return get(f'{B}trace/sum/{d}.json')
+            except Exception as e:  # noqa: BLE001
+                print('lightrail trace: no', d, e, flush=True)
+                return None
+        with ThreadPoolExecutor(8) as ex:
+            sums = [x for x in ex.map(one, days) if x]
+        for S in sums:
+            d, rows = S.get('d'), []
+            for line, segs in [(None, S.get('seg') or {})] + list((S.get('lines') or {}).items()):
+                for k, v in segs.items():
+                    a, b = k.split('>')
+                    n = v[0] or 0
+                    rows.append((d, line, nm(a), nm(b), n, round(v[1] / n, 2) if n else None, round(v[3] / n, 3) if n else None))
+            db.executemany('INSERT INTO lightrail_segment_gain VALUES (?,?,?,?,?,?,?)', rows)
+            db.executemany('INSERT INTO lightrail_cut VALUES (?,?,?,?,?,?)', [(d, c.get('tn'), c.get('nm'), nm(c.get('at')), c.get('m'), c.get('k')) for c in S.get('cut') or []])
+        meta('lightrail_daily', 'מדד אמינות הרכבת הקלה', I['days'][0]['d'], I['days'][-1]['d'], I.get('updated'), None)
+
     def riders():
         K = get('kavpach-ridership.json')
         for mk, x in K['m'].items():
@@ -1266,7 +1314,7 @@ def _build(path, tmp):
 
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history), ('rishui', rishui),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
-                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('street_speed', street_speed), ('dep_hourly', dep_hourly), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace),
+                     ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('street_speed', street_speed), ('dep_hourly', dep_hourly), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace), ('lightrail', lightrail),
                      ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
                      ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug), ('site_files', site_files)]:
         step(name, fn)

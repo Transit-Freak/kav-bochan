@@ -183,7 +183,7 @@ How to work:
 · Never reassure someone that their stop or line is not affected by an alert without checking alert_stops, alert_lines and alerts.description for that alert. If you cannot tell, say so.
 · Averages over days or lines: weight by the measured counts (SUM(x*measured)/SUM(measured)), not a plain average of daily averages.
 · Site pages: kavpach/ (קו פח) shows a line's efficiency card or a note that it left the list of inefficient lines ("ירד מהרשימה" = no longer flagged, not cancelled); it is not a timetable. The fleet tool shows electric share per operator (sort by "אחוז חשמלי") and has a page per operator, per line and per city. Describe a page only as it really is.
-· The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…, dep_hourly (departures from the first stop by hour: early / on time / late); הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, kavpach_scores (score, flagged, cost per passenger), schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed, street_speed (by street in each town — use it for 'where / which streets are slowest', and join stops by distance + line_stops to find the lines on a slow street); הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
+· The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…, dep_hourly (departures from the first stop by hour: early / on time / late); הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, kavpach_scores (score, flagged, cost per passenger), schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed, street_speed (by street in each town — use it for 'where / which streets are slowest', and join stops by distance + line_stops to find the lines on a slow street); הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; מדד אמינות הרכבת הקלה (light-rail/) lightrail_* (ירושלים and גוש דן: on time, arrived early, where delay builds, cut rides, lines not broadcasting); התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
 · Does a line stop at a place: check the official timetable (GTFS) yourself: line_stops for the makat (stop names and cities; a junction can be listed under the nearby town, e.g. צומת פוריידיס under פוריידיס) and stop_trips at that stop. Answer what the timetable says, never only that there is no GPS. Where buses actually passed on a given day is shown in דאטאבוס (Databus, by הסדנא לידע ציבורי): https://open-bus-map-search.hasadna.org.il/timeline (when each bus passed each stop) and https://open-bus-map-search.hasadna.org.il/single-line-map (the route actually driven): suggest it with the link.
 · Lines between two cities: a line counts if it has stops in both cities in line_stops, in either order, not only when they are its origin_city and dest_city (e.g. 613/614 בני ברק–נתניה, intercity lines that pass through).
 · Comparing routes or travel times of a line: scheduled time between two stops = the difference between the line's times at each stop (stop_trips on the same date); passengers per stop are not available, but schedule.avg_riders and peak_load per departure are. Actual travel times of past rides are in דאטאבוס: https://open-bus-map-search.hasadna.org.il/timeline. Suggest it with the link.
@@ -330,6 +330,8 @@ TARGET = {
     'operator': {'type': 'string', 'description': 'fleet/: an operator name as in vehicles.operator (opens its fleet page); with line and cities on fleet/#m=line'},
     'cities': {'type': 'string', 'description': 'fleet/#m=line: the line\'s cities exactly as in line_fleet.cities / line_vehicles.cities'},
     'rail_line': {'type': 'string', 'description': 'rail/: a rail line exactly as in rail_line_daily.line'},
+    'lr_city': {'type': 'string', 'enum': ['jlm', 'gd'], 'description': 'light-rail/: jlm = ירושלים, gd = גוש דן'},
+    'lightrail_line': {'type': 'string', 'description': 'light-rail/: a line exactly as in lightrail_line_daily.line'},
     'makat': {'type': 'string', 'description': 'kavpach/ or line-changes/: a line makat'},
     'timetable': {'type': 'boolean', 'description': 'line-changes/: true to open the current timetable (לו״ז עדכני) instead of change notices'},
     'alert_id': {'type': 'string', 'description': 'alerts/: an alert id from the alerts table'},
@@ -349,7 +351,7 @@ TARGET = {
 TARGET_NOTE = (' Open the exact item when the answer is about one city, line, stop or vehicle: pass the matching field '
                '(bus/: city or route_id or stop_code; fleet/: plate, city or operator; fleet/#m=line: line + operator + cities; '
                'live-bus/: stop_code or plate; line-history/: rd or stop_code; alerts/: alert_id; kavpach/ or line-changes/: makat (+ timetable); fares/: from_stop and to_stop; '
-               'rail/: rail_line; ratzif/: stop_code; feeder/: station_code + train_dir_code + mode + day_kind; skip-stops/: line + list (+ systematic); next-station/: stop_code (+ check_kind); parks/: zone_id; kavbug/: line + operator + kav_from + kav_to, or city). Never tell the person there is no direct link before trying these fields.')
+               'rail/: rail_line; light-rail/: lr_city or lightrail_line; ratzif/: stop_code; feeder/: station_code + train_dir_code + mode + day_kind; skip-stops/: line + list (+ systematic); next-station/: stop_code (+ check_kind); parks/: zone_id; kavbug/: line + operator + kav_from + kav_to, or city). Never tell the person there is no direct link before trying these fields.')
 
 
 def op_ref(name):
@@ -451,6 +453,12 @@ def link_for(page, a):
             return 'live-bus/#v=' + a['plate'].replace('-', '').strip()
     elif page == 'rail/' and ok('rail_line', r"[\u0590-\u05FF0-9 ()'\"״׳.←-]{3,80}"):
         return 'rail/#//ln=' + q(a['rail_line'].strip())
+    elif page == 'light-rail/':
+        if ok('lightrail_line', r"[\u0590-\u05FF0-9 ()'\"״׳.·←-]{3,90}"):
+            ln = a['lightrail_line'].strip()
+            return 'light-rail/#//c=' + ('jlm' if ln.startswith('ירושלים') else 'gd') + '&ln=' + q(ln)
+        if a.get('lr_city') in ('jlm', 'gd'):
+            return 'light-rail/#//c=' + a['lr_city']
     elif page == 'alerts/' and num('alert_id'):
         return 'alerts/#' + num('alert_id')
     elif page == 'kavpach/' and num('makat'):
@@ -498,7 +506,7 @@ def link_for(page, a):
 
 ANSWER_TOOLS = {'inline_links', 'suggest_link', 'record_request', 'report_mistake', 'show_steps', 'make_file', 'point_at'}
 
-PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'kavpach/',
+PAGES = ['fleet/', 'fleet/#m=line', 'fleet/#m=suspect', 'bus/', 'line-history/', 'live-bus/', 'fares/', 'bus-speed/', 'alerts/', 'rail/', 'light-rail/', 'kavpach/',
          'ratzif/', 'feeder/', 'skip-stops/', 'rail/reception/', 'next-station/', 'line-changes/', 'parks/', 'kavbug/']
 
 TOOLS = [
@@ -1590,7 +1598,7 @@ INLINE = re.compile(r'\[([^\[\]\n]{1,120})\]\(([^()\s\x00-\x1f\x85]{1,900})\)')
 CTRL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85]')
 CUT_TAIL = re.compile(r'\[[^\[\]\n]*(\]\([^()\s]*)?$')
 SOURCE_PAGES = [('קו באג', 'kavbug/', 'את קו באג'), ('צי הרכבים', 'fleet/', 'את צי הרכבים'), ('מדד דיוק האוטובוסים', 'bus/', 'את מדד הדיוק'),
-                ('מדד הדיוק', 'bus/', 'את מדד הדיוק'), ('קליטה ברכבת', 'rail/reception/', 'את קליטה ברכבת'), ('מדד אמינות הרכבת', 'rail/', 'את מדד אמינות הרכבת'),
+                ('מדד הדיוק', 'bus/', 'את מדד הדיוק'), ('קליטה ברכבת', 'rail/reception/', 'את קליטה ברכבת'), ('מדד אמינות הרכבת הקלה', 'light-rail/', 'את מדד אמינות הרכבת הקלה'), ('אמינות הרכבת הקלה', 'light-rail/', 'את מדד אמינות הרכבת הקלה'), ('מדד אמינות הרכבת', 'rail/', 'את מדד אמינות הרכבת'),
                 ('אמינות הרכבת', 'rail/', 'את מדד אמינות הרכבת'), ('הקו בזמן', 'line-history/', 'את הקו בזמן'), ('קו פח', 'kavpach/', 'את קו פח'),
                 ('איפה האוטובוס נתקע', 'bus-speed/', 'את איפה האוטובוס נתקע'), ('הקו המודיע', 'alerts/', 'את הקו המודיע'), ('מחירון', 'fares/', 'את המחירון'),
                 ('רציף כפול', 'ratzif/', 'את רציף כפול'), ('הקו המזין', 'feeder/', 'את הקו המזין'), ('הקו המדלג', 'skip-stops/', 'את הקו המדלג'),
