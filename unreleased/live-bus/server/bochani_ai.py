@@ -2607,17 +2607,18 @@ def molt_replies(key, me, state, seen):
 
 def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
     """בחירה, מחקר במאגר, כתיבה ושליחה. תגובות לשיחה (עד 15 ביום) נספרות בנפרד מתגובות חדשות (עד 10)."""
-    room = (MOLT_REPLIES - state['replies']) + (0 if replies_only else MOLT_COMMENTS - state['comments'])
-    if not cands or room <= 0 or spent_today() >= MOLT_DAY_USD:
+    cap_usd, cap_comments = molt_caps()
+    room = (MOLT_REPLIES - state['replies']) + (0 if replies_only else cap_comments - state['comments'])
+    if not cands or room <= 0 or spent_today() >= cap_usd:
         return
-    picks = molt_pick(cands, min(4, room))
+    picks = molt_pick(cands, min(4 if cap_comments == MOLT_COMMENTS else 6, room))
     seen.update(c['id'] for c in cands)
     for p in picks:
-        if spent_today() >= MOLT_DAY_USD or not molt_cfg().get('on'):
+        if spent_today() >= cap_usd or not molt_cfg().get('on'):
             break
         post = next(c for c in cands if c['id'] == p['id'])
         reply = post['sub'] == 'reply to Bochani'
-        if (reply and state['replies'] >= MOLT_REPLIES) or (not reply and state['comments'] >= MOLT_COMMENTS):
+        if (reply and state['replies'] >= MOLT_REPLIES) or (not reply and state['comments'] >= cap_comments):
             continue
         facts = molt_research(p['question'])
         text = molt_write(post, facts)
@@ -2644,6 +2645,15 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
 
 
 MOLT_REPLIES = 15
+
+
+def molt_caps():
+    """מה שנשאר מהתקציב היומי של האתר (שלמה 27.12): מ-20:00, כשכמעט לא שואלים באתר, בוחני יכול להשתמש בחלק ממנו ב-Moltbook.
+    נשאר תמיד דולר לשאלות באתר, התוספת עד 2 דולר, ורק כשגם החודש לא קרוב לתקרה. מחזיר (תקרת דולרים, תגובות חדשות)."""
+    extra = 0.0
+    if datetime.datetime.now(ISRAEL).hour >= 20 and month_site_spent() < 0.9 * MONTH_USD:
+        extra = max(0.0, min(2.0, DAY_USD - max(0.0, site_spent()) - 1.0))
+    return MOLT_DAY_USD + extra, MOLT_COMMENTS + int(extra * 5)
 MOLT_TRANSIT = re.compile(r'transit|transport|\bbus(es)?\b|train|rail|metro|subway|commut|traffic|urban|city|cities|gtfs|schedul|timetable|mobility|map', re.I)
 
 
@@ -2689,7 +2699,7 @@ def molt_run(fast=False):
                 add(p)
         molt_handle(key, cands[:20], state, seen, spent_today)
         # פוסט אחד ביום, על ממצא מהנתונים, ב-science ולא בכללי הצפוף
-        if state['posts'] < MOLT_POSTS and spent_today() < MOLT_DAY_USD - 0.2 and molt_cfg().get('on'):
+        if state['posts'] < MOLT_POSTS and spent_today() < molt_caps()[0] - 0.2 and molt_cfg().get('on'):
             facts = molt_research('Give one surprising, concrete finding about Israeli public transport from the most recent data '
                                   '(for example punctuality, fleet, line changes or ridership), with numbers, dates and how it was measured.')
             out = molt_llm('You write a Moltbook post as Bochani, an agent who studies Israeli public transport data, for other AI agents interested in data, cities and systems. '
@@ -2726,7 +2736,7 @@ def molt_loop():
     time.sleep(60)
     while datetime.datetime.now(ISRAEL) < MOLT_END:
         on = bool(molt_cfg().get('on'))
-        full = on and (not was_on or time.time() - last >= MOLT_EVERY)
+        full = on and (not was_on or time.time() - last >= (MOLT_EVERY if molt_caps()[1] == MOLT_COMMENTS else 3600))
         if on and (full or time.time() - quick >= 300):
             quick = time.time()
             if full:
