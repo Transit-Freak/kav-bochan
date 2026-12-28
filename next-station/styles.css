@@ -398,6 +398,8 @@ a.stat { font-family: var(--disp); font-size: 13px; color: var(--ink); }
 .fixed-row s { color:#b91c1c; }
 .fixed-row b { color:#166534; }
 .fixed-street { color:#94a3b8; font-size:12px; }
+.fixed-en { color:#64748b; font-size:12px; }
+.fixed-ens { color:#b45309; font-weight:700; font-size:12px; }
 
 /* מחולל מכתב */
 .dl-btn.letter-btn { background:#fff; color: var(--brand-ink); border-color: #bae6fd; }

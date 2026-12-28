@@ -36,6 +36,7 @@ const plain = (f) => (e) => {
 };
 const TRANS_SUBCATS = {
   wrong:   { label: "תרגום שגוי",   color: "#dc2626", tip: "התרגום לא נכון" },
+  stale:   { label: "תרגום של שם ישן", color: "#b45309", tip: "השם בעברית השתנה, והתרגום לאנגלית נשאר של השם הקודם" },
   missing: { label: "חלק חסר",       color: "#ea580c", tip: "חלק מהשם לא תורגם" },
   literal: { label: "תרגום מילולי",  color: "#7c3aed", tip: "תורגם במקום תעתיק" },
   format:  { label: "פורמט / כתיב",   color: "#0891b2", tip: "שגיאת כתיב, רווח כפול או סימן מיותר" },
@@ -737,7 +738,7 @@ function App() {
             </button>
             {showFixed && (
               <div className="fixed-list">
-                <div className="fixed-legend">🔧 תחנה חשודה שתוקנה · ✏️ שם שהשתנה</div>
+                <div className="fixed-legend">🔧 תחנה חשודה שתוקנה · ✏️ שם שהשתנה · ⚠️ השם בעברית השתנה והאנגלית נשארה כמו קודם</div>
                 {chg.slice().reverse().map((e) => {
                   const rn = e.renamed || [];
                   const rnMore = Math.max(0, rn.length - 200) + (e.rn_more || 0);
@@ -753,6 +754,8 @@ function App() {
                       {rn.slice(0, 200).map((f, i) => (
                         <div className="fixed-row" key={"r" + f.c + "_" + i}>
                           ✏️ <span className="code">{f.c}</span> {f.t} · <s>{f.on}</s> ← <b>{f.nn}</b>
+                          {f.en && <span className="fixed-en" dir="ltr"> · {f.en}</span>}
+                          {f.ens ? <span className="fixed-ens" title="השם בעברית השתנה, והתרגום לאנגלית נשאר כמו שהיה"> ⚠️ האנגלית נשארה כמו קודם</span> : null}
                         </div>
                       ))}
                       {rnMore > 0 && <div className="fixed-row">ועוד {rnMore.toLocaleString()} שינויי שם…</div>}
