@@ -133,8 +133,7 @@ function SearchGroup({ g, open, onToggle, renderRow }) {
   // עיר מוצא אחת ועיר יעד אחת: הכותרת לפי השלטים, כמו בדף הראשי (שלמה 09.10)
   if (orig.length === 1 && dest.length === 1 && pool.length && routeTitle(pool[0].dest, pool[0])) route = routeTitle(pool[0].dest, pool[0]);
   else if (orig.length === 1 && dest.length === 1 && same(orig[0], dest[0]) && pool.length) {
-    const cut = (x) => x.length > 26 ? x.slice(0, 25) + "…" : x;
-    const st = String(pool[0].dest || "").replace(/-\d+[#א-ת]?$/, "").split("<->").map((x) => { const p = x.split("-"); return cut((p.length > 1 ? p.slice(0, -1) : p).join("-").trim()); });
+    const st = String(pool[0].dest || "").replace(/-\d+[#א-ת]?$/, "").split("<->").map((x) => { const p = x.split("-"); return (p.length > 1 ? p.slice(0, -1) : p).join("-").trim(); });
     route = orig[0] + ": " + st[0] + (st.length > 1 ? " – " + st[st.length - 1] : "");
   }
   if (!g.line && taxiName(pool[0])) route = taxiName(pool[0]);

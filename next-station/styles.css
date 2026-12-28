@@ -502,4 +502,6 @@ html[data-kb-lang="en"] .trans-issue, html[data-kb-lang="en"] .check-why, html[d
   html[data-kb-lang="en"] a.kb-home.kb-home { font-size: 0; padding: 9px 10px; }
   html[data-kb-lang="en"] a.kb-home.kb-home::before { content: "← Home"; font-size: 12.5px; }
 }
+/* מתחת ל-430px אין מקום גם לשם האתר: הוא דחף את כפתורי הניגודיות והנגישות אל מתחת ל-"Home" (הכפתור מוביל לאתר) */
+@media (max-width: 430px) { html[data-kb-lang="en"] .kb-top .kb-brand { display: none; } }
 html[data-kb-lang="en"] .route-info b { unicode-bidi: plaintext; }
