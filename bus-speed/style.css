@@ -288,3 +288,11 @@ table.bt td { white-space: normal; } table.bt td.n { white-space: nowrap; }
 @media (max-width: 760px) {
   #bar .kb-lang.kb-lang-in { position: absolute; top: calc(var(--head-h) + 10px); right: 62px; height: 34px; padding: 0 12px; z-index: 900; box-shadow: var(--shadow); border-color: var(--line2); }
 }
+/* באנגלית "Back to HaKav HaBochen" רחב בהרבה מ"חזרה לקו הבוחן", ובטלפון צר שם הכלי נדחס לעמודה של מילה-מילה:
+   הכפתור מציג רק את החץ (הטקסט נשאר לקוראי מסך, וגם הסמל של הכלי מוביל לדף הבית) */
+@media (max-width: 420px) {
+  html[data-kb-lang="en"] .kb-home { font-size: 0 !important; padding: 0 !important; width: 36px; height: 36px; justify-content: center; }
+  html[data-kb-lang="en"] .kb-home::before { content: "\2190"; font-size: 16px; line-height: 1; }
+  html[data-kb-lang="en"] #bar { padding-left: 54px; }
+  html[data-kb-lang="en"] .brand h1 { font-size: 13.5px; line-height: 1.15; }
+}

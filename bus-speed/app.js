@@ -521,6 +521,8 @@ function recolor() {
 }
 // מהירויות היישוב לפי סוג היום שנבחר: שישי — עמודה 6 (בקובץ ישן אין אותה: לא מציגים במקום ימי חול)
 const cityHours = c => S.d === 'fr' ? (c[6] || Array(24).fill(null)) : c[5];
+// שם היישוב באנגלית — קודם השם מ-GTFS: יישוב ששמו הוא גם מילה בממשק ("אזור", "יעד", "אשכול") לא יתורגם כמילה
+const cityEn = n => (window.KBI18N && KBI18N.en && KBI18N.name(n)) || n;
 function drawCities() {
   cityG.clearLayers();
   if (!S.lay.sp) return;   // שכבת המהירות כבויה (למשל רק זיופי GPS) — בלי עיגולי היישובים (שלמה 03.11)
@@ -529,7 +531,7 @@ function drawCities() {
     if (!col) continue;
     const r = Math.max(4, Math.min(16, Math.sqrt((c[1] || c[2] / 30) / 1000) * 1.1));
     L.circleMarker([c[3], c[4]], { renderer: rend, radius: r, color: '#0f172a', weight: 1, fillColor: col, fillOpacity: .85 })
-      .bindTooltip(`<b>${esc(c[0])}</b><br>${fmt(S.h)}: ${v} קמ"ש` + (c[1] ? `<br>${num(c[1])} תושבים` : ''))
+      .bindTooltip(() => `<b>${esc(cityEn(c[0]))}</b><br>${fmt(S.h)}: ${v} קמ"ש` + (c[1] ? `<br>${num(c[1])} תושבים` : ''))
       .on('click', () => map.setView([c[3], c[4]], 14)).addTo(cityG);
   }
 }
@@ -731,7 +733,7 @@ function citiesPane() {
   const rows = cityRows();
   // יישוב — א'–ב'; שעה ושעה עמוסה — האיטי קודם; תושבים והאטה — הגדול קודם
   const k = S.csort, nn = v => v ?? -1, dr = S.cdir;
-  rows.sort(k === 'name' ? (p, q) => dr * p.name.localeCompare(q.name, 'he')
+  rows.sort(k === 'name' ? (p, q) => dr * cityEn(p.name).localeCompare(cityEn(q.name), window.KBI18N && KBI18N.en ? 'en' : 'he')
     : k === 'now' || k === 'worstH' ? (p, q) => dr * ((p[k] ?? 999) - (q[k] ?? 999)) : (p, q) => dr * (nn(q[k]) - nn(p[k])));
   // כל עמודה ממיינת (שלמה 03.11: לא היה ברור שאפשר) — ⇅ בכל כותרת, לחיצה שנייה הופכת את הסדר
   // העיר שלי (my-place.js) — השורה הראשונה אחרי כל מיון, אם היא בקבוצת הגודל שנבחרה
@@ -742,7 +744,7 @@ function citiesPane() {
     `<div class="mut">השוואה בין יישובים בגודל דומה, בימים א׳–ה׳. לחיצה על כותרת ממיינת.</div>` +
     `<div class="mut">מספר התושבים: רשות האוכלוסין וההגירה, <a href="https://data.gov.il/" target="_blank" rel="noopener">data.gov.il</a></div></div>` +
     `<div class="tw"><table class="t"><thead><tr>${th('name', 'יישוב')}${th('pop', 'תושבים')}${th('now', fmt(S.h), 'מהירות בשעה שנבחרה')}${th('slow', 'האטה', 'כמה לאט יותר בשעת השיא')}${th('worstH', 'שעת שיא', 'השעה האיטית ביותר בין 06:00 ל-20:00')}</tr></thead><tbody>` +
-    rows.map(r => `<tr data-c="${esc(r.name)}"><td><a href="${cityHref(r.name)}" style="color:inherit;text-decoration:none;display:block">${esc(r.name)}${r.name === mc ? KBMyCityTag() : ''}</a></td><td class="n">${r.pop ? num(r.pop) : '—'}</td>` +
+    rows.map(r => `<tr data-c="${esc(r.name)}"><td><a href="${cityHref(r.name)}" style="color:inherit;text-decoration:none;display:block">${esc(cityEn(r.name))}${r.name === mc ? KBMyCityTag() : ''}</a></td><td class="n">${r.pop ? num(r.pop) : '—'}</td>` +
       `<td class="n"><span class="sw" style="background:${colSp(r.now) || 'transparent'}"></span>${r.now ?? '—'}</td>` +
       `<td class="n">${r.slow == null ? '—' : r.slow + '%'}</td><td class="n">${r.worstH == null ? '—' : fmt(r.worstH)}</td></tr>`).join('') +
     `</tbody></table></div><div class="note">"האטה": כמה לאט יותר בשעת השיא, לעומת השעות המהירות של היום (06:00–21:00). "שעת שיא": השעה האיטית ביותר בין 06:00 ל-20:00.</div>`;
@@ -920,8 +922,8 @@ $('#q').oninput = () => {
   if (!q) { el.hidden = true; return; }
   // באנגלית — גם לפי השם באנגלית מ-GTFS (i18n/i18n.js)
   const en = window.KBI18N && KBI18N.en ? q.toLowerCase() : '';
-  const m = CITIES.filter(c => c[0].includes(q) || (en && KBI18N.part(c[0]).toLowerCase().includes(en))).slice(0, 12);
-  el.innerHTML = m.length ? m.map(c => `<a data-c="${esc(c[0])}" href="${hashFor(c[3], c[4], 14)}">${esc(c[0])}${c[1] ? `<small>${num(c[1])} תושבים</small>` : ''}</a>`).join('') : '<div class="qh">לא נמצא יישוב</div>';
+  const m = CITIES.filter(c => c[0].includes(q) || (en && cityEn(c[0]).toLowerCase().includes(en))).slice(0, 12);
+  el.innerHTML = m.length ? m.map(c => `<a data-c="${esc(c[0])}" href="${hashFor(c[3], c[4], 14)}">${esc(cityEn(c[0]))}${c[1] ? `<small>${num(c[1])} תושבים</small>` : ''}</a>`).join('') : '<div class="qh">לא נמצא יישוב</div>';
   el.hidden = false;
 };
 $('#qres').onclick = e => { const d = e.target.closest('[data-c]'); if (d && !plainClick(e)) return; if (d) { e.preventDefault(); goCity(d.dataset.c); $('#qres').hidden = true; $('#q').value = ''; $('#bar').classList.remove('sopen'); } };

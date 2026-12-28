@@ -848,8 +848,14 @@ let MODE = null, VIEW = null, TOKEN = 0, MAP = null, LAYER = null, DIRF = 'all',
 const OPEN = new Set(); // כרטיסים פתוחים — נשארים פתוחים ברענון
 const lineLike = q => /^\d{1,3}[א-ת]?$/.test(q);
 // שם עיר להשוואה: בלי גרשיים ומקפים, קריית = קרית, "ק. גת" = "קרית גת"
-const cityNorm = t => ' ' + String(t || '').replace(/["'׳״`]/g, '').replace(/קריית/g, 'קרית').replace(/(^|\s)ק\.\s*/g, '$1קרית ')
-  .replace(/[-_.,/:()]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+// באנגלית (?lang=en) מחפשים גם בשמות האנגליים מ-GTFS (names-en.json) ובשמות החברות באנגלית,
+// בלי הבדל בין אותיות גדולות וקטנות ובין כתיבים נפוצים: Kiriyat = Kiryat = Qiryat, Be'er = Beer
+const KBEN = () => (window.KBI18N && KBI18N.en ? KBI18N : null);
+const enName = s => { const I = KBEN(); if (!I || !s) return ''; const k = String(s).trim(); return (I.OPS && I.OPS[k]) || I.name(k) || ''; };
+const enReady = () => { const I = KBEN(); return !I || !!I.name('ירושלים'); };
+const enNorm = t => KBEN() ? t.toLowerCase().replace(/[’‘]/g, '').replace(/q/g, 'k').replace(/iy/g, 'y').replace(/([a-z])\1/g, '$1') : t;
+const cityNorm = t => ' ' + enNorm(String(t || '').replace(/["'׳״`]/g, '').replace(/קריית/g, 'קרית').replace(/(^|\s)ק\.\s*/g, '$1קרית ')
+  .replace(/[-_.,/:()]/g, ' ').replace(/\s+/g, ' ').trim()) + ' ';
 // "4 קרית גת" / "קרית גת 4" → { num, city }
 function parseLineCity(q) {
   const t = String(q || '').trim().split(/\s+/);
@@ -859,7 +865,7 @@ function parseLineCity(q) {
   else if (lineLike(t[t.length - 1]) && !lineLike(t[0])) { num = t[t.length - 1]; rest = t.slice(0, -1); }
   else return null;
   const city = rest.join(' ');
-  return /[א-ת]/.test(city) ? { num, city } : null;
+  return /[א-ת]/.test(city) || (KBEN() && /[a-z]/i.test(city)) ? { num, city } : null;
 }
 // כל שמות הערים והתחנות של קבוצת קו — מהתיאור הרשמי ומהיעד לפרסום (הקו בזמן)
 function groupHay(g) {
@@ -871,7 +877,9 @@ function groupHay(g) {
     const e = ends(r);
     parts.push(e.fr, e.to, e.city);
   }
-  return (g.hay = parts.filter(Boolean).map(cityNorm).join('|'));
+  const all = KBEN() ? parts.concat(parts.map(enName)) : parts, hay = all.filter(Boolean).map(cityNorm).join('|');
+  if (enReady()) g.hay = hay;
+  return hay;
 }
 const hayHas = (hay, q) => hay.includes(cityNorm(q).trimEnd());
 function setMode(m, keepQ) {
@@ -897,7 +905,7 @@ function route() {
   const h = new URLSearchParams(location.hash.slice(1));
   OPEN.clear();
   if (h.get('v')) { setMode('veh', true); $('#q').value = h.get('v'); VIEW = { t: 'veh', plate: norm(h.get('v')) }; }
-  else if (h.get('l')) { setMode('ls', true); $('#q').value = h.get('l') + (h.get('c') ? ' ' + h.get('c') : ''); VIEW = { t: 'line', num: h.get('l').trim(), g: h.get('g') || null, d: h.get('d') || null, city: h.get('c') || null }; }
+  else if (h.get('l')) { setMode('ls', true); $('#q').value = h.get('l') + (h.get('c') ? ' ' + (enName(h.get('c')) || h.get('c')) : ''); VIEW = { t: 'line', num: h.get('l').trim(), g: h.get('g') || null, d: h.get('d') || null, city: h.get('c') || null }; }
   else if (h.get('s')) { setMode('ls', true); VIEW = { t: 'stop', code: norm(h.get('s')) }; }
   else if (h.has('m')) { setMode('ls', true); VIEW = { t: 'list', items: listParse(h.get('m')) }; }
   else { VIEW = null; homeOut(); return; }
@@ -1548,13 +1556,15 @@ function loadStops() {
   });
   return stopsP;
 }
+const STOPEN = new Map();
+const stopHayEn = (code, s) => { let h = STOPEN.get(code); if (h == null) { h = enNorm((s[0] + ' ' + s[1] + ' ' + enName(s[0]) + ' ' + enName(s[1])).replace(/["'׳״]/g, '')); if (enReady()) STOPEN.set(code, h); } return h; };
 function findStops(q) {
-  const w = q.replace(/["'׳״]/g, '').split(/[\s,/]+/).filter(Boolean);
+  const w = enNorm(q.replace(/["'׳״]/g, '')).split(/[\s,/]+/).filter(Boolean);
   const out = [];
   for (const [code, s] of Object.entries(STOPS || {})) {
     if (STOPSET && !STOPSET.has(code)) continue;
-    const hay = (s[0] + ' ' + s[1]).replace(/["'׳״]/g, '');
-    if (w.every(x => hay.includes(x))) out.push([code, s, hay.startsWith(w[0]) ? 0 : 1]);
+    const hay = KBEN() ? stopHayEn(code, s) : (s[0] + ' ' + s[1]).replace(/["'׳״]/g, '');
+    if (w.every(x => hay.includes(x))) out.push([code, s, hay.startsWith(w[0]) || (KBEN() && enNorm(enName(s[0])).startsWith(w[0])) ? 0 : 1]);
     if (out.length > 400) break;
   }
   return out.sort((a, b) => a[2] - b[2] || a[1][0].localeCompare(b[1][0], 'he')).slice(0, 12);
@@ -1581,7 +1591,7 @@ async function loadStop(tok) {
     STOPID[code] = r[0];
   }
   const S = STOPID[code];
-  $('#q').value = S.name;
+  $('#q').value = enName(S.name) || S.name;   // באנגלית — השם מ-GTFS (תיבת החיפוש לא מתורגמת)
   const [rs, gzj] = await Promise.all([
     api('/gtfs_ride_stops/list', { gtfs_stop_ids: S.id, arrival_time_from: iso(now - 15 * MIN), arrival_time_to: iso(now + 60 * MIN), limit: 400 }).catch(e => { if (e instanceof ApiErr) throw e; return []; }),
     arrivals(code)]);
