@@ -304,7 +304,7 @@ const QuarterCompare = ({ makats }) => {
             <td className="py-1 font-bold text-slate-700">{lab}</td>
             <td className="py-1 text-center text-slate-600">{f1(b, int)}</td>
             <td className="py-1 text-center font-black text-slate-900">{f1(a, int)}</td>
-            <td className="py-1 text-center font-black" style={{ color: good == null ? '#64748b' : good ? '#166534' : '#991b1b' }}>{pct == null ? '—' : (pct > 0 ? '+' : '') + pct + '%'}</td>
+            <td className="py-1 text-center font-black" style={{ color: good == null ? '#64748b' : good ? '#166534' : '#991b1b' }}>{pct == null ? '—' : <span dir="ltr">{(pct > 0 ? '+' : '') + pct + '%'}</span>}</td>
           </tr>);
         })}</tbody>
       </table>
