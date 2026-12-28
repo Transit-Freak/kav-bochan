@@ -637,7 +637,7 @@
     'רכבת קלה': 'Light rail', 'הקו הבוחן': 'HaKav HaBochen', 'ימי חול': 'Weekdays',
     'השינויים של היום': "Today's changes", 'ההרשמה ל': 'The sign-up for', 'הוסרה': 'was removed', 'רשומים להתראות על קווי': 'Signed up for notifications on the lines of',
     '— לחיצה מסירה את העיר מההרשמה': '· click to remove the city from the sign-up', '🔔 רשומים:': '🔔 Signed up:', 'הרשמה להתראות על כל שינוי מהותי בקווים של': 'Sign up for notifications on every major change on the lines of',
-    '🔔 הרשמה:': '🔔 Sign up:', 'הרשמה להתראות על קווי': 'Sign up for notifications on the lines of', 'קו (מקט': 'Line (makat'
+    '🔔 הרשמה:': '🔔 Get updates:', 'הרשמה להתראות על קווי': 'Sign up for notifications on the lines of', 'קו (מקט': 'Line (makat'
   });
 
   var T = '(\\d{1,2}:\\d{2}(?: \\(תגבור\\))?(?:, \\d{1,2}:\\d{2}(?: \\(תגבור\\))?)*)(?: ועוד (\\d+))?';
@@ -762,7 +762,7 @@ var PB = { 'איסוף והורדה': 'pick-up and drop-off', 'איסוף בלב
     R('רשומים להתראות על קווי ([^·]+) — לחיצה מסירה את העיר מההרשמה', function (m, c) { return 'Signed up for notifications on the lines of ' + K(c) + ' · click to remove the city from the sign-up'; }),
     R('🔔 רשומים: ([^·]+) ✓', function (m, c) { return '🔔 Signed up: ' + K(c) + ' ✓'; }),
     R('הרשמה להתראות על כל שינוי מהותי בקווים של ([^·]+)', function (m, c) { return 'Sign up for notifications on every major change on the lines of ' + K(c); }),
-    R('🔔 הרשמה: ([^·]+)', function (m, c) { return '🔔 Sign up: ' + K(c); }),
+    R('🔔 הרשמה: ([^·]+)', function (m, c) { return '🔔 Get updates: ' + K(c); }),
     R('— רשומים ל-(\\d+) ערים', '· signed up for $1 cities'), R('— רשומים ל([^·]+)', function (m, c) { return '· signed up for ' + c.split(' ו').map(K).join(' and '); }),
     R('״(.+)״ לא נמצאה בין ערי הקצה של הקווים — בחרו שם מהרשימה שנפתחת בהקלדה', function (m, c) { return '"' + c + '" was not found among the end cities of the lines. Pick a name from the list that opens as you type'; }),
     R('"(.+)" לא נמצאה בין ערי הקצה של הקווים — בחרו שם מהרשימה שנפתחת בהקלדה', function (m, c) { return '"' + c + '" was not found among the end cities of the lines. Pick a name from the list that opens as you type'; }),
