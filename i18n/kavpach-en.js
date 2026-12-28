@@ -39,6 +39,7 @@
     'מאחד נסיעות כפולות…': 'Merging duplicate trips…', 'מאחד נסיעות כפולות...': 'Merging duplicate trips…',
     'מסיים…': 'Finishing…', 'מסיים...': 'Finishing…', 'טוען מקאש מקומי...': 'Loading from local cache…',
     'טוען את הנסיעות ברקע…': 'Loading the trips in the background…', 'יקח כמה שניות': 'It takes a few seconds',
+    'בכניסה הראשונה זה לוקח כמה שניות (בטלפון ישן — עד חצי דקה). בכניסה הבאה הנתונים כבר שמורים בדפדפן.': 'The first visit takes a few seconds (up to half a minute on an older phone). Next time the data is already saved in your browser.',
     'מחפש…': 'Searching…', 'מחפש...': 'Searching…',
     // ── רבעון הנתונים והשוואה ──
     'רבעון הנתונים': 'Data quarter', 'רבעון להשוואה': 'Quarter to compare', 'נתוני': 'Data:', 'השוואה ל-': 'Compare with',
@@ -511,7 +512,10 @@
     E + 'select{background-position:right 12px center;padding-left:14px;padding-right:36px}' + E + 'td>span.rounded-full{display:inline-block}',
     // בטלפון: "Back to HaKav HaBochen" ארוך מהעברית — קיצור ל-"← Home" (השם המלא ב-title), והשם בפס מתקצר במקום להיכנס מתחת לכפתורים
     '@media (max-width:480px){html[data-kb-lang="en"] .kbt a.kb-home{font-size:0;gap:0}html[data-kb-lang="en"] .kbt a.kb-home::before{content:"\\2190  Home";font-size:12.5px}' +
-      'html[data-kb-lang="en"] .kbt-crumbs{overflow:hidden}html[data-kb-lang="en"] .kbt-brand{overflow:hidden;text-overflow:ellipsis}}'
+      'html[data-kb-lang="en"] .kbt-crumbs{overflow:hidden}html[data-kb-lang="en"] .kbt-brand{overflow:hidden;text-overflow:ellipsis}}' +
+    // ברוחב 400 ומטה גם "Home" לא משאיר מקום לשם (נחתך ל-"HaKav Ha…") — רק החץ, והשם קצת קטן יותר
+    '@media (max-width:400px){html[data-kb-lang="en"] .kbt a.kb-home{width:36px;height:36px;padding:0;justify-content:center}html[data-kb-lang="en"] .kbt a.kb-home::before{content:"\\2190";font-size:16px}' +
+      'html[data-kb-lang="en"] .kbt-brand{font-size:16px}}'
   ].join(''));
   // חץ "←" לבד בין מוצא ליעד (צומת טקסט בלי עברית, שהמנוע לא מתרגם) — באנגלית קדימה הוא "→".
   // ומונח מהמילון המשותף שבא אחרי מספר בצומת נפרד ("+3 נסיעות") — באות קטנה: "+3 trips"

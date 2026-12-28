@@ -44,7 +44,7 @@
     'לפי קו או תחנה': 'By line or stop', 'מי ייסע בנסיעה הבאה': 'Who will drive the next trip', 'כל החברות · עד שעתיים מראש': 'All operators · up to two hours ahead',
     'מתעדכן…': 'Updating…', 'השעה של תמונת המצב האחרונה מ-Open Bus': 'Time of the latest Open Bus snapshot',
     'מספר רכב, למשל 62261203': 'Vehicle number, for example 62261203',
-    'מספר קו, קו ועיר (4 קרית גת), תחנה או שם תחנה': 'Line number, line and city in Hebrew (4 \u2068קרית גת\u2069), stop code or stop name',
+    'מספר קו, קו ועיר (4 קרית גת), תחנה או שם תחנה': 'Line number, line and city (4 Kiryat Gat), stop code or stop name',
     'Open Bus — השרת המהיר': 'Open Bus — fast server', 'Open Bus — השרת הראשי (איטי יותר)': 'Open Bus — main server (slower)',
     'הרשימות שלי': 'My lists', 'התחנות שלי': 'My stops', 'הרכבים שלי': 'My vehicles',
     // הכותרת התחתונה ו"איך זה עובד"
@@ -75,7 +75,7 @@
     'מספר רכב לא תקין.': 'Invalid vehicle number.', 'טוען את נתוני צי הרכבים…': 'Loading fleet data…', 'טוען את מסלול הנסיעה…': 'Loading the trip route…',
     'פרטי הרכב לא נטענו.': 'Vehicle details did not load.',
     // בחירת קו
-    'בחרו לאן': 'Choose a destination', 'סינון לפי עיר, תחנה או חברה (למשל קרית גת)': 'Filter by city, stop or operator in Hebrew (e.g. \u2068קרית גת\u2069)',
+    'בחרו לאן': 'Choose a destination', 'סינון לפי עיר, תחנה או חברה (למשל קרית גת)': 'City, stop or operator (e.g. Kiryat Gat)',
     'סינון הקווים': 'Filter lines', 'אין קו כזה ברשימה.': 'No such line in the list.', 'קו מעגלי': 'Circular line',
     // הנסיעות של הקו
     'החלף כיוון': 'Switch direction', '✓ ברשימה שלי': '✓ In my list', '+ לרשימה שלי': '+ Add to my list',

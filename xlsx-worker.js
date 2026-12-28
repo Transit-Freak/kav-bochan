@@ -915,6 +915,25 @@ function parseStopsOnly(payload) {
   return { lineCitiesMap: out[0], lineStopsMap: out[1], lineNormStopsMap: out[2] };
 }
 
+// שמירת הנסיעות בקאש (IndexedDB) — כאן ולא בדף: השכפול של 200 אלף הנסיעות לקאש תקע את הדף
+// לשנייה-שלוש בטלפון מיד אחרי הטעינה (28.12). אותו מבנה כמו idbSetCache ב-kavpach/src/03-cache-icons.jsx
+function saveCache(c, value) {
+  return new Promise((res) => {
+    try {
+      const rq = indexedDB.open(c.name, 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore(c.store);
+      rq.onsuccess = () => {
+        try {
+          const tx = rq.result.transaction(c.store, 'readwrite');
+          tx.objectStore(c.store).put(value, c.key);
+          tx.oncomplete = tx.onerror = tx.onabort = () => res();
+        } catch (err) { res(); }
+      };
+      rq.onerror = () => res();
+    } catch (err) { res(); }
+  }).then(() => post({ type: 'cached' }));
+}
+
 // ── message handler ───────────────────────────────────────────────────
 self.onmessage = (e) => {
   const d = e.data || {};
@@ -931,6 +950,7 @@ self.onmessage = (e) => {
   try {
     const r = d.jsonMainBuf ? parseJSON(d) : parseXLSX(d);
     post({ type: 'done', trips: r.trips, lineCitiesMap: r.lineCitiesMap, lineStopsMap: r.lineStopsMap, lineNormStopsMap: r.lineNormStopsMap, lineStopNamesMap: r.lineStopNamesMap, costBenchmark: r.costBenchmark });
+    if (d.cache && d.cache.fileKey && typeof indexedDB !== 'undefined') saveCache(d.cache, { fileKey: d.cache.fileKey, trips: r.trips, costBenchmark: r.costBenchmark, savedAt: Date.now() });
   } catch (err) {
     post({ type: 'error', message: err && err.message ? err.message : String(err) });
   }
