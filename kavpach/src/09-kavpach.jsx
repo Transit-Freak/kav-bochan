@@ -135,7 +135,7 @@ function KavPach() {
   }, [depsStart]);
   // הדלתא מהארכיון של "הקו בזמן" (kavpach-live.json, נבנה לילית): קווים
   // שכבר בוטלו, נסיעות עדכניות, צמצומים, קווים חדשים והשבתות. נתוני
-  // הליבה כאן הם צילום מיוני 2026 — בלי זה הכלי ממליץ לבטל קווים
+  // הליבה כאן הם מרבעון 2 של 2026 — בלי זה הכלי ממליץ לבטל קווים
   // שכבר בוטלו. נטען ברקע; אם איננו — הכל עובד כמו קודם.
   const [liveMap, setLiveMap] = useState(null);
   const [liveGen, setLiveGen] = useState('');
@@ -1641,7 +1641,7 @@ const DAYS_FILTER = [
             </div>
             <p className="kbt-sub">מאתרים קווים ריקים • מייעלים את הלו&quot;ז</p>
             <p className="kbt-meta">
-              נתוני נוסעים ועלויות: צילום משרד התחבורה, יוני 2026
+              נתוני נוסעים ועלויות: משרד התחבורה, רבעון 2 של 2026
               {/* תאריך ההצלבה מגיע מקובץ נפרד — נשמר לו מקום כבר עכשיו, שהכותרת לא תגדל ותדחוף את הדף (Lighthouse: CLS) */}
               {' · הצלבה מול רישום הקווים העדכני: '}{liveGen ? String(liveGen).split('-').reverse().join('.') : <span className="inline-block w-16 h-[1em] align-middle bg-slate-100 rounded" aria-hidden="true" />}
             </p>
@@ -2071,7 +2071,7 @@ const DAYS_FILTER = [
                             <span className="text-right">
                               <span className="font-black text-slate-900">{res.count}</span>
                               {res.live && !res.live.rm && res.live.ntr > 0 && (
-                                <div className="text-[10px] font-bold text-slate-500" title='מספר הנסיעות בפיד העדכני, מארכיון "הקו בזמן" — נתוני הכרטיס הם צילום מיוני 2026'>
+                                <div className="text-[10px] font-bold text-slate-500" title='מספר הנסיעות בפיד העדכני, מארכיון "הקו בזמן" — נתוני הכרטיס הם מרבעון 2 של 2026'>
                                   היום: {res.live.ntr.toLocaleString()} נסיעות ביום, לפי לוח הזמנים העדכני
                                 </div>
                               )}
@@ -2128,7 +2128,7 @@ const DAYS_FILTER = [
                                     <br />× {res.avg} נוסעים בנסיעה × {res.count} נסיעות בשבוע × 52 שבועות
                                     <br />= ~{fmtShekels(res.annualExcess)} בשנה
                                   </div>
-                                  <span className="text-slate-500">מקור: דוח משרד התחבורה (יוני 2026). העלות לנוסע מניחה שהיא אחידה לאורך השנה.</span>
+                                  <span className="text-slate-500">מקור: דוח משרד התחבורה (רבעון 2 של 2026). העלות לנוסע מניחה שהיא אחידה לאורך השנה.</span>
                                 </div>
                               )}
                             </div>

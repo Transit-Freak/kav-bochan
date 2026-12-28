@@ -303,7 +303,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
             </div>
             <p className="kbt-sub">מאתרים קווים מצטיינים • יעילות גבוהה, נוסעים רבים</p>
             <p className="kbt-meta">
-              נתוני נוסעים ועלויות: צילום משרד התחבורה, יוני 2026
+              נתוני נוסעים ועלויות: משרד התחבורה, רבעון 2 של 2026
               {/* תאריך ההצלבה מגיע מקובץ נפרד — נשמר לו מקום כבר עכשיו, שהכותרת לא תגדל ותדחוף את הדף (Lighthouse: CLS) */}
               {' · הצלבה מול רישום הקווים העדכני: '}{liveGen ? String(liveGen).split('-').reverse().join('.') : <span className="inline-block w-16 h-[1em] align-middle bg-slate-100 rounded" aria-hidden="true" />}
             </p>
