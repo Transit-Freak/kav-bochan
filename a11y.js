@@ -410,7 +410,7 @@
     var me = document.querySelector('script[src*="a11y.js"]');
     var base = me ? me.getAttribute("src").replace(/a11y\.js.*$/, "") : "/";
     var s = document.createElement("script");
-    s.src = base + "ranks.js?v=20261207a"; s.async = true;
+    s.src = base + "ranks.js?v=20261228a"; s.async = true;
     document.head.appendChild(s);
   }
   // הודעה שתנאי השימוש השתנו (שלמה 08.12): פעם אחת לכל עדכון, רק למי שכבר השתמש באתר (יש לו נתוני kb בדפדפן).

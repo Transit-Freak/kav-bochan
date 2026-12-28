@@ -87,9 +87,13 @@
   function isEn() { return !!((g.LCUI && g.LCUI.en) || document.documentElement.lang === 'en'); }
   var EN = {
     ranks: ['Occasional rider', 'Regular rider', 'Driver in training', 'Dispatcher', 'Route planner', 'Chief inspector'],
-    tools: { pach: 'Kav Pach (line review)', gold: 'The Golden Line', bug: 'Kav Bug', next: 'Next Station', skip: 'The Skipping Line', hist: 'Line Through Time',
-      lc: 'Line change slides', bus: 'Bus punctuality index', speed: 'Where the bus gets stuck', alerts: 'The Announcing Line', fleet: 'The bus fleet',
-      rail: 'Rail reliability index', recep: 'Reception on the train', feeder: 'The Feeder Line', fares: 'The fare table', ratzif: 'Double platform' },
+    // שמות הכלים — כמו ב-i18n/common-en.js
+    tools: { pach: 'Kav Pach', gold: 'The Golden Line', bug: 'Kav Bug', next: 'Next Stop', skip: 'The Skipping Line', hist: 'Line History',
+      lc: 'Line change slides', bus: 'Bus Punctuality Index', speed: 'Where the Bus Gets Stuck', alerts: 'Service Alerts', fleet: 'Bus Fleet',
+      rail: 'Rail Reliability Index', recep: 'Train Reception', feeder: 'Feeder Lines', fares: 'Fares', ratzif: 'Double Platform' },
+    g: { 'התחלה': 'Getting started', 'מצגת לשינוי בקו': 'Line change slides', 'קו פח והקו המוזהב': 'Kav Pach and The Golden Line',
+      'היסטוריה, דיוק ואמינות': 'History, punctuality and reliability', 'רכבת': 'Rail', 'שאר הכלים': 'Other tools', 'התמדה': 'Keeping it up',
+      'משימות מתחלפות': 'Seasonal missions' },
     m: {
       welcome: ['Welcome', 'First visit to the site'], signup: ['Registered rider', 'You signed up'], dark: ['Good night', 'You switched to dark mode'],
       english: ['Hello', 'You used the site in English'], lc1: ['Designer', 'First slides downloaded'], lcimg: ['Photographer', 'You added an image to the slides'],
@@ -97,18 +101,28 @@
       lcxls: ['Spreadsheet pro', 'Exported to Excel'], lcfont: ['Another font', 'You chose a font for the text'], lca4: ['Signs', 'You made an A4 sign'],
       lcen: ['In English', 'A board in English'], lcpng: ['For WhatsApp', 'You downloaded the slides as images'], lc5: ['Producer', '5 slide decks'],
       lc20: ['Studio', '20 slide decks'], lcsave5: ['Archive', '5 saved boards'], pach1: ['Line hunter', 'You opened a line in Kav Pach'],
-      pach5: ['Researcher', '5 lines in Kav Pach'], gold1: ['Gold mine', 'Visit to the Golden Line'], hist1: ['Line detective', 'You checked a line in Line Through Time'],
-      hist5: ['Archaeologist', '5 lines in Line Through Time'], bus1: ['On time', 'Punctuality index of a line'], bus3: ['Inspector', 'Punctuality of 3 lines'],
-      bug: ['Bugs', 'Visit to Kav Bug'], rail3: ['Train rider', '3 stations in the reliability index'], recep: ['Reception', 'Reception on the train'],
-      feeder: ['Feeder', 'The Feeder Line'], ratzif: ['Platform', 'Double platform'], speed: ['Traffic hunter', 'Where the bus gets stuck'],
-      fleet: ['Fleet manager', 'The bus fleet'], fleet3: ['License plate', '3 searches in the bus fleet'], fares: ['Ticket clerk', 'The fare table'],
-      fares3: ['Accountant', '3 calculations in the fare table'], alerts: ['Hears it all', 'The Announcing Line'], skip: ['Skipper', 'The Skipping Line'],
-      next3: ['Next stop', '3 searches in Next Station'], st3: ['On a roll', '3 days in a row'], st7: ['Full week', '7 days in a row'],
+      pach5: ['Researcher', '5 lines in Kav Pach'], gold1: ['Gold mine', 'Visit to The Golden Line'], hist1: ['Line detective', 'You checked a line in Line History'],
+      hist5: ['Archaeologist', '5 lines in Line History'], bus1: ['On time', 'Punctuality index of a line'], bus3: ['Inspector', 'Punctuality of 3 lines'],
+      bug: ['Bugs', 'Visit to Kav Bug'], rail3: ['Train rider', '3 stations in Rail Reliability Index'], recep: ['Reception', 'Train Reception'],
+      feeder: ['Feeder', 'Feeder Lines'], ratzif: ['Platform', 'Double Platform'], speed: ['Traffic hunter', 'Where the Bus Gets Stuck'],
+      fleet: ['Fleet manager', 'Bus Fleet'], fleet3: ['License plate', '3 searches in Bus Fleet'], fares: ['Ticket clerk', 'Fares'],
+      fares3: ['Accountant', '3 calculations in Fares'], alerts: ['Hears it all', 'Service Alerts'], skip: ['Skipper', 'The Skipping Line'],
+      next3: ['Next stop', '3 searches in Next Stop'], st3: ['On a roll', '3 days in a row'], st7: ['Full week', '7 days in a row'],
       month10: ['Active month', '10 days in one month'], veteran: ['Veteran', 'Half a year since your first visit'], owl: ['Night owl', 'Visit after midnight'],
       all: ['Explorer', 'All 16 tools on the site'], hanukkah: ['Hanukkah mission', 'Slides during Hanukkah']
     }
   };
   function rankName(i) { return isEn() ? EN.ranks[i] : RANKS[i][0]; }
+  /* האתר באנגלית (i18n/i18n.js): השמות של הדרגות, הכלים, המשימות והקבוצות — מכאן, כדי שיתורגמו בכל דף
+     (דף הדרגות, האזור האישי). מונח שכבר יש לו תרגום במילון של האתר — נשאר כמו שם */
+  (function () {
+    var I = g.KBI18N; if (!I || !I.en || !I.add) return;
+    var UI = {}, put = function (he, en) { var k = String(he).replace(/[״”“]/g, '"').replace(/׳/g, "'"); if (en && !Object.prototype.hasOwnProperty.call(I.UI, k)) UI[he] = en; };
+    RANKS.forEach(function (r, i) { put(r[0], EN.ranks[i]); });
+    TOOLS.forEach(function (t) { put(t[1], EN.tools[t[0]]); });
+    M.forEach(function (m) { var e = EN.m[m[0]]; if (e) { put(m[2], e[0]); put(m[3], e[1]); } put(m[1], EN.g[m[1]]); });
+    I.add({ UI: UI });
+  })();
   function prog(m) {
     var p = m[8]; if (!p) return null;
     var v = p[0] === '#streak' ? streak() : p[0] === '#month' ? bestMonth() : p[0] === '#tools' ? Object.keys(S.tools).length : p[0].charAt(0) === '@' ? seen(p[0].slice(1)) : c(p[0]);
@@ -211,7 +225,8 @@
     var els = document.querySelectorAll('[data-kbr-chip]'); if (!els.length) return;
     var p = points(), r = rankOf(p);
     css();
-    Array.prototype.forEach.call(els, function (e) { e.innerHTML = badge(r, 26) + '<span>' + RANKS[r][0] + ' · ' + p + '</span>'; e.title = 'הדרגות והמשימות שלי · ' + p + ' נקודות'; e.hidden = false; });
+    var en = isEn();
+    Array.prototype.forEach.call(els, function (e) { e.innerHTML = badge(r, 26) + '<span>' + rankName(r) + ' · ' + p + '</span>'; e.title = en ? 'My ranks and missions · ' + p + ' points' : 'הדרגות והמשימות שלי · ' + p + ' נקודות'; e.hidden = false; });
   }
 
   function toolNow() {
