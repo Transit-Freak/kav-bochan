@@ -46,25 +46,10 @@ const mid = (O.th[1] + O.th[2] - 1) / 2;
 const out = { built: new Date().toISOString(), kind: KIND, days, th: O.th, walk: O.walk, lines: O.lines, meas: 0, modes: {}, routes: {}, dirs: {} };
 const agg = { to: new Map(), from: new Map() };
 const trips = {};   // תחנת רכבת → { names, modes: { to|from: { כיוון|route_id: [נסיעות] } } } — קובץ לכל תחנה
-// האם חיכה לרכבת (core.js waitRows): לכל קו מזין בתחנה — סכום על פני הימים, והמקרים שהרכבת איחרה בהם
-const wagg = new Map();
 let measSum = 0;
-for (const [di, d] of days.entries()) {
+for (const d of days) {
   await K.load(d);
   measSum += K.C.meas;
-  for (const r of K.waitRows(O)) {
-    const key = r.st + '|' + r.rid;
-    let a = wagg.get(key);
-    if (!a) { a = { st: r.st, rid: r.rid, num: r.num, op: r.op, from: r.from, to: r.to, mkt: r.R[3], dn: new Map(), cnt: [0, 0, 0, 0, 0], ws: 0, wn: 0, c: [] }; wagg.set(key, a); }
-    r.cnt.forEach((v, i) => a.cnt[i] += v);
-    a.dn.set(r.dir.name, (a.dn.get(r.dir.name) || 0) + r.n);
-    const R1 = (v) => Math.round(v * 10) / 10;
-    for (const x of r.rows) {
-      if (x.v === 1) { a.ws += x.dep; a.wn++; }
-      // מקרה: [יום (מספר ב-days), שעה בלו"ז, יצא בפועל, הרכבת בלו"ז, איחור הרכבת, מאיפה הרכבת, הנוסעים באוטובוס, תוצאה, המתנה לנסיעה הבאה]
-      if (x.v >= 1 && x.v <= 3) a.c.push([di, R1(x.sched), R1(x.act), R1(x.tr.p), R1(Math.max(0, x.tr.delay)), x.tr.orig, R1(x.need), x.v, x.nx == null ? null : R1(x.nx)]);
-    }
-  }
   for (const mode of ['to', 'from']) {
     for (const r of K.allRows(Object.assign({ mode }, O))) {
       const key = r.st + '|' + r.dir.dk + '|' + r.rid;
@@ -137,14 +122,6 @@ for (const mode of ['to', 'from']) {
     return [a.st, a.dk, a.rid, m ? 1 : 0, ...a.cnt, a.med == null ? null : Math.round(a.med * 10) / 10, a.shift,
       k ? hourStr(a.hours) : '', k ? days.map((d) => a.days[d] || [0, 0]) : 0];
   });
-}
-out.wait = { cols: { row: 'st,rid,כיוון הרכבות,בזמן,חיכה,לא חיכה,איחר בלי סיבה,אין מדידה,המתנה ממוצעת (דק\')', c: 'st|rid → [יום, בלו"ז, בפועל, רכבת בלו"ז, איחור הרכבת, מוצא הרכבת, הנוסעים באוטובוס, 1 חיכה/2 לא חיכה/3 איחר בלי סיבה, המתנה לנסיעה הבאה] (דקות מחצות)' },
-  rows: [], c: {} };
-for (const a of wagg.values()) {
-  out.routes[a.rid] = out.routes[a.rid] || [a.num, a.op, a.from, a.to, 2, a.mkt];
-  const dn = [...a.dn.entries()].sort((x, y) => y[1] - x[1])[0][0];
-  out.wait.rows.push([a.st, a.rid, dn, ...a.cnt, a.wn ? Math.round(a.ws / a.wn * 10) / 10 : null]);
-  if (a.c.length) out.wait.c[a.st + '|' + a.rid] = a.c;
 }
 out.cols = { row: 'st,dk,rid,main,upd,edge,ok,chk,far,med,shift,hours(05–23: 0–4 קטגוריה, - אין),days([דורש עדכון, חיבורים] לכל יום ב-days)', routes: 'rid → [קו, מפעיל, מגיע מ, נוסע ל, 2 מזין/1 מסוף, מק"ט]', dirs: 'מצב → תחנה|כיוון → [יעדי הרכבות, התחנה הבאה/הקודמת, 1 לת"א / -1 הפוך / 0 התחנה בת"א, התחנות שהרכבות ממשיכות אליהן / הגיעו מהן]' };
 const SFX = KINDS[KIND].sfx;

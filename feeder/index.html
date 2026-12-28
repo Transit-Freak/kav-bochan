@@ -366,25 +366,25 @@ body.wm .nw{display:none!important}
     }
     stList(); draw();
   }
-  // האם חיכה לרכבת: מהסיכום (ימי חול / שישי / מוצ"ש, עד 7 דק' הליכה), או חישוב על קובץ יום בודד
+  // האם חיכה לרכבת: תמיד יום אחד, עם התאריך (שלמה 28.12) — חישוב על קובץ היום
   const R1 = (v) => Math.round(v * 10) / 10;
+  let WDAY = "";
   async function calcWait() {
-    const k = kind();
-    if (k && !SUMS[k]) { $("tbl").innerHTML = '<div class="msg">טוען…</div>'; try { const r = await fetch("../bus/data/feeder/" + KINDS[k].file, { cache: "no-cache" }); SUMS[k] = r.ok ? await r.json() : false; } catch (e) { SUMS[k] = false; } }
-    SUM = k && SUMS[k] && SUMS[k].days && SUMS[k].days.length ? SUMS[k] : null;
-    if (SUM && SUM.wait && S.walk === 7) {
-      rows = SUM.wait.rows.map((x) => { const R_ = SUM.routes[x[1]] || ["?", "", "", "", 2, ""], cnt = x.slice(3, 8);
-        return { st: x[0], stName: (K.C.STN[x[0]] || ["?"])[0], rid: x[1], dir: { name: x[2] }, cnt, n: cnt.reduce((a, b) => a + b, 0), wait: x[8],
-          num: R_[0], op: R_[1], from: R_[2], to: R_[3], R: [R_[0], R_[1], "", R_[5]], cases: (SUM.wait.c[x[0] + "|" + x[1]] || []).map((c) => [SUM.days[c[0]]].concat(c.slice(1))) }; });
-      info = "סכום של " + SUM.days.length + " " + (k === "wk" ? "ימי חול" : k === "fri" ? "ימי שישי" : "מוצאי שבת") + ", " + K.fmtD(SUM.days[0]).slice(0, 5) + "–" + K.fmtD(SUM.days[SUM.days.length - 1]).slice(0, 5); warn = "";
-    } else {
-      const d = k ? (SUM ? SUM.days[SUM.days.length - 1] : ALL[0]) : S.day;
-      if (!d) { $("tbl").innerHTML = '<div class="msg">אין עדיין נתונים ל' + KINDS[k].label + ".</div>"; return; }
-      if (K.C.day !== d) { $("tbl").innerHTML = '<div class="msg">טוען את ' + K.fmtD(d) + "…</div>"; await K.load(d); }
-      rows = K.waitRows(S).map((r) => Object.assign(r, { cases: r.rows.filter((x) => x.v >= 1 && x.v <= 3).map((x) => [d, R1(x.sched), R1(x.act), R1(x.tr.p), R1(Math.max(0, x.tr.delay)), x.tr.orig, R1(x.need), x.v, x.nx == null ? null : R1(x.nx)]) }));
-      info = dayLabel(d); warn = k ? "בהגדרות אלה מוצג רק היום האחרון (" + dayLabel(d) + "), לא הסכום של כמה ימים." : "";
-    }
+    if (KINDS[S.day]) { S.kday = S.day; S.day = ALL[0]; }
+    const d = S.day;
+    if (!d) { $("tbl").innerHTML = '<div class="msg">אין עדיין נתונים.</div>'; return; }
+    dayUI();
+    if (K.C.day !== d) { $("tbl").innerHTML = '<div class="msg">טוען את ' + K.fmtD(d) + "…</div>"; await K.load(d); }
+    rows = K.waitRows(S).map((r) => Object.assign(r, { cases: r.rows.filter((x) => x.v >= 1 && x.v <= 3).map((x) => [d, R1(x.sched), R1(x.act), R1(x.tr.p), R1(Math.max(0, x.tr.delay)), x.tr.orig, R1(x.need), x.v, x.nx == null ? null : R1(x.nx)]) }));
+    WDAY = dayLabel(d); info = WDAY; warn = "";
     stList(); draw();
+  }
+  // רשימת הימים: הממוצעים ויום בודד; ב"האם חיכה לרכבת" — רק יום בודד
+  let OPT = [];
+  function dayUI() {
+    const w = S.mode === "wait";
+    $("day").innerHTML = (w ? "" : OPT.join("")) + (w ? "" : '<optgroup label="יום בודד">') + ALL.map((d) => '<option value="' + d + '">' + dayLabel(d) + "</option>").join("") + (w ? "" : "</optgroup>");
+    if ([...$("day").options].some((o) => o.value === S.day)) $("day").value = S.day; else S.day = $("day").value;
   }
   const run = () => calc().catch((e) => $("tbl").innerHTML = '<div class="msg">' + K.esc(e.message) + "</div>");
   // אפשרויות כיוון הרכבת; בתחנה שנבחרה — גם כל כיוון שלה בשמו
@@ -464,7 +464,7 @@ body.wm .nw{display:none!important}
     const late = tot[1] + tot[2];
     $("kpi").innerHTML = "<div><b>" + late + "</b><span>פעמים שהרכבת איחרה</span></div><div><b style='color:" + WV[1].c + "'>" + (late ? Math.round(100 * tot[1] / late) + "%" : "–") + "</b><span>האוטובוס חיכה</span></div><div><b style='color:" + WV[2].c + "'>" + tot[2] +
       "</b><span>יצא בלי נוסעי הרכבת</span></div><div><b>" + (wn ? Math.round(ws / wn) + " דק'" : "–") + "</b><span>המתנה ממוצעת</span></div>";
-    $("tt").textContent = (S.st ? K.C.STN[S.st][0] + " · " : "") + "קווים מזינים (" + v.length + ")";
+    $("tt").textContent = (S.st ? K.C.STN[S.st][0] + " · " : "") + "קווים מזינים, " + WDAY + " (" + v.length + ")";
     const fm = (m) => m == null ? "–" : K.fmt(m), dl = (a, b) => { const d = Math.round(a - b); return d ? ' <span class="mut">(' + (d > 0 ? "+" : "") + d + ")</span>" : ""; };
     let h = "<table><thead><tr><th>תחנת רכבת</th><th>קו</th><th>מפעיל</th><th>נוסע ל</th><th>הרכבת שהוא מתואם אליה</th><th>נסיעות</th><th>הרכבת איחרה</th><th>חיכה</th><th>לא חיכה</th><th>המתנה ממוצעת</th><th>איחר בלי סיבה ברכבת</th><th>אין מדידה</th></tr></thead><tbody>";
     for (const r of v.slice(0, 400)) {
@@ -559,13 +559,13 @@ body.wm .nw{display:none!important}
     const blob = new Blob(["﻿" + lines.map((l) => l.map((x) => '"' + String(x).replace(/"/g, '""') + '"').join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "feeder-" + (kind() && SUM && isDefault() ? kind() + "-" + SUM.days[SUM.days.length - 1] : K.C.day) + "-" + S.dir.replace(":", "") + ".csv"; a.click();
   };
-  $("mode").querySelectorAll("button").forEach((b) => b.onclick = () => { S.mode = b.dataset.m; S.open = null; if (S.dir.startsWith("dk:")) S.dir = "ta"; $("mode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); run(); });
+  $("mode").querySelectorAll("button").forEach((b) => b.onclick = () => { if (S.mode === "wait" && b.dataset.m !== "wait" && S.kday) { S.day = S.kday; S.kday = null; } S.mode = b.dataset.m; dayUI(); S.open = null; if (S.dir.startsWith("dk:")) S.dir = "ta"; $("mode").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); run(); });
   $("lines").onchange = (e) => { S.lines = +e.target.value; run(); };
   $("walk").onchange = (e) => { S.walk = +e.target.value; run(); };
   $("op").onchange = (e) => { S.op = e.target.value; stList(); draw(); };
   $("dir").onchange = (e) => { S.dir = e.target.value; S.open = null; stList(); draw(); };
   $("q").oninput = (e) => { S.q = e.target.value; stList(); };
-  $("day").onchange = (e) => { S.day = e.target.value; S.open = null; run(); };
+  $("day").onchange = (e) => { S.day = e.target.value; S.kday = null; S.open = null; run(); };
   (async () => {
     // שחזור מהכתובת
     const H = new URLSearchParams(location.hash.slice(1));
@@ -585,10 +585,9 @@ body.wm .nw{display:none!important}
     // שלושת הסיכומים (ימי חול, שישי, מוצ"ש) והימים הבודדים
     await Promise.all(Object.entries(KINDS).map(async ([k, x]) => { try { const r = await fetch("../bus/data/feeder/" + x.file, { cache: "no-cache" }); SUMS[k] = r.ok ? await r.json() : false; } catch (e) { SUMS[k] = false; } }));
     ALL = await K.days();
-    const opt = Object.entries(KINDS).filter(([k]) => SUMS[k] && SUMS[k].days && SUMS[k].days.length).map(([k, x]) => '<option value="' + k + '">' + x.label + " · ממוצע " + nd(SUMS[k].days.length) + "</option>");
-    if (!opt.length) S.day = ALL[0];
-    $("day").innerHTML = opt.join("") + '<optgroup label="יום בודד">' + ALL.map((d) => '<option value="' + d + '"' + (d === S.day ? " selected" : "") + ">" + dayLabel(d) + "</option>").join("") + "</optgroup>";
-    if ([...$("day").options].some((o) => o.value === S.day)) $("day").value = S.day; else S.day = $("day").value;
+    OPT = Object.entries(KINDS).filter(([k]) => SUMS[k] && SUMS[k].days && SUMS[k].days.length).map(([k, x]) => '<option value="' + k + '">' + x.label + " · ממוצע " + nd(SUMS[k].days.length) + "</option>");
+    if (!OPT.length) S.day = ALL[0];
+    dayUI();
     // התחנה המועדפת הראשונה נפתחת לבד
     if (!location.hash && TP.stopen !== false && FAV.length) { const f = Object.keys(K.C.STN).find((c) => mark(c, K.C.STN[c][0]) === 2 && FAV[0] && (c === FAV[0] || nn(K.C.STN[c][0]).includes(FAV[0]))); if (f) S.st = f; }
     await calc();

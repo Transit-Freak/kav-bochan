@@ -148,10 +148,8 @@
       return h + ' · ' + l.split(', ').map(function (x) { var p = new RegExp('^' + CATR + '( \\d+)?$').exec(x); return CAT[p[1]] + (p[2] || ''); }).join(', ');
     }],
     [/^תחנות עד (\d+) דק' הליכה$/, 'Stops up to $1 min walk'], [/^עד (\d+) דק' הליכה$/, 'Up to $1 min walk'],
-    [/^קווים מזינים \((\d+)\)$/, 'Feeder lines ($1)'], [/^הנסיעה הבאה אחרי (\d+) דק'$/, 'next trip $1 min later'],
+    [new RegExp('^קווים מזינים, ' + DAYR + ' \\((\\d+)\\)$'), function (m, d, n) { return 'Feeder lines, ' + day(d) + ' (' + n + ')'; }], [/^הנסיעה הבאה אחרי (\d+) דק'$/, 'next trip $1 min later'],
     [/^(\d\d:\d\d) מ(.+)$/, function (m, t, n) { return t + ' from ' + K(n); }],
-    [/^סכום של (\d+) (ימי חול|ימי שישי|מוצאי שבת), ([\d.–]+)$/, function (m, n, k, d) { return 'Total of ' + n + ' ' + KIND[k] + ', ' + d; }],
-    [new RegExp('^בהגדרות אלה מוצג רק היום האחרון \\(' + DAYR + '\\), לא הסכום של כמה ימים\\.$'), function (m, d) { return 'With these settings only the last day (' + day(d) + ') is shown, not the total of several days.'; }],
     [/^(\d+) דק'$/, '$1 min'], [/^(-?\d+)'$/, "$1'"],
     [/^להקדים (\d+) דק'$/, '$1 min earlier'], [/^לאחר (\d+) דק'$/, '$1 min later'],
     [/^(\d+) ימים$/, '$1 days'],
