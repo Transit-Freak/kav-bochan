@@ -9,7 +9,7 @@
 // Maps ו-Sets נשמרים native בזכות structured clone של IDB.
 const IDB_NAME = 'kavpach-cache';
 const IDB_STORE = 'parsed';
-const IDB_KEY = 'data-v3';
+const IDB_KEY = 'data-v3' + (new URLSearchParams(location.search).get('q') ? ':' + new URLSearchParams(location.search).get('q') : '');   // רבעון קודם — קאש נפרד
 
 const openCacheDB = () => new Promise((resolve, reject) => {
   if (typeof indexedDB === 'undefined') { reject(new Error('no idb')); return; }

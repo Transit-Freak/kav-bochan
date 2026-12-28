@@ -220,6 +220,99 @@ const RidershipBlock = ({ makat }) => {
   );
 };
 
+// ── רבעון הנתונים (שלמה 28.12): "הנתונים לא אותם נתונים" בין רבעונים, אז כפתור אחד לשני דברים —
+// להציג רבעון קודם (?q=2026-Q1 בכתובת: כל הכלי מחושב מהקבצים ב-kavpach/q/<רבעון>/), או להישאר ברבעון
+// ולהשוות לרבעון אחר (בכרטיס הקו). ההשוואה כבויה עד שבוחרים אותה, ולא נזכרת בכניסה הבאה (שלמה 28.12). הרשימה ב-kavpach/q/index.json, ההשוואה ב-kavpach/q/<רבעון>/cmp.json
+// (tools/kavpach_quarters.py). ברבעון חדש: לעדכן את KP_CUR ואת index.json.
+const KP_CUR = '2026-Q2';
+const KPQ = (() => { try { const q = new URLSearchParams(location.search).get('q') || ''; return /^\d{4}-Q[1-4]$/.test(q) && q !== KP_CUR ? q : ''; } catch (e) { return ''; } })();
+const KPQ_DIR = KPQ ? `kavpach/q/${KPQ}/` : '';
+const kpQHe = (q) => `רבעון ${q.slice(-1)} של ${q.slice(0, 4)}`;
+const KPQ_HE = kpQHe(KPQ || KP_CUR);
+let KPQ_IDX_P = null;
+const loadQIdx = () => KPQ_IDX_P || (KPQ_IDX_P = fetch('kavpach/q/index.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));
+const KPQ_CMP = {};
+const loadQCmp = (q) => KPQ_CMP[q] || (KPQ_CMP[q] = fetch(`kavpach/q/${q}/cmp.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));
+const kpCmpGet = () => window.__kpCmp || '';
+const useKpCmp = () => {
+  const [c, setC] = useState(kpCmpGet);
+  useEffect(() => { const f = () => setC(kpCmpGet()); window.addEventListener('kp-cmp', f); return () => window.removeEventListener('kp-cmp', f); }, []);
+  const set = (v) => { window.__kpCmp = v; window.dispatchEvent(new Event('kp-cmp')); setC(v); };
+  return [c, set];
+};
+const QuarterBar = () => {
+  const [idx, setIdx] = useState(null);
+  const [cmp, setCmp] = useKpCmp();
+  useEffect(() => { let on = true; loadQIdx().then(d => { if (on) setIdx(d); }); return () => { on = false; }; }, []);
+  const list = (idx && idx.list) || [];
+  if (list.length < 2) return null;
+  const view = KPQ || KP_CUR;
+  const others = list.filter(x => x.q !== view);
+  const go = (q) => {
+    try { const u = new URL(location.href); if (q === KP_CUR) u.searchParams.delete('q'); else u.searchParams.set('q', q); location.href = u.href; } catch (e) { /* ignore */ }
+  };
+  const sel = { fontSize: 12.5, fontWeight: 800, padding: '3px 6px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1" style={{ fontSize: 12.5, direction: 'rtl' }}>
+      <label className="flex items-center gap-1 font-bold text-slate-700">נתוני
+        <select aria-label="רבעון הנתונים" value={view} onChange={e => go(e.target.value)} style={sel}>
+          {list.map(x => <option key={x.q} value={x.q}>{x.he}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-1 font-bold text-slate-700">השוואה ל-
+        <select aria-label="רבעון להשוואה" value={others.some(x => x.q === cmp) ? cmp : ''} onChange={e => setCmp(e.target.value)} style={sel}>
+          <option value="">בלי השוואה</option>
+          {others.map(x => <option key={x.q} value={x.q}>{x.he}</option>)}
+        </select>
+      </label>
+      {KPQ && <button type="button" onClick={() => go(KP_CUR)} className="font-black text-sky-700 underline" style={{ fontSize: 12 }}>חזרה לרבעון האחרון</button>}
+    </div>
+  );
+};
+// בכרטיס הקו: הרבעון המוצג מול רבעון ההשוואה. הנוסעים והנסיעות מלוח הזמנים של כל רבעון (שני הכיוונים יחד)
+const QuarterCompare = ({ makats }) => {
+  const [cmp] = useKpCmp();
+  const view = KPQ || KP_CUR;
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    if (!cmp || cmp === view) { setD(null); return; }
+    let on = true; Promise.all([loadQCmp(view), loadQCmp(cmp)]).then(([a, b]) => { if (on) setD(a && b ? [a.m, b.m] : null); });
+    return () => { on = false; };
+  }, [cmp, view]);
+  if (!cmp || cmp === view || !d) return null;
+  const mks = [...new Set((makats || []).map(m => String(m || '').replace(/^0+/, '').trim()).filter(Boolean))];
+  const sum = (M) => {
+    let r = 0, t = 0, pk = 0, cw = 0, cs = 0, n = 0;
+    for (const mk of mks) { const e = M[mk]; if (!e) continue; n++; r += e[0]; t += e[1]; pk += e[3] * e[1]; if (e[4] != null) { cs += e[4] * (e[5] || 1); cw += e[5] || 1; } }   // עלות: ממוצע לפי שורות לוח הזמנים, כמו avgCost בכרטיס
+    return n ? { r, t, avg: t ? r / t : 0, pk: t ? pk / t : 0, cost: cw ? cs / cw : null } : null;
+  };
+  const A = sum(d[0]), B = sum(d[1]);
+  const box = 'mt-4 rounded-2xl border border-slate-200 p-3';
+  if (!A || !B) return <div className={box} style={{ direction: 'rtl', fontSize: 12.5 }}><b>השוואה ל{kpQHe(cmp)}:</b> {A ? `הקו לא הופיע בנתונים של ${kpQHe(cmp)}.` : `הקו לא מופיע בנתונים של ${kpQHe(view)}.`}</div>;
+  const f1 = (v, int) => (v == null ? '—' : int || v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1));
+  const qs = (q) => q.slice(-1) + '/' + q.slice(0, 4);
+  const rows = [['נוסעים בשבוע', A.r, B.r, true, 1], ['נסיעות בשבוע', A.t, B.t, true, 1], ['ממוצע נוסעים לנסיעה', A.avg, B.avg, true], ['עומס בתחנת השיא', A.pk, B.pk, true], ['עלות לנוסע (₪)', A.cost, B.cost, false]];
+  return (
+    <div className={box} style={{ direction: 'rtl' }}>
+      <div className="font-black text-slate-800 mb-2" style={{ fontSize: 12.5 }}>{kpQHe(view)} מול {kpQHe(cmp)}</div>
+      <table className="w-full" style={{ fontSize: 12, borderCollapse: 'collapse' }}>
+        <thead><tr className="text-slate-500"><th className="text-right font-bold pb-1"></th><th className="font-bold pb-1">{qs(cmp)}</th><th className="font-bold pb-1">{qs(view)}</th><th className="font-bold pb-1">שינוי</th></tr></thead>
+        <tbody>{rows.map(([lab, a, b, upGood, int]) => {
+          const pct = a != null && b != null && b > 0 ? Math.round((a / b - 1) * 100) : null;
+          const good = pct == null || pct === 0 ? null : (pct > 0) === upGood;
+          return (<tr key={lab} className="border-t border-slate-100">
+            <td className="py-1 font-bold text-slate-700">{lab}</td>
+            <td className="py-1 text-center text-slate-600">{f1(b, int)}</td>
+            <td className="py-1 text-center font-black text-slate-900">{f1(a, int)}</td>
+            <td className="py-1 text-center font-black" style={{ color: good == null ? '#64748b' : good ? '#166534' : '#991b1b' }}>{pct == null ? '—' : <span dir="ltr">{(pct > 0 ? '+' : '') + pct + '%'}</span>}</td>
+          </tr>);
+        })}</tbody>
+      </table>
+      <div className="text-slate-400 mt-1" style={{ fontSize: 10 }}>מלוח הזמנים של משרד התחבורה בכל רבעון: ממוצע התיקופים בנסיעה כפול מספר הנסיעות בשבוע, בשני הכיוונים יחד.</div>
+    </div>
+  );
+};
+
 // ── המראה של קו פח והקו המוזהב (שלמה 06.11) — כמו דף הבית: פס עליון שקוף עם "הקו הבוחן" ושם הכלי,
 // הסמל הגדול של הכלי (KBH.ICON מ-home/home.js) וכותרת. העיצוב עצמו ב-home/home.css, תחת .kbt.
 // כפתור "חזרה לקו הבוחן" יושב בתוך הפס (לא צף מעל הכותרת בטלפון).
