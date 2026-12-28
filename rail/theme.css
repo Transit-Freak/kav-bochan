@@ -296,3 +296,5 @@ details.how p b{color:var(--ink)}
 .citybar .cb small{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin-top:2px}.citybar .cbnote{grid-column:1/-1;margin:0;font-size:13.5px;color:var(--mut)}
 .citybar .cdot.jlm{background:#e11d48}.citybar .cdot.gd{background:#7c3aed}
 @media (max-width:760px){.citybar{grid-template-columns:1fr;gap:8px}.citybar .cb b{font-size:21px}}
+/* מתג השפה (i18n/i18n.js) בכותרת, לפני כפתור הנגישות: בטלפון אין מקום גם לשם האתר ולשם הכלי ("חזרה לקו הבוחן" כבר בכפתור) */
+@media (max-width:760px){.hdr-in:has(> .kb-lang) .brand,.hdr-in:has(> .kb-lang) .crumb{display:none}}
