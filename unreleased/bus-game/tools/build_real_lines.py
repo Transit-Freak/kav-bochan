@@ -39,7 +39,8 @@ def urban_routes(routes):
             continue
         a, b = desc.split('<->', 1)
         if CITY in a and CITY in b:
-            out[rid] = dict(makat=makat, number=num, dir=dirn, op=op, desc=desc)
+            # החלופה — התו האחרון בתיאור ("...-20": כיוון 2, חלופה 0); הקובץ ב-line-history לפי החלופה, '#' ← 'H'
+            out[rid] = dict(makat=makat, number=num, dir=dirn, op=op, desc=desc, alt=desc[-1].replace('#', 'H'))
     return out
 
 
@@ -80,7 +81,7 @@ def main():
     urban = urban_routes(routes)
     if a.fetch:
         for r in urban.values():
-            f = f"{r['makat']}-{r['dir']}-H.json"
+            f = f"{r['makat']}-{r['dir']}-{r['alt']}.json"
             try: git_show(f'line-history/data/lines/{f}', os.path.join(src, f))
             except subprocess.CalledProcessError: print('חסר', f)
 
@@ -102,7 +103,7 @@ def main():
 
     lines = []
     for rid, r in sorted(urban.items(), key=lambda kv: (int(''.join(c for c in kv[1]['number'] if c.isdigit()) or 0), kv[1]['dir'])):
-        f = os.path.join(src, f"{r['makat']}-{r['dir']}-H.json")
+        f = os.path.join(src, f"{r['makat']}-{r['dir']}-{r['alt']}.json")
         if not os.path.exists(f):
             print('אין מסלול ל', rid, r['number']); continue
         L = json.load(open(f))

@@ -50,10 +50,10 @@ def main():
     txt = member(S3.format(a.date.replace('-', '/')), 'stops.txt').decode('utf-8-sig')
     # city_stops ב-world/cities.json: רק תחנות שבעיר עצמה — לפי שדה העיר של התחנה ב-GTFS (stop_desc: "עיר: ..."),
     # ואם אין שדה כזה — התחנה נשארת (המיקום ייבדק ב-build_city, מול תחום הבנייה). תחנות בצמתים וביישובים מסביב יוצאות.
-    # --keep: קודי תחנות שנשארות בכל מקרה (קצה של קו עירוני שנמצא מחוץ לעיר).
+    # --keep (או keep_stops ב-world/cities.json): קודי תחנות שנשארות בכל מקרה (קצה של קו עירוני שנמצא מחוץ לעיר).
     import re
     only = cfg.get('city_stops'); norm = lambda t: re.sub(r'\s+', ' ', t.replace('קריית', 'קרית')).strip()
-    keep = set(filter(None, (a.keep or '').split(',')))
+    keep = set(filter(None, (a.keep or '').split(','))) | set(cfg.get('keep_stops', []))
     rows, gone = [], []
     for r in csv.DictReader(io.StringIO(txt)):
         x, y = P(float(r['stop_lat']), float(r['stop_lon']))
