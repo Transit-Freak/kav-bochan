@@ -491,7 +491,7 @@
       }
     })();
     try {
-      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ messages: hist, rid }, upFile ? { file: upFile } : {}, noSave ? { no_save: true } : {})), signal: ctl.signal });
+      const r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ messages: hist, rid, page: (location.pathname + location.search + location.hash).slice(0, 300), title: (document.title || '').slice(0, 120) }, upFile ? { file: upFile } : {}, noSave ? { no_save: true } : {})), signal: ctl.signal });
       if (r.status === 503) {
         const j = await r.json().catch(() => ({}));
         hist.pop();
