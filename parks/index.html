@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script src="../i18n/i18n.js" data-dict="parks" data-toggle-before=".top [data-a11y-slot]"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/parks.css?v=20261119">
 <!-- מוסתר ממנועי חיפוש עד להחלטה על השקה פומבית (בקשת ההסתדרות) -->
@@ -785,10 +786,12 @@ document.getElementById('csvbtn').onclick=()=>{
   const ly=hasLy();
   const head=['אזור תעשייה','יישוב',...(ly?['סוג']:[]),...(hasPlan()?['סטטוס']:[]),'שטח קמ"ר','קווים בפנים','קווים קרוב (עד 5 דק׳ הליכה)','קווים רחוק (5–14 דק׳ הליכה)',...(pk?['קווים בשעות שיא (06–09, 15–19)']:[]),...(hasSv()?['ציון משרד התחבורה','זמינות','אמינות']:[]),'תחנות בפנים'];
   const rows=IDX.map(p=>[p.name,p.city||'',...(ly?[ZTLBL[ztOf(p)]]:[]),...(hasPlan()?[p.st=='planned'?'טרם נבנה':(p.st=='partial'?'בנוי חלקית':'פעיל')]:[]),p.area,cnt(p,'li'),cnt(p,'lg'),cnt(p,'ln'),...(pk?[pkc(p)]:[]),...(hasSv()?[p.sf??'',p.sa??'',p.sr??'']:[]),p.in??0]);
-  const csv='﻿'+[head,...rows].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  // באתר באנגלית (i18n/i18n.js) — הכותרות והערכים הקבועים באנגלית; שמות האזורים כמו שהם
+  const EN=window.KBI18N&&KBI18N.en, tx=v=>EN&&typeof v==='string'?KBI18N.part(v):v;
+  const csv='﻿'+[head.map(tx),...rows.map(r=>r.map(tx))].map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  a.download='נגישות-אזורי-תעשייה.csv'; a.click();
+  a.download=EN?'industrial-zone-access.csv':'נגישות-אזורי-תעשייה.csv'; a.click();
 };
 
 function openPark(f,push=true){

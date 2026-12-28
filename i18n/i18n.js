@@ -58,7 +58,8 @@
     for (var j = 0; r == null && j < SEP.length; j++) {
       if (k.indexOf(SEP[j]) <= 0) continue;
       var ok = true, ps = k.split(SEP[j]).map(function (p) { if (!HE.test(p)) return p; var y = tr(p, 1); if (y == null) ok = false; return y == null ? p : y.trim(); });
-      if (ok) r = ps.join(SEP[j]);
+      // חץ בין שני חלקים ("א ← ב"): משמאל-לימין הוא מתהפך, כדי שימשיך להצביע מהמוצא אל היעד
+      if (ok) r = ps.join(SEP[j] === ' ← ' ? ' → ' : SEP[j] === ' → ' ? ' ← ' : SEP[j]);
     }
     if (r == null) { if (!sub) MISS[k] = (MISS[k] || 0) + 1; return null; }
     return t.replace(t.trim(), r);

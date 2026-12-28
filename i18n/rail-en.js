@@ -227,8 +227,8 @@
     [R(N + ' הגעות שנמדדו ב-' + N + ' תחנות'), '$1 arrivals measured at $2 stations'],
     [R(PC + ' מעל (\\d+)' + MIN), '$1 over $2 min'], [R(PC + ' הקדימו ביותר מ-(\\d+)' + MIN), '$1 more than $2 min early'],
     [R(N + ' הגעות, כולל תחנות ביניים'), '$1 arrivals, including intermediate stations'],
-    [/^כמה רכבות הגיעו בזמן — עד 5 דקות איחור, לפי לוח הזמנים ומיקום הרכבת בפועל\. (?:נתונים מ-(.+?) עד (.+?)|נתונים ל(.+?))(?:, והיום עד (\d+:\d+) · מתעדכן כל לילה, והיום — כל 10 דקות\.| · מתעדכן כל לילה\.)$/, function (m, a, b, one, t) {
-      return 'How many trains arrived on time (up to 5 minutes late), by the timetable and the actual train location. ' + (one ? 'Data for ' + D(one) : 'Data from ' + D(a) + ' to ' + D(b)) +
+    [/^כמה רכבות הגיעו בזמן — עד 5 דקות איחור, לפי לוח הזמנים ומיקום הרכבת בפועל\. (?:נתונים מיום (.+?) \(תחילת המדידה\) עד יום (.+?) \(היום המלא האחרון\)|נתונים ל(.+?))(?:, והיום עד (\d+:\d+) · מתעדכן כל לילה, והיום — כל 10 דקות\.| · מתעדכן כל לילה\.)$/, function (m, a, b, one, t) {
+      return 'How many trains arrived on time (up to 5 minutes late), by the timetable and the actual train location. ' + (one ? 'Data for ' + D(one) : 'Data from ' + D(a) + ' (when measurement began) to ' + D(b) + ' (the last full day)') +
         (t ? ', and today until ' + t + ' · Updated every night, and today every 10 minutes.' : ' · Updated every night.'); }],
     [R('ביום זה דאטאבוס קלט שידורי מיקום רק מ-' + N + ' מתוך ' + N + ' רכבות ש' + LZ + '\\. המספרים של היום הזה אינם מייצגים, והוא אינו נכלל בממוצעי התקופה\\.'), 'On this day DataBus received location broadcasts from only $1 of $2 scheduled trains. The numbers for this day are not representative, and it is not included in the period averages.'],
     [/^חלקי — רק רכבות שסיימו את הנסיעה עד (\d+:\d+) \(עודכן ב-(\d+:\d+)\)$/, 'Partial: only trains that finished their trip by $1 (updated at $2)'],
@@ -329,7 +329,16 @@
     '@media (min-width:1024px){html[data-kb-lang="en"] .tabbar .tab small{white-space:normal}}' +
     // "חזרה לקו הבוחן" — בצד הסוף (ימין), לפני מתג השפה, כדי שלא יכסה את שם האתר
     'html[data-kb-lang="en"] a.kb-home.kb-home{left:auto;right:max(14px,calc((100vw - 1180px)/2 + 24px))}' +
-    'html[data-kb-lang="en"] .rv span{max-width:118px;text-align:center;line-height:1.25}'
+    'html[data-kb-lang="en"] .rv span{max-width:118px;text-align:center;line-height:1.25}' +
+    // טבלאות בטלפון: הכותרות באנגלית ארוכות — נשברות לשתי שורות, עמודת השם צרה יותר, והטבלה נגללת בתוך המסגרת שלה.
+    // צל בקצה מראה שיש עוד עמודות (נעלם כשמגיעים לקצה). במצב כהה dark/rail.css קובע את הרקע — בלי הצל
+    '@media (max-width:760px){html[data-kb-lang="en"] th{white-space:normal;min-width:60px;line-height:1.3;vertical-align:bottom}' +
+    'html[data-kb-lang="en"] td.nm{min-width:136px}' +
+    'html[data-kb-lang="en"] .tblbox{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}' +
+    'html[data-kb-lang="en"]:not(.kb-dark) .tblbox{background:linear-gradient(to right,#fff 30%,rgba(255,255,255,0)) left center/40px 100% no-repeat local,' +
+    'linear-gradient(to left,#fff 30%,rgba(255,255,255,0)) right center/40px 100% no-repeat local,' +
+    'radial-gradient(farthest-side at 0 50%,rgba(15,23,42,.2),rgba(15,23,42,0)) left center/14px 100% no-repeat scroll,' +
+    'radial-gradient(farthest-side at 100% 50%,rgba(15,23,42,.2),rgba(15,23,42,0)) right center/14px 100% no-repeat scroll,#fff}}'
   );
 
   /* מפתחות עם ״ ו-׳ (לו״ז, דק׳) — גם בגרסה עם ״ ו-׳, ליתר ביטחון (כמו ב-bus-en.js) */

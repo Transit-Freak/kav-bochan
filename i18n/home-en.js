@@ -74,3 +74,21 @@
     ]
   });
 })(window.KBI18N);
+/* משחק הקווים וקו באג נשארים בעברית (המשחק — גרסת בטא קפואה; קו באג — מריפו אחר): בדף באנגלית מסומן "(Hebrew)" ליד השם
+   בכרטיס ובתווית שסביב העין, והקישור מסומן hreflang="he" (גם בשם לקורא מסך) */
+(function (I) {
+  if (!I || !I.en) return;
+  var HE = '[data-k="game"],[data-k="kavbug"]';
+  I.css('html[data-kb-lang="en"] .kbh .card:is(' + HE + ') h2::after,html[data-kb-lang="en"] .kbh .orb:is(' + HE + ') b::after{content:" (Hebrew)";font-size:.62em;font-weight:600;letter-spacing:0;opacity:.7;white-space:nowrap}' +
+    // "Open" בכרטיס: החץ פונה קדימה — באנגלית ימינה
+    'html[data-kb-lang="en"] .kbh .card .go svg{transform:scaleX(-1)}');
+  function mark() {
+    document.querySelectorAll('a' + HE.split(',').join(',a')).forEach(function (a) {
+      if (a.getAttribute('hreflang') !== 'he') a.setAttribute('hreflang', 'he');
+      var l = a.getAttribute('aria-label');
+      if (l && !/[\u0590-\u05FF]/.test(l) && !/\(Hebrew\)$/.test(l)) a.setAttribute('aria-label', l + ' (Hebrew)');
+    });
+  }
+  function start() { mark(); var t = 0; new MutationObserver(function () { if (!t) t = setTimeout(function () { t = 0; mark(); }, 150); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label'] }); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})(window.KBI18N);

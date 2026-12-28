@@ -79,7 +79,14 @@ function KavPach() {
         // עדכניות: הקובץ המוכן נבנה מקובצי הנתונים בגודל מסוים; אם הקבצים החיים באתר
         // שונים (עודכנו ועוד לא נבנה מחדש) — לא משתמשים בו, ומחשבים בדפדפן כמו קודם
         try {
-          const heads = await Promise.all(['data-main.json', 'data-schedule.json'].map(f => fetch(KPQ_DIR + f, { method: 'HEAD', cache: 'no-cache' }).then(h => (h.ok ? h.headers.get('content-length') : null)).catch(() => null)));
+          // הגודל המקורי של הקובץ: בקובץ דחוס (gzip/br) content-length הוא הגודל הדחוס, ותמיד "לא תאם" —
+          // ולכן באתר הקובץ המוכן נזרק בכל כניסה והכל חושב בטלפון (28.12). ה-ETag של GitHub Pages: "זמן-גודל" בהקסה
+          const rawLen = (h) => {
+            const et = /-([0-9a-f]+)"?$/i.exec(h.headers.get('etag') || '');
+            if (et) return String(parseInt(et[1], 16));
+            return h.headers.get('content-encoding') ? null : h.headers.get('content-length');
+          };
+          const heads = await Promise.all(['data-main.json', 'data-schedule.json'].map(f => fetch(KPQ_DIR + f, { method: 'HEAD', cache: 'no-cache' }).then(h => (h.ok ? rawLen(h) : null)).catch(() => null)));
           const want = [d.src && d.src.main, d.src && d.src.schedule];
           const stale = heads.some((h, i) => h && want[i] && String(h) !== String(want[i]));
           if (stale) { console.warn('data-lines.json לא תואם את קובצי הנתונים — מחשבים בדפדפן'); return; }
@@ -505,7 +512,7 @@ const DAYS_FILTER = [
         const res = await fetch('data-stops.json', { cache: 'no-cache' });
         if (!res.ok) return;
         const buf = await res.arrayBuffer();
-        const worker = new Worker('xlsx-worker.js?v=20260918a');
+        const worker = new Worker('xlsx-worker.js?v=20261228a');
         worker.onmessage = (ev) => {
           const msg = ev.data || {};
           if (msg.type === 'stops') {
@@ -717,7 +724,7 @@ const DAYS_FILTER = [
     return new Promise((resolve) => {
       let worker;
       try {
-        worker = new Worker('xlsx-worker.js?v=20260918a'); // ?v= cache-busting — עדכן בכל פריסה
+        worker = new Worker('xlsx-worker.js?v=20261228a'); // ?v= cache-busting — עדכן בכל פריסה
       } catch (err) {
         console.error('Worker creation failed:', err);
         alert('שגיאה ביצירת thread עיבוד: ' + err.message);
@@ -756,20 +763,14 @@ const DAYS_FILTER = [
           setFileMessage(`נטענו ${(msg.trips || []).length.toLocaleString()} נסיעות ✓`);
           setFileLoading(false);
           setInitialLoading(false);
-          // שמירה בקאש (best-effort) — אחרי שהמסך הראשון צויר: השכפול של 200 אלף
-          // נסיעות ל-IndexedDB חסם את התגובה הראשונה (Lighthouse: TBT)
-          if (fileKeyRef.current) {
-            const payload = {
-              fileKey: fileKeyRef.current,
-              trips: msg.trips || [],
-              costBenchmark: bench,
-              savedAt: Date.now(),
-            };
-            const later = typeof requestIdleCallback === 'function' ? (f) => requestIdleCallback(f, { timeout: 8000 }) : (f) => setTimeout(f, 2500);
-            later(() => idbSetCache(IDB_KEY, payload));
-          }
-          worker.terminate();
+          // השמירה בקאש (IndexedDB) נעשית ב-worker עצמו (cache בהודעה): השכפול של 200 אלף נסיעות
+          // בדף תקע אותו לשנייה-שלוש בטלפון (28.12). ה-worker נסגר כשהשמירה הסתיימה ('cached')
+          if (cacheReq) cacheT = setTimeout(() => worker.terminate(), 60000);
+          else worker.terminate();
           resolve();
+        } else if (msg.type === 'cached') {
+          clearTimeout(cacheT);
+          worker.terminate();
         } else if (msg.type === 'error') {
           console.error('Worker error:', msg.message);
           alert('שגיאה: ' + msg.message);
@@ -788,14 +789,16 @@ const DAYS_FILTER = [
       };
 
       // העברה ב-transfer: ה-buffers עוברים למחזיק ה-worker בלי copy.
+      const cacheReq = fileKeyRef.current ? { name: IDB_NAME, store: IDB_STORE, key: IDB_KEY, fileKey: fileKeyRef.current } : null;
+      let cacheT = 0;
       const buffers = payload.buffer
         ? [payload.buffer]
         : ['main', 'schedule', 'stops', 'benchmark'].map(k => payload[k]).filter(Boolean);
       try {
-        worker.postMessage({ type: 'parse', ...payload }, buffers);
+        worker.postMessage({ type: 'parse', ...payload, cache: cacheReq }, buffers);
       } catch (err) {
         // fallback אם הדפדפן לא תומך ב-transferable
-        worker.postMessage({ type: 'parse', ...payload });
+        worker.postMessage({ type: 'parse', ...payload, cache: cacheReq });
       }
     });
   };
@@ -1611,6 +1614,7 @@ const DAYS_FILTER = [
               <div className="h-3 rounded-full bg-slate-900 transition-all duration-500" style={{ width: `${fileLoad.progress || 2}%` }} />
             </div>
             <p className="text-slate-500 font-black text-sm mt-2">{fileLoad.progress || 0}%</p>
+            <p className="text-slate-400 font-bold text-xs mt-3 leading-relaxed">בכניסה הראשונה זה לוקח כמה שניות (בטלפון ישן — עד חצי דקה). בכניסה הבאה הנתונים כבר שמורים בדפדפן.</p>
           </div>
         </>
       )}

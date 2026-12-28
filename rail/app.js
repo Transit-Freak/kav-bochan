@@ -255,8 +255,9 @@ function renderPeriods() {
   const chips = [['7', '7 ימים'], ['30', '30 ימים'], ['90', '90 ימים'], ['all', 'כל התקופה']].filter(([k]) => k === 'all' || (T.light ? cityDays() > Number(k) : HIST.length > Number(k) || k === '7'));
   const curD = dayD || HIST[HIST.length - 1].d;
   if (!calYM) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1];
+  // בתקופה שני החצים עושים אותו דבר (מעבר ליום האחרון) — קורא המסך מקריא רק את הראשון, בלי כפילות
   el.innerHTML = `<div class="seg">${chips.map(([k, t]) => `<button class="pchip${period === k ? ' on' : ''}" data-p="${k}">${t}</button>`).join('')}</div>` +
-    (period === 'day' ? '' : '<span class="dlab">או יום אחד:</span>') + `<div class="daynav${period === 'day' ? ' on' : ''}"><button id="dprev" title="${period === 'day' ? 'יום קודם' : 'מעבר ליום האחרון'}">‹</button><div class="dwrap"><button id="dpick" class="dbtn" title="בחירת יום">${period === 'day' ? heDate(curD) : 'בחירת יום ▾'}</button><div id="cal" class="cal" hidden></div></div><button id="dnext" title="${period === 'day' ? 'יום הבא' : 'מעבר ליום האחרון'}">›</button></div>`;
+    (period === 'day' ? '' : '<span class="dlab">או יום אחד:</span>') + `<div class="daynav${period === 'day' ? ' on' : ''}"><button id="dprev" title="${period === 'day' ? 'יום קודם' : 'מעבר ליום האחרון'}">‹</button><div class="dwrap"><button id="dpick" class="dbtn" title="בחירת יום">${period === 'day' ? heDate(curD) : 'בחירת יום ▾'}</button><div id="cal" class="cal" hidden></div></div><button id="dnext" title="${period === 'day' ? 'יום הבא' : 'מעבר ליום האחרון'}"${period === 'day' ? '' : ' aria-hidden="true" tabindex="-1"'}>›</button></div>`;
   el.querySelectorAll('.pchip[data-p]').forEach(b => b.onclick = () => { period = wantP = b.dataset.p; render(); });
   const setDay = d => { if (!DAYS.some(x => x.d === d)) return; dayD = d; period = 'day'; render(); };
   $('#dpick').onclick = e => { e.stopPropagation(); calOpen = !calOpen; if (calOpen) calYM = [Number(curD.slice(0, 4)), Number(curD.slice(5, 7)) - 1]; renderCal(); };
@@ -435,7 +436,7 @@ function render() {
   const app = $('#app');
   const last = HIST[HIST.length - 1];
   // היום עד עכשיו (שלמה 30.11: "למה זה לא מופיע?") — כתוב גם בשורת הנתונים, וכפתור בולט בראש העמוד שפותח את היום
-  $('#sub').innerHTML = `כמה רכבות הגיעו בזמן — עד 5 דקות איחור, לפי לוח הזמנים ומיקום הרכבת בפועל. ${HIST.length > 1 ? `נתונים מ-${heDate(HIST[0].d)} עד ${heDate(last.d)}` : `נתונים ל${heDate(last.d)}`}${TODAY ? `, והיום עד ${esc(TODAY.until)} · מתעדכן כל לילה, והיום — כל 10 דקות.` : ' · מתעדכן כל לילה.'}`;
+  $('#sub').innerHTML = `כמה רכבות הגיעו בזמן — עד 5 דקות איחור, לפי לוח הזמנים ומיקום הרכבת בפועל. ${HIST.length > 1 ? `נתונים מיום ${heDate(HIST[0].d)} (תחילת המדידה) עד יום ${heDate(last.d)} (היום המלא האחרון)` : `נתונים ל${heDate(last.d)}`}${TODAY ? `, והיום עד ${esc(TODAY.until)} · מתעדכן כל לילה, והיום — כל 10 דקות.` : ' · מתעדכן כל לילה.'}`;
   const skipped = period === 'day' ? [] : windowDays().filter(partial);
   let html = '';
   if (period === 'day' && days[0] && partial(days[0])) html += `<div class="warn">ביום זה דאטאבוס קלט שידורי מיקום רק מ-${num(days[0].fix)} מתוך ${num(days[0].rides)} רכבות שבלו״ז. המספרים של היום הזה אינם מייצגים, והוא אינו נכלל בממוצעי התקופה.</div>`;

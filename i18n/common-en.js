@@ -28,7 +28,7 @@
   };
   var UI = {
     // חזרה לקו הבוחן (home-link.js)
-    '← חזרה לקו הבוחן': '← Back to HaKav HaBochen', 'חזרה לעמוד הראשי של הקו הבוחן': 'Back to the HaKav HaBochen home page',
+    '→ חזרה לקו הבוחן': '← Back to HaKav HaBochen', '← חזרה לקו הבוחן': '← Back to HaKav HaBochen', 'חזרה לעמוד הראשי של הקו הבוחן': 'Back to the HaKav HaBochen home page',
     // ימים וזמנים
     'ימי חול': 'Weekdays', 'שישי': 'Friday', 'שבת': 'Saturday', 'יום חול': 'Weekday', 'היום': 'Today', 'אתמול': 'Yesterday',
     'ראשון': 'Sunday', 'שני': 'Monday', 'שלישי': 'Tuesday', 'רביעי': 'Wednesday', 'חמישי': 'Thursday',

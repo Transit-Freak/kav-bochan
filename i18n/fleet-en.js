@@ -60,7 +60,7 @@
   var UI = {
     // הכותרת, החיפוש והלשוניות
     'צי הרכבים — הקו הבוחן': 'Bus Fleet — HaKav HaBochen', 'עוד ▾': 'More ▾', 'שיתוף, הורדה לאקסל ומקורות': 'Share, Excel download and sources',
-    'חיפוש: חברה, עיר, דגם או מספר רכב': 'Search: operator, city, model or vehicle number', 'תוצאות חיפוש': 'Search results', 'ניווט באתר': 'Site navigation',
+    'חיפוש: חברה, עיר, דגם או מספר רכב': 'Operator, city, model or vehicle no.', 'תוצאות חיפוש': 'Search results', 'ניווט באתר': 'Site navigation',
     'חברות': 'Operators', 'ערים': 'Cities', 'דגמים': 'Models', 'לפי קו': 'By line', 'כל הרכבים': 'All vehicles', 'מעברים': 'Moves',
     'אשכול ביום': 'Clusters by day', 'נתונים חשודים': 'Suspicious data',
     'כל האוטובוסים שנצפו בשידורי האיכון של משרד התחבורה: לאיזו חברה כל רכב שייך, מאיזו שנה, ואילו לא נצפו מעל חודש.':
