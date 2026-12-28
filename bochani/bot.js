@@ -194,6 +194,8 @@
   const css = `
   .kbb,.kbb *{box-sizing:border-box;font-family:Assistant,Rubik,system-ui,sans-serif}
   .kbb-fab svg{display:block}.kbb-fab{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:64px;height:64px;border:0;border-radius:18px;background:none;box-shadow:0 8px 24px #0f172a55;cursor:pointer;padding:0}
+  @media (max-width:760px){.kbb-fab{width:50px;height:50px;border-radius:14px;bottom:calc(12px + env(safe-area-inset-bottom,0px));inset-inline-start:calc(12px + env(safe-area-inset-left,0px));transition:transform .25s ease,opacity .25s ease}.kbb-fab svg{width:50px;height:50px}.kbb-fab.kbb-away{transform:translateY(90px);opacity:0;pointer-events:none}}
+  @media (max-width:760px) and (prefers-reduced-motion:reduce){.kbb-fab{transition:none}}
   .kbb-in{color:inherit;text-decoration:underline;text-underline-offset:2px;font-weight:600}
   .kbb-fab:focus-visible{outline:3px solid #f59e0b;outline-offset:3px}
   .kbb-panel{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:min(360px,calc(100vw - 32px));max-height:min(520px,70vh);display:flex;flex-direction:column;background:#fff;color:#0f172a;border-radius:18px;box-shadow:0 18px 50px #0f172a40;overflow:hidden;direction:rtl}
@@ -372,6 +374,14 @@
   }
   function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); limitNote(); readyChips(); privacyNote(); } inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
+  // בטלפון האוטובוס מסתיר תוכן: נעלם כשגוללים למטה, וחוזר כשגוללים למעלה או מגיעים לסוף הדף
+  let lastY = scrollY;
+  addEventListener('scroll', () => {
+    const y = scrollY, end = y + innerHeight >= document.documentElement.scrollHeight - 40;
+    if (!matchMedia('(max-width:760px)').matches || !panel.hidden) { fab.classList.remove('kbb-away'); lastY = y; return; }
+    if (Math.abs(y - lastY) < 8) return;
+    fab.classList.toggle('kbb-away', y > lastY && y > 80 && !end); lastY = y;
+  }, { passive: true });
   // מספר הגרסה של בוחני (versions.json, דרך version.js): "בטא 0.4", ולחיצה פותחת את מה שהשתנה
   const verBtn = host.querySelector('.kbb-ver');
   const showVer = () => { const v = window.kbVersion && window.kbVersion.current('bochani'); if (v) verBtn.textContent = 'בטא ' + v; };
