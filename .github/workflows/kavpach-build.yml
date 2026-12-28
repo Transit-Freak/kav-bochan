@@ -9,7 +9,7 @@ name: kavpach-build
 on:
   push:
     branches: [main]
-    paths: ['kavpach/src/**', 'index.html', 'home/**', 'versions.json', 'tools/build_kavpach.mjs', 'kavpach-core.js', 'xlsx-worker.js', 'tools/precompute_kavpach.mjs', 'data-main.json', 'data-schedule.json', 'data-benchmark.json']
+    paths: ['kavpach/src/**', 'index.html', 'home/**', 'versions.json', 'tools/build_kavpach.mjs', 'kavpach-core.js', 'xlsx-worker.js', 'tools/precompute_kavpach.mjs', 'data-main.json', 'data-schedule.json', 'data-benchmark.json', 'kavpach/q/**']
   # עדכניות: הניקוד המוכן נשען על הארכיון, החפיפות והנסיעות התפעוליות — נבנה מחדש
   # אחרי כל אחד מהתהליכים שמעדכנים אותם, וגם לילית ליתר ביטחון
   workflow_run:
@@ -50,12 +50,14 @@ jobs:
           node tools/build_kavpach.mjs
           # הצבירה לכל קו מחושבת כאן פעם אחת (במקום בכל טלפון) → data-lines.json
           node tools/precompute_kavpach.mjs
+          # רבעונים קודמים (kavpach/q/<רבעון>/): אותו חישוב, לכל תיקייה שיש בה נתונים
+          for d in kavpach/q/*/; do [ -f "${d}data-main.json" ] && KP_DIR="$d" node tools/precompute_kavpach.mjs; done
       - name: commit
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add KavPach.js vendor/kavpach.css index.html data-lines.json
+          git add KavPach.js vendor/kavpach.css index.html data-lines.json kavpach/q
           git diff --cached --quiet && { echo "אין שינוי"; exit 0; }
           git commit -m "build: קו פח — KavPach.js ו-CSS מוכנים מראש"
           for i in 1 2 3 4; do

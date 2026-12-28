@@ -73,13 +73,13 @@ function KavPach() {
     linesPreStarted.current = true;
     (async () => {
       try {
-        const r = await fetch('data-lines.json', { cache: 'no-cache' });
+        const r = await fetch(KPQ_DIR + 'data-lines.json', { cache: 'no-cache' });
         const d = r.ok ? await r.json() : null;
         if (!d || !Array.isArray(d.lines) || !d.lines.length) return;
         // עדכניות: הקובץ המוכן נבנה מקובצי הנתונים בגודל מסוים; אם הקבצים החיים באתר
         // שונים (עודכנו ועוד לא נבנה מחדש) — לא משתמשים בו, ומחשבים בדפדפן כמו קודם
         try {
-          const heads = await Promise.all(['data-main.json', 'data-schedule.json'].map(f => fetch(f, { method: 'HEAD', cache: 'no-cache' }).then(h => (h.ok ? h.headers.get('content-length') : null)).catch(() => null)));
+          const heads = await Promise.all(['data-main.json', 'data-schedule.json'].map(f => fetch(KPQ_DIR + f, { method: 'HEAD', cache: 'no-cache' }).then(h => (h.ok ? h.headers.get('content-length') : null)).catch(() => null)));
           const want = [d.src && d.src.main, d.src && d.src.schedule];
           const stale = heads.some((h, i) => h && want[i] && String(h) !== String(want[i]));
           if (stale) { console.warn('data-lines.json לא תואם את קובצי הנתונים — מחשבים בדפדפן'); return; }
@@ -538,7 +538,7 @@ const DAYS_FILTER = [
     // מפתח הקאש נגזר מהקבצים שבאמת נטענים — ה-JSON. ה-HEAD לקובצי ה-xlsx
     // הישנים החזיר 404, המפתח נשאר ריק, והקאש המקומי (IndexedDB) לא שימש
     // אף פעם: כל כניסה הורידה ופענחה מחדש 31MB (שלמה 18.09: "האתר איטי")
-    const KEY_FILES = ['data-main.json', 'data-schedule.json', 'data-stops.json', 'data-benchmark.json'];
+    const KEY_FILES = [KPQ_DIR + 'data-main.json', KPQ_DIR + 'data-schedule.json', 'data-stops.json', KPQ_DIR + 'data-benchmark.json'];
     try {
       // שלב 1: HEAD מקביל לכל הקבצים → מפתח קאש משולב.
       let fileKey = null;
@@ -620,7 +620,7 @@ const DAYS_FILTER = [
       // JSON.parse מהיר 50× מ-SheetJS — ~5 שניות במובייל במקום ~2 דקות.
       const jsonProbeCtl = new AbortController();
       const jsonProbeTimer = setTimeout(() => jsonProbeCtl.abort(), 3000);
-      const jsonMainRes = await fetch('data-main.json', { cache: 'no-cache', signal: jsonProbeCtl.signal }).catch(() => null);
+      const jsonMainRes = await fetch(KPQ_DIR + 'data-main.json', { cache: 'no-cache', signal: jsonProbeCtl.signal }).catch(() => null);
       clearTimeout(jsonProbeTimer);
       if (jsonMainRes && jsonMainRes.ok) {
         setFileMessage('מוריד נתונים (JSON)…');
@@ -646,8 +646,8 @@ const DAYS_FILTER = [
         // קובץ התחנות (15MB, הכבד מכולם) לא נטען כאן: הוא נדרש רק לחיפוש לפי עיר,
         // לחפיפות ולנסיעות התפעוליות — נטען בעצלות אחרי שהמסך הראשון הוצג (שלמה 18.09)
         const [jsonScheduleBuf, jsonBenchmarkBuf] = await Promise.all([
-          grabWithProgress('data-schedule.json', false, (b) => { jsonReceived.schedule = b; updateJsonProgress(); }),
-          grabWithProgress('data-benchmark.json',false, (b) => { jsonReceived.benchmark = b; updateJsonProgress(); }),
+          grabWithProgress(KPQ_DIR + 'data-schedule.json', false, (b) => { jsonReceived.schedule = b; updateJsonProgress(); }),
+          grabWithProgress(KPQ_DIR + 'data-benchmark.json',false, (b) => { jsonReceived.benchmark = b; updateJsonProgress(); }),
         ]);
 
         setFileMessage('מנתח נתונים…');
@@ -1641,10 +1641,11 @@ const DAYS_FILTER = [
             </div>
             <p className="kbt-sub">מאתרים קווים ריקים • מייעלים את הלו&quot;ז</p>
             <p className="kbt-meta">
-              נתוני נוסעים ועלויות: משרד התחבורה, רבעון 2 של 2026
+              נתוני נוסעים ועלויות: משרד התחבורה, {KPQ_HE}
               {/* תאריך ההצלבה מגיע מקובץ נפרד — נשמר לו מקום כבר עכשיו, שהכותרת לא תגדל ותדחוף את הדף (Lighthouse: CLS) */}
               {' · הצלבה מול רישום הקווים העדכני: '}{liveGen ? String(liveGen).split('-').reverse().join('.') : <span className="inline-block w-16 h-[1em] align-middle bg-slate-100 rounded" aria-hidden="true" />}
             </p>
+            <QuarterBar />
           </div>
         </header>
 
@@ -2071,7 +2072,7 @@ const DAYS_FILTER = [
                             <span className="text-right">
                               <span className="font-black text-slate-900">{res.count}</span>
                               {res.live && !res.live.rm && res.live.ntr > 0 && (
-                                <div className="text-[10px] font-bold text-slate-500" title='מספר הנסיעות בפיד העדכני, מארכיון "הקו בזמן" — נתוני הכרטיס הם מרבעון 2 של 2026'>
+                                <div className="text-[10px] font-bold text-slate-500" title={'מספר הנסיעות בפיד העדכני, מארכיון "הקו בזמן" — נתוני הכרטיס הם מ' + KPQ_HE}>
                                   היום: {res.live.ntr.toLocaleString()} נסיעות ביום, לפי לוח הזמנים העדכני
                                 </div>
                               )}
@@ -2128,7 +2129,7 @@ const DAYS_FILTER = [
                                     <br />× {res.avg} נוסעים בנסיעה × {res.count} נסיעות בשבוע × 52 שבועות
                                     <br />= ~{fmtShekels(res.annualExcess)} בשנה
                                   </div>
-                                  <span className="text-slate-500">מקור: דוח משרד התחבורה (רבעון 2 של 2026). העלות לנוסע מניחה שהיא אחידה לאורך השנה.</span>
+                                  <span className="text-slate-500">מקור: דוח משרד התחבורה ({KPQ_HE}). העלות לנוסע מניחה שהיא אחידה לאורך השנה.</span>
                                 </div>
                               )}
                             </div>
@@ -2137,7 +2138,7 @@ const DAYS_FILTER = [
                       </div>
                       {/* על קו שכבר בוטל אין מה לייעל — הכפתור הוביל לסימולטור
                           שהציג "חשד לנסיעה מיותרת" על קו שאינו קיים */}
-                      <div className="mb-4"><RidershipBlock makat={res.makat} /></div>
+                      <div className="mb-4"><QuarterCompare makats={res.makats || [res.makat]} /><RidershipBlock makat={res.makat} /></div>
                       {res.live && res.live.rm
                         ? <div className="w-full py-4 bg-slate-100 text-slate-500 rounded-2xl text-xs font-black text-center">הקו כבר בוטל — הנתונים נשמרים לתיעוד בלבד</div>
                         : <button onClick={() => handleOptimizeLineForm(res.lineNum, res.origin)} className="w-full py-4 bg-slate-900 text-white rounded-2xl text-xs font-black hover:bg-black transition-all shadow-md">חפש הזדמנויות התייעלות</button>}

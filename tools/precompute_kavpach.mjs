@@ -11,6 +11,8 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// רבעון קודם (kavpach/q/<רבעון>/, שלמה 28.12): KP_DIR=kavpach/q/2026-Q1/ — קובצי הנתונים והפלט באותה תיקייה
+const DIR = process.env.KP_DIR || '';
 const rd = (p) => fs.readFileSync(path.join(ROOT, p));
 const ab = (p) => { const b = rd(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };   // ArrayBuffer נקי (Buffer של Node חולק מאגר)
 const require = createRequire(import.meta.url);
@@ -24,9 +26,9 @@ vm.createContext(ctx);
 vm.runInContext(rd('xlsx-worker.js').toString('utf8'), ctx, { filename: 'xlsx-worker.js' });
 const t0 = Date.now();
 const payload = {
-  jsonMainBuf: ab('data-main.json'),
-  jsonScheduleBuf: ab('data-schedule.json'),
-  jsonBenchmarkBuf: fs.existsSync(path.join(ROOT, 'data-benchmark.json')) ? ab('data-benchmark.json') : null,
+  jsonMainBuf: ab(DIR + 'data-main.json'),
+  jsonScheduleBuf: ab(DIR + 'data-schedule.json'),
+  jsonBenchmarkBuf: fs.existsSync(path.join(ROOT, DIR + 'data-benchmark.json')) ? ab(DIR + 'data-benchmark.json') : null,
 };
 ctx.__payload = payload;
 const parsed = vm.runInContext('parseJSON(__payload)', ctx);
@@ -62,12 +64,12 @@ const sig = (p) => { const st = fs.statSync(path.join(ROOT, p)); return `${st.si
 const out = {
   updated: new Date().toISOString().slice(0, 10),
   // חתימות המקור: האתר משווה מול הקבצים החיים (Content-Length) — קובץ מוכן שלא תואם נזרק ומחושב בדפדפן
-  src: { main: sig('data-main.json'), schedule: sig('data-schedule.json') },
+  src: { main: sig(DIR + 'data-main.json'), schedule: sig(DIR + 'data-schedule.json') },
   // תאריכי הקבצים הנלווים שהניקוד המוכן נשען עליהם — קובץ נלווה חדש יותר = חישוב מחדש בדפדפן
   deps: { live: live && live.gen || null, overlap: overlap && overlap.gen || null, deadhead: dh && dh.updated || null },
   core: crypto.createHash('sha1').update(rd('kavpach-core.js')).digest('hex').slice(0, 10),
   psetDefaults: PACH_DEFAULTS,
   lines,
 };
-fs.writeFileSync(path.join(ROOT, 'data-lines.json'), JSON.stringify(out));
-console.log(`data-lines.json: ${(fs.statSync(path.join(ROOT, 'data-lines.json')).size / 1024).toFixed(0)} KB`);
+fs.writeFileSync(path.join(ROOT, DIR + 'data-lines.json'), JSON.stringify(out));
+console.log(`${DIR}data-lines.json: ${(fs.statSync(path.join(ROOT, DIR + 'data-lines.json')).size / 1024).toFixed(0)} KB`);
