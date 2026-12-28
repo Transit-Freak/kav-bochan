@@ -222,7 +222,7 @@ const RidershipBlock = ({ makat }) => {
 
 // ── רבעון הנתונים (שלמה 28.12): "הנתונים לא אותם נתונים" בין רבעונים, אז כפתור אחד לשני דברים —
 // להציג רבעון קודם (?q=2026-Q1 בכתובת: כל הכלי מחושב מהקבצים ב-kavpach/q/<רבעון>/), או להישאר ברבעון
-// ולהשוות לרבעון אחר (בכרטיס הקו; נשמר במכשיר). הרשימה ב-kavpach/q/index.json, ההשוואה ב-kavpach/q/<רבעון>/cmp.json
+// ולהשוות לרבעון אחר (בכרטיס הקו). ההשוואה כבויה עד שבוחרים אותה, ולא נזכרת בכניסה הבאה (שלמה 28.12). הרשימה ב-kavpach/q/index.json, ההשוואה ב-kavpach/q/<רבעון>/cmp.json
 // (tools/kavpach_quarters.py). ברבעון חדש: לעדכן את KP_CUR ואת index.json.
 const KP_CUR = '2026-Q2';
 const KPQ = (() => { try { const q = new URLSearchParams(location.search).get('q') || ''; return /^\d{4}-Q[1-4]$/.test(q) && q !== KP_CUR ? q : ''; } catch (e) { return ''; } })();
@@ -233,11 +233,11 @@ let KPQ_IDX_P = null;
 const loadQIdx = () => KPQ_IDX_P || (KPQ_IDX_P = fetch('kavpach/q/index.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));
 const KPQ_CMP = {};
 const loadQCmp = (q) => KPQ_CMP[q] || (KPQ_CMP[q] = fetch(`kavpach/q/${q}/cmp.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null));
-const kpCmpGet = () => { try { return localStorage.getItem('kb-kp-cmp') || ''; } catch (e) { return ''; } };
+const kpCmpGet = () => window.__kpCmp || '';
 const useKpCmp = () => {
   const [c, setC] = useState(kpCmpGet);
   useEffect(() => { const f = () => setC(kpCmpGet()); window.addEventListener('kp-cmp', f); return () => window.removeEventListener('kp-cmp', f); }, []);
-  const set = (v) => { try { v ? localStorage.setItem('kb-kp-cmp', v) : localStorage.removeItem('kb-kp-cmp'); } catch (e) { /* בלי אחסון — רק בדף הזה */ } window.__kpCmp = v; window.dispatchEvent(new Event('kp-cmp')); setC(v); };
+  const set = (v) => { window.__kpCmp = v; window.dispatchEvent(new Event('kp-cmp')); setC(v); };
   return [c, set];
 };
 const QuarterBar = () => {
