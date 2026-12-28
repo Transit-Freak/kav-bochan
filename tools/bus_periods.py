@@ -108,7 +108,7 @@ def build(days, files, catalog):
     nd = len(days)
     tot = Agg()
     tot_extra = {'far': 0, 'extra': 0, 'o': [], 'vt': [], 'reach': [], 'cov': []}
-    A, Cc, Rg, H = {}, {}, {}, {}
+    A, Cc, Rg, H, HU = {}, {}, {}, {}, {}
     R = {}
     worst, bunch_ex, bunch_missing = [], [], []
     B = {'tot': [0, 0, 0], 'agencies': {}, 'cities': {}, 'regions': {}, 'routes': {}, 'hours': {}, 'stops': {}}
@@ -152,10 +152,20 @@ def build(days, files, catalog):
             x['agg'].add(sched, obs, meas, c, s)
             addl(x['agg'].o, o or [])
             x['nroutes'] = max(x['nroutes'], nroutes or 0)
-        for h, n, on in d.get('hours') or []:
-            y = H.setdefault(h, [0, 0])
+        for row in d.get('hours') or []:
+            # [h, n, on] עד 28.12.2026; מאז גם early. בקובץ תקופה: [h, n, on, early, n עם early, on עם early]
+            h, n, on = row[:3]
+            y = H.setdefault(h, [0, 0, 0, 0, 0])
             y[0] += n
             y[1] += on
+            if len(row) >= 6:
+                y[2] += row[3]; y[3] += row[4]; y[4] += row[5]
+            elif len(row) == 4:
+                y[2] += row[3]; y[3] += n; y[4] += on
+        for h, sch, un in d.get('hu') or []:      # נסיעות בלו"ז / שלא נצפו לפי שעה (מ-28.12.2026)
+            y = HU.setdefault(h, [0, 0])
+            y[0] += sch
+            y[1] += un
         for r in d.get('routes') or []:
             rid, sched, obs, meas, c, s, o, hours, ws, vt, reach, cov = (list(r) + [None] * 12)[:12]
             x = R.get(rid)
@@ -250,7 +260,8 @@ def build(days, files, catalog):
         'cities': [[nm, x.meas, x.c, x.s(), x.sched, x.obs] for nm, x in Cc.items()],
         'regions': [[nm, x['agg'].meas, x['agg'].c, x['agg'].s(), x['district'], x['agg'].o, x['agg'].sched,
                      x['agg'].obs, x['nroutes']] for nm, x in Rg.items()],
-        'hours': [[h, n, on] for h, (n, on) in sorted(H.items())],
+        'hours': [[h] + v for h, v in sorted(H.items())],
+        'hu': [[h] + v for h, v in sorted(HU.items())],
         'routes': [[rid, x['agg'].sched, x['agg'].obs, x['agg'].meas, x['agg'].c, x['agg'].s(), x['agg'].o,
                     [[h, n, on] for h, (n, on) in sorted(x['hours'].items())], [], x['vt'],
                     x['agg'].reach or None, x['agg'].cov or None, x['sbd']] for rid, x in R.items()],
