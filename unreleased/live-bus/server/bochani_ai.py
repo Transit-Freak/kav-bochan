@@ -2437,7 +2437,8 @@ def molt_cfg():
 
 
 def molt_log(row):
-    row = {'t': now_il(), **row}
+    # cum — העלות המצטברת של Moltbook היום, כדי שדף הניהול יראה כמה עלתה כל פעולה (ההפרש מהשורה הקודמת)
+    row = {'t': now_il(), 'cum': round(usage.get('molt_usd', 0), 4), **row}
     with lock, open(MOLT_LOG, 'a', encoding='utf-8') as f:
         f.write(json.dumps(row, ensure_ascii=False) + '\n')
 

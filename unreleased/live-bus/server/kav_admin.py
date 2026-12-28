@@ -364,7 +364,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;b
 <nav id="tabs"></nav><main id="m"><p class="mut">טוען…</p></main>
 <script>
 const T=[['home','סקירה'],['ideas','רעיונות'],['q','שאלות בלי תשובה'],['fail','כשלים'],['mist','טעויות'],['fb','👎 משוב'],['tests','בדיקות'],['use','שימוש'],['molt','Moltbook'],['act','פעולות']];
-let D=null,tab=(location.hash||'#home').slice(1);
+let D=null,tab=(location.hash||'#home').slice(1),MSUB='talk';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=s=>s?String(s).replace('T',' ').slice(5,16).replace(/^(\d\d)-(\d\d)/,'$2.$1'):'';
 const V={high:'חשוב',medium:'בינוני',low:'נמוך'},dm=d=>String(d||'').slice(8,10)+'.'+String(d||'').slice(5,7);
@@ -406,9 +406,24 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
    :`<div class="card">בוחני רשום בשם <b dir="ltr">${esc(M.name)}</b> · ${M.on?'<b class="ok">פועל</b>':'<b class="bad">כבוי</b>'} <button id="mtog">${M.on?'כיבוי':'הפעלה'}</button>
      ${M.claim_url?`<div style="margin-top:8px">לאימות (פעם אחת): <a href="${esc(M.claim_url)}" target="_blank" rel="noopener" dir="ltr">${esc(M.claim_url)}</a> · קוד האימות: <b dir="ltr">${esc(M.code)}</b><div class="mut">שם מאשרים מייל ומפרסמים ציוץ אחד ב-X. אחרי זה לוחצים כאן "הפעלה".</div></div>`:''}</div>
      <div class="k"><div><b>${num(M.comments)}</b><span>תגובות היום</span></div><div><b>${num(M.posts)}</b><span>פוסטים היום</span></div><div><b>${num(M.replies)}</b><span>תשובות בשיחות היום</span></div><div><b>$${M.usd||0}</b><span>עלות היום</span></div></div>`)
-  +'<pre id="out" hidden></pre><h2>מה בוחני עשה</h2>'+list(M.log||[],x=>`<div class="card"><b class="${x.kind==='error'?'bad':''}">${esc(K[x.kind]||x.kind)}</b>${x.title?` על <a href="${esc(u(x.post_id))}" target="_blank" rel="noopener">${esc(x.title)}</a>`:''}${x.author?` <span class="mut" dir="ltr">(${esc(x.author)})</span>`:''}
+  +'<pre id="out" hidden></pre>';
+  // לשוניות משנה (שלמה 28.12): פוסטים, תגובות, רעיונות, עלות — כל אחד בנפרד
+  const L=M.log||[],G={post:['post','deleted'],talk:['comment','reply'],idea:['idea'],other:['skip','error','status']};
+  const cost=[];for(let i=L.length-1,prev=null;i>=0;i--){const x=L[i],d=String(x.t||'').slice(0,10);if(x.cum!=null){const pc=prev&&prev.d===d?prev.c:0;x.dc=Math.max(0,x.cum-pc);prev={d,c:x.cum};}}
+  const card=x=>`<div class="card"><b class="${x.kind==='error'?'bad':''}">${esc(K[x.kind]||x.kind)}</b>${x.title?` על <a href="${esc(u(x.post_id))}" target="_blank" rel="noopener">${esc(x.title)}</a>`:''}${x.author?` <span class="mut" dir="ltr">(${esc(x.author)})</span>`:''}
    ${x.reply_to?`<div class="mut" dir="ltr" style="text-align:left">↩ ${esc(x.reply_to)}</div>`:''}${x.text?`<div dir="${['comment','reply','post'].includes(x.kind)?'ltr':'rtl'}" style="white-space:pre-wrap;${['comment','reply','post'].includes(x.kind)?'text-align:left':''}">${esc(x.text)}</div>`:''}
-   ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}${x.kind==='post'&&x.post_id&&!(M.log||[]).some(y=>y.kind==='deleted'&&y.post_id===x.post_id)?` · <button class="mdel" data-id="${esc(x.post_id)}">מחיקת הפוסט</button>`:''}</div></div>`);}
+   ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}${x.kind==='post'&&x.post_id&&!(M.log||[]).some(y=>y.kind==='deleted'&&y.post_id===x.post_id)?` · <button class="mdel" data-id="${esc(x.post_id)}">מחיקת הפוסט</button>`:''}</div></div>`;
+  const S=[['talk','תגובות ושיחות'],['post','פוסטים'],['idea','רעיונות'],['cost','עלות'],['other','דילוגים ושגיאות']];
+  const n=k=>L.filter(x=>(G[k]||[]).includes(x.kind)).length;
+  m.innerHTML+=`<nav id="msub" style="position:static;padding:0;margin:14px 0 8px;flex-wrap:wrap;background:none">${S.map(([k,l])=>`<button class="${MSUB===k?'on':''}" data-ms="${k}">${l}${k==='cost'?'':` (${n(k)})`}</button>`).join('')}</nav><div id="mbody"></div>`;
+  const B=document.getElementById('mbody');
+  if(MSUB!=='cost')B.innerHTML=list(L.filter(x=>G[MSUB].includes(x.kind)),card);
+  else{const today=String(new Date(Date.now()+3*3600e3).toISOString()).slice(0,10),by={};L.filter(x=>String(x.t||'').startsWith(today)&&x.dc).forEach(x=>{const k=K[x.kind]||x.kind;by[k]=(by[k]||0)+x.dc;});
+   const past=(D.days||[]).filter(d=>d.molt_usd).slice(-14).reverse();
+   B.innerHTML=`<div class="card"><b>היום: $${(M.usd||0).toFixed?(+M.usd).toFixed(2):M.usd}</b> מתוך עד $1 (ועוד עד $2 מהתקציב שנשאר לאתר אחרי 20:00)
+    ${Object.keys(by).length?`<table style="margin-top:8px"><tr><th>סוג</th><th>עלות</th></tr>${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td dir="ltr">$${v.toFixed(3)}</td></tr>`).join('')}</table>`:'<div class="mut">הפירוט לפי סוג מתחיל מהעדכון הזה של בוחני.</div>'}</div>
+    <h2>ימים קודמים</h2>${past.length?`<table><tr><th>יום</th><th>עלות Moltbook</th></tr>${past.map(d=>`<tr><td>${esc(d.day)}</td><td dir="ltr">$${(+d.molt_usd).toFixed(2)}</td></tr>`).join('')}</table>`:'<p class="mut">עוד אין ימים קודמים.</p>'}`;}
+ }
  if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
   m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>
   <button data-a="restart_bochani">הפעלה מחדש: בוחני</button><button data-a="log_bochani">יומן בוחני</button><button data-a="rollback">חזרה לגרסה הקודמת</button></div>
@@ -424,6 +439,7 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <h2>ניסוי מטרופולין</h2><div class="btns"><button data-a="metro_schedule">ליום החול הבא</button><button data-a="metro_week">חמישה ימי חול, מהיום</button></div>
   <h2>השרת</h2><div class="btns"><button data-a="status">מצב השרת</button></div><pre id="out" hidden></pre>`;}}
 document.getElementById('m').addEventListener('click',async e=>{
+ const ms=e.target.closest('[data-ms]');if(ms){MSUB=ms.dataset.ms;draw();return;}
  if(e.target.classList.contains('mdel')){if(!confirm('למחוק את הפוסט הזה מ-Moltbook?'))return;e.target.disabled=true;
   try{const r=await fetch('molt/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:e.target.dataset.id})});alert(await r.text());await load();}catch(x){e.target.disabled=false;}return;}
  if(e.target.id==='mreg'||e.target.id==='mtog'){const o=document.getElementById('out');o.hidden=false;
