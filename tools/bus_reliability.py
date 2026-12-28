@@ -144,6 +144,7 @@ def load_gtfs(path, day):
             'mkt': desc[0] if desc else '', 'dir': desc[1] if len(desc) > 1 else '', 'alt': desc[2] if len(desc) > 2 else '',
             'short': r.get('route_short_name') or '', 'long': r.get('route_long_name') or '',
             'agency': agencies.get(r['agency_id'], r['agency_id']), 'agency_id': r['agency_id'], 'type': r.get('route_type') or '',
+            'color': (r.get('route_color') or '').upper(),
         }
     trips = {}          # trip_id → route_id (רק שירותים פעילים היום, רק אוטובוסים)
     for r in rows('trips.txt'):
@@ -1892,6 +1893,11 @@ def main():
             for rid_, pos, sc_, ac_ in sorted(v, key=lambda x: x[3]):
                 fp[stops[sid][0]][rid_] += [pos, sc_, ac_]
         os.makedirs(f'{a.out}/feeder', exist_ok=True)
+        # קווים מתואמי רכבת: הצבע הירוק (33CC33) ב-routes.txt של משרד התחבורה, לפי מק"ט-כיוון (הדף feeder/ מסמן אותם כמזינים,
+        # גם בימים שחושבו לפני כן — 10א בקריית מלאכי מתואם לרכבת אבל לא רשום "קווים מזינים" בייחודיות הקו)
+        green = sorted({f"{rt['mkt']}-{rt['dir']}" for rt in routes.values() if rt.get('color') == '33CC33' and rt.get('mkt')})
+        if green:
+            json.dump({'d': day, 'g': green}, open(f'{a.out}/feeder/green.json', 'w', encoding='utf-8'), separators=(',', ':'))
         json.dump({'d': day, 'fmt': 1,
                    'cols': {'st': 'קוד תחנת רכבת → [[מק"ט, שם, מרחק אווירי מ\', lat, lon] של תחנות האוטובוס הסמוכות]',
                             'r': 'route_id → [מספר קו, מפעיל, שם ארוך, מק"ט, כיוון, 1 = קו מזין לפי משרד התחבורה]',
