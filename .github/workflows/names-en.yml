@@ -1,0 +1,55 @@
+name: names-en
+
+# השמות באנגלית לאתר באנגלית (i18n/names-en.json): תחנות, ערים ויעדים מהתרגומים של משרד התחבורה
+# (translations.txt ב-GTFS המשותף). רץ אחרי עדכון הקו בזמן (שמוריד GTFS חדש), ובלחיצה.
+on:
+  workflow_run:
+    workflows: ["line-history"]
+    types: [completed]
+  push:
+    paths:
+      - '.github/workflows/names-en.yml'
+      - 'tools/names_en.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: names-en-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: (github.ref == 'refs/heads/main' || github.event_name != 'push') && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion != 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github
+            tools
+            i18n
+
+      - name: ה-GTFS המשותף
+        uses: ./.github/actions/get-gtfs
+        with:
+          output: gtfs.zip
+
+      - name: בניית השמות באנגלית
+        run: python3 -I tools/names_en.py gtfs.zip i18n/names-en.json
+
+      - name: שמירה
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add i18n/names-en.json
+          git diff --cached --quiet && { echo "אין שינוי"; exit 0; }
+          git commit -q -m "data: שמות באנגלית מ-GTFS"
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && exit 0
+            git rebase --abort 2>/dev/null || true
+            echo "push rejected — retry $i"; sleep 15
+          done
+          echo "הדחיפה נכשלה"; exit 1

@@ -430,7 +430,7 @@ function renderLayLines() {
   const all = Object.entries(M.Bl.L.lines).map(([rid, v]) => { const c = CAT[rid] || []; return {rid, short: c[1] || '', long: c[2] || '', ag: c[3] || '', r: layRow('', v)}; }).filter(x => x.r.n >= 5);
   const ags = [...new Set(all.map(x => x.ag))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'he'));
   $('#lay-lt').textContent = layAg ? `הקווים של ${layAg}` : 'כל הקווים';
-  $('#lay-f').innerHTML = `<select id="lay-ag" aria-label="חברה"><option value="">כל החברות</option>${ags.map(a => `<option ${a === layAg ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+  $('#lay-f').innerHTML = `<select id="lay-ag" aria-label="חברה"><option value="">כל החברות</option>${ags.map(a => `<option value="${esc(a)}" ${a === layAg ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
     <input id="lay-q" class="search" type="search" placeholder="מספר קו או עיר, למשל: 2 קרית מלאכי" value="${esc(layQ)}">
     <select id="lay-s" aria-label="מיון">${[['n', 'הכי הרבה נסיעות'], ['made', 'הכי פחות הספיקו'], ['gap', 'הכי פחות זמן בשיא'], ['num', 'לפי מספר קו']].map(([k, t]) => `<option value="${k}" ${laySort === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   const q = layQ.trim().split(/\s+/).filter(Boolean);
@@ -1566,8 +1566,8 @@ function renderDep() {
   const cls = Object.keys(M.K || {}).sort((a, b) => a.localeCompare(b, 'he'));
   box.innerHTML = `<div class="ptitle">דוח יציאות מתחנת המוצא</div>
     <p class="pdesc noprint">כמה נסיעות יצאו מהמוצא בזמן, מוקדם או באיחור — כמו דוח הביצוע של המשרד.</p>
-    <div class="filters noprint"><select id="dep-ag" aria-label="מפעיל"><option value="">כל המפעילים</option>${ags.map(a => `<option ${a === depAg ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
-      ${cls.length > 1 ? `<select id="dep-cl" aria-label="אשכול"><option value="">כל האשכולות</option>${cls.map(a => `<option ${a === depCl ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>` : ''}
+    <div class="filters noprint"><select id="dep-ag" aria-label="מפעיל"><option value="">כל המפעילים</option>${ags.map(a => `<option value="${esc(a)}" ${a === depAg ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+      ${cls.length > 1 ? `<select id="dep-cl" aria-label="אשכול"><option value="">כל האשכולות</option>${cls.map(a => `<option value="${esc(a)}" ${a === depCl ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>` : ''}
       <input class="search" id="dep-q" type="search" placeholder="מספר קו, למשל 261" value="${esc(depQ)}" autocomplete="off"></div>
     <div id="dep-sug" class="noprint"></div><div id="dep-body"></div>`;
   $('#dep-ag').onchange = e => { depAg = e.target.value; depLine = ''; setHash(); renderDep(); };
