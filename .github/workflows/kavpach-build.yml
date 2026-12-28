@@ -51,7 +51,7 @@ jobs:
           # הצבירה לכל קו מחושבת כאן פעם אחת (במקום בכל טלפון) → data-lines.json
           node tools/precompute_kavpach.mjs
           # רבעונים קודמים (kavpach/q/<רבעון>/): אותו חישוב, לכל תיקייה שיש בה נתונים
-          for d in kavpach/q/*/; do [ -f "${d}data-main.json" ] && KP_DIR="$d" node tools/precompute_kavpach.mjs; done
+          for d in kavpach/q/*/; do if [ -f "${d}data-main.json" ]; then KP_DIR="$d" node tools/precompute_kavpach.mjs; fi; done
       - name: commit
         run: |
           set -euo pipefail
