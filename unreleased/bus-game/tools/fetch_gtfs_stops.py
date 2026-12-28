@@ -2,9 +2,10 @@
 """התחנות של עיר למשחק: world/<עיר>/gtfs_stops.csv — מתוך stops.txt של ה-GTFS בארכיון (S3 של "תחבורה פתוחה").
 
 קורא מה-zip רק את stops.txt (בקשות Range), ושומר את התחנות שבתחום המפה של העיר (origin ו-half ב-world/cities.json).
+אם הארכיון חוסם (403, מדצמבר 2026 גם מ-GitHub) — stops.txt מהענף gtfs-data בריפו (מתעדכן כל לילה).
 הרצה:  python3 tools/fetch_gtfs_stops.py kiryat-gat [--date 2026-11-10]
 """
-import argparse, csv, io, struct, sys, urllib.request, zlib
+import argparse, csv, io, struct, subprocess, sys, urllib.error, urllib.request, zlib
 from citycfg import load_city, P_of
 
 S3 = 'https://openbus-stride-public.s3.eu-west-1.amazonaws.com/gtfs_archive/{}/israel-public-transportation.zip'
@@ -47,7 +48,14 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('city'); ap.add_argument('--date', default='2026-11-10'); ap.add_argument('--keep', default='')
     a = ap.parse_args()
     cfg = load_city(a.city); P = P_of(cfg); hx, hy = cfg['half']
-    txt = member(S3.format(a.date.replace('-', '/')), 'stops.txt').decode('utf-8-sig')
+    try:
+        txt = member(S3.format(a.date.replace('-', '/')), 'stops.txt').decode('utf-8-sig')
+    except urllib.error.HTTPError as e:
+        print('הארכיון:', e, '— stops.txt מהענף gtfs-data')
+        git = lambda *c: subprocess.run(['git', *c], capture_output=True, check=True).stdout
+        git('fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', 'gtfs-data')
+        a.date = 'gtfs-data ' + git('log', '-1', '--format=%cs', 'FETCH_HEAD').decode().strip()
+        txt = git('show', 'FETCH_HEAD:stops.txt').decode('utf-8-sig')
     # city_stops ב-world/cities.json: רק תחנות שבעיר עצמה — לפי שדה העיר של התחנה ב-GTFS (stop_desc: "עיר: ..."),
     # ואם אין שדה כזה — התחנה נשארת (המיקום ייבדק ב-build_city, מול תחום הבנייה). תחנות בצמתים וביישובים מסביב יוצאות.
     # --keep (או keep_stops ב-world/cities.json): קודי תחנות שנשארות בכל מקרה (קצה של קו עירוני שנמצא מחוץ לעיר).

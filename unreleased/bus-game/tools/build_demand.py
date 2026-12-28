@@ -76,6 +76,16 @@ for e in raw['elements']:
         if t.get(k) == v and len(g) >= 4:
             ZONES_OSM.append((kind, g, t.get('name'))); break
 
+# שכונה של מפ"י ששמה "אזור תעשייה..." — בניין בלי תג בתוכה הוא עבודה (גם כשב-OSM אין שם landuse=industrial כקו סגור).
+# עיר עם city_stops וקובץ שכונות: בניין מגורים שרחוק יותר מ-150 מ' מכל השכונות (מושב או מפעל מסביב, ליד תחנה של קו עירוני)
+# — לא נספר בתושבים של העיר
+from shapely.prepared import prep
+from shapely.ops import unary_union
+NBG = [(name.startswith('אזור תעשייה'), MultiPolygon([Polygon([P(la, lo) for lo, la in poly[0]], [[P(la, lo) for lo, la in r] for r in poly[1:]]) for poly in mp]).buffer(0))
+       for _, name, _, _, mp in NB['rows']]
+IND = [prep(g) for ind, g in NBG if ind]
+TOWN = prep(unary_union([g for _, g in NBG]).buffer(150)) if CFG.get('city_stops') and NBG else None
+
 # ---------- בניינים
 B = []   # (x, y, floor, kind)
 for e in raw['elements']:
@@ -112,8 +122,10 @@ for e in raw['elements']:
     else:
         for zk, poly, _ in ZONES_OSM:
             if inpoly(cx, cy, poly): kind = zk if zk != 'army' else 'work'; break
+        if kind == 'home' and any(g.contains(Point(cx, cy)) for g in IND): kind = 'work'
         # בניין גדול ונמוך בלי תג — כנראה מחסן/מפעל ולא בית
         if kind == 'home' and a > 1500 and h < 11: kind = 'work'
+    if kind == 'home' and TOWN and not TOWN.contains(Point(cx, cy)): continue
     B.append((cx, cy, floor, kind))
 cnt = collections.Counter(k for *_, k in B)
 print('buildings', len(B), dict(cnt))

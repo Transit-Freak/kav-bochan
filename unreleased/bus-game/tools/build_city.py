@@ -53,6 +53,7 @@ KX = 111320 * math.cos(math.radians(LAT0)); KY = 110574
 def P(lat, lon): return ((lon - LON0) * KX, (lat - LAT0) * KY)
 HALF_X, HALF_Y = CFG['half']
 AS_PARKING = set(CFG.get('as_parking', []))           # גבולות העולם במשחק (מטרים מהמרכז)
+BUS_TWOWAY = set(CFG.get('bus_twoway', []))     # רחוב חד-סטרי ב-OSM שקו אמיתי נוסע בו נגד הכיוון (לפי התחנות והצורה ב-GTFS) — דו-סטרי לאוטובוס
 def inside(x, y, m=0): return abs(x) <= HALF_X + m and abs(y) <= HALF_Y + m
 def dm(v): return int(round(v * 10))
 
@@ -195,7 +196,7 @@ for e in EL:
             if hw in DRIVE and t.get('access') not in ('private', 'no') and t.get('service') not in ('parking_aisle', 'driveway', 'drive-through'):
                 ow = t.get('oneway', 'no'); rev = ow == '-1'
                 one = ow in ('yes', '1', 'true', '-1') or t.get('junction') == 'roundabout' or hw in ('motorway', 'motorway_link')
-                if t.get('oneway:bus') == 'no' or t.get('busway') == 'opposite_lane': one = False
+                if t.get('oneway:bus') == 'no' or t.get('busway') == 'opposite_lane' or e['id'] in BUS_TWOWAY: one = False
                 rec['one'] = one
                 ids = e['nodes']
                 for i in range(len(ids) - 1):
@@ -523,16 +524,30 @@ if os.path.exists(_rl):
         for sid in l['stops']:
             if sid not in _pos: continue
             px, py = _pos[sid]
-            i = min(range(len(sh)), key=lambda k: (sh[k][0] - px) ** 2 + (sh[k][1] - py) ** 2)
-            if math.hypot(sh[i][0] - px, sh[i][1] - py) > 30: continue
-            a, b = sh[max(0, i - 1)], sh[min(len(sh) - 1, i + 1)]
-            if a != b: HEAD.setdefault(sid, []).append(math.atan2(b[1] - a[1], b[0] - a[0]))
-def head_pen(sid, a, b):
+            # הקטע הקרוב של הצורה (לא הנקודה הקרובה: בצורה יש נקודות רק בפניות, וברחוב ישר הן רחוקות) — בכל מעבר של הקו
+            # ליד התחנה (קו מעגלי עובר לפעמים באותו רחוב פעמיים, בשני הכיוונים)
+            run = None
+            for k in range(len(sh)):
+                d = None
+                if k + 1 < len(sh):
+                    (ax, ay), (bx, by) = sh[k], sh[k + 1]
+                    dx, dy = bx - ax, by - ay; L2 = dx * dx + dy * dy
+                    if L2:
+                        t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / L2))
+                        d = math.hypot(ax + t * dx - px, ay + t * dy - py)
+                        if d <= 30:
+                            if run is None or d < run[0]: run = (d, math.atan2(dy, dx))
+                            continue
+                    elif run is not None: continue
+                if run is not None: HEAD.setdefault(sid, []).append(run[1]); run = None
+def head_ok(sid, a, b):
     hs = HEAD.get(sid)
-    if not hs: return 0
+    if not hs: return None
     ang = math.atan2(gnodes[b][1] - gnodes[a][1], gnodes[b][0] - gnodes[a][0])
-    ok = any(abs((ang - h + math.pi) % (2 * math.pi) - math.pi) < math.radians(60) for h in hs)
-    return 0 if ok else 30
+    return any(abs((ang - h + math.pi) % (2 * math.pi) - math.pi) < math.radians(60) for h in hs)
+def head_pen(sid, a, b): return 30 if head_ok(sid, a, b) is False else 0
+# תחנה משמאל לקשת — עונש של 25 מ', חוץ ממסלול חד-סטרי של כביש מופרד בכיוון של הקו (תחנה באי שבין המסלולים)
+def side_pen(sid, a, b, side): return 0 if side <= 0 or ((b, a) not in eidx and head_ok(sid, a, b)) else 25
 
 stops = []
 src = os.path.join(W, 'gtfs_stops.csv')
@@ -542,7 +557,7 @@ for r in csv.DictReader(open(src, encoding='utf-8-sig')):
     best = None
     for ei in near_edges(x, y):
         a, b = gedges[ei]; d, t, side = proj(x, y, a, b)
-        score = d + (0 if side <= 0 else 25) + head_pen(r['stop_id'], a, b)
+        score = d + side_pen(r['stop_id'], a, b, side) + head_pen(r['stop_id'], a, b)
         if best is None or score < best[0]: best = (score, ei, t, d)
     if not best or best[3] > 35: continue
     stops.append({'id': r['stop_id'], 'code': r['stop_code'], 'name': r['stop_name'].replace("''", '"'),
