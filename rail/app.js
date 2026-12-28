@@ -645,7 +645,7 @@ async function renderGain() {
     .filter(r => r.n >= minN).sort((x, y) => y.add - x.add);
   const lineOpts = [...names].sort((a, b) => a.localeCompare(b, 'he'));
   let h = `<div class="panel"><p class="ptitle">איפה הרכבות צוברות איחור <small>${city ? esc((CITIES.find(x => x[0] === city) || [])[1]) + ' · ' : ''}${multi ? `${ds.length} ימים` : heDate(ds[0])}${plan ? ` · נמדדו ${pct(meas, plan)} מההגעות לתחנות` : ''}</small></p>
-    <div class="filters"><label class="glab" for="gline">סינון לפי קו:</label><select id="gline" class="gsel"><option value="">${city ? 'כל הקווים בעיר' : 'כל הקווים'}</option>${lineOpts.map(n => `<option${n === gLine ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="filters"><label class="glab" for="gline">סינון לפי קו:</label><select id="gline" class="gsel"><option value="">${city ? 'כל הקווים בעיר' : 'כל הקווים'}</option>${lineOpts.map(n => `<option value="${esc(n)}"${n === gLine ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
     <p class="pdesc">כל קטע צבוע לפי כמה דקות איחור נוספו בו בממוצע. במינוס — הרכבת צמצמה את האיחור.</p>
     <div id="gmap"></div>
     ${gainLegend}

@@ -70,7 +70,7 @@
     '© 2026 שלמה הרטמן': '© 2026 Shlomo Hartman', 'נבנה בעזרת בינה מלאכותית לפי הנחיותיו': 'Built with AI, following his directions',
     'מותר לצטט ולקשר בציון המקור': 'You may quote and link with credit',
     'הלוחות השמורים בחשבון': 'Boards saved in your account', 'כניסה עם Google או שם משתמש': 'Sign in with Google or a username',
-    'כניסה': 'Sign in', 'יציאה': 'Sign out'
+    'כניסה': 'Sign in'
   };
   var add = function (o) { for (var k in o) UI[k] = o[k]; };
   add(TOOLS); add(OPS);
@@ -83,7 +83,10 @@
     [/^(.+) · (\d[\d,]*)$/, function (m, a, n) { var x = I.part(a); return x === a ? m : x + ' · ' + n; }],
     [/^(\d[\d,.]*) דק׳$/, '$1 min'], [/^(\d[\d,.]*) דקות$/, '$1 minutes'], [/^דקה$/, '1 minute'],
     [/^(\d[\d,]*) נסיעות$/, '$1 trips'], [/^(\d[\d,]*) קווים$/, '$1 lines'], [/^(\d[\d,]*) תחנות$/, '$1 stops'],
-    [/^קו (\S+)$/, 'Line $1'], [/^מתוך (\d[\d,]*)$/, 'of $1']
+    [/^קו (\S+)$/, 'Line $1'], [/^מתוך (\d[\d,]*)$/, 'of $1'],
+    [/^בטא (\S+)$/, 'Beta $1'],
+    // מספר קו עם אות ("7א") נשאר כמו שהוא, משמאל לימין בתוך משפט באנגלית
+    [/^(\d+)([א-ת])$/, '\u2068\u2066$1$2\u2069\u2069']
   ];
   I.add({ UI: UI, UIP: UIP });
   // "קווים" היא גם חברה (Kavim) וגם המילה Lines — במילון היא Lines; בתבנית של שם חברה: I.op('קווים') → Kavim

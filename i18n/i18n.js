@@ -47,9 +47,13 @@
     var kk = key(k);
     if (own(UI, kk)) r = UI[kk];
     if (r == null) r = name(k);
+    // התבניות — על הטקסט כמו שהוא, ואם לא — על הטקסט עם גרשיים אחידים (״→" ׳→')
     for (var i = 0, x; r == null && i < UIP.length; i++) {
       if (UIP[i][0].test(k) && (x = k.replace(UIP[i][0], UIP[i][1])) !== k && !HE.test(x.replace(ISO, ''))) r = x;
+      else if (kk !== k && UIP[i][0].test(kk) && (x = kk.replace(UIP[i][0], UIP[i][1])) !== kk && !HE.test(x.replace(ISO, ''))) r = x;
     }
+    // נקודה מפרידה בקצה ("… ·", "· …") — מתרגמים את מה שבפנים
+    if (r == null) { var e = /^(·\s*)?(.*?)(\s*·)?$/.exec(k); if (e && (e[1] || e[3]) && e[2] && HE.test(e[2])) { var y = tr(e[2], 1); if (y != null) r = (e[1] || '') + y.trim() + (e[3] || ''); } }
     // כמה חלקים עם מפריד ביניהם — כל חלק בנפרד, רק כשלכולם יש תרגום
     for (var j = 0; r == null && j < SEP.length; j++) {
       if (k.indexOf(SEP[j]) <= 0) continue;
@@ -120,13 +124,20 @@
 
   var SKIP = 'script,style,textarea,[data-noi18n],[translate="no"],.notranslate,#kb-ver-card';
   function skip(el) { return !el || (el.closest ? !!el.closest(SKIP) : false); }
-  var ATTR = ['placeholder', 'aria-label', 'title', 'alt'];
+  var SKIPA = SKIP.replace('textarea,', '');
+  function skipAttr(el) { return !el || (el.closest ? !!el.closest(SKIPA) : false); }
+  var ATTR = ['placeholder', 'aria-label', 'title', 'alt', 'label'];
   var DONE = new WeakMap();
+  var ORIG = new WeakMap();
+  // חץ "קדימה" בטקסט בלי עברית ("77 ← 70", "08:10 ← 08:40"): באנגלית קדימה זה ימינה
+  var ARROW = /(^|\s)←(\s|$)/g;
   function text(x) {
     var p = x.parentElement;
     if (skip(p) || DONE.get(x) === x.nodeValue) return;
-    var t = tr(x.nodeValue);
-    if (t != null && t !== x.nodeValue) { x.nodeValue = t; DONE.set(x, t); if (DBG && p) p.classList.remove('kb-i18n-miss'); }
+    var v = x.nodeValue;
+    if (!HE.test(v)) { if (v.indexOf('←') >= 0 && ARROW.test(v)) { ARROW.lastIndex = 0; var a = v.replace(ARROW, '$1→$2'); x.nodeValue = a; DONE.set(x, a); } ARROW.lastIndex = 0; return; }
+    var t = tr(v);
+    if (t != null && t !== v) { x.nodeValue = t; DONE.set(x, t); if (t.indexOf('\u2068') >= 0) ORIG.set(x, v); if (DBG && p) p.classList.remove('kb-i18n-miss'); }
     else if (DBG && p && HE.test(x.nodeValue)) p.classList.add('kb-i18n-miss');
   }
   function attr(el, a) {
@@ -138,9 +149,11 @@
   function run(n) {
     if (!n) return;
     if (n.nodeType === 3) return text(n);
-    if (n.nodeType !== 1 || skip(n)) return;
-    var els = [n].concat(Array.prototype.slice.call(n.querySelectorAll('[placeholder],[aria-label],[title],[alt]')));
-    els.forEach(function (el) { if (!skip(el)) ATTR.forEach(function (a) { attr(el, a); }); });
+    if (n.nodeType !== 1) return;
+    if (skip(n)) { if (!skipAttr(n)) ATTR.forEach(function (at) { attr(n, at); }); return; }
+    var els = [n].concat(Array.prototype.slice.call(n.querySelectorAll('[placeholder],[aria-label],[title],[alt],optgroup[label]')));
+    // התוכן של textarea הוא מה שהמשתמש כתב — לא מתרגמים; ה-placeholder שלו כן
+    els.forEach(function (el) { if (!skipAttr(el)) ATTR.forEach(function (a) { attr(el, a); }); });
     var w = doc.createTreeWalker(n, 4, null), x, list = [];
     while ((x = w.nextNode())) list.push(x);
     list.forEach(text);
@@ -162,7 +175,12 @@
   fetch(base + 'names-en.json' + (v ? '?v=' + v : '')).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (!j) return; NAMES = {}; for (var k in j) if (own(j, k)) NAMES[key(k)] = j[k];
     for (var m in MISS) delete MISS[m];
-    if (doc.body) rerun();
+    if (!doc.body) return;
+    // מה שתורגם לפני שהשמות הגיעו, עם שם שנשאר בעברית — מתרגמים שוב מהטקסט המקורי
+    var w = doc.createTreeWalker(doc.body, 4, null), n2, again = [];
+    while ((n2 = w.nextNode())) if (ORIG.has(n2) && DONE.get(n2) === n2.nodeValue) again.push(n2);
+    again.forEach(function (x2) { var t2 = tr(ORIG.get(x2)); if (t2 != null) { x2.nodeValue = t2; DONE.set(x2, t2); if (t2.indexOf('\u2068') < 0) ORIG.delete(x2); } });
+    rerun();
   }).catch(function () { /* בלי שמות — נשארים בעברית */ });
   if (DBG) g.addEventListener('load', function () { setTimeout(function () { console.log('[i18n] missing:', I.missing()); }, 3000); });
 })(typeof window !== 'undefined' ? window : this);

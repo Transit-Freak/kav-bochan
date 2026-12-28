@@ -391,3 +391,23 @@ input, select, textarea { scroll-margin-bottom: 96px; }
   .pick { scroll-snap-align: start; }
   .controls .city-sel { flex: 1 1 100%; max-width: none; }
 }
+
+/* באנגלית (i18n/i18n.js): משמאל לימין — יישור, חיצים ושוליים בצד השני, וכפתור החזרה בצד שאין בו את שם הכלי */
+html[data-kb-lang="en"] a.kb-home.kb-home { left: auto; right: max(16px, calc((100vw - 940px)/2 + 20px)); }
+html[data-kb-lang="en"] .it-head { text-align: left; }
+html[data-kb-lang="en"] .city-sel, html[data-kb-lang="en"] .fsel { background-position: right 10px center; padding: 0 34px 0 14px; }
+html[data-kb-lang="en"] .search { padding: 0 14px 0 42px; background-position: left 14px center; }
+html[data-kb-lang="en"] .legend .dot, html[data-kb-lang="en"] .legend .ln { margin-left: 0; margin-right: 6px; }
+html[data-kb-lang="en"] .tag-sys { margin-right: 0; margin-left: 8px; }
+html[data-kb-lang="en"] .stoplist ol { padding-right: 0; padding-left: 24px; }
+html[data-kb-lang="en"] .stoplist li.skip { margin-right: 0; margin-left: -24px; padding: 3px 0 3px 24px; }
+@media (max-width: 640px) { html[data-kb-lang="en"] a.kb-home.kb-home { left: auto; right: 12px; } }
+/* באנגלית "Back to HaKav HaBochen" ארוך יותר: בטלפון שומרים לו יותר מקום, ובמסך צר מאוד הוא מתקצר ל-"Home" (התווית לקורא מסך נשארת מלאה) */
+@media (max-width: 760px) { html[data-kb-lang="en"] .kb-top-in { padding-inline-end: 212px; } }
+@media (max-width: 560px) {
+  html[data-kb-lang="en"] .kb-top-in { padding-inline-end: 92px; }
+  html[data-kb-lang="en"] .kb-top .kb-crumb { display: none; }
+  html[data-kb-lang="en"] .kb-top-in .kb-lang { margin-inline-start: 4px; }
+  html[data-kb-lang="en"] a.kb-home.kb-home { font-size: 0; padding: 9px 10px; }
+  html[data-kb-lang="en"] a.kb-home.kb-home::before { content: "← Home"; font-size: 12.5px; }
+}

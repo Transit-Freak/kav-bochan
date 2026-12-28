@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script src="../i18n/i18n.js" data-dict="fleet-models fleet"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/fleet.css?v=20261120">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -779,7 +780,7 @@ function clusterHome(f){
   cities.sort((a,b)=>(clCity(lastX,b)||0)-(clCity(lastX,a)||0));
   if(!CLA||!cities.includes(CLA)) CLA=cities[0]||'';
   if(!CLB||!cities.includes(CLB)||CLB===CLA) CLB=cities.find(c=>c!==CLA)||'';
-  const opt=v=>cities.map(c=>`<option ${c===v?'selected':''}>${esc(c)}</option>`).join('');
+  const opt=v=>cities.map(c=>`<option value="${esc(c)}" ${c===v?'selected':''}>${esc(c)}</option>`).join('');
   const ops=[...new Set(sel.flatMap(d=>Object.keys((X(d)||{}).op||{})))];
   return kpis()+`<div class="panel"><p class="ptitle"><button class="fchip" onclick="CLSEL=null;render()">→ כל האשכולות</button> אשכול ${esc(CLSEL)}</p>${chips}</div>
     <div class="panel"><p class="ptitle">אוטובוסים שעבדו באשכול, לפי עיר</p><div class="tblbox"><table><thead>${head}</thead><tbody>

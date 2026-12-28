@@ -918,7 +918,9 @@ $('#q-btn').onclick = () => { $('#bar').classList.toggle('sopen'); $('#q').focus
 $('#q').oninput = () => {
   const q = $('#q').value.trim(), el = $('#qres');
   if (!q) { el.hidden = true; return; }
-  const m = CITIES.filter(c => c[0].includes(q)).slice(0, 12);
+  // באנגלית — גם לפי השם באנגלית מ-GTFS (i18n/i18n.js)
+  const en = window.KBI18N && KBI18N.en ? q.toLowerCase() : '';
+  const m = CITIES.filter(c => c[0].includes(q) || (en && KBI18N.part(c[0]).toLowerCase().includes(en))).slice(0, 12);
   el.innerHTML = m.length ? m.map(c => `<a data-c="${esc(c[0])}" href="${hashFor(c[3], c[4], 14)}">${esc(c[0])}${c[1] ? `<small>${num(c[1])} תושבים</small>` : ''}</a>`).join('') : '<div class="qh">לא נמצא יישוב</div>';
   el.hidden = false;
 };
