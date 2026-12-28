@@ -182,7 +182,8 @@ async function home() {
   const h = { window: {}, console };
   vm.createContext(h);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'home/home.js'), 'utf8'), h);
-  const K = h.window.KBH, tools = K.GROUPS.flatMap((g) => g.tools);
+  // המספר בכותרת: כל הכרטיסים של הכלים, כולל נגישות אזורי תעשייה (PARKS) — שלמה 28.12
+  const K = h.window.KBH, tools = K.GROUPS.flatMap((g) => g.tools).concat(K.PARKS ? [K.PARKS] : []);
   if (WORDS[K.COUNT] == null) bad(where, 'COUNT ב-home/home.js הוא "' + K.COUNT + '" — מספר שהבדיקה לא מכירה');
   else if (WORDS[K.COUNT] !== tools.length) bad(where, 'COUNT אומר "' + K.COUNT + '" אבל ב-GROUPS יש ' + tools.length + ' כלים');
   // ה-HTML הקבוע (לפני שהסקריפטים רצים) — בנוי מאותה רשימה; עם BUNDLE=1 נבדק הקובץ שבריפו כמו שהוא
