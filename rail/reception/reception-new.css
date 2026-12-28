@@ -164,3 +164,5 @@ body #kb-ver button:hover,body #kb-ver button:focus-visible{color:var(--brand-in
 .legend b{font-weight:700;color:var(--ink2)}
 details.how{margin-top:8px}
 details.how>summary{cursor:pointer;font:700 14.5px var(--disp);color:var(--brand-ink);padding:4px 0}
+/* מתג השפה (i18n/i18n.js) בכותרת, לפני כפתור הנגישות: בטלפון אין מקום גם לשם האתר ולשם הכלי ("חזרה לקו הבוחן" כבר בכפתור) */
+@media (max-width:760px){.hdr-in:has(> .kb-lang) .brand,.hdr-in:has(> .kb-lang) .crumb{display:none}}
