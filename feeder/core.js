@@ -14,7 +14,7 @@ window.FeederCore = (function () {
     { k: "far", label: "רחוק מרכבת", c: "#C9CED6" },
   ];
   const DEF_TH = [5, 8, 13, 18];   // גבולות עליונים (לא כולל), בדקות: 0–4 / 5–7 / 8–12 / 13–17 / 18+
-  const C = { F: null, RAIL: null, STN: {}, TR: {}, meas: 0, day: "", W: null };
+  const C = { F: null, RAIL: null, STN: {}, TR: {}, meas: 0, day: "", W: null, G: null };
   // תחנות תל אביב: מרכז (סבידור), השלום, ההגנה, האוניברסיטה
   const TA = new Set(["17038", "17046", "17104", "17036"]);
   const base = (document.currentScript && document.currentScript.src.replace(/feeder\/core\.js.*$/, "")) || "../";
@@ -42,6 +42,8 @@ window.FeederCore = (function () {
     [C.F, C.RAIL] = await Promise.all([getJSON("bus/data/feeder/" + d + ".json"), getJSON("rail/data/days/" + d + ".json")]);
     // זמני הליכה בפועל (tools/feeder_walk.py, OSRM על מפת OpenStreetMap); בלעדיהם — הערכה מהמרחק
     if (!C.W) { try { C.W = (await getJSON("bus/data/feeder/walk.json")).w || {}; } catch (e) { C.W = {}; } }
+    // קווים מתואמי רכבת לפי הצבע שלהם ב-GTFS של משרד התחבורה (route_color ירוק) — מק"ט-כיוון (tools/bus_reliability.py)
+    if (!C.G) { try { C.G = new Set((await getJSON("bus/data/feeder/green.json")).g || []); } catch (e) { C.G = new Set(); } }
     C.day = d;
     const TR = {}, STN = C.STN;
     let meas = 0, all = 0;
@@ -116,7 +118,8 @@ window.FeederCore = (function () {
         else trips.push(x);
       }
       const R = F.r[rid] || ["?", "", "", "", "", 0];
-      const feed = R[5] ? 2 : (termNear.has(rid) || /רכבת/.test(R[2])) ? 1 : 0;   // 2 מזין (משרד התחבורה) · 1 מסוף
+      // 2 מזין: לפי ייחודיות הקו, או מתואם רכבת לפי הצבע ב-GTFS · 1 מסוף
+      const feed = R[5] || (C.G && C.G.has(R[3] + "-" + R[4])) ? 2 : (termNear.has(rid) || /רכבת/.test(R[2])) ? 1 : 0;
       if (feed >= o.lines) out.push({ rid, R, feed, num: R[0], op: R[1], from: ends(R[2])[0], to: ends(R[2])[1], trips });
     }
     return out;
@@ -187,6 +190,50 @@ window.FeederCore = (function () {
     return out;
   }
 
+  // האם חיכה לרכבת (שלמה 28.12: "קו 10א של השעה 18:12 יצא בפועל ב-18:21 בגלל עיכוב של הרכבת").
+  // רק קווים מזינים, ביציאה מהרכבת. לכל נסיעה — הרכבת שהיא מתואמת אליה לפי הלו"ז: ההגעה האחרונה בלו"ז
+  // שמשאירה זמן ללכת לאוטובוס, עד WAIT_MAX דקות לפני היציאה שלו. לכל קו בתחנה — כיוון הרכבות שהכי הרבה
+  // נסיעות שלו מתואמות אליו. הנוסעים מגיעים לאוטובוס בהגעה בפועל של הרכבת + ההליכה.
+  //   v: 0 הרכבת בזמן · 1 הרכבת איחרה והאוטובוס חיכה · 2 הרכבת איחרה והאוטובוס יצא לפני שהנוסעים הגיעו
+  //      3 הרכבת בזמן והאוטובוס יצא באיחור · 4 אין מדידה לרכבת
+  const WAIT_MAX = 20, LATE = 1, OTHER = 5, TRL = 2;
+  function waitTrip(x, T) {
+    let lo = 0, hi = T.length;
+    const lim = x.sched - x.wk.min + LATE;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (T[m].p <= lim) lo = m + 1; else hi = m; }
+    const tr = lo > 0 ? T[lo - 1] : null;
+    if (!tr || x.sched - tr.p > WAIT_MAX) return null;
+    const D = Math.max(0, tr.delay), need = tr.p + D + x.wk.min, late = need - x.sched, dep = x.act - x.sched;
+    // חיכה: יצא אחרי שנוסעי הרכבת הספיקו להגיע, או שהאיחור שלו דומה לאיחור של הרכבת (ההליכה בפועל קצרה מההערכה).
+    // אוטובוס שמאחר הרבה יותר מהרכבת לא חיכה לה (קו 10 בחדרה מערב מאחר 8–10 דק' כל יום, גם כשהרכבת בזמן)
+    const kept = (late > LATE && x.act >= need - LATE) || (D >= TRL && dep >= Math.max(TRL, D - 2) && dep <= D + 3);
+    const v = tr.how === 'לפי הלו"ז' ? 4 : kept ? 1 : late > LATE ? 2 : dep > OTHER ? 3 : 0;
+    return Object.assign({ tr, need, late, dep, v }, x);
+  }
+  function waitRows(o) {
+    const out = [];
+    for (const c of stations()) {
+      const lines = busTrips(c, { mode: "from", walk: o.walk, lines: 2 }); if (!lines.length) continue;
+      const dirs = directions(c, "from").map((d) => Object.assign({}, d, { byP: d.trains.slice().sort((a, b) => a.p - b.p) }));
+      for (const l of lines) {
+        let best = null;
+        for (const d of dirs) {
+          const rows = l.trips.filter((x) => x.pos !== 2).map((x) => waitTrip(x, d.byP)).filter(Boolean);
+          if (rows.length && (!best || rows.length > best.rows.length)) best = { d, rows };
+        }
+        if (!best) continue;
+        // יצא בלי נוסעי הרכבת — כמה הם חיכו לנסיעה הבאה של הקו (nx, דקות), אם יש כזו באותו יום
+        best.rows.sort((a, b) => a.sched - b.sched);
+        best.rows.forEach((x) => { if (x.v !== 2) return; const y = best.rows.find((z) => z.act >= x.need); x.nx = y ? y.act - x.need : null; });
+        const cnt = [0, 0, 0, 0, 0]; best.rows.forEach((r) => cnt[r.v]++);
+        const w = best.rows.filter((r) => r.v === 1);
+        out.push(Object.assign({ st: c, stName: C.STN[c][0], dir: best.d, rows: best.rows, cnt, n: best.rows.length,
+          wait: w.length ? w.reduce((a, r) => a + r.dep, 0) / w.length : null }, l));
+      }
+    }
+    return out.sort((a, b) => (b.cnt[2] - a.cnt[2]) || (b.cnt[1] - a.cnt[1]) || (b.n - a.n));
+  }
+
   const shiftText = (s, conn) => conn === 0 ? "אין חיבור" : !s ? "תקין" : (s < 0 ? "להקדים " + (-s) : "לאחר " + s) + " דק'";
 
   const walkText = (wk) => Math.max(1, Math.round(wk.min)) + " דק' הליכה" + (wk.real ? "" : " (משוער)");
@@ -222,5 +269,5 @@ window.FeederCore = (function () {
     return out;
   }
 
-  return { C, CATS, DEF_TH, TA, NOTR, pick, walkText, walkOf, fmt, fmtD, esc, ends, cat, days, load, stations, busTrips, directions, evalDir, allRows, shiftText };
+  return { C, CATS, DEF_TH, TA, NOTR, WAIT_MAX, waitRows, pick, walkText, walkOf, fmt, fmtD, esc, ends, cat, days, load, stations, busTrips, directions, evalDir, allRows, shiftText };
 })();

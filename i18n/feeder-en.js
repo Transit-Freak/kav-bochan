@@ -124,7 +124,19 @@
       'A trip that stops at several stops near the station is counted once, at the stop with the shortest walk. When the pass there was not measured (usually the last stop, because the feed stops when the trip ends), the time is estimated: the stop\'s timetable plus the delay at the nearby measured stop on the same trip. Such a time is marked "estimated".',
     // ייצוא CSV
     'כיוון ת"א': 'Tel Aviv direction', 'מק"ט': 'Route ID', 'סוג': 'Type', 'רחוק': 'Far', 'חציון (דק\')': 'Median (min)',
-    'לת"א': 'To Tel Aviv', 'מת"א': 'From Tel Aviv', 'הפוך': 'Opposite', 'התחנה בת"א': 'Station in Tel Aviv', 'כן': 'Yes', 'לא': 'No'
+    'לת"א': 'To Tel Aviv', 'מת"א': 'From Tel Aviv', 'הפוך': 'Opposite', 'התחנה בת"א': 'Station in Tel Aviv', 'כן': 'Yes', 'לא': 'No',
+    // האם חיכה לרכבת
+    'האם חיכה לרכבת': 'Did it wait for the train', 'האם חיכה לרכבת:': 'Did it wait for the train:',
+    'כשהרכבת מאחרת, האם הקו המזין מחכה לנוסעים שלה': 'When the train is late, does the feeder line wait for its passengers',
+    'קווים מזינים בלבד, כולל קווים שמסומנים בירוק (מתואמי רכבת) בקובץ של משרד התחבורה. לכל נסיעה, הרכבת שהיא מתואמת אליה בלו"ז: האחרונה שמגיעה עד 20 דקות לפני היציאה ומשאירה זמן ללכת לאוטובוס. כשהרכבת איחרה: "חיכה" אם האוטובוס יצא אחרי שהנוסעים הספיקו להגיע אליו, או שהאיחור שלו דומה לאיחור של הרכבת. "לא חיכה" אם יצא לפני כן.':
+      'Feeder lines only, including lines marked green (timed to the train) in the Ministry of Transport file. For each trip, the train it is timed to in the timetable: the last one that arrives up to 20 minutes before departure and leaves time to walk to the bus. When the train was late: "Waited" if the bus left after the passengers had time to reach it, or if its delay was close to the train\'s delay. "Didn\'t wait" if it left before that.',
+    'באדום: נסיעות שיצאו בלי נוסעי הרכבת': 'In red: trips that left without the train passengers',
+    'פעמים שהרכבת איחרה': 'Times the train was late', 'האוטובוס חיכה': 'The bus waited', 'יצא בלי נוסעי הרכבת': 'Left without the train passengers',
+    'המתנה ממוצעת': 'Average wait', 'הרכבת שהוא מתואם אליה': 'Train it is timed to', 'הרכבת איחרה': 'Train late',
+    'חיכה': 'Waited', 'לא חיכה': "Didn't wait", 'איחר בלי סיבה ברכבת': 'Late, train on time', 'אין מדידה': 'No data', 'אין מדידה לרכבת': 'No train data', 'הרכבת בזמן': 'Train on time',
+    'הנוסעים באוטובוס': 'Passengers at the bus', 'האוטובוס יצא': 'Bus left', 'תוצאה': 'Result', 'בזמן': 'On time', 'יום': 'Day',
+    'אין קווים מזינים בסינון הזה.': 'No feeder lines in this filter.', 'אין מקרים שהרכבת איחרה בהם, או שהאוטובוס איחר.': 'No cases where the train or the bus was late.',
+    'אין נסיעה נוספת באותו יום': 'no later trip that day', "המתנה ממוצעת (דק')": 'Average wait (min)'
   };
   for (var c in CAT) UI[c] = CAT[c];
 
@@ -136,6 +148,10 @@
       return h + ' · ' + l.split(', ').map(function (x) { var p = new RegExp('^' + CATR + '( \\d+)?$').exec(x); return CAT[p[1]] + (p[2] || ''); }).join(', ');
     }],
     [/^תחנות עד (\d+) דק' הליכה$/, 'Stops up to $1 min walk'], [/^עד (\d+) דק' הליכה$/, 'Up to $1 min walk'],
+    [/^קווים מזינים \((\d+)\)$/, 'Feeder lines ($1)'], [/^הנסיעה הבאה אחרי (\d+) דק'$/, 'next trip $1 min later'],
+    [/^(\d\d:\d\d) מ(.+)$/, function (m, t, n) { return t + ' from ' + K(n); }],
+    [/^סכום של (\d+) (ימי חול|ימי שישי|מוצאי שבת), ([\d.–]+)$/, function (m, n, k, d) { return 'Total of ' + n + ' ' + KIND[k] + ', ' + d; }],
+    [new RegExp('^בהגדרות אלה מוצג רק היום האחרון \\(' + DAYR + '\\), לא הסכום של כמה ימים\\.$'), function (m, d) { return 'With these settings only the last day (' + day(d) + ') is shown, not the total of several days.'; }],
     [/^(\d+) דק'$/, '$1 min'], [/^(-?\d+)'$/, "$1'"],
     [/^להקדים (\d+) דק'$/, '$1 min earlier'], [/^לאחר (\d+) דק'$/, '$1 min later'],
     [/^(\d+) ימים$/, '$1 days'],
