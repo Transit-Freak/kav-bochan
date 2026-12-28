@@ -426,3 +426,33 @@ th[data-k] .sa{opacity:.35;font-size:.85em;font-weight:400}
 .rngf{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .rngf label{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;color:var(--mut)}
 .rngf input{font:inherit;font-size:14px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface,#fff);color:var(--ink);min-height:36px}
+
+/* באנגלית (?lang=en, i18n/i18n.js) הדף משמאל לימין: מה שנקבע כאן בצד קבוע (right/left) — בצד השני */
+html[data-kb-lang="en"]{direction:ltr}
+html[data-kb-lang="en"] th{text-align:left}
+html[data-kb-lang="en"] .tabbar .tab small{margin-right:0;margin-left:6px}
+@media (min-width:1024px){
+  html[data-kb-lang="en"] .tabbar .tab{text-align:left}
+  html[data-kb-lang="en"] .tabbar .tab small{margin:2px 0 0}
+}
+html[data-kb-lang="en"] .filters select{background-position:right 11px center;padding:0 34px 0 14px}
+html[data-kb-lang="en"] .search,html[data-kb-lang="en"] #rq{background-position:left 13px center;padding:0 14px 0 40px}
+html[data-kb-lang="en"] .prof::before,html[data-kb-lang="en"] .route::before{right:auto;left:9px}
+html[data-kb-lang="en"] .route::before{left:8px}
+html[data-kb-lang="en"] .ps .dot,html[data-kb-lang="en"] .rs .dot{margin-right:0;margin-left:2px}
+html[data-kb-lang="en"] td[style*="text-align:right"]{text-align:left !important}
+html[data-kb-lang="en"] #trg td.nm[style*="padding-right"]{padding-right:10px !important;padding-left:22px !important}
+@media (min-width:761px){html[data-kb-lang="en"] .cal{right:auto;left:0}}
+/* "חזרה לקו הבוחן" — בצד הסוף (ימין), לפני מתג השפה; בטלפון בלי שם האתר, שכבר כתוב בכפתור */
+html[data-kb-lang="en"] .kb-home{left:auto;right:80px}
+@media (max-width:760px){
+  html[data-kb-lang="en"] .kbtop-in{padding-inline-end:290px}
+  html[data-kb-lang="en"] .kbtop-in .brand{display:none}
+  html[data-kb-lang="en"] .crumb{padding-inline-start:0;border-inline-start:0}
+  html[data-kb-lang="en"] .pchip{white-space:nowrap;font-size:13px}
+  /* הסיכום בטלפון: גם לשורת "אם סופרים גם את הנסיעות שלא נצפו" שורה משלה */
+  html[data-kb-lang="en"] .rtext .rcomb{grid-row:2}
+  html[data-kb-lang="en"] .rtext .rcomb ~ p{grid-row:3}
+  html[data-kb-lang="en"] .rtext .rcomb ~ .rstats{grid-row:4}
+}
+@media (max-width:480px){html[data-kb-lang="en"] .crumb{display:none}}
