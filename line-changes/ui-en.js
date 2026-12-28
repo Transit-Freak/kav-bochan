@@ -292,10 +292,12 @@
     ['לו״ז-עדכני', 'timetable'], ['שינויים-בקווים-', 'changes-lines-'], ['שינוי-בקו-', 'change-line-'], ['אותו-שינוי-ב-', 'same-change-'], ['קווים-', 'lines-'], ['קו-', 'line-'],
     ['-ועוד', '-and-more'], ['-מ-', '-from-'], ['-ו-', '-and-']];
   function file(n) { var s = String(n); FILE.forEach(function (f) { s = s.split(f[0]).join(f[1]); }); return s; }
-  var KEY = 'lc-lang', lang = 'he';
+  // בלי בחירה שמורה בכלי (lc-lang) — לפי השפה של האתר (kb-lang, i18n/i18n.js); בחירה בכלי מעדכנת גם את האתר
+  var KEY = 'lc-lang', SITE = 'kb-lang', lang = 'he';
   try {
-    var q = (/[?&]lang=(en|he)\b/.exec(location.search) || [])[1];
-    if (q) { lang = q; localStorage.setItem(KEY, q); if (q === 'en' && !localStorage.getItem('lc-blang-auto')) localStorage.setItem('lc-blang-auto', 'en'); } else lang = localStorage.getItem(KEY) === 'en' ? 'en' : 'he';
+    var q = (/[?&]lang=(en|he)\b/.exec(location.search) || [])[1], own = localStorage.getItem(KEY);
+    if (q) { lang = q; localStorage.setItem(KEY, q); localStorage.setItem(SITE, q); if (q === 'en' && !localStorage.getItem('lc-blang-auto')) localStorage.setItem('lc-blang-auto', 'en'); }
+    else { lang = (own || localStorage.getItem(SITE)) === 'en' ? 'en' : 'he'; if (lang === 'en' && !own && !localStorage.getItem('lc-blang-auto')) localStorage.setItem('lc-blang-auto', 'en'); }
   } catch (e) { /* בלי אחסון — עברית */ }
   /* שמות השקפים (label מ-deck*.js): ברשימת "השקפים במצגת", בשורת העריכה ובתיאור של השקף (aria-label) — "מפה · <הנסיעה>".
      החלקים הקבועים לאנגלית; החלק עם הנסיעה או השם (בשפת המצגת) — כמו שהוא */
@@ -381,7 +383,7 @@
     }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTR });
   }
   function set(l) {
-    try { localStorage.setItem(KEY, l); if (l === 'en' && !localStorage.getItem('lc-blang-auto')) localStorage.setItem('lc-blang-auto', 'en'); } catch (e) { /* בלי אחסון */ }
+    try { localStorage.setItem(KEY, l); localStorage.setItem(SITE, l); if (l === 'en' && !localStorage.getItem('lc-blang-auto')) localStorage.setItem('lc-blang-auto', 'en'); } catch (e) { /* בלי אחסון */ }
     var u = new URL(location.href); u.searchParams.set('lang', l); location.replace(u.toString());
   }
   g.LCUI = { UI: UI, UIP: UIP, tr: tr, lab: lab, file: file, lang: lang, en: lang === 'en', set: set };

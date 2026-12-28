@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
+<script src="../i18n/i18n.js" data-dict="ranks" data-toggle-before=".top [data-a11y-slot]"></script>
 <script src="../theme-boot.js?v=20261120c" data-inline="off"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>הדרגות והמשימות שלי — הקו הבוחן</title>
@@ -21,6 +22,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Assistant,Hee
 .top{padding:10px max(5vw,16px);padding-top:calc(10px + env(safe-area-inset-top,0px))}
 .top .wrap{max-width:1240px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .top a.home{color:var(--ink);font:800 17px Heebo,sans-serif;text-decoration:none}
+.top .wrap>.kb-lang{margin-inline-start:auto}.top a.home{white-space:nowrap}
 .band{padding-block:clamp(16px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .in{max-width:1240px;margin:0 auto}
 h1,h2{font-family:Heebo,sans-serif;letter-spacing:-.02em;line-height:1.05}
@@ -105,8 +107,10 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
 
   function draw() {
     var RANKS = R.RANKS, W = fig.clientWidth, H = fig.clientHeight, v = W < 700, n = RANKS.length;
+    // באנגלית (i18n.js, dir=ltr) המסלול מתקדם משמאל לימין, והשמות בטלפון מיושרים לכיוון ההפוך
+    var ltr = document.documentElement.dir === 'ltr', sd = function (i) { return i % 2 ? -1 : 1; }, an = function (i) { return !!(i % 2) !== ltr ? 'start' : 'end'; };
     var B = v ? 74 : Math.min(104, W / 8.5), pos = [], i;
-    for (i = 0; i < n; i++) pos.push(v ? { x: i % 2 ? W * 0.64 : W * 0.36, y: 50 + i * (H - 100) / (n - 1) } : { x: W - 60 - i * (W - 120) / (n - 1), y: i % 2 ? H * 0.32 : H * 0.52 });
+    for (i = 0; i < n; i++) pos.push(v ? { x: i % 2 ? W * 0.64 : W * 0.36, y: 50 + i * (H - 100) / (n - 1) } : { x: ltr ? 60 + i * (W - 120) / (n - 1) : W - 60 - i * (W - 120) / (n - 1), y: i % 2 ? H * 0.32 : H * 0.52 });
     var d = 'M' + pos[0].x + ' ' + pos[0].y;
     for (i = 1; i < n; i++) { var a = pos[i - 1], b = pos[i], m = (a.y + b.y) / 2, mx = (a.x + b.x) / 2; d += v ? ' C' + a.x + ' ' + m + ' ' + b.x + ' ' + m + ' ' + b.x + ' ' + b.y : ' C' + mx + ' ' + a.y + ' ' + mx + ' ' + b.y + ' ' + b.x + ' ' + b.y; }
     var f = CUR < n - 1 ? (P - RANKS[CUR][1]) / (RANKS[CUR + 1][1] - RANKS[CUR][1]) : 0;
@@ -115,8 +119,8 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
       var p = pos[i];
       s += '<g transform="translate(' + (p.x - B / 2) + ' ' + (p.y - B / 2) + ')" opacity="' + (i > CUR ? .45 : 1) + '">' + R.badge(i, B, i === CUR) + '</g>' +
         // בטלפון: השם בצד של התג (הקו יורד למטה); במחשב: מתחת
-        (v ? '<text x="' + (p.x + (i % 2 ? -1 : 1) * B * .62) + '" y="' + (p.y - 2) + '" text-anchor="' + (i % 2 ? 'start' : 'end') + '" font-size="16" font-weight="800" fill="var(--ink)">' + RANKS[i][0] + '</text>' +
-          '<text x="' + (p.x + (i % 2 ? -1 : 1) * B * .62) + '" y="' + (p.y + 17) + '" text-anchor="' + (i % 2 ? 'start' : 'end') + '" font-size="13.5" fill="var(--sub)">' + RANKS[i][1] + ' נקודות</text>'
+        (v ? '<text x="' + (p.x + sd(i) * B * .62) + '" y="' + (p.y - 2) + '" text-anchor="' + an(i) + '" font-size="16" font-weight="800" fill="var(--ink)">' + RANKS[i][0] + '</text>' +
+          '<text x="' + (p.x + sd(i) * B * .62) + '" y="' + (p.y + 17) + '" text-anchor="' + an(i) + '" font-size="13.5" fill="var(--sub)">' + RANKS[i][1] + ' נקודות</text>'
         : '<text x="' + p.x + '" y="' + (p.y + B * .6 + 20) + '" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">' + RANKS[i][0] + '</text>' +
           '<text x="' + p.x + '" y="' + (p.y + B * .6 + 38) + '" text-anchor="middle" font-size="13.5" fill="var(--sub)">' + RANKS[i][1] + ' נקודות</text>');
     }
@@ -174,7 +178,7 @@ h2{font-size:24px;font-weight:800;margin:0 0 14px}
   });
 
   function boot() { render(); if (window.ResizeObserver) new ResizeObserver(function () { if (R) draw(); }).observe(fig); window.addEventListener('storage', function (e) { if (e.key === 'kb.ranks') location.reload(); }); }
-  var s = document.createElement('script'); s.src = '../ranks.js?v=20261207a'; s.onload = boot; document.head.appendChild(s);
+  var s = document.createElement('script'); s.src = '../ranks.js?v=20261228a'; s.onload = boot; document.head.appendChild(s);
 })();
 </script>
 <script src="../a11y.js?v=20261119" defer></script>
