@@ -170,3 +170,8 @@ a.resitem{color:inherit;text-decoration:none}
 .kbmy button{border:1.5px solid var(--gold);background:var(--gold-lt);color:#78350f;border-radius:9999px;padding:4px 11px;font:800 13px 'Heebo',sans-serif;cursor:pointer}
 .kbmy button small{font-weight:600;opacity:.8}
 html.kb-dark .kbmy button{color:#fde68a;background:#422006}
+
+/* באנגלית (i18n/i18n.js): משמאל לימין */
+html[data-kb-lang="en"] .reftbl td:first-child{text-align:left}
+html[data-kb-lang="en"] .reftbl td .zn{margin-left:5px}
+html[data-kb-lang="en"] .kb-home{left:auto;right:10px}
