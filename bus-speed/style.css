@@ -284,3 +284,7 @@ table.bt td { white-space: normal; } table.bt td.n { white-space: nowrap; }
 #status #kb-ver .kb-gtfs { display: none; }
 #ctlhint { margin-top: 6px; line-height: 1.5; }
 #ctlhint:empty { display: none; }
+/* המתג English / עברית (i18n/i18n.js) — בטלפון אין לו מקום בפס העליון: על המפה, ליד החץ של הצפון */
+@media (max-width: 760px) {
+  #bar .kb-lang.kb-lang-in { position: absolute; top: calc(var(--head-h) + 10px); right: 62px; height: 34px; padding: 0 12px; z-index: 900; box-shadow: var(--shadow); border-color: var(--line2); }
+}

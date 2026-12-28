@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script src="../i18n/i18n.js" data-dict="feeder" data-toggle-before="[data-a11y-slot]"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/feeder.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -222,6 +223,8 @@
     .top-in .brand,.top-in .kb-brand{flex:none}
     .crumb{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-start:12px;border-inline-start:1px solid var(--line2)}
     .crumb::before{display:none}
+    /* עם המתג English / עברית (i18n/i18n.js) אין מקום לשם בפס — הכפתור "חזרה לקו הבוחן" כבר אומר אותו */
+    .top-in:has(> .kb-lang) .brand,.top-in:has(> .kb-lang) .crumb{display:none}
   }
 </style>
 </head>
@@ -404,13 +407,13 @@
   function stList() {
     dirUI();
     const by = {}; picked().forEach((r) => { (by[r.st] = by[r.st] || [r.stName, 0, 0])[1] += r.cnt[0]; by[r.st][2] += r.conn; });
-    const q = S.q.trim();
-    const list = Object.entries(by).filter(([c, v]) => !q || v[0].includes(q)).sort((a, b) => mark(b[0], b[1][0]) - mark(a[0], a[1][0]) || b[1][1] - a[1][1]);
+    const q = S.q.trim(), en = window.KBI18N && KBI18N.en ? q.toLowerCase() : "";   // באנגלית — גם לפי השם מ-GTFS (i18n/i18n.js)
+    const list = Object.entries(by).filter(([c, v]) => !q || v[0].includes(q) || (en && KBI18N.part(v[0]).toLowerCase().includes(en))).sort((a, b) => mark(b[0], b[1][0]) - mark(a[0], a[1][0]) || b[1][1] - a[1][1]);
     // קישורים אמיתיים (שלמה 04.11): כל תחנה ברשימה היא <a href> לכתובת של המסך שלה, כדי שאפשר לפתוח בלשונית חדשה
     $("stl").innerHTML = '<a class="' + (S.st ? "" : "on") + '" data-c="" href="' + stHref("") + '">כל התחנות</a>' + list.map(([c, v]) => '<a data-c="' + c + '" class="' + (S.st === c ? "on" : "") + '" href="' + stHref(c) + '"><span>' + ["", '<span title="בעיר שלי">📍</span> ', '<span title="תחנה מועדפת">⭐</span> '][mark(c, v[0])] + K.esc(v[0]) + "</span><b>" + v[1] + "</b></a>").join("");
     $("stl").querySelectorAll("a").forEach((b) => b.onclick = (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return; e.preventDefault(); S.st = b.dataset.c; S.open = null; if (S.dir.startsWith("dk:")) S.dir = "ta"; stList(); draw(); });
     const ops = [...new Set(rows.map((r) => r.op))].sort();
-    $("op").innerHTML = '<option value="">כל המפעילים</option>' + ops.map((o) => "<option" + (o === S.op ? " selected" : "") + ">" + K.esc(o) + "</option>").join("");
+    $("op").innerHTML = '<option value="">כל המפעילים</option>' + ops.map((o) => '<option value="' + K.esc(o) + '"' + (o === S.op ? " selected" : "") + ">" + K.esc(o) + "</option>").join("");
   }
   const view = () => picked().filter((r) => (!S.st || r.st === S.st) && (!S.op || r.op === S.op)).sort((a, b) => (b.feed === 2) - (a.feed === 2) || b.cnt[0] - a.cnt[0] || b.n - a.n);
   // כתובת ייחודית לכל מסך (שלמה 22.10): הבחירות נכתבות לכתובת, כך שהעתקה מהדפדפן פותחת את אותו מסך
