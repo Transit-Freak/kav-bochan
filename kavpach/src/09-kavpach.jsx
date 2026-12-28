@@ -1959,7 +1959,7 @@ const DAYS_FILTER = [
                             }}>🔗 שיתוף</button>
                         </div>
                       </div>
-                      <div className="flex-1 mb-5">
+                      <div className="mb-5">
                         
                         <div className="flex items-center justify-start gap-3 mb-2 min-w-0">
                           <div className="text-slate-900 font-black text-lg truncate leading-tight" title={res.origin}>{res.origin}</div>
@@ -2138,7 +2138,7 @@ const DAYS_FILTER = [
                       </div>
                       {/* על קו שכבר בוטל אין מה לייעל — הכפתור הוביל לסימולטור
                           שהציג "חשד לנסיעה מיותרת" על קו שאינו קיים */}
-                      <div className="mb-4"><QuarterCompare makats={res.makats || [res.makat]} /><RidershipBlock makat={res.makat} /></div>
+                      <div className="mb-4 flex-1"><QuarterCompare makats={res.makats || [res.makat]} /><RidershipBlock makat={res.makat} /></div>
                       {res.live && res.live.rm
                         ? <div className="w-full py-4 bg-slate-100 text-slate-500 rounded-2xl text-xs font-black text-center">הקו כבר בוטל — הנתונים נשמרים לתיעוד בלבד</div>
                         : <button onClick={() => handleOptimizeLineForm(res.lineNum, res.origin)} className="w-full py-4 bg-slate-900 text-white rounded-2xl text-xs font-black hover:bg-black transition-all shadow-md">חפש הזדמנויות התייעלות</button>}
@@ -2255,6 +2255,7 @@ const DAYS_FILTER = [
                              </div>
                            )}
                         </div>
+                        <div className="mb-4 flex-1"><AreaQuarterCompare kind={areaViewMode} name={area.name} /></div>
                         <button onClick={() => handleViewAreaLines(area.name)} className="mt-auto w-full py-4 bg-slate-900 text-white rounded-2xl text-xs font-black hover:bg-black transition-all shadow-md">צפה בקווים אלו</button>
                      </div>
                   ))}

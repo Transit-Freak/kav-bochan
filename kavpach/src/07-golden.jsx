@@ -437,7 +437,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                     </div>
                   </div>
 
-                  <div className="flex-1 mb-5">
+                  <div className="mb-5">
                     <div className="flex items-center justify-start gap-3 mb-2 min-w-0">
                       <div className="text-slate-900 font-black text-lg truncate leading-tight">{line.origin}</div>
                       <div className="text-slate-300 text-2xl font-black shrink-0 leading-none">←</div>
@@ -498,7 +498,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
 
                   </div>
 
-                  <div className="mb-4"><QuarterCompare makats={line.makats || [line.makat]} /><RidershipBlock makat={line.makat} /></div>
+                  <div className="mb-4 flex-1"><QuarterCompare makats={line.makats || [line.makat]} /><RidershipBlock makat={line.makat} /></div>
 
                   <button
                     onClick={() => { setSelectedLine(line); setGoldenTab('expand'); }}
@@ -572,6 +572,7 @@ function GoldenApp({ onBack, trips, costBenchmarkTable, lineCitiesMap, liveOf, l
                       <div className="flex justify-between"><span className="text-slate-600 font-bold">סה"כ נסיעות שבועיות</span><span className="font-black text-slate-900">{area.totalTrips.toLocaleString()}</span></div>
                       <div className="flex justify-between"><span className="text-slate-600 font-bold">סה"כ ק"מ שבועיים</span><span className="font-black text-slate-900">{area.totalKm.toLocaleString()} ק"מ</span></div>
                     </div>
+                    <div className="mb-4 flex-1"><AreaQuarterCompare kind="district" name={area.key} /></div>
                     <button className="mt-auto w-full py-4 bg-slate-900 text-white rounded-2xl text-xs font-black hover:bg-black transition-all shadow-md">צפה בקווים אלו</button>
                   </div>
                 ))}
