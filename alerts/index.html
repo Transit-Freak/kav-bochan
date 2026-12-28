@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script src="../i18n/i18n.js" data-dict="alerts" data-toggle-before="[data-a11y-slot]"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/alerts.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -216,6 +217,8 @@
     .top-in .brand,.top-in .kb-brand{flex:none}
     .crumb{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-start:12px;border-inline-start:1px solid var(--line2)}
     .crumb::before{display:none}
+    /* עם המתג English / עברית (i18n/i18n.js) אין מקום לשם בפס — הכפתור "חזרה לקו הבוחן" כבר אומר אותו */
+    .top-in:has(> .kb-lang) .brand,.top-in:has(> .kb-lang) .crumb{display:none}
   }
 </style>
 </head>
