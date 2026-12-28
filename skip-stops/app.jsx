@@ -12,6 +12,9 @@ const TP_R = Math.min(3000, Math.max(100, +TP.r || 300));   // רדיוס העי
 const MYL = window.KBMyLines ? KBMyLines() : [];
 const MYL_SET = new Set(MYL.map((l) => l.n + "@" + l.o));
 const isMyLine = (it) => MYL_SET.has(it.line + "@" + it.op);
+// ההודעה על המפה בטלפון (gesture handling) — היא ב-CSS, ולכן מתורגמת כאן (i18n/skip-stops-en.js)
+const T_ = (s) => (window.KBI18N ? KBI18N.part(s) : s);
+const GH_TEXT = { touch: T_("להזזת המפה גללו בשתי אצבעות"), scroll: T_("לזום: Ctrl + גלילה"), scrollMac: T_("לזום: ⌘ + גלילה") };
 function fmtM(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' ק"מ' : Math.round(m) + " מ'"; }
 
 /* ---------- מפה ---------- */
@@ -26,7 +29,7 @@ function SkipMap({ it, route, lineStops }) {
       scrollWheelZoom: false,
       gestureHandling: coarse,
       gestureHandlingOptions: {
-        text: { touch: "להזזת המפה גללו בשתי אצבעות", scroll: "לזום: Ctrl + גלילה", scrollMac: "לזום: ⌘ + גלילה" },
+        text: GH_TEXT,
       },
     });
     mapRef.current = map;
@@ -109,7 +112,7 @@ function MultiSkipMap({ items, db, hidden }) {
       scrollWheelZoom: false,
       gestureHandling: coarse,
       gestureHandlingOptions: {
-        text: { touch: "להזזת המפה גללו בשתי אצבעות", scroll: "לזום: Ctrl + גלילה", scrollMac: "לזום: ⌘ + גלילה" },
+        text: GH_TEXT,
       },
     });
     mapRef.current = map;
@@ -182,7 +185,7 @@ const StopGroup = React.memo(function StopGroup({ items, open, onToggle, db, onL
   return (
     <div className={"it grp" + (open ? " open" : "")}>
       <button className="it-head" onClick={onToggle} aria-expanded={open}>
-        <span className="stop-badge">{items.length} קווים</span>
+        <span className="stop-badge">{items.length + " קווים"}</span>
         <span className="it-main">
           <span className="it-title">מדלגים על: {it.stop} <span className="code">({it.code})</span></span>
           <span className="it-sub">{it.city} · {items.slice(0, 8).map((x) => x.line).join(" · ")}{items.length > 8 ? " · …" : ""} · {it.onum} קווים כן עוצרים</span>
@@ -278,7 +281,7 @@ function OverviewMap({ pts, area, onArea, onPick, fitKey }) {
     const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
     const map = L.map(ref.current, {
       scrollWheelZoom: false, gestureHandling: coarse,
-      gestureHandlingOptions: { text: { touch: "להזזת המפה גללו בשתי אצבעות", scroll: "לזום: Ctrl + גלילה", scrollMac: "לזום: ⌘ + גלילה" } },
+      gestureHandlingOptions: { text: GH_TEXT },
     }).setView([31.9, 34.9], 8);
     mapRef.current = map;
     TILES().addTo(map);
@@ -454,7 +457,7 @@ function Detail({ it, db, onLine }) {
       </div>
       <div className="facts">
         <p>
-          עובר <b>{it.dist} מ'</b> מהתחנה. עוצר לפניה ב-<b>{it.bstop && it.bstop.n}</b> ואחריה ב-<b>{it.astop && it.astop.n}</b>.
+          עובר <b>{it.dist + " מ'"}</b> מהתחנה. עוצר לפניה ב-<b>{it.bstop && it.bstop.n}</b> ואחריה ב-<b>{it.astop && it.astop.n}</b>.
         </p>
         <p>
           בתחנה עוצרים <b>{it.onum}</b> קווים אחרים:{" "}
@@ -475,10 +478,10 @@ function Detail({ it, db, onLine }) {
         )}
         {(others.length > 0 || nSkip > 1) && <p className="mut">לחיצה על קו מציגה את הדילוגים שלו.</p>}
         {nSkip >= 3 && (
-          <p className="sysnote">⚠️ <b>{nSkip} קווים</b> מדלגים כאן. כנראה תכנון מכוון, לא טעות.</p>
+          <p className="sysnote">⚠️ <b>{nSkip + " קווים"}</b> מדלגים כאן. כנראה תכנון מכוון, לא טעות.</p>
         )}
         {it._lt >= 8 && (
-          <p className="sysnote">⚠️ קו {it.line} מדלג על <b>{it._lt} תחנות</b> ב{it.city}. אולי מקטע מהיר מכוון.</p>
+          <p className="sysnote">⚠️ קו {it.line} מדלג על <b>{it._lt + " תחנות"}</b> ב{it.city}. אולי מקטע מהיר מכוון.</p>
         )}
         {listing.length > 0 && !skipShown && (
           <p className="mut">המיקום של התחנה המדולגת ברשימה לא ידוע (פער בנתונים).</p>

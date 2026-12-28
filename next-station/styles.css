@@ -470,3 +470,36 @@ input, select, textarea { scroll-margin-bottom: 96px; }
 .d-map-legend .lg.prim { color: var(--ink-soft); }
 .d-poi-note { font-weight: 400; font-size: 11.5px; color: var(--ink-soft); }
 .fixed-legend { font-size: 12.5px; color: var(--ink-soft); padding: 6px 12px 2px; }
+
+/* באנגלית (i18n/i18n.js): משמאל לימין — יישור, כפתורי הסגירה והשוליים בצד השני */
+html[data-kb-lang="en"] a.kb-home.kb-home { left: auto; right: 16px; }
+html[data-kb-lang="en"] .stat, html[data-kb-lang="en"] .it-head, html[data-kb-lang="en"] .fixedbar-h { text-align: left; }
+html[data-kb-lang="en"] .stat { padding: 7px 12px 7px 14px; }
+html[data-kb-lang="en"] .panel { border-left: 0; border-right: 1px solid var(--line); }
+html[data-kb-lang="en"] .search { padding: 0 14px 0 44px; background-position: left 14px center; }
+html[data-kb-lang="en"] .code { margin-right: 0; margin-left: auto; }
+html[data-kb-lang="en"] .trans-codes { direction: ltr; }
+html[data-kb-lang="en"] .d-x { left: auto; right: 8px; }
+html[data-kb-lang="en"] .detail .d-x { float: right; margin: 0 -6px 4px 0; }
+html[data-kb-lang="en"] .d-name { padding-left: 0; padding-right: 32px; }
+html[data-kb-lang="en"] .route-info { padding: 11px 44px 11px 14px; }
+html[data-kb-lang="en"] .rep-modal .d-x { left: auto; right: 14px; }
+/* שמות, רחובות והסברים שנשארים בעברית — כל אחד בכיוון שלו, בלי לערבב עם הטקסט באנגלית שסביבו */
+html[data-kb-lang="en"] [translate="no"], html[data-kb-lang="en"] .trans-issue, html[data-kb-lang="en"] .d-poi-n,
+html[data-kb-lang="en"] .check-why, html[data-kb-lang="en"] .rep-auto { unicode-bidi: plaintext; }
+html[data-kb-lang="en"] .trans-issue, html[data-kb-lang="en"] .check-why, html[data-kb-lang="en"] .rep-auto, html[data-kb-lang="en"] .d-name { text-align: left; }
+@media (max-width: 820px) {
+  html[data-kb-lang="en"] a.kb-home.kb-home { left: auto; right: 12px; }
+  html[data-kb-lang="en"] .panel { border-right: none; }
+  html[data-kb-lang="en"] .detail .d-x { left: auto; right: 12px; margin: 0; float: none; }
+}
+/* "Back to HaKav HaBochen" ארוך יותר: בטלפון שומרים לו יותר מקום, ובמסך צר מאוד הוא מתקצר ל-"Home" (התווית לקורא מסך נשארת מלאה) */
+@media (max-width: 760px) { html[data-kb-lang="en"] .kb-top { padding-inline-end: 212px; } }
+@media (max-width: 560px) {
+  html[data-kb-lang="en"] .kb-top { padding-inline-end: 92px; }
+  html[data-kb-lang="en"] .kb-top .kb-crumb { display: none; }
+  html[data-kb-lang="en"] .kb-top .kb-lang { margin-inline-start: 4px; }
+  html[data-kb-lang="en"] a.kb-home.kb-home { font-size: 0; padding: 9px 10px; }
+  html[data-kb-lang="en"] a.kb-home.kb-home::before { content: "← Home"; font-size: 12.5px; }
+}
+html[data-kb-lang="en"] .route-info b { unicode-bidi: plaintext; }

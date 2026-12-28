@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script src="../i18n/i18n.js" data-dict="fares" data-toggle-before=".top [data-a11y-slot]"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/fares.css?v=20261126">
 <meta name="viewport" content="width=device-width, initial-scale=1"><script src="../nav-restore.js?v=20261120"></script><script src="../home-link.js"></script>
@@ -33,7 +34,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Heebo:wght@400;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <!-- העטיפה .wrap נדרשת לכפתור הנגישות: a11y.js מגדיל תצוגה דרך
@@ -183,6 +184,8 @@
 const $=id=>document.getElementById(id);
 const LH='../line-history/data/';
 const fsafe=rd=>rd.replace(/#/g,'H').replace(/\//g,'_');
+// הקו שנבחר בשדה החיפוש — בדף באנגלית (i18n/i18n.js) עם השמות מ-GTFS
+const trv=s=>window.KBI18N&&KBI18N.en?KBI18N.part(s):s;
 // אותו דפוס no-cache שיש בכל שאר כלי המשפחה — בלי זה נתוני קווים/תחנות
 // יכולים להישאר תקועים אצל המשתמש גם אחרי שהם התעדכנו בשרת
 const DV='?v='+new Date().toISOString().slice(0,10);
@@ -425,7 +428,7 @@ dfetch(LH+'lines.json').then(r=>{if(!r.ok)throw 0;return r.json()})
       const l=LINES.find(x=>x.rd===PEND.get('l'));
       if (!l){ PEND=null; return; }
       const dest=(l.dest||'').replace(/<->/g,' ↔ ');
-      $('q').value=l.line+' · '+dest;
+      $('q').value=l.line+' · '+trv(dest);
       pickLine(l.rd, l.line, dest, l.op||'', l.tt||'');
     }
   })
@@ -535,7 +538,7 @@ function showLines(matches){
     const act=e=>{
       // Ctrl/Cmd/Shift או גלגלת — הדפדפן פותח את הקישור בלשונית חדשה
       if (e && e.type==='click'){ if (!plainClick(e)) return; e.preventDefault(); }
-      box.style.display='none'; $('q').value=el.dataset.line+' · '+el.dataset.dest;
+      box.style.display='none'; $('q').value=el.dataset.line+' · '+trv(el.dataset.dest);
       pickLine(el.dataset.rd, el.dataset.line, el.dataset.dest, el.dataset.op, el.dataset.tt);
     };
     el.addEventListener('click', act);

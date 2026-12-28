@@ -114,6 +114,11 @@ function lmText(s) {
   return "🏛️ התחנה קרויה על-שם " + lmKind(s) + " ולא על-שם רחוב — ככל הנראה שם תקין.";
 }
 
+// בדף באנגלית (i18n/i18n.js): השמות והרחובות שנבדקים כאן נשארים כמו במאגר של משרד התחבורה — בלי תרגום (translate="no")
+const T_ = (s) => (window.KBI18N ? KBI18N.part(s) : s);
+// "ישן ← חדש" ברשימת השינויים — בדף באנגלית החץ מצביע ימינה (המנוע לא נוגע בטקסט בלי עברית)
+const ARR = window.KBI18N && KBI18N.en ? " → " : " ← ";
+
 // כפתור העתקה כללי — מעתיק טקסט ללוח עם משוב "הועתק"
 function CopyBtn({ label, make }) {
   const [ok, setOk] = useState(false);
@@ -152,9 +157,9 @@ const Row = React.memo(function Row({ s, on, times, onSel, onRoute, routeBusy, o
           <span className="badge" style={{ background: CATS[s.k].color }}>{CATS[s.k].label}</span>
           <span className="code">מס׳ {s.c}</span>
         </div>
-        <div className="it-name">{s.n}</div>
+        <div className="it-name" translate="no">{s.n}</div>
         <div className="it-street">
-          רחוב בכתובת: <b>{s.s}</b>
+          רחוב בכתובת: <b translate="no">{s.s}</b>
           {s.t ? " · " + s.t : ""}
         </div>
       </a>
@@ -174,12 +179,12 @@ const TransRow = React.memo(function TransRow({ e }) {
     <div className="item trans-item" style={{ borderInlineStart: "4px solid " + c.color }}>
       <div className="trans-body">
         <div className="trans-names">
-          <span className="trans-he">{e.he}</span>
+          <span className="trans-he" translate="no">{e.he}</span>
           <span className="trans-arrow">→</span>
-          <span className="trans-en">{e.en}</span>
+          <span className="trans-en" translate="no">{e.en}</span>
           <span className="badge" style={{ background: c.color }} title={c.tip}>{c.label}</span>
         </div>
-        {e.enHe && <div className="trans-sound">🔊 נשמע באנגלית: <b>{e.enHe}</b></div>}
+        {e.enHe && <div className="trans-sound">🔊 נשמע באנגלית: <b translate="no">{e.enHe}</b></div>}
         <div className="trans-issue">{e.issue}</div>
         {codes.length > 0 && (
           <div className="trans-codes">
@@ -238,9 +243,9 @@ function StopDetails({ s, inList, onRoute, routeBusy, times, onReport }) {
   return (
     <>
       {!inList && <div className="d-row">מס׳ תחנה: <b>{s.c}</b></div>}
-      {!inList && <div className="d-row">רחוב בכתובת: <b>{s.s}</b></div>}
+      {!inList && <div className="d-row">רחוב בכתובת: <b translate="no">{s.s}</b></div>}
       {s.ms && (
-        <div className="d-row">🗺️ {s.k === "closer" ? "הרחוב המצטלב הקרוב לפי המפה" : "רחוב לפי המפה"}: <b>{s.ms}</b> <span className="d-poi-d">{s.md} מ׳</span></div>
+        <div className="d-row">🗺️ {s.k === "closer" ? "הרחוב המצטלב הקרוב לפי המפה" : "רחוב לפי המפה"}: <b translate="no">{s.ms}</b> <span className="d-poi-d">{s.md} מ׳</span></div>
       )}
       {!inList && s.t && <div className="d-row">עיר: {s.t}</div>}
       <div className="d-cat" style={{ color: CATS[s.k].color }}>
@@ -251,28 +256,28 @@ function StopDetails({ s, inList, onRoute, routeBusy, times, onReport }) {
       ) : (s.k === "spelling" || s.k === "uncertain") && (() => {
         const dp = diffPair(primName(s.n), s.s);
         return (
-          <div className="d-diff">💬 בשם התחנה: «<b>{dp.aHead}{lcsMark(dp.a, dp.b, "a")}</b>» · בכתובת: «<b>{dp.bHead}{lcsMark(dp.a, dp.b, "b")}</b>»</div>
+          <div className="d-diff">💬 בשם התחנה: «<b translate="no">{dp.aHead}{lcsMark(dp.a, dp.b, "a")}</b>» · בכתובת: «<b translate="no">{dp.bHead}{lcsMark(dp.a, dp.b, "b")}</b>»</div>
         );
       })()}
       {s.sv && (
         <div className="d-sv">
-          🛣️ ברחוב זה <b>{s.sv.n}</b> תחנות כותבות «<b>{s.sv.maj}</b>» — וכאן כתוב «<b>{s.sv.use}</b>»
+          🛣️ ברחוב זה <b>{s.sv.n}</b> תחנות כותבות «<b translate="no">{s.sv.maj}</b>» — וכאן כתוב «<b translate="no">{s.sv.use}</b>»
         </div>
       )}
       {s.k === "closer" && (
         <div className="d-sug">
           {s.nocross
-            ? <>📍 «<b>{s.cur}</b>» לא נמצא במפה ליד התחנה. אולי השם שגוי.</>
+            ? <>📍 «<b translate="no">{s.cur}</b>» לא נמצא במפה ליד התחנה. אולי השם שגוי.</>
             : s.cur
-            ? <>📍 הרחוב המצטלב שבשם («<b>{s.cur}</b>»{s.curd != null ? " — כ-" + s.curd + " מ׳ מהתחנה" : " — אינו ליד התחנה"}) רחוק יותר מהרחוב <b>{s.ms}</b> (<b>{s.md}</b> מ׳), שעובר ממש לידה.</>
-            : <>📍 הרחוב <b>{s.ms}</b> עובר ממש ליד התחנה (<b>{s.md}</b> מ׳) ואינו מופיע בשם.</>}
-          {s.sug && <div className="d-sug-name">💡 שם מוצע: <b>{s.sug}</b></div>}
+            ? <>📍 הרחוב המצטלב שבשם («<b translate="no">{s.cur}</b>»{s.curd != null ? " — כ-" + s.curd + " מ׳ מהתחנה" : " — אינו ליד התחנה"}) רחוק יותר מהרחוב <b translate="no">{s.ms}</b> (<b>{s.md}</b> מ׳), שעובר ממש לידה.</>
+            : <>📍 הרחוב <b translate="no">{s.ms}</b> עובר ממש ליד התחנה (<b>{s.md}</b> מ׳) ואינו מופיע בשם.</>}
+          {s.sug && <div className="d-sug-name">💡 שם מוצע: <b translate="no">{s.sug}</b></div>}
           {s.rw && (s.rw.cur || s.rw.sug) && (
             <div className="d-walk-cmp">
               🚶 הליכה אמיתית מהתחנה:
-              {s.rw.cur && <> <span className="lg cur">{s.cur}</span> <b>{s.rw.cur.d} מ׳</b> ({s.rw.cur.min} דק׳)</>}
+              {s.rw.cur && <> <span className="lg cur" translate="no">{s.cur}</span> <b>{s.rw.cur.d} מ׳</b> ({s.rw.cur.min} דק׳)</>}
               {s.rw.cur && s.rw.sug && " · "}
-              {s.rw.sug && <> <span className="lg sug">{s.ms}</span> <b>{s.rw.sug.d} מ׳</b> ({s.rw.sug.min} דק׳)</>}
+              {s.rw.sug && <> <span className="lg sug" translate="no">{s.ms}</span> <b>{s.rw.sug.d} מ׳</b> ({s.rw.sug.min} דק׳)</>}
               {s.rw.cur && s.rw.sug && (
                 <div className="d-walk-verdict">{s.rw.sug.d <= s.rw.cur.d ? "✓ הרחוב המוצע אכן קרוב יותר גם בהליכה" : "↺ דווקא הרחוב שבשם קרוב יותר בהליכה"}</div>
               )}
@@ -284,7 +289,7 @@ function StopDetails({ s, inList, onRoute, routeBusy, times, onReport }) {
         </div>
       )}
       {s.sug && s.k !== "closer" && (
-        <div className="d-sug">💡 שם מוצע (לפי הרחובות במפה): <b>{s.sug}</b></div>
+        <div className="d-sug">💡 שם מוצע (לפי הרחובות במפה): <b translate="no">{s.sug}</b></div>
       )}
       {s.psug && (
         <div className="d-sug">🏛️ מוקד מרכזי סמוך (עד 100 מ׳): <b>{s.psug}</b> <span className="d-poi-d">{s.psugd} מ׳</span></div>
@@ -455,7 +460,7 @@ function App() {
     const m = L.map("map", {
       center: [31.6, 34.9], zoom: 8, zoomControl: true,
       gestureHandling: coarse, // אם התוסף לא נטען — האפשרות פשוט מתעלמת
-      gestureHandlingOptions: { duration: 1500, text: { touch: "להזזת המפה — שתי אצבעות (אצבע אחת גוללת את הדף)", scroll: "להגדלה — Ctrl + גלגלת", scrollMac: "להגדלה — ⌘ + גלגלת" } },
+      gestureHandlingOptions: { duration: 1500, text: { touch: T_("להזזת המפה — שתי אצבעות (אצבע אחת גוללת את הדף)"), scroll: T_("להגדלה — Ctrl + גלגלת"), scrollMac: T_("להגדלה — ⌘ + גלגלת") } },
     });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "© OpenStreetMap", maxZoom: 19,
@@ -478,7 +483,7 @@ function App() {
     // סמן התחנה
     markRef.current = L.marker([sel.la, sel.lo])
       .addTo(m)
-      .bindPopup("<b>" + esc(sel.n) + "</b><br>" + (CHECK_CATS[sel.k] ? "מס׳ תחנה " + esc(sel.c) : "רחוב בכתובת: " + esc(sel.s)) + "<br>" + esc(sel.t));
+      .bindPopup((CHECK_CATS[sel.k] ? "<b>" : "<b translate=\"no\">") + esc(sel.n) + "</b><br>" + (CHECK_CATS[sel.k] ? "מס׳ תחנה " + esc(sel.c) : "רחוב בכתובת: <span translate=\"no\">" + esc(sel.s) + "</span>") + "<br>" + esc(sel.t));
     // "הצעות כלליות": נקודה מדויקת על כל רחוב, עם השם צמוד לנקודה.
     // כיוונים שונים (מעל/מתחת) — שהתוויות לא יכסו זו את זו או את הנקודה עצמה
     if (sel.k === "closer" && sel.roads) {
@@ -487,7 +492,7 @@ function App() {
         if (!road || !road.pt) return;
         L.circleMarker(road.pt, { radius: 7, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 })
           .addTo(rg)
-          .bindTooltip(esc(road.n), { permanent: true, direction: dir, offset: [0, dir === "bottom" ? 6 : -6], className: "road-lbl " + cls });
+          .bindTooltip("<span translate=\"no\">" + esc(road.n) + "</span>", { permanent: true, direction: dir, offset: [0, dir === "bottom" ? 6 : -6], className: "road-lbl " + cls });
       };
       draw(sel.roads.prim, "#64748b", "prim", "top");     // אפור — הרחוב הראשי (מעל)
       draw(sel.roads.cur, "#dc2626", "cur", "top");        // אדום — המצטלב שבשם כיום (רחוק מהאחרים)
@@ -669,7 +674,7 @@ function App() {
                     {rel.length === 0 && <div className="fixed-row">אין פירוט לריצה הזו.</div>}
                     {rel.slice(0, 80).map((e, i) => (
                       <div className="fixed-row" key={e.c + "_" + i}>
-                        <span className="code">{e.c}</span> {e.n} · <s>{lbl(e.f)}</s> ← <b>{lbl(e.t)}</b>
+                        <span className="code">{e.c}</span> <bdi translate="no">{e.n}</bdi> · <s>{lbl(e.f)}</s>{ARR}<b>{lbl(e.t)}</b>
                       </div>
                     ))}
                     {rel.length > 80 && <div className="fixed-row">ועוד {rel.length - 80}…</div>}
@@ -747,14 +752,14 @@ function App() {
                       <div className="fixed-date">{e.d.split("-").reverse().join(".")} — {(e.fixed || []).length} תיקוני חשודות · {rn.length + (e.rn_more || 0)} שינויי שם</div>
                       {(e.fixed || []).map((f, i) => (
                         <div className="fixed-row" key={"f" + f.c + "_" + i}>
-                          🔧 <span className="code">{f.c}</span> {f.t} · {f.on !== f.nn ? (<><s>{f.on}</s> ← <b>{f.nn}</b></>) : (<b>{f.nn}</b>)}
-                          {f.os !== f.ns && <span className="fixed-street"> (הכתובת שונתה: <s>{f.os}</s> ← <b>{f.ns}</b>)</span>}
+                          🔧 <span className="code">{f.c}</span> {f.t} · {f.on !== f.nn ? (<><s translate="no">{f.on}</s>{ARR}<b translate="no">{f.nn}</b></>) : (<b translate="no">{f.nn}</b>)}
+                          {f.os !== f.ns && <span className="fixed-street"> (הכתובת שונתה: <s translate="no">{f.os}</s>{ARR}<b translate="no">{f.ns}</b>)</span>}
                         </div>
                       ))}
                       {rn.slice(0, 200).map((f, i) => (
                         <div className="fixed-row" key={"r" + f.c + "_" + i}>
-                          ✏️ <span className="code">{f.c}</span> {f.t} · <s>{f.on}</s> ← <b>{f.nn}</b>
-                          {f.en && <span className="fixed-en" dir="ltr"> · {f.en}</span>}
+                          ✏️ <span className="code">{f.c}</span> {f.t} · <s translate="no">{f.on}</s>{ARR}<b translate="no">{f.nn}</b>
+                          {f.en && <span className="fixed-en" dir="ltr" translate="no"> · {f.en}</span>}
                           {f.ens ? <span className="fixed-ens" title="השם בעברית השתנה, והתרגום לאנגלית נשאר כמו שהיה"> ⚠️ האנגלית נשארה כמו קודם</span> : null}
                         </div>
                       ))}
@@ -864,7 +869,7 @@ function App() {
           {sel && (
             <div className="detail">
               <button className="d-x" onClick={() => setSel(null)}>×</button>
-              <div className="d-name">{sel.n}</div>
+              <div className="d-name" translate={CHECK_CATS[sel.k] ? undefined : "no"}>{sel.n}</div>
               {CHECK_CATS[sel.k]
                 ? <CheckDetails s={sel} />
                 : <StopDetails s={sel} onRoute={showRoute} routeBusy={route && route.loading} times={poiTimes} onReport={setReportStop} />}
@@ -1056,7 +1061,7 @@ function ReportModal({ s, onClose }) {
         ) : (
           <>
             <div className="rep-h">דיווח על התחנה</div>
-            <div className="rep-stop"><b>{s.n}</b> · {s.t} · מס׳ {s.c}</div>
+            <div className="rep-stop"><b translate="no">{s.n}</b> · {s.t} · מס׳ {s.c}</div>
             <div className={"rep-auto " + ac.tone}>🤖 {ac.short || ac.text.replace(/^בדיקה אוטומטית: /, "")}</div>
             <label className="rep-l">מה הבעיה?</label>
             <select className="rep-sel" value={reason} onChange={(e) => setReason(e.target.value)}>
