@@ -1348,7 +1348,7 @@ def main():
             stop_region[sid] = r
         return r
     BP = collections.defaultdict(list)   # (route_id, stop_id) → [(מתוכנן, בפועל)] — להתקבצות
-    H = collections.defaultdict(lambda: [0, 0])
+    H = collections.defaultdict(lambda: [0, 0, 0])   # שעה → [הגעות, בזמן, מוקדם]
     tot = {'sched': 0, 'obs': 0, 'meas': 0, 'c': [0] * 5, 'd': [], 'o': [0] * 5, 'reach': [0] * 4, 'cov': [0, 0]}
     COV = collections.defaultdict(lambda: [0, 0, set(), 0])   # תחנה → [עברו, נמדדו, מפעילים, נסיעות שנעלמו אחריה] — "חורי GPS" שמשותפים לכולם
     # סוג הרכב מול מה שנקבע לקו: [נסיעות עם רכב וקו מזוהים, רכב קטן יותר, רכב גדול יותר]
@@ -1553,6 +1553,7 @@ def main():
             r['hours'][hr][1] += 1 if c == ONTIME else 0
             H[hr][0] += 1
             H[hr][1] += 1 if c == ONTIME else 0
+            H[hr][2] += 1 if c == EARLY else 0
             # פרופיל לאורך הקו: לכל תחנה — הגעות, סכום איחור, בזמן, המקום ברצף
             stp = r['stops'][s[1]]
             stp[0] += 1
@@ -1777,6 +1778,14 @@ def main():
     blame = blame_day(BT, catalog)
     blame['lay'] = layover_day(DQ, catalog)
     blame['cause'] = cause_day(DQ, catalog)
+    # יציאות היום (days/D.dep.json), ומהן כמה נסיעות בלו"ז לא נצפו בכל שעה (שלמה 28.12)
+    dep_res = departures_day({k: v for k, v in st.items() if k in fin} if a.partial else st, g['trips'], DEP)
+    HU = collections.defaultdict(lambda: [0, 0])
+    for flat in dep_res.values():
+        for i in range(0, len(flat), 2):
+            hu = HU[(flat[i] // 60) % 24]
+            hu[0] += 1
+            hu[1] += 1 if flat[i + 1] is None else 0
     day_obj = {
         'blame': blame,
         'd': day, 'fmt': FMT, 'built': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ'),
@@ -1784,7 +1793,8 @@ def main():
         'minutes': len(files), 'records': n_rec,
         'tot': {'sched': tot['sched'], 'obs': tot['obs'], 'meas': tot['meas'], 'c': tot['c'], 's': stats(tot['d']), 'o': tot['o'],
                 'far': far, 'extra': unmatched.get('no_trip', 0), 'vt': vt_tot, 'reach': tot['reach'], 'cov': tot['cov']},
-        'hours': [[h, v[0], v[1]] for h, v in sorted(H.items())],
+        'hours': [[h, v[0], v[1], v[2]] for h, v in sorted(H.items())],
+        'hu': [[h, v[0], v[1]] for h, v in sorted(HU.items())],
         'agencies': sorted([[ag, v['sched'], v['obs'], v['meas'], v['c'], stats(v['d']), v['o'], VA.get(ag, [0, 0, 0]), v['reach'], v['cov']] for ag, v in A.items()], key=lambda x: -x[3]),
         'cities': sorted([[c, v['meas'], v['c'], stats(v['d'])] + city_trips.get(c, [0, 0]) for c, v in C.items() if v['meas'] >= 50], key=lambda x: -x[1]),
         'regions': sorted([[reg, v['meas'], v['c'], stats(v['d']), dict(HUBS_D).get(reg, ''), v['o'],
@@ -1849,7 +1859,7 @@ def main():
 
     json.dump(day_obj, open(f'{a.out}/days/{day}.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     json.dump(profiles, open(f'{a.out}/days/{day}.stops.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
-    json.dump(departures_day({k: v for k, v in st.items() if k in fin} if a.partial else st, g['trips'], DEP),
+    json.dump(dep_res,
               open(f'{a.out}/days/{day}.dep.json', 'w', encoding='utf-8'), separators=(',', ':'))
     if not a.partial:
         for old in sorted(f[:10] for f in os.listdir(f'{a.out}/days') if f.endswith('.dep.json'))[:-DEP_KEEP]:

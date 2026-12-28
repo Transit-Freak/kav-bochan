@@ -169,7 +169,8 @@ function barChart(el, bars, o) {
   let rects = '', xl = '';
   bars.forEach((b, i) => {
     const x = L + i * bw + gap / 2;
-    if (b.y != null) rects += `<rect x="${x}" y="${py(Math.min(b.y, mx))}" width="${bw - gap}" height="${py(0) - py(Math.min(b.y, mx))}" rx="2" fill="${b.color || o.color}"/>`;
+    if (b.parts) { let acc = 0; for (const p of b.parts) { if (!(p.v > 0)) continue; const y0 = py(Math.min(acc, mx)), y1 = py(Math.min(acc + p.v, mx)); acc += p.v; rects += `<rect x="${x}" y="${y1}" width="${bw - gap}" height="${Math.max(0, y0 - y1)}" fill="${p.color}"/>`; } }
+    else if (b.y != null) rects += `<rect x="${x}" y="${py(Math.min(b.y, mx))}" width="${bw - gap}" height="${py(0) - py(Math.min(b.y, mx))}" rx="2" fill="${b.color || o.color}"/>`;
     else rects += `<rect x="${x}" y="${py(0) - 2}" width="${bw - gap}" height="2" rx="1" fill="${GRID}"/>`;
     if (n <= 26 || i % Math.ceil(n / 26) === 0) xl += `<text x="${x + (bw - gap) / 2}" y="${H - 8}" font-size="10" fill="${AXIS}" text-anchor="middle">${esc(b.x)}</text>`;
   });
@@ -275,11 +276,15 @@ function heroHtml(a, days) {
   const capT = days.length === 1 && !isTodayD(days[0].d) ? '' : title + '. ';
   const cap = `${capT}${num(a.meas)} הגעות לתחנות. "בזמן" פירושו עד 2 דקות לפני הלו״ז ועד 5 דקות אחריו.`;
   const r = 54, circ = 2 * Math.PI * r, share = a.meas ? a.c[1] / a.meas : 0;
+  // אחוז "בזמן" שסופר גם נסיעות שלא נצפו כנסיעות שלא הגיעו בזמן (שלמה 28.12): כל נסיעה שלא נצפתה
+  // נחשבת כאילו היו לה הגעות כמו לנסיעה ממוצעת שנצפתה, וכולן לא בזמן. כלומר האחוז כפול החלק שנצפה.
+  const unseen = a.sched > 0 ? Math.max(0, a.sched - a.obs) / a.sched : 0;
+  const comb = a.meas && unseen >= .005 ? `<p class="rcomb"><b>${Math.round(share * (1 - unseen) * 100)}%</b> בזמן, אם סופרים גם את הנסיעות שלא נצפו כלל (${pct(a.sched - a.obs, a.sched)} מהנסיעות בלו״ז) כנסיעות שלא הגיעו בזמן. <span>נסיעה שלא נצפתה יכולה להיות נסיעה שלא יצאה, או אוטובוס שלא שידר.</span></p>` : '';
   const segs = a.meas ? a.c.map(v => v / a.meas) : [0, 0, 0, 0, 0];
   let off = 0, arcs = '';
   segs.forEach((s, i) => { if (s > 0) arcs += `<circle r="${r}" cx="70" cy="70" fill="none" stroke="${BCOL[i]}" stroke-width="14" stroke-dasharray="${(s * circ).toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${(-off * circ).toFixed(1)}" transform="rotate(-90 70 70)"/>`; off += s; });
   return `<div class="ringwrap"><div class="ring" title="סגול: מוקדם · ירוק: בזמן · צהוב עד אדום: איחור"><svg viewBox="0 0 140 140"><circle r="${r}" cx="70" cy="70" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}</svg><div class="rv"><b>${on}</b><span>בזמן</span></div></div>
-    <div class="rtext"><h2>${Math.round(share * 100) || 0}% מההגעות לתחנות היו בזמן</h2><p>${esc(cap)} <span class="rleg" aria-hidden="true"><span><i style="background:${C.early}"></i>מוקדם</span><span><i style="background:${C.ok}"></i>בזמן</span><span><i style="background:${C.bad}"></i>איחור</span></span></p><div class="rstats">${items.map(([l, v, u, c]) => `<div><b>${v}${u ? `<i>${u}</i>` : ''}</b><span>${l}</span><small>${c}</small></div>`).join('')}</div></div></div>`;
+    <div class="rtext"><h2>${Math.round(share * 100) || 0}% מההגעות לתחנות היו בזמן</h2>${comb}<p>${esc(cap)} <span class="rleg" aria-hidden="true"><span><i style="background:${C.early}"></i>מוקדם</span><span><i style="background:${C.ok}"></i>בזמן</span><span><i style="background:${C.bad}"></i>איחור</span></span></p><div class="rstats">${items.map(([l, v, u, c]) => `<div><b>${v}${u ? `<i>${u}</i>` : ''}</b><span>${l}</span><small>${c}</small></div>`).join('')}</div></div></div>`;
 }
 function distHtml(a) {
   if (!a.meas) return '';
@@ -453,7 +458,7 @@ function renderBlame() {
 }
 
 function mergeDays(days) {
-  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, Rr = {}, worst = [], Rg = {};
+  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {};
   const Bn = {tot: [0, 0, 0], A: {}, Cc: {}, Rg: {}, Rr: {}, H: {}, stops: {}, ex: [], days: 0, missing: []};
   const Bl = {tot: [], A: {}, C: {}, days: 0, L: {tot: [], A: {}, C: {}, lines: {}, days: 0}, K: {tot: [], A: {}, C: {}, lines: {}, days: 0, from: '', dh: {tot: [], A: {}, C: {}}}};   // Bl.K = למה יצאו באיחור (מ-23.11.2026)   // Bl.L = האם הסדרנים מתחשבים בפקקים (מ-07.10.2026); שאר Bl (מי אשם באיחור) כבר לא מוצג (13.10)
   const addV = (grp, nm, v) => { const x = grp[nm] || (grp[nm] = []); v.forEach((n, i) => x[i] = (x[i] || 0) + n); };
@@ -511,7 +516,12 @@ function mergeDays(days) {
     addReach(tot, d.tot.reach, d.tot.cov);
     // לעיר גם נסיעות בלו״ז/נצפו של הקווים שעוברים בה — אי ביצוע (משוב אלעזר פינדר 07.09)
     for (const [nm, meas, c, s, sched, obs] of d.cities) { const x = Cc[nm] || (Cc[nm] = emptyAgg()); addAgg(x, {meas, c, s}); x.sched += sched || 0; x.obs += obs || 0; }
-    for (const [h, n, on] of d.hours) { const x = H[h] || (H[h] = [0, 0]); x[0] += n; x[1] += on; }
+    // H[h] = [הגעות, בזמן, מוקדם, הגעות שיש להן מוקדם, בזמן מתוכן]: מוקדם לפי שעה נשמר מ-28.12.2026
+    for (const row of d.hours) {
+      const [h, n, on] = row, x = H[h] || (H[h] = [0, 0, 0, 0, 0]); x[0] += n; x[1] += on;
+      if (row.length >= 6) { x[2] += row[3]; x[3] += row[4]; x[4] += row[5]; } else if (row.length === 4) { x[2] += row[3]; x[3] += n; x[4] += on; }
+    }
+    for (const [h, sch, un] of d.hu || []) { const x = HU[h] || (HU[h] = [0, 0]); x[0] += sch; x[1] += un; }   // נסיעות בלו״ז / שלא נצפו
     for (const r of d.routes) {
       const [rid, sched, obs, meas, c, s, o, hours, ws, vt, reach, cov] = r;
       const x = Rr[rid] || (Rr[rid] = Object.assign(emptyAgg(), {rid, hours: {}, ws: [], vplan: '', vact: {}, schedByDay: {}}));
@@ -540,7 +550,7 @@ function mergeDays(days) {
     }
   }
   Object.values(K).forEach(finish); Object.values(LT).forEach(finish);
-  return {tot, A, Cc, H, Rr, K, LT, worst, Rg, Bn, Bl, days: days.flatMap(d => d.period ? d.days : [d.d])};
+  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, days: days.flatMap(d => d.period ? d.days : [d.d])};
 }
 
 function lineLabel(rid) {
@@ -658,7 +668,26 @@ function renderMain(days) {
   const app = $('#app');
   $('#sub').textContent = `${IDX.updated ? 'מעודכן ' + updIL(IDX.updated) + ' · ' : ''}נתוני משרד התחבורה דרך דאטאבוס`;
   const trend = DAYS.map(d => ({x: shortDate(d.d), y: partial(d) || !d.meas ? null : Math.round(100 * d.c[1] / d.meas), tip: `<b>${heDate(d.d)}</b><br>${d.meas ? pct(d.c[1], d.meas) + ' בזמן' : 'אין מדידות'}${partial(d) ? '<br>שידור חלקי' : ''}<br>${num(d.obs)} נסיעות נצפו מתוך ${num(d.sched)}`}));
-  const hours = Array.from({length: 24}, (_, h) => { const v = M.H[h]; const sh = v && v[0] >= 30 ? v[1] / v[0] : null; return {x: String(h).padStart(2, '0'), y: sh == null ? null : Math.round(sh * 100), color: hourColor(sh), tip: `<b>${String(h).padStart(2, '0')}:00–${String(h).padStart(2, '0')}:59</b><br>${v && v[0] ? pct(v[1], v[0]) + ' בזמן · ' + num(v[0]) + ' הגעות' : 'אין נתונים'}`}; });
+  const hh = h => String(h).padStart(2, '0');
+  // לפי שעה: בזמן / מוקדם / איחור. בשעות שאין להן נתון על הקדמה (ימים לפני 28.12.2026) — רק אחוז בזמן
+  const hours = Array.from({length: 24}, (_, h) => {
+    const v = M.H[h]; if (!v || v[0] < 30) return {x: hh(h), y: null, tip: `<b>${hh(h)}:00–${hh(h)}:59</b><br>אין נתונים`};
+    const head = `<b>${hh(h)}:00–${hh(h)}:59</b><br>${num(v[0])} הגעות<br>`;
+    if (v[3] >= 30) {
+      const on = v[4] / v[3] * 100, ea = v[2] / v[3] * 100;
+      return {x: hh(h), y: 100, parts: [{v: on, color: C.ok}, {v: ea, color: C.early}, {v: 100 - on - ea, color: C.late}],
+              tip: head + `${pct(v[4], v[3])} בזמן · ${pct(v[2], v[3])} מוקדם · ${pct(v[3] - v[4] - v[2], v[3])} באיחור`};
+    }
+    const sh = v[1] / v[0];
+    return {x: hh(h), y: Math.round(sh * 100), color: hourColor(sh), tip: head + `${pct(v[1], v[0])} בזמן`};
+  });
+  const hasSplit = hours.some(b => b.parts);
+  const unseenH = Array.from({length: 24}, (_, h) => {
+    const v = M.HU[h]; const sh = v && v[0] >= 30 ? v[1] / v[0] : null;
+    return {x: hh(h), y: sh == null ? null : Math.round(sh * 1000) / 10, color: sh == null ? GRID : sh >= .09 ? C.bad : sh >= .06 ? C.warn : C.ok,
+            tip: `<b>${hh(h)}:00–${hh(h)}:59</b><br>${v && v[0] ? `${pct(v[1], v[0])} לא נצפו · ${num(v[1])} מתוך ${num(v[0])} נסיעות בלו״ז` : 'אין נתונים'}`};
+  });
+  const hasUnseen = unseenH.some(b => b.y != null);
   app.innerHTML = `
     ${heroHtml(M.tot, days)}
     <div class="tabbar" id="tabbar" role="tablist">${TABS.filter(([k]) => !TP_HIDE.has(k) || k === tab).map(([k, t]) => { const b = tabBadge(k); return `<a class="tab${tab === k ? ' on' : ''}" role="tab" aria-selected="${tab === k}" data-t="${k}" href="${tabHref(k, {})}">${t}${b ? `<small${/%–/.test(b) ? ' title="מהמפעיל (או האזור) הכי פחות מדויק ועד הכי מדויק"' : ''}>${b}</small>` : ''}</a>`; }).join('')}</div>
@@ -666,8 +695,9 @@ function renderMain(days) {
     <div class="panel"><div class="ptitle">התפלגות ההגעות לתחנות</div><p class="pdesc">כל הגעה לתחנה, לפי הפער מהלו״ז.</p>${distHtml(M.tot)}</div>
     <div class="cols2">
       <div class="panel"><div class="ptitle">אחוז בזמן, יום אחרי יום</div><p class="pdesc">כמה מההגעות לתחנות היו בזמן בכל יום שנמדד. לחיצה על יום בלוח השנה למעלה פותחת אותו.</p><div class="chart" id="c-trend"></div></div>
-      <div class="panel"><div class="ptitle">אחוז בזמן לפי השעה ביום</div><p class="pdesc">לפי השעה שבה האוטובוס היה אמור להגיע לתחנה. ירוק: 80% ומעלה בזמן, צהוב: 65%–80%, כתום: 50%–65%, אדום: פחות מ-50%.</p><div class="chart" id="c-hours"></div></div>
+      <div class="panel"><div class="ptitle">${hasSplit ? 'הגעות לתחנות לפי השעה ביום' : 'אחוז בזמן לפי השעה ביום'}</div><p class="pdesc">${hasSplit ? 'לפי השעה שבה האוטובוס היה אמור להגיע לתחנה: כמה הגיעו בזמן, כמה הקדימו ביותר מ-2 דקות, וכמה איחרו ביותר מ-5 דקות.' : 'לפי השעה שבה האוטובוס היה אמור להגיע לתחנה. ירוק: 80% ומעלה בזמן, צהוב: 65%–80%, כתום: 50%–65%, אדום: פחות מ-50%.'}</p>${hasSplit ? `<div class="hleg"><span><i style="background:${C.ok}"></i>בזמן</span><span><i style="background:${C.early}"></i>מוקדם</span><span><i style="background:${C.late}"></i>איחור</span></div>` : ''}<div class="chart" id="c-hours"></div></div>
     </div>
+    ${hasUnseen ? `<div class="panel"><div class="ptitle">נסיעות שלא נצפו, לפי השעה ביום</div><p class="pdesc">כמה מהנסיעות בלו״ז לא נראו בכלל בשידורים, לפי שעת היציאה המתוכננת. נסיעה כזו לא יצאה, או יצאה בלי שידור.</p><div class="chart" id="c-unseen"></div></div>` : ''}
     </div>
     <div class="tabsec" data-tab="early">
     <div class="panel"><div class="ptitle">אוטובוסים שיצאו מהמוצא לפני הזמן</div><p class="pdesc">נסיעות שיצאו מהתחנה הראשונה יותר מ-2 דקות לפני הזמן — הנוסע שהגיע בזמן פספס.</p><details class="bmore"><summary>איך זה מחושב</summary><p class="pdesc">המכשיר באוטובוס מופעל כמה דקות לפני היציאה, ולכן יש דגימות מיקום של הרכב עומד ברציף. רגע היציאה נקבע כשהרכב מתחיל לזוז לאורך המסלול.</p></details><div id="early-sum"></div>
@@ -725,6 +755,7 @@ function renderMain(days) {
   showTab(tab);
   lineChart($('#c-trend'), trend, {color: C.line, min: 0, max: 100, unit: '%'});
   barChart($('#c-hours'), hours, {color: C.line, max: 100, unit: '%'});
+  if (hasUnseen) barChart($('#c-unseen'), unseenH, {color: C.line, max: Math.max(12, Math.ceil(Math.max(...unseenH.map(b => b.y || 0)) / 4) * 4), unit: '%', h: 160});
   renderAgencies(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
   renderEarly(); renderRegions(); renderBunch(); renderGps(); renderBlame();
 }
