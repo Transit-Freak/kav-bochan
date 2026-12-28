@@ -289,12 +289,16 @@ const QuarterCompare = ({ makats }) => {
   const A = sum(d[0]), B = sum(d[1]);
   const box = 'mt-4 rounded-2xl border border-slate-200 p-3';
   if (!A || !B) return <div className={box} style={{ direction: 'rtl', fontSize: 12.5 }}><b>השוואה ל{kpQHe(cmp)}:</b> {A ? `הקו לא הופיע בנתונים של ${kpQHe(cmp)}.` : `הקו לא מופיע בנתונים של ${kpQHe(view)}.`}</div>;
+  return <QCmpTable view={view} cmp={cmp} rows={[['נוסעים בשבוע', A.r, B.r, true, 1], ['נסיעות בשבוע', A.t, B.t, true, 1], ['ממוצע נוסעים לנסיעה', A.avg, B.avg, true], ['עומס בתחנת השיא', A.pk, B.pk, true], ['עלות לנוסע (₪)', A.cost, B.cost, false]]}
+    note="מלוח הזמנים של משרד התחבורה בכל רבעון: ממוצע התיקופים בנסיעה כפול מספר הנסיעות בשבוע, בשני הכיוונים יחד." />;
+};
+
+const QCmpTable = ({ view, cmp, title, rows, note }) => {
   const f1 = (v, int) => (v == null ? '—' : int || v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1));
   const qs = (q) => q.slice(-1) + '/' + q.slice(0, 4);
-  const rows = [['נוסעים בשבוע', A.r, B.r, true, 1], ['נסיעות בשבוע', A.t, B.t, true, 1], ['ממוצע נוסעים לנסיעה', A.avg, B.avg, true], ['עומס בתחנת השיא', A.pk, B.pk, true], ['עלות לנוסע (₪)', A.cost, B.cost, false]];
   return (
-    <div className={box} style={{ direction: 'rtl' }}>
-      <div className="font-black text-slate-800 mb-2" style={{ fontSize: 12.5 }}>{kpQHe(view)} מול {kpQHe(cmp)}</div>
+    <div className="mb-3 rounded-2xl border border-slate-200 p-3" style={{ direction: 'rtl' }}>
+      <div className="font-black text-slate-800 mb-2" style={{ fontSize: 12.5 }}>{title || `${kpQHe(view)} מול ${kpQHe(cmp)}`}</div>
       <table className="w-full" style={{ fontSize: 12, borderCollapse: 'collapse' }}>
         <thead><tr className="text-slate-500"><th className="text-right font-bold pb-1"></th><th className="font-bold pb-1">{qs(cmp)}</th><th className="font-bold pb-1">{qs(view)}</th><th className="font-bold pb-1">שינוי</th></tr></thead>
         <tbody>{rows.map(([lab, a, b, upGood, int]) => {
@@ -308,10 +312,31 @@ const QuarterCompare = ({ makats }) => {
           </tr>);
         })}</tbody>
       </table>
-      <div className="text-slate-400 mt-1" style={{ fontSize: 10 }}>מלוח הזמנים של משרד התחבורה בכל רבעון: ממוצע התיקופים בנסיעה כפול מספר הנסיעות בשבוע, בשני הכיוונים יחד.</div>
+      {note && <div className="text-slate-400 mt-1" style={{ fontSize: 10 }}>{note}</div>}
     </div>
   );
 };
+
+// השוואה בין רבעונים לאזור (שלמה 28.12): בתחתית כרטיס המחוז או העיר בלשונית "ניתוח אזורי", רק כשבחרו רבעון
+// להשוואה. כל הקווים באזור (לא רק אלה שבכרטיס), מ-cmp.json של כל רבעון.
+const AreaQuarterCompare = ({ kind, name }) => {
+  const [cmp] = useKpCmp();
+  const view = KPQ || KP_CUR;
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    if (!cmp || cmp === view) { setD(null); return; }
+    let on = true; Promise.all([loadQCmp(view), loadQCmp(cmp)]).then(([a, b]) => { if (on) setD(a && b && a.d && b.d ? [a, b] : null); });
+    return () => { on = false; };
+  }, [cmp, view]);
+  if (!cmp || cmp === view || !d) return null;
+  const k = kind === 'city' ? 'c' : 'd';
+  const A = (d[0][k] || {})[name], B = (d[1][k] || {})[name];
+  if (!A || !B) return <div className="mt-4 rounded-2xl border border-slate-200 p-3" style={{ direction: 'rtl', fontSize: 12.5 }}><b>השוואה ל{kpQHe(cmp)}:</b> אין נתונים ל{name} באחד הרבעונים.</div>;
+  return <QCmpTable view={view} cmp={cmp} title={`כל הקווים ב${name}`}
+    rows={[['נוסעים בשבוע', A[0], B[0], true, 1], ['נסיעות בשבוע', A[1], B[1], true, 1], ['ממוצע נוסעים לנסיעה', A[1] ? A[0] / A[1] : null, B[1] ? B[0] / B[1] : null, true], ['עלות לנוסע (₪)', A[3], B[3], false]]}
+    note={kind === 'city' ? 'קו בין שתי ערים נספר בשתיהן.' : ''} />;
+};
+
 
 // ── המראה של קו פח והקו המוזהב (שלמה 06.11) — כמו דף הבית: פס עליון שקוף עם "הקו הבוחן" ושם הכלי,
 // הסמל הגדול של הכלי (KBH.ICON מ-home/home.js) וכותרת. העיצוב עצמו ב-home/home.css, תחת .kbt.
