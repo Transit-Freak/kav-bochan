@@ -516,15 +516,31 @@ print('wrote',OUT)
 CHANGES=os.environ.get('CHANGES','')
 SNAP=os.environ.get('SNAPSHOT','')
 renamed=[]
+# התרגום לאנגלית נשמר ב-snapshot, כדי לראות בכל שינוי שם אם גם האנגלית השתנתה (שלמה 28.12)
+HE2EN={}
+_tr=os.environ.get('TRANS','translations.txt')
+if os.path.exists(_tr):
+    with open(_tr,encoding='utf-8-sig') as f:
+        next(f,None)
+        for line in f:
+            line=line.rstrip('\n').rstrip('\r'); j=line.find(',EN,')
+            if j>=0: HE2EN[line[:j]]=line[j+4:]
 if SNAP:
     try: oldsnap=json.load(open(SNAP))
     except Exception: oldsnap={}
     for c0,(nm2,_s2) in CURINFO.items():
         pv=oldsnap.get(c0)
         if pv and pv[0]!=nm2:
-            renamed.append({'c':c0,'t':CURCITY.get(c0) or (pv[1] if len(pv)>1 else ''),
-                            'on':pv[0],'nn':nm2})
-    json.dump({c0:[nm,CURCITY.get(c0,'')] for c0,(nm,_s) in CURINFO.items()},
+            r={'c':c0,'t':CURCITY.get(c0) or (pv[1] if len(pv)>1 else ''),'on':pv[0],'nn':nm2}
+            en2=HE2EN.get(nm2,''); en1=pv[2] if len(pv)>2 else ''
+            if en2: r['en']=en2
+            if en1 and en2 and en1==en2: r['ens']=1   # השם בעברית השתנה והאנגלית נשארה כמו שהייתה
+            renamed.append(r)
+    def _en(c0,nm):
+        if HE2EN: return HE2EN.get(nm,'')
+        pv=oldsnap.get(c0) or []
+        return pv[2] if len(pv)>2 and pv[0]==nm else ''   # בלי קובץ תרגומים: שומרים את מה שהיה
+    json.dump({c0:[nm,CURCITY.get(c0,''),_en(c0,nm)] for c0,(nm,_s) in CURINFO.items()},
               open(SNAP,'w'),ensure_ascii=False,separators=(',',':'))
     print('renamed since prev run:',len(renamed),'' if oldsnap else '(ריצה ראשונה — נוצר snapshot)')
 if CHANGES:

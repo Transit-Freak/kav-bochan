@@ -16,6 +16,7 @@ STOPS = os.environ.get('STOPS', 'stops.txt')
 TRANS = os.environ.get('TRANS', 'translations.txt')
 OUTFILE = os.environ.get('OUTFILE', 'translation-errors.json')
 MANUAL = os.environ.get('MANUAL', 'tools/translation-errors-manual.json')  # ה"wrong" הסמנטיים
+SHIST = os.environ.get('SHIST', 'line-history/data/stops-hist.json')     # שינויי השמות בעברית (הקו בזמן), לבדיקת stale
 
 try:
     from spellchecker import SpellChecker
@@ -180,7 +181,42 @@ if os.path.exists(MANUAL):
                            'cities': sorted(st['cities'])[:8]})
             seen.add(n)
 
-order = {'wrong': 0, 'missing': 1, 'literal': 2, 'format': 3}
+# ---- stale: השם בעברית השתנה, והאנגלית נשארה של השם הישן (שלמה 28.12) ----
+# התרגום של השם הנוכחי, בתעתיק לעברית, קרוב הרבה יותר לשם קודם של אותה תחנה מאשר לשם שלה היום.
+# מילים שמתורגמות (Exit, West, City...) נותנות תעתיק שלא דומה לשום שם, ולכן תרגום כזה לא נבדק.
+_TR_WORDS = re.compile(r'\b(exit|entrance|west|east|north|south|city|junction|road|street|center|centre|station|seminar|pharmacy|'
+                       r'school|hospital|square|park|gate|bridge|beach|mall|terminal|pedestrian|interchange|industrial|zone)\b', re.I)
+_FIN = str.maketrans('ךםןףץ', 'כמנפצ')
+def _norm_he(x): return re.sub(r'[^\u05d0-\u05ea]', '', (x or '').translate(_FIN))
+def _sim(a, b):
+    import difflib
+    return difflib.SequenceMatcher(None, _norm_he(a), _norm_he(b)).ratio()
+if os.path.exists(SHIST):
+    code2name = {c: n for n, d in name2stops.items() for c in d['codes']}
+    for code, ev in json.load(open(SHIST, encoding='utf-8')).items():
+        n = code2name.get(code)
+        en = he2en.get(n or '')
+        if not n or not en or _TR_WORDS.search(en):
+            continue
+        olds = [(e.get('on'), e.get('d')) for e in ev if e.get('k') == 'renamed' and e.get('on') and e.get('on') != n]
+        if not olds:
+            continue
+        t = translit_en_he(en)
+        old, when = max(olds, key=lambda o: _sim(t, o[0]))
+        so, sc = _sim(t, old), _sim(t, n)
+        if so >= 0.75 and so - sc >= 0.2:
+            why = f'התרגום שייך לשם הקודם "{old}" (השם בעברית שונה ב-{when[8:10]}.{when[5:7]}.{when[:4]})'
+            hit = next((e for e in errors if e['he'] == n), None)
+            if hit:   # כבר נמצאה כטעות: מוסיפים את הסיבה
+                hit['issue'] += ' · ' + why
+                continue
+            st = name2stops[n]
+            errors.append({'he': n, 'en': en, 'enHe': t, 'category': 'stale',
+                           'issue': why,
+                           'stops': [{'c': c} for c in sorted(st['codes'])][:20], 'cities': sorted(st['cities'])[:8]})
+            seen.add(n)
+
+order = {'wrong': 0, 'stale': 1, 'missing': 2, 'literal': 3, 'format': 4}
 errors.sort(key=lambda e: (order.get(e['category'], 9), e['he']))
 by = {}
 for e in errors:

@@ -79,7 +79,7 @@ jobs:
           cp next-station/data.json prev.json 2>/dev/null || echo '{}' > prev.json
           STOPS=stops.txt POI=poi.json ROADS=roads.json ACTIVE=active_stops.txt \
             PREV=prev.json HISTORY=next-station/history.json CHANGES=next-station/changes.json CATDIFF=next-station/catdiff.json \
-            SNAPSHOT=next-station/stops-names.json \
+            SNAPSHOT=next-station/stops-names.json TRANS=translations.txt \
             OUT=next-station/data.json python3 tools/classify.py
 
       - name: Build המחירון stops index (from fresh line-history + stops.txt + schedule)
