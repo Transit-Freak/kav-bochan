@@ -183,9 +183,9 @@ async function home() {
   vm.createContext(h);
   vm.runInContext(fs.readFileSync(path.join(REPO, 'home/home.js'), 'utf8'), h);
   // המספר בכותרת: כל הכרטיסים של הכלים, כולל נגישות אזורי תעשייה (PARKS) — שלמה 28.12
-  const K = h.window.KBH, tools = K.GROUPS.flatMap((g) => g.tools).concat(K.PARKS ? [K.PARKS] : []);
+  const K = h.window.KBH, tools = K.GROUPS.flatMap((g) => g.tools), n = tools.length + (K.PARKS ? 1 : 0);
   if (WORDS[K.COUNT] == null) bad(where, 'COUNT ב-home/home.js הוא "' + K.COUNT + '" — מספר שהבדיקה לא מכירה');
-  else if (WORDS[K.COUNT] !== tools.length) bad(where, 'COUNT אומר "' + K.COUNT + '" אבל ב-GROUPS יש ' + tools.length + ' כלים');
+  else if (WORDS[K.COUNT] !== n) bad(where, 'COUNT אומר "' + K.COUNT + '" אבל בדף יש ' + n + ' כלים (GROUPS ונגישות אזורי תעשייה)');
   // ה-HTML הקבוע (לפני שהסקריפטים רצים) — בנוי מאותה רשימה; עם BUNDLE=1 נבדק הקובץ שבריפו כמו שהוא
   const html = process.env.BUNDLE ? fs.readFileSync(path.join(REPO, 'index.html'), 'utf8') : buildIndex();
   const stat = ((html.match(/<!-- kbh:start -->([\s\S]*?)<!-- kbh:end -->/) || [])[1] || '');
