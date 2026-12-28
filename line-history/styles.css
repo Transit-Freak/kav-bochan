@@ -34,7 +34,8 @@ header h1 { font-size: 24px; font-weight: 900; margin: 6px 0 4px; }
 .platrow { font-size: 12.5px; color: #0f172a; }
 .platrow a { color: #1d4ed8; text-decoration: none; font-weight: 700; }
 .platrow a:hover { text-decoration: underline; }
-.ldest { font-weight: 800; font-size: 13.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* שם המסלול נשבר לשורות ולא נחתך ב"…" — באנגלית השמות ארוכים יותר */
+.ldest { font-weight: 800; font-size: 13.5px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lmeta { color: #64748b; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 /* --- עמוד קו --- */
 .linewrap { display: grid; grid-template-columns: 360px 1fr; gap: 12px; }
