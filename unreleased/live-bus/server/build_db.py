@@ -577,7 +577,8 @@ def _build(path, tmp):
             if not real_plate(key):
                 continue
             hist = v[6] if len(v) > 6 and isinstance(v[6], dict) else {}
-            for lr, (a, b) in hist.items():
+            for lr, ab in hist.items():
+                a, b = ab[0], ab[1]   # מאז 12.2026 יש לפעמים ערך שלישי (מסכת חודשים)
                 r = R.get(lr) or [None] * 5
                 rows.append((plate, names.get(ref, ref), lr, r[4] if len(r) > 4 else None, r[1], r[2], mon(a), mon(b)))
         db.executemany('INSERT INTO vehicle_lines VALUES (?,?,?,?,?,?,?,?)', rows)
