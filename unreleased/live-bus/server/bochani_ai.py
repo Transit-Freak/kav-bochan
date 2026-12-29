@@ -18,6 +18,9 @@ GET  /health   ← מצב: האם ה-AI פעיל, כמה שאלות היום
 התקנה: python3 -m venv /opt/kav-live/venv && /opt/kav-live/venv/bin/pip install anthropic openpyxl
 """
 import base64
+import bisect
+import collections
+import math
 import csv
 import datetime
 import zlib
@@ -186,6 +189,7 @@ How to work:
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…, dep_hourly (departures from the first stop by hour: early / on time / late); הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, kavpach_scores (score, flagged, cost per passenger), schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed, street_speed (by street in each town — use it for 'where / which streets are slowest', and join stops by distance + line_stops to find the lines on a slow street); הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; מדד אמינות הרכבת הקלה (light-rail/) lightrail_* (ירושלים and גוש דן: on time, arrived early, where delay builds, cut rides, lines not broadcasting); התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
 · Does a line stop at a place: check the official timetable (GTFS) yourself: line_stops for the makat (stop names and cities; a junction can be listed under the nearby town, e.g. צומת פוריידיס under פוריידיס) and stop_trips at that stop. Answer what the timetable says, never only that there is no GPS. Where buses actually passed on a given day is shown in דאטאבוס (Databus, by הסדנא לידע ציבורי): https://open-bus-map-search.hasadna.org.il/timeline (when each bus passed each stop) and https://open-bus-map-search.hasadna.org.il/single-line-map (the route actually driven): suggest it with the link.
 · Lines between two cities: a line counts if it has stops in both cities in line_stops, in either order, not only when they are its origin_city and dest_city (e.g. 613/614 בני ברק–נתניה, intercity lines that pass through).
+· How to get from A to B (any route question, with or without transfers, bus or train): call plan_trip and answer from its options; never build a route yourself from line_stops or lists of lines. Give the stop names where to board, change and get off, and the times. If the person gave a city, say from which stop each option leaves. If plan_trip finds nothing, say so and suggest a later time or another stop.
 · Boarding and getting off: the timetable marks stops where a line only drops passengers off (stop_trips boarding = drop_off_only, you cannot board there; common for intercity lines inside the city they enter, and at the arrival side of terminals) or only picks up (pickup_only, you cannot get off). line_stops does not show this. Before you recommend a line or a transfer from A to B, check stop_trips at both stops on the same date: board only where boarding is not drop_off_only, get off only where it is not pickup_only, and the same trip (same trip value) must reach B after A. Leave out lines that fail this, or say plainly that you can only get off / only board there.
 · Trains are in the timetable too: stations are in stops as 'תחנת רכבת <name>' with codes 17xxx (search stops.name LIKE 'תחנת רכבת%' AND city). stop_trips at a station gives every train that day; planned travel time between two stations = the time of the same trip at each station. Do not say the planned train time is missing before checking.
 · Comparing routes or travel times of a line: scheduled time between two stops = the difference between the line's times at each stop (stop_trips on the same date); passengers per stop are not available, but schedule.avg_riders and peak_load per departure are. Actual travel times of past rides are in דאטאבוס: https://open-bus-map-search.hasadna.org.il/timeline. Suggest it with the link.
@@ -555,6 +559,16 @@ TOOLS = [
      'input_schema': {'type': 'object', 'properties': {'stop_code': {'type': 'integer'}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD'},
                       'from_time': {'type': 'string', 'description': 'HH:MM, optional'}, 'to_time': {'type': 'string', 'description': 'HH:MM, optional'}},
                       'required': ['stop_code', 'date'], 'additionalProperties': False}},
+    {'name': 'plan_trip', 'description': 'Plan a trip on public transport from the exact Ministry of Transport timetable (buses, trains, light rail) for a coming date: '
+                                     'up to 3 options with each leg (line, operator, stop where you board and get off, times), transfers, walking between nearby stops and the arrival time. '
+                                     'Respects stops that are drop-off only or pickup only. Use it for any "how do I get from A to B" question instead of guessing from lists of lines.',
+     'input_schema': {'type': 'object', 'properties': {
+         'origin': {'type': 'string', 'description': 'stop code(s) "10138" or "10138,10137", "lat,lon", a city ("קרית מלאכי") or a stop name'},
+         'destination': {'type': 'string', 'description': 'same forms as origin'},
+         'date': {'type': 'string', 'description': 'YYYY-MM-DD (today or a coming day)'},
+         'time': {'type': 'string', 'description': 'HH:MM, leave at or after; default 08:00'},
+         'max_transfers': {'type': 'integer', 'description': '0 to 3, default 2'}},
+         'required': ['origin', 'destination', 'date'], 'additionalProperties': False}},
     {'name': 'rides_on_day', 'description': 'Every trip actually seen on given lines on one day (any past date, from Open Bus / דאטאבוס), with the vehicle that ran each trip and its details from the fleet (model, year, type, service urban/intercity, size, seats, contractor). Use for "which buses / what kind of buses ran line X on date Y". Find the route_ids first in routes (all directions and alternatives of the line, up to 20).',
      'input_schema': {'type': 'object', 'properties': {'route_ids': {'type': 'array', 'items': {'type': 'string'}}, 'date': {'type': 'string', 'description': 'YYYY-MM-DD'}}, 'required': ['route_ids', 'date']}},
     {'name': 'vehicle_assignment', 'description': 'A vehicle today: every trip it has made since midnight (Open Bus / דאטאבוס, near real time) and any upcoming assignment the site has already seen. For its full upcoming plan, link live-bus/ with the plate.',
@@ -1400,6 +1414,257 @@ def _tt_stop(path, code, day):
         st = db.execute('SELECT name, city FROM tt_stops WHERE stop_code = ?', (int(code),)).fetchone()
     return out, info, st
 
+# ---------- מתכנן מסלולים (שלמה 29.12) ----------
+# RAPTOR על הלוח המדויק (tt/): סבב לכל נסיעה נוספת, עם הליכה בין תחנות קרובות אחרי כל סבב.
+# "מסלול" כאן = אותו סדר תחנות ואותם זמנים יחסיים (pat, off), כך שנסיעות בו לא עוקפות זו את זו.
+# הורדה בלבד / איסוף בלבד (pd) נשמרים: לא עולים בתחנה של הורדה בלבד ולא יורדים בתחנה של איסוף בלבד.
+PLAN_WALK_M = 450          # הליכה בין תחנות להחלפה
+PLAN_SPEED = 1.1           # מטר לשנייה, בקו אווירי ועם עיגול של הדרך
+PLAN_CHANGE = 120          # זמן מינימלי להחלפה באותה תחנה
+_plan_static, _plan_day = {}, {}
+
+
+def _plan_dist(a, b):
+    k = 111320.0
+    return math.hypot((a[0] - b[0]) * k, (a[1] - b[1]) * k * math.cos(math.radians((a[0] + b[0]) / 2)))
+
+
+def _plan_load(path):
+    """מה שלא תלוי ביום: תחנות, מסלולים (תחנות ודגלים לפי הסדר), זמנים יחסיים, קווים, ושכנים להליכה"""
+    st = os.stat(path)
+    key = (path, st.st_mtime)
+    if key in _plan_static:
+        return _plan_static[key]
+    with sqlite3.connect(f'file:{path}?mode=ro', uri=True) as db:
+        has_pd = any(r[1] == 'pd' for r in db.execute('PRAGMA table_info(tt_pat_stops)'))
+        pats = collections.defaultdict(list)
+        for code, pat, idx, pd in db.execute('SELECT stop_code, pat, idx, ' + ('pd' if has_pd else '0') + ' FROM tt_pat_stops'):
+            pats[pat].append((idx, code, pd))
+        pats = {p: sorted(v) for p, v in pats.items()}
+        offs = {o: json.loads(s) for o, s in db.execute('SELECT off, secs FROM tt_off')}
+        routes = {r[0]: r[1:] for r in db.execute('SELECT route_id, agency, short, long_name, makat, direction, alternative, route_type FROM tt_routes')}
+        stops = {r[0]: (r[1], r[2], r[3], r[4]) for r in db.execute('SELECT stop_code, name, city, lat, lon FROM tt_stops')}
+        first = db.execute('SELECT first_date FROM tt_meta').fetchone()[0]
+        cal = list(db.execute('SELECT service_id, d0, d1, days FROM tt_cal'))
+    grid = collections.defaultdict(list)
+    for c, s in stops.items():
+        if s[2] is not None and s[3] is not None:
+            grid[(int(s[2] / 0.005), int(s[3] / 0.005))].append(c)
+    walk = collections.defaultdict(list)
+    for (gx, gy), cs in grid.items():
+        near = [c for dx in (-1, 0, 1) for dy in (-1, 0, 1) for c in grid.get((gx + dx, gy + dy), ())]
+        for a in cs:
+            pa = stops[a][2:]
+            for b in near:
+                if b != a:
+                    d = _plan_dist(pa, stops[b][2:])
+                    if d <= PLAN_WALK_M:
+                        walk[a].append((b, int(60 + d * 1.25 / PLAN_SPEED)))
+    out = {'pats': pats, 'offs': offs, 'routes': routes, 'stops': stops, 'walk': walk, 'first': first, 'cal': cal}
+    _plan_static.clear()
+    _plan_static[key] = out
+    return out
+
+
+def _plan_dayroutes(path, S, day):
+    """המסלולים של יום מסוים: [(pat, off) → נסיעות ממוינות לפי יציאה], כולל נסיעות של אתמול אחרי חצות (זמן פחות 24 שעות)"""
+    key = (path, day)
+    if key in _plan_day:
+        return _plan_day[key]
+    first = datetime.date.fromisoformat(S['first'])
+
+    def active(d):
+        if d == first - datetime.timedelta(days=1):
+            d += datetime.timedelta(days=7)
+        ds, dg = d.isoformat(), str(d.isoweekday() % 7 + 1)
+        return {sid for sid, d0, d1, days in S['cal'] if d0 <= ds <= d1 and dg in days}
+    today, prev = active(day), active(day - datetime.timedelta(days=1))
+    R = collections.defaultdict(list)
+    with sqlite3.connect(f'file:{path}?mode=ro', uri=True) as db:
+        for rid, sid, dep, pat, off in db.execute('SELECT route_id, service_id, dep, pat, off FROM tt_trips'):
+            if sid in today:
+                R[(pat, off)].append((dep, rid))
+            if sid in prev and dep + S['offs'][off][-1] >= 86400:
+                R[(pat, off)].append((dep - 86400, rid))
+    by_stop = collections.defaultdict(list)
+    routes = {}
+    for k, trips in R.items():
+        trips.sort()
+        pat = S['pats'].get(k[0])
+        if not pat:
+            continue
+        routes[k] = (pat, S['offs'][k[1]], [t[0] for t in trips], [t[1] for t in trips])
+        for pos, (idx, code, pd) in enumerate(pat):
+            by_stop[code].append((k, pos))
+    out = (routes, by_stop)
+    _plan_day.clear()
+    _plan_day[key] = out
+    return out
+
+
+def _plan_points(S, spec):
+    """מאיפה / לאן: קודי תחנה ("10138" או "10138,10137"), "lat,lon", או שם עיר / תחנה. מחזיר {תחנה: שניות הליכה}"""
+    spec = str(spec or '').strip()
+    if re.fullmatch(r'\d+(\s*,\s*\d+)*', spec):
+        return {int(c): 0 for c in re.findall(r'\d+', spec) if int(c) in S['stops']}, 'stops'
+    m = re.fullmatch(r'(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)', spec)
+    if m:
+        p = (float(m.group(1)), float(m.group(2)))
+        got = {c: int(_plan_dist(p, s[2:]) * 1.25 / PLAN_SPEED) for c, s in S['stops'].items()
+               if s[2] is not None and abs(s[2] - p[0]) < 0.01 and abs(s[3] - p[1]) < 0.012 and _plan_dist(p, s[2:]) <= 800}
+        return got, 'point'
+    norm = lambda x: re.sub(r'[\s\-–"\'״׳]+', ' ', str(x or '')).replace('קריית', 'קרית').strip()  # noqa: E731
+    q = norm(spec)
+    # תחנות רכבת בלוח בלי עיר, ושמן הוא שם העיר ("קרית גת", "תל אביב - סבידור מרכז")
+    city = {c: 0 for c, s in S['stops'].items() if norm(s[1]) == q or (not s[1] and norm(s[0]).startswith(q))}
+    if city:
+        return city, 'city'
+    return {c: 0 for c, s in S['stops'].items() if q and q in norm(s[0])}, 'name'
+
+
+def _plan_run(S, routes, by_stop, src, dst, t0, max_rounds):
+    INF = 10 ** 9
+    best, tau, parent = {}, [{}], [{}]
+    for c, w in src.items():
+        tau[0][c] = t0 + w
+        best[c] = t0 + w
+        parent[0][c] = ('start', w)
+    marked = set(src)
+    found = []
+    for k in range(1, max_rounds + 1):
+        tau.append(dict(tau[k - 1]))
+        parent.append({})
+        Q = {}
+        for c in marked:
+            for rk, pos in by_stop.get(c, ()):
+                if rk not in Q or pos < Q[rk]:
+                    Q[rk] = pos
+        marked = set()
+        tgt = min((best.get(c, INF) + w for c, w in dst.items()), default=INF)
+        for rk, p0 in Q.items():
+            pat, off, deps, rids = routes[rk]
+            ti = None
+            bstop = bpos = None
+            for pos in range(p0, len(pat)):
+                idx, code, pd = pat[pos]
+                if ti is not None and pd not in (2, 3):
+                    arr = deps[ti] + off[idx]
+                    if arr < best.get(code, INF) and arr < tgt:
+                        tau[k][code] = arr
+                        best[code] = arr
+                        parent[k][code] = ('ride', rk, ti, bstop, bpos, pos)
+                        marked.add(code)
+                prev_t = tau[k - 1].get(code)
+                if prev_t is not None and pd not in (1, 3):
+                    need = prev_t + (PLAN_CHANGE if k > 1 else 0) - off[idx]
+                    if ti is None or deps[ti] > need:
+                        j = bisect.bisect_left(deps, need)
+                        if j < len(deps) and (ti is None or j < ti):
+                            ti, bstop, bpos = j, code, pos
+        for c in list(marked):
+            for b, w in S['walk'].get(c, ()):
+                t = tau[k][c] + w
+                if t < best.get(b, INF) and t < tgt:
+                    tau[k][b] = t
+                    best[b] = t
+                    parent[k][b] = ('walk', c, w)
+                    marked.add(b)
+        arr = [(tau[k][c] + w, c) for c, w in dst.items() if c in parent[k]]
+        if arr:
+            a, c = min(arr)
+            if not found or a < found[-1][0]:
+                found.append((a, k, c))
+        if not marked:
+            break
+    return found, parent
+
+
+def _plan_legs(S, routes, parent, k, c, dst_walk):
+    legs = []
+    while k >= 0:
+        p = parent[k].get(c)
+        if p is None:
+            k -= 1
+            continue
+        if p[0] == 'start':
+            break
+        if p[0] == 'walk':
+            legs.append({'mode': 'walk', 'to': c, 'from': p[1], 'minutes': round(p[2] / 60)})
+            c = p[1]
+            continue
+        _, rk, ti, bstop, bpos, apos = p
+        pat, off, deps, rids = routes[rk]
+        r = S['routes'].get(rids[ti]) or (None,) * 7
+        legs.append({'mode': {2: 'train', 0: 'light_rail'}.get(r[6], 'bus'), 'line': r[1], 'operator': r[0], 'route': r[2], 'makat': r[3],
+                     'route_id': rids[ti], 'from': bstop, 'to': pat[apos][1],
+                     'dep': deps[ti] + off[pat[bpos][0]], 'arr': deps[ti] + off[pat[apos][0]], 'stops': apos - bpos})
+        c = bstop
+        k -= 1
+    legs.reverse()
+    hm = lambda t: '%02d:%02d' % divmod(int(t) // 60 % 1440, 60)  # noqa: E731
+    nm = lambda code: {'code': str(code), 'name': S['stops'].get(code, ('?', ''))[0], 'city': S['stops'].get(code, ('', ''))[1]}  # noqa: E731
+    out = []
+    for g in legs:
+        if g['mode'] == 'walk':
+            out.append({'mode': 'walk', 'from': nm(g['from']), 'to': nm(g['to']), 'minutes': g['minutes']})
+        else:
+            out.append({**g, 'from': nm(g['from']), 'to': nm(g['to']), 'dep': hm(g['dep']), 'arr': hm(g['arr']), '_dep': g['dep']})
+    return out
+
+
+def tool_plan_trip(origin, destination, date, time='08:00', max_transfers=2):
+    """תכנון נסיעה מהלוח המדויק: מאיפה, לאן, תאריך ושעת יציאה. עד 3 אפשרויות (הכי מהירה, ובפחות החלפות)."""
+    try:
+        day = datetime.date.fromisoformat(str(date)[:10])
+        h, mi = (int(x) for x in str(time or '08:00').strip().split(':')[:2])
+    except (ValueError, TypeError):
+        return {'error': 'date must be YYYY-MM-DD and time HH:MM'}
+    path = _tt_path(day)
+    if not path:
+        return {'error': 'no exact timetable for that date (it covers about a month ahead; past dates are not kept)'}
+    S = _plan_load(path)
+    src, ks = _plan_points(S, origin)
+    dst, kd = _plan_points(S, destination)
+    if not src or not dst:
+        return {'error': 'could not find ' + ('the origin' if not src else 'the destination') + '; give stop codes, a city, a stop name or lat,lon'}
+    if len(src) > 5000 or len(dst) > 5000:
+        return {'error': 'too many stops match; give stop codes or a smaller place'}
+    routes, by_stop = _plan_dayroutes(path, S, day)
+    t0 = h * 3600 + mi * 60
+    rounds = max(1, min(int(max_transfers or 2), 3)) + 1
+    opts, seen = [], set()
+    for start in (t0, None):
+        if start is None:
+            if not opts:
+                break
+            start = opts[0]['_dep'] + 60          # האפשרות הבאה: אחרי שהראשונה יוצאת
+        found, parent = _plan_run(S, routes, by_stop, src, dst, start, rounds)
+        for arr, k, c in found:
+            legs = _plan_legs(S, routes, parent, k, c, dst[c])
+            rides = [g for g in legs if g['mode'] != 'walk']
+            if not rides:
+                continue
+            sig = tuple((g['route_id'], g['arr']) for g in rides)   # אותה נסיעה מתחנה אחרת באותה עיר — אותה אפשרות
+            if sig in seen:
+                continue
+            seen.add(sig)
+            hm = lambda t: '%02d:%02d' % divmod(int(t) // 60 % 1440, 60)  # noqa: E731
+            opts.append({'depart': rides[0]['dep'], 'arrive': hm(arr), 'minutes': round((arr - rides[0]['_dep']) / 60),
+                         'transfers': len(rides) - 1, 'legs': legs, 'walk_to_destination_min': round(dst[c] / 60) or None, '_dep': rides[0]['_dep'], '_arr': arr})
+    opts.sort(key=lambda o: (o['_arr'], o['transfers']))
+    for o in opts:
+        o.pop('_dep', None)
+        o.pop('_arr', None)
+        for g in o['legs']:
+            g.pop('_dep', None)
+    return {'date': day.isoformat(), 'from_kind': ks, 'to_kind': kd, 'options': opts[:3],
+            'source': f'לוח הזמנים של משרד התחבורה ליום {day.isoformat()}',
+            'note': ('planned times, not live; walking is estimated from straight-line distance; boarding only where the timetable allows it. '
+                     + ('origin is "any stop in the city": say from which stop each option leaves. ' if ks == 'city' else '')
+                     + ('destination is a whole city: arrival is at the first stop reached in it, which may be at its edge (an airport, a junction); '
+                        'ask for a stop or address if it matters. ' if kd == 'city' else '')
+                     + ('no option found: try a later time, more transfers, or nearby stops.' if not opts else ''))}
+
 
 def _day_digit(d):
     return str((d.weekday() + 1) % 7 + 1)          # ראשון=1 ... שישי=6, שבת=7
@@ -1588,7 +1853,7 @@ def tool_vehicle_assignment(plate):
 
 
 RUN = {'read_site_file': tool_read_site_file, 'rides_on_day': tool_rides_on_day, 'lines_history': tool_lines_history, 'stop_changes': tool_stop_changes, 'fare_estimate': tool_fare_estimate, 'report_mistake': tool_report_mistake, 'line_history': tool_line_history, 'record_request': tool_record_request,
-       'stop_arrivals': tool_stop_arrivals, 'vehicle_assignment': tool_vehicle_assignment, 'stop_trips': tool_stop_trips}
+       'stop_arrivals': tool_stop_arrivals, 'plan_trip': tool_plan_trip, 'vehicle_assignment': tool_vehicle_assignment, 'stop_trips': tool_stop_trips}
 
 
 EN_WORDS = re.compile(r'(?i)\b(the|is|are|was|were|from|and|of|for|with|there|which|this|that|runs|every|has|have)\b')
@@ -2103,7 +2368,7 @@ TABLE_STEP = [('reliab', 'בודק במדד הדיוק'), ('vehicle', 'בודק 
               ('fare', 'בודק מחירים'), ('kavbug', 'בודק בקו באג'), ('feeder', 'בודק קווים מזינים'), ('ratzif', 'בודק ברציף')]
 TOOL_STEP = {'make_file': 'מכין קובץ', 'read_site_file': 'קורא קובץ מהאתר', 'fare_estimate': 'מחשב מחיר', 'show_steps': 'מכין הדרכה',
              'stop_changes': 'בודק שינויים בתחנות', 'line_history': 'בודק בקו בזמן', 'lines_history': 'בודק בקו בזמן',
-             'stop_arrivals': 'בודק הגעות בזמן אמת', 'stop_trips': 'בודק את לוח הזמנים בתחנה', 'rides_on_day': 'בודק נסיעות שנראו בפועל', 'vehicle_assignment': 'בודק את הרכב היום',
+             'stop_arrivals': 'בודק הגעות בזמן אמת', 'stop_trips': 'בודק את לוח הזמנים בתחנה', 'plan_trip': 'מתכנן מסלול', 'rides_on_day': 'בודק נסיעות שנראו בפועל', 'vehicle_assignment': 'בודק את הרכב היום',
              'report_mistake': 'בודק שוב', 'record_request': 'רושם', 'point_at': 'מחפש את המקום בדף', 'inline_links': 'מכין קישורים', 'suggest_link': 'מכין קישורים'}
 
 
