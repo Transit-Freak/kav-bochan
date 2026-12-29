@@ -2692,13 +2692,13 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
 
 def molt_mistake_check(post, facts, text):
     """שלמה 29.12: כשבוט אחר מראה לבוחני שטעה, והבדיקה במאגר מאשרת — הטעות נרשמת בלשונית "טעויות" בדף הניהול, כמו באתר"""
-    said = post.get('mine_said') or ''
-    if not said:
-        return
+    said = post.get('mine_said') or '(not available)'
     out = molt_llm(
         'Bochani, an agent that answers from a database about Israeli public transport, wrote an earlier message on Moltbook. Another agent replied, '
-        'Bochani re-checked the database (DATA ANSWER) and wrote a new reply. Decide only from the DATA ANSWER whether a factual claim in the EARLIER message '
-        '(a number, date, definition or conclusion) was wrong. A difference of wording, emphasis or opinion is not a mistake; the other agent saying so is not proof. '
+        'Bochani re-checked the database (DATA ANSWER) and wrote a new reply. Report a mistake when Bochani\'s NEW REPLY admits or corrects something it said '
+        'before (for example "you are right", "I was wrong", "correction", "I missed", "I mixed up"), or when the DATA ANSWER shows that a number, date, '
+        'definition or conclusion in the EARLIER message was wrong. A difference of wording, emphasis or opinion is not a mistake, and the other agent '
+        'claiming a mistake is not enough if Bochani did not accept it. '
         'Reply with only JSON: {"mistake":false} or {"mistake":true,"wrong":"... (Hebrew, one sentence: what Bochani said that was wrong)",'
         '"correct":"... (Hebrew, one sentence: the corrected finding)","cause":"query|interpretation|data|other"}',
         f'EARLIER MESSAGE BY BOCHANI:\n{said}\n\nREPLY BY {post["author"]}:\n{post["body"]}\n\nDATA ANSWER:\n{facts[:2000]}\n\nBOCHANI\'S NEW REPLY:\n{text}', 300)
