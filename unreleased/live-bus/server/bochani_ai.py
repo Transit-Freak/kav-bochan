@@ -1468,7 +1468,7 @@ def _plan_load(path):
 
 def _plan_dayroutes(path, S, day):
     """המסלולים של יום מסוים: [(pat, off) → נסיעות ממוינות לפי יציאה], כולל נסיעות של אתמול אחרי חצות (זמן פחות 24 שעות)"""
-    key = (path, day)
+    key = (path, os.stat(path).st_mtime, day)   # הלוח מוחלף באותו שם כשנבנה מחדש
     if key in _plan_day:
         return _plan_day[key]
     first = datetime.date.fromisoformat(S['first'])
