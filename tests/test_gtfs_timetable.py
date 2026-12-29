@@ -95,3 +95,20 @@ def test_same_as_live_bus(feed):
                 x = json.load(f).get(str(code), {"x": []})["x"]
             want = sorted((r[0], r[2], r[3]) for r in x)
             assert sorted(stop_departures(db, code, datetime.date.fromisoformat(day))) == want, (day, code)
+
+
+def test_pickup_drop_off(tmp_path):
+    """הורדה בלבד / איסוף בלבד נשמרים לכל תחנה במסלול (pd), ונסיעות עם אותן תחנות ודגלים שונים — מסלולים נפרדים"""
+    files = dict(FILES)
+    files["stop_times.txt"] = (
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type\n"
+        "100_201226,08:00:00,08:00:00,2,1,0,1\n100_201226,08:10:30,08:10:30,1,2,1,0\n"
+        "101_201226,23:50:00,23:50:00,2,1,0,0\n101_201226,24:20:00,24:20:00,1,2,0,0\n")
+    src = tmp_path / "gtfs.zip"
+    with zipfile.ZipFile(src, "w") as z:
+        for n, s in files.items():
+            z.writestr(n, s)
+    build(str(src), str(tmp_path / "tt.sqlite"))
+    db = sqlite3.connect(tmp_path / "tt.sqlite")
+    got = sorted(db.execute("select ps.stop_code, ps.pd, t.dep from tt_pat_stops ps join tt_trips t on t.pat = ps.pat").fetchall())
+    assert got == [(500, 0, 85800), (500, 2, 28800), (23060, 0, 85800), (23060, 1, 28800)]
