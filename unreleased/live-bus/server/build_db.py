@@ -289,6 +289,11 @@ CREATE TABLE alert_lines (id TEXT, line TEXT, rd TEXT, makat TEXT, destination T
 -- (makat = first part), so lines can be told apart by city/operator. description = the full notice text.
 -- הקו המודיע: service alerts as of meta.updated (refreshed every hour). starts/ends are full timestamps with time zone.
 -- operators and lines are comma lists: filter with LIKE, not =.
+-- Only current and future alerts: the Ministry feed's expired and deleted alerts are dropped before this table is built, so
+-- "no alert here is past its end time" is our filter, not a fact about the feed. Past snapshots exist: every hourly version of
+-- alerts/data/alerts.json is kept in the GitHub history of Transit-Freak/kav-bochan (since Oct 2026), not in this database.
+-- Dates can be typos in the source (e.g. a stuck-bus alert from 14.1.2025 entered as 14.1.2030): if the date in the title
+-- disagrees with starts, say so. The site hides alerts that start more than a year ahead.
 -- starts/ends are the whole span. The exact hours it applies are in alert_periods (one row per time window).
 CREATE TABLE alert_periods (id TEXT, starts TEXT, ends TEXT);
 -- Time windows of each alert in Israel local time 'YYYY-MM-DD HH:MM' (e.g. daily 08:30–17:00 works). "In effect now" =
