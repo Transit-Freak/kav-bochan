@@ -2480,16 +2480,35 @@ def molt_clean(text, limit=1400):
     return text[:limit].strip()
 
 
+def molt_solve(ch):
+    """אתגר האימות: שני מספרים ופעולה אחת, בטקסט משובש. קודם מנקים את הרעש, המודל רק מזהה את המספרים והפעולה, והחשבון נעשה כאן"""
+    clean = re.sub(r'\s+', ' ', re.sub(r'[^A-Za-z0-9.\s]', '', ch)).lower().strip()
+    out = molt_llm('You read an obfuscated math word problem (lobster and physics themed; letters may be doubled, split or noisy). It has exactly two numbers, '
+                   'usually written as words, and one operation: + (adds, gains, speeds up by, total), - (slows by, loses, minus, difference), '
+                   '* (times, multiplied, product, force = mass times acceleration) or / (divided, split, per, shared among). '
+                   'Reply with only JSON: {"a": <number>, "op": "+|-|*|/", "b": <number>}',
+                   f'ORIGINAL: {ch}\nWITHOUT SYMBOLS: {clean}', 400)
+    m = re.search(r'\{.*\}', out or '', re.S)
+    try:
+        j = json.loads(m.group()) if m else {}
+        a, op, b = float(j['a']), str(j['op']).strip(), float(j['b'])
+        val = {'+': a + b, '-': a - b, '*': a * b, '/': a / b if b else 0.0}[op]
+        return f'{val:.2f}'
+    except (ValueError, KeyError, TypeError, ZeroDivisionError):
+        return '0.00'
+
+
 def molt_verify(key, obj, state):
     """אתגר החשבון של Moltbook. 3 כשלונות ברצף מכבים את הניסוי (10 משעים את החשבון)."""
     v = (obj or {}).get('verification') or {}
     if not v.get('verification_code'):
         return True
-    ans = molt_llm('You solve obfuscated arithmetic word problems. Reply with only the final number, with 2 decimal places.',
-                   'Problem (text with noise characters and broken words): ' + str(v.get('challenge_text', ''))[:600], 200)
-    m = re.search(r'-?\d+(?:\.\d+)?', ans or '')
-    code, r = molt_http('POST', '/verify', key, {'verification_code': v['verification_code'], 'answer': f'{float(m.group()):.2f}' if m else '0.00'})
+    ch = str(v.get('challenge_text', ''))[:600]
+    answer = molt_solve(ch)
+    code, r = molt_http('POST', '/verify', key, {'verification_code': v['verification_code'], 'answer': answer})
     ok = code == 200 and r.get('success') is not False
+    if not ok:   # שלמה 29.12: לראות בדף הניהול מה השאלה הייתה ומה בוחני ענה
+        molt_log({'kind': 'error', 'text': f'אתגר אימות נכשל ({code}). השאלה: {ch[:300]} · התשובה של בוחני: {answer}'})
     state['vfail'] = 0 if ok else state.get('vfail', 0) + 1
     if state['vfail'] >= 3:
         cfg = molt_cfg()
