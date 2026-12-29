@@ -916,6 +916,17 @@ def _build(path, tmp):
         db.executemany('INSERT OR REPLACE INTO stops VALUES (?,?,?,?,?)', [(k, v[0], v[1], v[2], v[3]) for k, v in X['stops'].items()])
         L = get('data-stops.json')
         db.executemany('INSERT INTO line_stops VALUES (?,?,?,?)', [(r[0], r[1], r[2], r[3]) for r in L])
+        # תחנות הרכבת (קודים 17xxx) מהלוח המדויק שכבר בשרת, כדי שבוחני ימצא את הקוד ויקרא ל-stop_trips (שלמה 29.12)
+        tt_dir = os.path.join(os.path.dirname(path), 'tt')
+        tts = sorted(f for f in os.listdir(tt_dir) if re.fullmatch(r'tt-\d{4}-\d{2}-\d{2}\.sqlite', f)) if os.path.isdir(tt_dir) else []
+        if tts:
+            try:
+                with sqlite3.connect(f'file:{os.path.join(tt_dir, tts[-1])}?mode=ro', uri=True) as t:
+                    rail = t.execute('SELECT s.stop_code, s.name, s.lat, s.lon FROM tt_stops s WHERE s.stop_code IN (SELECT ps.stop_code FROM tt_pat_stops ps '
+                                     'JOIN tt_trips tr ON tr.pat = ps.pat JOIN tt_routes r ON r.route_id = tr.route_id WHERE r.route_type = 2)').fetchall()
+                db.executemany('INSERT OR IGNORE INTO stops VALUES (?,?,?,?,?)', [(str(c), 'תחנת רכבת ' + n, n, la, lo) for c, n, la, lo in rail])
+            except sqlite3.Error as e:
+                print('rail stations from timetable failed', e, flush=True)
         meta('stops', 'תחנות (מחירון, קו פח)', None, None, X.get('gen'), None)
 
     def kavpach():

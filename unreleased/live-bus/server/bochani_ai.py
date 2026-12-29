@@ -186,6 +186,8 @@ How to work:
 · The site's tools and their tables: צי הרכבים (fleet/) vehicles, line_fleet, line_vehicles, fleet_daily…; מדד הדיוק (bus/) route_reliability…, dep_hourly (departures from the first stop by hour: early / on time / late); הקו בזמן (line-history/) lines_catalog, line_changes, stop_events; קו פח (kavpach/) kavpach_lines, kavpach_scores (score, flagged, cost per passenger), schedule; רכבת (rail/) rail_* (where trains gain delay, per segment between stations: rail_segment_gain; trains cut mid-route: rail_cut); איפה האוטובוס נתקע (bus-speed/) city_speed, street_speed (by street in each town — use it for 'where / which streets are slowest', and join stops by distance + line_stops to find the lines on a slow street); הקו המודיע (alerts/) alerts; מחירון (fares/); רציף כפול (ratzif/) platform_conflicts; הקו המזין (feeder/) feeder; הקו המדלג (skip-stops/) skipped_stops; קליטה ברכבת (rail/reception/) rail_reception; מדד אמינות הרכבת הקלה (light-rail/) lightrail_* (ירושלים and גוש דן: on time, arrived early, where delay builds, cut rides, lines not broadcasting); התחנה הבאה (next-station/) stop_names, stop_checks; קו באג (kavbug/) kavbug_issues — planned routes that look longer than needed (detours, loops, segments buses no longer drive); נגישות אזורי תעשייה (parks/) industrial_zones — how well buses serve industrial and employment zones (score, frequency, walking), not wheelchair access; האוטובוס הבא (live-bus/) stop_arrivals, vehicle_assignment. Never say a tool does not exist or that you have no data for it before querying its table. When the person quotes a figure from a tool, reproduce it from the table the same way the tool counts it (see the schema note) before you argue with it.
 · Does a line stop at a place: check the official timetable (GTFS) yourself: line_stops for the makat (stop names and cities; a junction can be listed under the nearby town, e.g. צומת פוריידיס under פוריידיס) and stop_trips at that stop. Answer what the timetable says, never only that there is no GPS. Where buses actually passed on a given day is shown in דאטאבוס (Databus, by הסדנא לידע ציבורי): https://open-bus-map-search.hasadna.org.il/timeline (when each bus passed each stop) and https://open-bus-map-search.hasadna.org.il/single-line-map (the route actually driven): suggest it with the link.
 · Lines between two cities: a line counts if it has stops in both cities in line_stops, in either order, not only when they are its origin_city and dest_city (e.g. 613/614 בני ברק–נתניה, intercity lines that pass through).
+· Boarding and getting off: the timetable marks stops where a line only drops passengers off (stop_trips boarding = drop_off_only, you cannot board there; common for intercity lines inside the city they enter, and at the arrival side of terminals) or only picks up (pickup_only, you cannot get off). line_stops does not show this. Before you recommend a line or a transfer from A to B, check stop_trips at both stops on the same date: board only where boarding is not drop_off_only, get off only where it is not pickup_only, and the same trip (same trip value) must reach B after A. Leave out lines that fail this, or say plainly that you can only get off / only board there.
+· Trains are in the timetable too: stations are in stops as 'תחנת רכבת <name>' with codes 17xxx (search stops.name LIKE 'תחנת רכבת%' AND city). stop_trips at a station gives every train that day; planned travel time between two stations = the time of the same trip at each station. Do not say the planned train time is missing before checking.
 · Comparing routes or travel times of a line: scheduled time between two stops = the difference between the line's times at each stop (stop_trips on the same date); passengers per stop are not available, but schedule.avg_riders and peak_load per departure are. Actual travel times of past rides are in דאטאבוס: https://open-bus-map-search.hasadna.org.il/timeline. Suggest it with the link.
 · Crowding of a line: the data is קו פח's (kavpach/): schedule.peak_load and avg_riders per departure, kavpach_scores.avg_peak; link the line in kavpach/. Compare peak_load with the bus capacity; a regular line is crowded when it is regularly over half full, or full on some trips. Standing room, children under the fare age and strollers are not counted in the data: say so when it matters.
 · Site links you can give: the reliability index (bus/) can show any date range up to 31 days: link bus/#YYYY-MM-DD~YYYY-MM-DD (add -wk, -fri or -sat for weekdays, Friday or Saturday night only). Each line page there shows the vehicle type set for the line against what actually arrived, urban or intercity and size: link there for such questions.
@@ -1387,11 +1389,13 @@ def _tt_stop(path, code, day):
                                              (d.isoformat(), str(d.isoweekday() % 7 + 1)))}
         today, prev = active(day), active(day - datetime.timedelta(days=1))
         out = []
-        for rid, sid, dep, offs, dur, idx in db.execute(
-                """SELECT t.route_id, t.service_id, t.dep, o.secs, o.dur, ps.idx FROM tt_pat_stops ps
+        # pd: 1 הורדה בלבד, 2 איסוף בלבד, 3 בלי עצירה (לוח ישן בלי העמודה — 0). trip: מזהה הנסיעה, כדי לחבר שתי תחנות
+        has_pd = any(r[1] == 'pd' for r in db.execute('PRAGMA table_info(tt_pat_stops)'))
+        for rid, sid, dep, offs, dur, idx, pd, tr in db.execute(
+                """SELECT t.route_id, t.service_id, t.dep, o.secs, o.dur, ps.idx, """ + ('ps.pd' if has_pd else '0') + """, t.rowid FROM tt_pat_stops ps
                    JOIN tt_trips t ON t.pat = ps.pat JOIN tt_off o ON o.off = t.off WHERE ps.stop_code = ?""", (int(code),)):
             for shift in ([0] if sid in today else []) + ([-86400] if sid in prev and dep + dur >= 86400 else []):
-                out.append((rid, dep + shift + json.loads(offs)[idx]))
+                out.append((rid, dep + shift + json.loads(offs)[idx], pd, f'{tr}{"p" if shift else ""}'))
         info = {r[0]: r[1:] for r in db.execute('SELECT route_id, agency, short, long_name, makat, direction, alternative FROM tt_routes')}
         st = db.execute('SELECT name, city FROM tt_stops WHERE stop_code = ?', (int(code),)).fetchone()
     return out, info, st
@@ -1432,17 +1436,19 @@ def tool_stop_trips(stop_code, date, from_time=None, to_time=None):
         rows, info, st = got
         if st is None and not rows:
             return {'error': f'stop {code} is not in the timetable (unknown stop code)'}
-        for rid, at in rows:
+        for rid, at, pd, tr in rows:
             m = at // 60
             if at >= 0 and in_range(m):
                 a, short, long_name, mk, dr, alt = info.get(rid, (None,) * 6)
                 fc, tc = _cities(long_name)
                 trips.append({'line': short, 'operator': a, 'makat': mk, 'direction': dr, 'alternative': alt, 'from_city': fc, 'to_city': tc,
-                              'route_id': rid, 'time': '%02d:%02d' % divmod(m, 60), 'estimated': False, 'weight': 1})
+                              'route_id': rid, 'time': '%02d:%02d' % divmod(m, 60), 'estimated': False, 'weight': 1, 'trip': tr,
+                              **({'boarding': {1: 'drop_off_only', 2: 'pickup_only', 3: 'no_passengers'}[pd]} if pd else {})})
         trips.sort(key=lambda t: t['time'])
         return {'stop': {'code': code, 'name': st and st[0], 'city': st and st[1]}, 'date': day.isoformat(), 'exact': True,
                 'trips': trips, 'count': len(trips), 'source': f'לוח הזמנים של משרד התחבורה ליום {day.isoformat()}',
-                'note': 'one row per trip (time = arrival at the stop; 24:10 = 00:10 next day)'}
+                'note': 'one row per trip (time = arrival at the stop; 24:10 = 00:10 next day). boarding: drop_off_only = you cannot board here, '
+                        'pickup_only = you cannot get off here (missing = both). trip = the same trip at another stop on the same date, to join two stops'}
     files = {}
     for d in (today, today + datetime.timedelta(days=1)):
         s = _lb_gz(f'{d.isoformat()}/s/{int(code) % 256}')
