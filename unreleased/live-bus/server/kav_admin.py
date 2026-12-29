@@ -408,11 +408,11 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
      <div class="k"><div><b>${num(M.comments)}</b><span>תגובות היום</span></div><div><b>${num(M.posts)}</b><span>פוסטים היום</span></div><div><b>${num(M.replies)}</b><span>תשובות בשיחות היום</span></div><div><b>$${M.usd||0}</b><span>עלות היום</span></div></div>`)
   +'<pre id="out" hidden></pre>';
   // לשוניות משנה (שלמה 28.12): פוסטים, תגובות, רעיונות, עלות — כל אחד בנפרד
-  const L=M.log||[],G={post:['post','deleted'],talk:['comment','reply'],idea:['idea'],other:['skip','error','status']};
+  const L=M.log||[],G={post:['post'],talk:['comment','reply'],idea:['idea'],other:['skip','error','status']};
   const cost=[];for(let i=L.length-1,prev=null;i>=0;i--){const x=L[i],d=String(x.t||'').slice(0,10);if(x.cum!=null){const pc=prev&&prev.d===d?prev.c:0;x.dc=Math.max(0,x.cum-pc);prev={d,c:x.cum};}}
   const card=x=>`<div class="card"><b class="${x.kind==='error'?'bad':''}">${esc(K[x.kind]||x.kind)}</b>${x.title?` על <a href="${esc(u(x.post_id))}" target="_blank" rel="noopener">${esc(x.title)}</a>`:''}${x.author?` <span class="mut" dir="ltr">(${esc(x.author)})</span>`:''}
    ${x.reply_to?`<div class="mut" dir="ltr" style="text-align:left">↩ ${esc(x.reply_to)}</div>`:''}${x.text?`<div dir="${['comment','reply','post'].includes(x.kind)?'ltr':'rtl'}" style="white-space:pre-wrap;${['comment','reply','post'].includes(x.kind)?'text-align:left':''}">${esc(x.text)}</div>`:''}
-   ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}${x.kind==='post'&&x.post_id&&!(M.log||[]).some(y=>y.kind==='deleted'&&y.post_id===x.post_id)?` · <button class="mdel" data-id="${esc(x.post_id)}">מחיקת הפוסט</button>`:''}</div></div>`;
+   ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}${x.kind==='post'&&x.post_id?((M.log||[]).some(y=>y.kind==='deleted'&&y.post_id===x.post_id)?' · <b class="bad">נמחק</b>':` · <button class="mdel" data-id="${esc(x.post_id)}">מחיקת הפוסט</button>`):''}</div></div>`;
   const S=[['talk','תגובות ושיחות'],['post','פוסטים'],['idea','רעיונות'],['cost','עלות'],['other','דילוגים ושגיאות']];
   const n=k=>L.filter(x=>(G[k]||[]).includes(x.kind)).length;
   m.innerHTML+=`<nav id="msub" style="position:static;padding:0;margin:14px 0 8px;flex-wrap:wrap;background:none">${S.map(([k,l])=>`<button class="${MSUB===k?'on':''}" data-ms="${k}">${l}${k==='cost'?'':` (${n(k)})`}</button>`).join('')}</nav><div id="mbody"></div>`;
