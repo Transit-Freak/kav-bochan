@@ -308,6 +308,10 @@ button:focus-visible,input:focus-visible,tr:focus-visible,a:focus-visible{outlin
   .rtext p{grid-column:1 / -1;grid-row:2;font-size:12.5px;margin:4px 0 8px}
   .rstats{grid-column:1 / -1;grid-row:3;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;margin:0 -14px;padding:2px 14px 6px;scrollbar-width:none}
   .rstats::-webkit-scrollbar{display:none}
+  /* "אם סופרים גם את הנסיעות שלא נצפו" — שורה משלה, בשתי השפות (בלי זה היא נערמת על ההסבר) */
+  .rtext .rcomb{grid-column:1 / -1;grid-row:2}
+  .rtext .rcomb ~ p{grid-row:3}
+  .rtext .rcomb ~ .rstats{grid-row:4}
   .rstats div{flex:0 0 66%;scroll-snap-align:start;padding:10px 12px}
   .rstats b{font-size:22px}
   .tabbar{margin:4px 0 10px;padding:10px 14px}
@@ -450,9 +454,5 @@ html[data-kb-lang="en"] .kb-home{left:auto;right:80px}
   html[data-kb-lang="en"] .kbtop-in .brand{display:none}
   html[data-kb-lang="en"] .crumb{padding-inline-start:0;border-inline-start:0}
   html[data-kb-lang="en"] .pchip{white-space:nowrap;font-size:13px}
-  /* הסיכום בטלפון: גם לשורת "אם סופרים גם את הנסיעות שלא נצפו" שורה משלה */
-  html[data-kb-lang="en"] .rtext .rcomb{grid-row:2}
-  html[data-kb-lang="en"] .rtext .rcomb ~ p{grid-row:3}
-  html[data-kb-lang="en"] .rtext .rcomb ~ .rstats{grid-row:4}
 }
 @media (max-width:480px){html[data-kb-lang="en"] .crumb{display:none}}
