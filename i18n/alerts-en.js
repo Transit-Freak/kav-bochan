@@ -64,7 +64,7 @@
   };
   for (var c in CAUSES) UI[c] = CAUSES[c];
 
-  var D = '\\d{1,2}\\.\\d{1,2}', T = '\\d\\d:\\d\\d';
+  var D = '\\d{1,2}\\.\\d{1,2}(?:\\.\\d{4})?', T = '\\d\\d:\\d\\d';
   var UIP = [
     // התאריכים והשעות (span)
     [new RegExp('^(\\d+) ימים בין (' + D + ') ל-(' + D + '), (כל לילה|כל יום) (' + T + '–' + T + ')$'), function (m, n, a, b, e, t) { return n + ' days between ' + a + ' and ' + b + ', ' + EVERY[e] + ' ' + t; }],
