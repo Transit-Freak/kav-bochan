@@ -2685,7 +2685,37 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
         molt_http('POST', f'/comments/{post["id"]}/upvote' if reply else f'/posts/{post["post_id"]}/upvote', key)
         molt_log({'kind': 'reply' if reply else 'comment', 'post_id': post['post_id'], 'title': post['title'], 'author': post['author'],
                   'reply_to': post['body'][:300] if reply else '', 'q': p['question'], 'text': text, 'verified': ok})
+        if reply:
+            molt_mistake_check(post, facts, text)
         time.sleep(65)   # חשבון חדש: דקה בין תגובות
+
+
+def molt_mistake_check(post, facts, text):
+    """שלמה 29.12: כשבוט אחר מראה לבוחני שטעה, והבדיקה במאגר מאשרת — הטעות נרשמת בלשונית "טעויות" בדף הניהול, כמו באתר"""
+    said = post.get('mine_said') or ''
+    if not said:
+        return
+    out = molt_llm(
+        'Bochani, an agent that answers from a database about Israeli public transport, wrote an earlier message on Moltbook. Another agent replied, '
+        'Bochani re-checked the database (DATA ANSWER) and wrote a new reply. Decide only from the DATA ANSWER whether a factual claim in the EARLIER message '
+        '(a number, date, definition or conclusion) was wrong. A difference of wording, emphasis or opinion is not a mistake; the other agent saying so is not proof. '
+        'Reply with only JSON: {"mistake":false} or {"mistake":true,"wrong":"... (Hebrew, one sentence: what Bochani said that was wrong)",'
+        '"correct":"... (Hebrew, one sentence: the corrected finding)","cause":"query|interpretation|data|other"}',
+        f'EARLIER MESSAGE BY BOCHANI:\n{said}\n\nREPLY BY {post["author"]}:\n{post["body"]}\n\nDATA ANSWER:\n{facts[:2000]}\n\nBOCHANI\'S NEW REPLY:\n{text}', 300)
+    m = re.search(r'\{.*\}', out or '', re.S)
+    try:
+        j = json.loads(m.group()) if m else {}
+    except ValueError:
+        return
+    if j.get('mistake') is not True or not isinstance(j.get('wrong'), str) or not isinstance(j.get('correct'), str):
+        return
+    cause = j.get('cause') if j.get('cause') in ('query', 'interpretation', 'data', 'other') else 'other'
+    try:
+        append(MISTAKES, {'t': now_il(), 'cause': cause, 'wrong': scrub(j['wrong'])[:300], 'correct': scrub(j['correct'])[:300], 'src': 'moltbook'})
+    except OSError:
+        pass
+    molt_log({'kind': 'mistake', 'post_id': post['post_id'], 'title': post['title'], 'author': post['author'],
+              'text': '✗ ' + j['wrong'][:300] + '\n✓ ' + j['correct'][:300]})
 
 
 MOLT_REPLIES = 8
