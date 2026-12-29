@@ -11,12 +11,14 @@ on:
       - 'tools/**'
       - 'tests/**'
       - 'fleet/*.js'
+      - 'bochani/**'
       - '.github/workflows/tests.yml'
   pull_request:
     paths:
       - 'tools/**'
       - 'tests/**'
       - 'fleet/*.js'
+      - 'bochani/**'
   workflow_dispatch:
 
 permissions:

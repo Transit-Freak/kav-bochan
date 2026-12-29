@@ -83,17 +83,27 @@
     'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו', stops: 'שינוי תחנות', removed: 'הקו ירד', 'planned-dropped': 'תוכנן ולא נכנס לפעול',
     operator: 'החלפת מפעיל', dest: 'שינוי יעד', renum: 'שינוי מספר', returned: 'בוטל וחזר', platform: 'שינוי רציף' };
 
+  // מספרי העמודות בקובצי הנתונים שבוחני קורא, במקום אחד. tests/bochani-columns.test.mjs קורא את COL מכאן ובודק
+  // שבכל עמודה בנתונים האמיתיים יש את מה שמצופה (שנה, דגם, תאריך...) — כדי ששינוי בסדר העמודות ייכשל בבדיקה ולא בשקט בתשובה.
+  // COL-JSON-START
+  const COL = {"route": {"id": 0, "sched": 1, "obs": 2, "meas": 3, "arr": 4, "dep": 6},
+    "meta": {"rd": 0, "line": 1, "name": 2, "op": 3, "via": 8},
+    "veh": {"plate": 0, "first": 1, "last": 2, "year": 4, "model": 5, "type": 7},
+    "fl": {"op": 0, "line": 1, "name": 2, "veh": 3, "trips": 4, "models": 5, "elec": 6}};
+  // COL-JSON-END
+  const CR = COL.route, CM = COL.meta, CV = COL.veh, CL = COL.fl;
+
   // דיוק ואמינות של קו: מדד דיוק האוטובוסים, 30 הימים האחרונים
   async function reliability(s, line) {
     const [P, R, f] = await Promise.all([data('bus/data/periods/30.json'), data('bus/data/routes.json'), data('fleet/data/fleet.json')]);
     const ops = findOperators(s, f.operators).map(o => o.name), words = cityWords(s);
     const groups = {};
     for (const r of P.routes) {
-      const meta = R[r[0]]; if (!meta || meta[1] !== line) continue;
-      if (ops.length && !ops.includes(meta[3])) continue;
-      const k = meta[3] + '|' + meta[0];
-      const g = groups[k] || (groups[k] = { op: meta[3], ends: endsOf(meta[2]), text: meta[2] + ' ' + (meta[8] || ''), sched: 0, obs: 0, meas: 0, onTime: 0, o: [0, 0, 0, 0, 0] });
-      g.sched += r[1]; g.obs += r[2]; g.meas += r[3]; g.onTime += r[4][1]; r[6].forEach((x, i) => g.o[i] += x);
+      const meta = R[r[CR.id]]; if (!meta || meta[CM.line] !== line) continue;
+      if (ops.length && !ops.includes(meta[CM.op])) continue;
+      const k = meta[CM.op] + '|' + meta[CM.rd];
+      const g = groups[k] || (groups[k] = { op: meta[CM.op], ends: endsOf(meta[CM.name]), text: meta[CM.name] + ' ' + (meta[CM.via] || ''), sched: 0, obs: 0, meas: 0, onTime: 0, o: [0, 0, 0, 0, 0] });
+      g.sched += r[CR.sched]; g.obs += r[CR.obs]; g.meas += r[CR.meas]; g.onTime += r[CR.arr][1]; r[CR.dep].forEach((x, i) => g.o[i] += x);
     }
     let list = Object.values(groups);
     const byCity = list.filter(g => words.some(w => g.text.includes(w)));
@@ -140,8 +150,8 @@
     if ((m = s.match(/(?:רכב|רישוי|לוחית|אוטובוס)\s*(?:מספר\s*)?(\d[\d-]{5,10}\d)/)) || (m = s.match(/^(\d[\d-]{5,10}\d)$/))) {
       const p = m[1].replace(/-/g, '');
       const f = await data('fleet/data/fleet.json');
-      for (const o of f.operators) for (const v of o.vehicles) if (v[0] === p) {
-        return { text: `רכב ${p}: ${v[5] || 'דגם לא ידוע'}, שנתון ${v[4] || '?'}, ${typeName(v[7])}. של ${o.name}, נראה בקווים מ-${dmy(v[1])} עד ${dmy(v[2])}.`,
+      for (const o of f.operators) for (const v of o.vehicles) if (v[CV.plate] === p) {
+        return { text: `רכב ${p}: ${v[CV.model] || 'דגם לא ידוע'}, שנתון ${v[CV.year] || '?'}, ${typeName(v[CV.type])}. של ${o.name}, נראה בקווים מ-${dmy(v[CV.first])} עד ${dmy(v[CV.last])}.`,
           src: 'צי הרכבים, עדכון ' + dmy(f.updated), go: 'fleet/#v=' + p, goLabel: 'לפתוח את הרכב בצי הרכבים',
           go2: 'live-bus/#v=' + p, go2Label: 'לאיזו נסיעה הוא משובץ עכשיו' };
       }
@@ -152,32 +162,32 @@
       const L = await data('fleet/data/fleet-lines.json'), f = await data('fleet/data/fleet.json');
       const opName = {}; for (const o of f.operators) opName[o.ref] = o.name;
       const ops = findOperators(s, f.operators), refs = new Set(ops.map(o => o.ref));
-      let hits = L.lines.filter(l => l[1] === m[1] && (!refs.size || refs.has(l[0])));
+      let hits = L.lines.filter(l => l[CL.line] === m[1] && (!refs.size || refs.has(l[CL.op])));
       const words = s.split(' ').map(w => w.replace(/^[בלמה]/, '')).filter(w => w.length > 2);
-      const byCity = hits.filter(l => words.some(w => l[2].includes(w)));
+      const byCity = hits.filter(l => words.some(w => l[CL.name].includes(w)));
       if (byCity.length) hits = byCity;
       if (!hits.length) return { text: `לא מצאתי נסיעות של קו ${m[1]}${ops.length ? ' של ' + ops.map(o => o.name).join(' / ') : ''} בין ${dmy(L.from)} ל-${dmy(L.to)}.`, src: 'צי הרכבים · לפי קו' };
-      hits.sort((a, b) => b[4] - a[4]);
+      hits.sort((a, b) => b[CL.trips] - a[CL.trips]);
       const out = [];
       for (const l of hits.slice(0, 3)) {
-        const models = l[5].slice().sort((a, b) => b[2] - a[2]).slice(0, 4).map(x => [L.models[x[0]] || 'לא ידוע', num(x[1]), num(x[2])]);
-        out.push({ title: `קו ${l[1]} · ${opName[l[0]] || ''} · ${l[2]}`,
-          text: `${num(l[3])} רכבים שונים ב-${num(l[4])} נסיעות.` + (l[6][0] ? ` ${num(l[6][0])} חשמליים (${num(l[6][1])} נסיעות).` : ' אף רכב חשמלי.'),
+        const models = l[CL.models].slice().sort((a, b) => b[2] - a[2]).slice(0, 4).map(x => [L.models[x[0]] || 'לא ידוע', num(x[1]), num(x[2])]);
+        out.push({ title: `קו ${l[CL.line]} · ${opName[l[CL.op]] || ''} · ${l[CL.name]}`,
+          text: `${num(l[CL.veh])} רכבים שונים ב-${num(l[CL.trips])} נסיעות.` + (l[CL.elec][0] ? ` ${num(l[CL.elec][0])} חשמליים (${num(l[CL.elec][1])} נסיעות).` : ' אף רכב חשמלי.'),
           head: ['דגם', 'רכבים', 'נסיעות'], rows: models });
       }
       return { blocks: out, more: hits.length > 3 ? `ועוד ${hits.length - 3} קווים באותו מספר. כתבו גם עיר או חברה.` : '',
-        src: `צי הרכבים · לפי קו, מ-${dmy(L.from)} עד ${dmy(L.to)}`, go: 'fleet/#m=line&q=' + encodeURIComponent(hits[0][1]), goLabel: 'לפתוח את "לפי קו" בצי הרכבים' };
+        src: `צי הרכבים · לפי קו, מ-${dmy(L.from)} עד ${dmy(L.to)}`, go: 'fleet/#m=line&q=' + encodeURIComponent(hits[0][CL.line]), goLabel: 'לפתוח את "לפי קו" בצי הרכבים' };
     }
     // הצי של חברה
     const f0 = /צי|רכבים|אוטובוסים|חשמלי|דגמ|שנתון|גיל/.test(s) ? await data('fleet/data/fleet.json') : null;
     const ops = f0 ? findOperators(s, f0.operators) : [];
     if (ops.length) {
-      let seen = ''; for (const o of f0.operators) for (const v of o.vehicles) if (v[2] > seen) seen = v[2];
+      let seen = ''; for (const o of f0.operators) for (const v of o.vehicles) if (v[CV.last] > seen) seen = v[CV.last];
       const last = new Date(seen); last.setDate(last.getDate() - f0.retire_days);
-      const act = ops.flatMap(o => o.vehicles).filter(v => v[2] && new Date(v[2]) >= last);
+      const act = ops.flatMap(o => o.vehicles).filter(v => v[CV.last] && new Date(v[CV.last]) >= last);
       const op = { name: ops.map(o => o.name).join(' + ') };
       const types = {}, models = {}; let ys = 0, yn = 0;
-      for (const v of act) { const t = typeName(v[7]); types[t] = (types[t] || 0) + 1; models[v[5] || 'לא ידוע'] = (models[v[5] || 'לא ידוע'] || 0) + 1; if (v[4]) { ys += v[4]; yn++; } }
+      for (const v of act) { const t = typeName(v[CV.type]); types[t] = (types[t] || 0) + 1; models[v[CV.model] || 'לא ידוע'] = (models[v[CV.model] || 'לא ידוע'] || 0) + 1; if (v[CV.year]) { ys += v[CV.year]; yn++; } }
       const age = yn ? (new Date(f0.updated).getFullYear() - ys / yn).toFixed(1) : '?';
       return { title: op.name,
         text: `${num(act.length)} רכבים פעילים (נסעו בקו ב-${f0.retire_days} הימים שלפני ${dmy(seen)}). גיל ממוצע ${age} שנים. ` + Object.entries(types).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t}: ${num(n)}`).join(', ') + '.',
@@ -317,7 +327,7 @@
   function limitNote() { msg('אפשר לשאול את בוחני עד 10 שאלות ביום.'); }
   function limitReached() {
     const d = document.createElement('div'); d.className = 'kbb-m b';
-    d.append('זהו ל-5 השאלות של היום. אפשר להמשיך מחר, או לחפש ישירות בכלים. הקו הבוחן הוא פרויקט התנדבותי, ומי שרוצה לעזור במימון כדי שבוחני יענה ליותר אנשים מוזמן לכתוב ל-');
+    d.append('זהו לשאלות של היום. אפשר להמשיך מחר, או לחפש ישירות בכלים. הקו הבוחן הוא פרויקט התנדבותי, ומי שרוצה לעזור במימון כדי שבוחני יענה ליותר אנשים מוזמן לכתוב ל-');
     const a = document.createElement('a'); a.href = 'mailto:shlomihartman@gmail.com'; a.textContent = 'shlomihartman@gmail.com'; a.dir = 'ltr';
     d.append(a); log.appendChild(d); log.scrollTop = 1e9;
   }
