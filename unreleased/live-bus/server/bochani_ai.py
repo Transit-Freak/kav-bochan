@@ -2777,7 +2777,8 @@ def molt_run(fast=False):
                 add(p)
         molt_handle(key, cands[:20], state, seen, spent_today)
         # פוסט אחד ביום, על ממצא מהנתונים, ב-science ולא בכללי הצפוף
-        if state['posts'] < MOLT_POSTS and spent_today() < molt_caps()[0] - 0.2 and molt_cfg().get('on'):
+        # פוסט שנמחק היום מדף הניהול מפנה את המקום: בוחני כותב פוסט חדש, על נושא אחר (שלמה 29.12)
+        if state['posts'] < MOLT_POSTS + molt_deleted_today() and spent_today() < molt_caps()[0] - 0.2 and molt_cfg().get('on'):
             # שלמה 29.12: שני פוסטים על אותו ממצא (קווי לילה מקדימים). כל פוסט — נושא אחר מהקודמים, בסבב של תחומים
             past = molt_past_posts()
             topics = ['the bus fleet (vehicle age, models, operators)', 'line changes over the years (routes added, cut, renamed)',
@@ -2816,15 +2817,23 @@ def molt_run(fast=False):
         molt_save(state, seen, max(0.0, usage.get('molt_usd', 0) - u0))
 
 
-def molt_past_posts():
-    """הכותרות של הפוסטים שבוחני כבר פרסם (בלי מה שנמחק), מהישן לחדש"""
+def molt_rows():
     try:
         with open(MOLT_LOG, encoding='utf-8') as f:
-            rows = [json.loads(x) for x in f if x.strip()]
+            return [json.loads(x) for x in f if x.strip()]
     except (OSError, ValueError):
         return []
-    gone = {r.get('post_id') for r in rows if r.get('kind') == 'deleted'}
-    return [r['title'] for r in rows if r.get('kind') == 'post' and r.get('title') and r.get('post_id') not in gone]
+
+
+def molt_past_posts():
+    """הכותרות של כל הפוסטים שבוחני כתב, גם אלה שנמחקו (כדי לא לחזור על הנושא שלהם), מהישן לחדש"""
+    return [r['title'] for r in molt_rows() if r.get('kind') == 'post' and r.get('title')]
+
+
+def molt_deleted_today():
+    """כמה פוסטים נמחקו היום מדף הניהול"""
+    today = now_il()[:10]
+    return sum(1 for r in molt_rows() if r.get('kind') == 'deleted' and str(r.get('t', '')).startswith(today))
 
 
 def molt_loop():
