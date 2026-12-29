@@ -83,6 +83,25 @@ put_info() {
 if [ "$FIRST" \< "$KEEP" ]; then
   note "הקובץ ($FIRST) ישן מהשמורים בשחרור (מ-$KEEP) — לא מעלים"; exit 0
 fi
+TTV=$(python3 "$HERE/gtfs_timetable.py" --version)
+DAY_TTV=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("timetable_v") or 1)' "$W/old/info-$FIRST.json" 2>/dev/null || echo 1)
+if [ -n "$DAY_SHA" ] && [ "$SHA" = "$DAY_SHA" ] && [ "$DAY_TTV" != "$TTV" ]; then
+  # אותו קובץ, אבל מבנה הלוח השתנה (tools/gtfs_timetable.py) — בונים רק את הלוח מחדש ומעדכנים את info
+  TT=timetable-$FIRST.sqlite.gz
+  python3 "$HERE/gtfs_timetable.py" "$ZIP" "$W/timetable.sqlite"
+  gzip -9c "$W/timetable.sqlite" > "$W/$TT"
+  rm -f "$W/timetable.sqlite"
+  gh release upload "$R" "$W/$TT" --clobber --repo "$REPO"
+  TT=$TT TTSHA=$(sha256sum "$W/$TT" | cut -d' ' -f1) TTV=$TTV python3 -c '
+import datetime, json, os, sys
+i = json.load(open(sys.argv[1]))
+i.update(timetable=os.environ["TT"], timetable_sha256=os.environ["TTSHA"], timetable_v=int(os.environ["TTV"]),
+         uploaded_at=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+json.dump(i, open(sys.argv[2], "w"), ensure_ascii=False, indent=1)' "$W/old/info-$FIRST.json" "$W/info-$FIRST.json"
+  put_info
+  note "אותו קובץ ($FIRST) — הלוח נבנה מחדש (גרסה $TTV)"
+  exit 0
+fi
 if [ -n "$DAY_SHA" ] && [ "$SHA" = "$DAY_SHA" ]; then
   if [ "$SRC" = mot ] && [ "$DAY_SRC" = archive ]; then
     # אותו קובץ, והפעם ישר ממשרד התחבורה — רק המקור מתעדכן (gtfs-gate.yml מפסיק לנסות שוב)
@@ -121,11 +140,11 @@ if [ -n "$CL" ] && [ -s "$CL" ] && unzip -tq "$CL" >/dev/null 2>&1; then
   gh release upload "$R" "$W/$CLN" --clobber --repo "$REPO"
 fi
 gh release upload "$R" "$W/$TT" --clobber --repo "$REPO"
-CLN=$CLN SRCV=$SRC TT=$TT TTSHA=$TTSHA python3 -c '
+CLN=$CLN SRCV=$SRC TT=$TT TTSHA=$TTSHA TTV=$TTV python3 -c '
 import datetime, json, os, sys
 e = os.environ
 json.dump({"zip": "gtfs-%s.zip" % e["FIRST"], "clusters": e["CLN"] or None,
-           "timetable": e["TT"], "timetable_sha256": e["TTSHA"],
+           "timetable": e["TT"], "timetable_sha256": e["TTSHA"], "timetable_v": int(e["TTV"]),
            "first_date": e["FIRST"], "last_date": e["LAST"],
            "mot_last_modified": e["MTIME"] if e["SRCV"] == "mot" else None,
            "archive_last_modified": e["MTIME"] if e["SRCV"] == "archive" else None,
