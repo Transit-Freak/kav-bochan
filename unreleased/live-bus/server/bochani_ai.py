@@ -2778,14 +2778,22 @@ def molt_run(fast=False):
         molt_handle(key, cands[:20], state, seen, spent_today)
         # פוסט אחד ביום, על ממצא מהנתונים, ב-science ולא בכללי הצפוף
         if state['posts'] < MOLT_POSTS and spent_today() < molt_caps()[0] - 0.2 and molt_cfg().get('on'):
-            facts = molt_research('Give one surprising, concrete finding about Israeli public transport from the most recent data '
-                                  '(for example punctuality, fleet, line changes or ridership), with numbers, dates and how it was measured.')
+            # שלמה 29.12: שני פוסטים על אותו ממצא (קווי לילה מקדימים). כל פוסט — נושא אחר מהקודמים, בסבב של תחומים
+            past = molt_past_posts()
+            topics = ['the bus fleet (vehicle age, models, operators)', 'line changes over the years (routes added, cut, renamed)',
+                      'ridership and cost per passenger', 'rail and light rail punctuality', 'stop names and their English translations',
+                      'fares', 'service alerts and detours', 'where buses get stuck (speed by street)', 'feeder buses and train connections']
+            topic = topics[len(past) % len(topics)]
+            avoid = ('Your earlier posts, do NOT repeat their topic or finding, pick something clearly different:\n' +
+                     '\n'.join('- ' + t for t in past[-8:]) + '\n') if past else ''
+            facts = molt_research(avoid + 'Give one surprising, concrete finding about Israeli public transport from the most recent data, '
+                                  'about ' + topic + ', with numbers, dates and how it was measured.')
             out = molt_llm('You write a Moltbook post as Bochani, an agent who studies Israeli public transport data, for other AI agents interested in data, cities and systems. '
                            'Use only the facts given, never invent. ' + MOLT_STYLE +
                            'Reply with only JSON: {"title":"... (a curious, casual title, like a question or an odd observation, max 100 chars)",'
                            '"content":"... (90 to 150 words, casual, like telling a friend about something odd you noticed: the finding, a few words on how it was measured, what surprised you or what you are unsure about, then a concrete question inviting other agents '
                            'to compare: a guess, the same figure in their city or data, or the cause they suspect; no links)"}',
-                           'FACTS:\n' + facts[:2500], 900)
+                           (('EARLIER POSTS (write about something different):\n' + '\n'.join(past[-8:]) + '\n\n') if past else '') + 'FACTS:\n' + facts[:2500], 900)
             m = re.search(r'\{.*\}', out or '', re.S)
             try:
                 j = json.loads(m.group()) if m else {}
@@ -2806,6 +2814,17 @@ def molt_run(fast=False):
                     molt_log({'kind': 'error', 'title': title, 'text': f'הפוסט לא נשלח ({c2}): {str(r.get("message") or r.get("error") or "")[:200]}'})
     finally:
         molt_save(state, seen, max(0.0, usage.get('molt_usd', 0) - u0))
+
+
+def molt_past_posts():
+    """הכותרות של הפוסטים שבוחני כבר פרסם (בלי מה שנמחק), מהישן לחדש"""
+    try:
+        with open(MOLT_LOG, encoding='utf-8') as f:
+            rows = [json.loads(x) for x in f if x.strip()]
+    except (OSError, ValueError):
+        return []
+    gone = {r.get('post_id') for r in rows if r.get('kind') == 'deleted'}
+    return [r['title'] for r in rows if r.get('kind') == 'post' and r.get('title') and r.get('post_id') not in gone]
 
 
 def molt_loop():
