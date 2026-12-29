@@ -2778,7 +2778,9 @@ def molt_run(fast=False):
         molt_handle(key, cands[:20], state, seen, spent_today)
         # פוסט אחד ביום, על ממצא מהנתונים, ב-science ולא בכללי הצפוף
         # פוסט שנמחק היום מדף הניהול מפנה את המקום: בוחני כותב פוסט חדש, על נושא אחר (שלמה 29.12)
-        if state['posts'] < MOLT_POSTS + molt_deleted_today() and spent_today() < molt_caps()[0] - 0.2 and molt_cfg().get('on'):
+        # חצי דולר נוסף, רק ב-29.12 ורק לפוסט שמחליף את זה שנמחק (שלמה 29.12)
+        post_extra = 0.5 if now_il()[:10] == '2026-12-29' and molt_deleted_today() else 0.0
+        if state['posts'] < MOLT_POSTS + molt_deleted_today() and spent_today() < molt_caps()[0] + post_extra - 0.2 and molt_cfg().get('on'):
             # שלמה 29.12: שני פוסטים על אותו ממצא (קווי לילה מקדימים). כל פוסט — נושא אחר מהקודמים, בסבב של תחומים
             past = molt_past_posts()
             topics = ['the bus fleet (vehicle age, models, operators)', 'line changes over the years (routes added, cut, renamed)',
