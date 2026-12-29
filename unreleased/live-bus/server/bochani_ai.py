@@ -2498,7 +2498,6 @@ def molt_verify(key, obj, state):
         with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w', encoding='utf-8') as f:
             json.dump(cfg, f)
         os.replace(tmp, MOLT_FILE)
-        molt_log({'kind': 'error', 'text': 'שלושה אימותים של Moltbook נכשלו ברצף, והניסוי כובה כדי שהחשבון לא יושעה. אפשר להפעיל שוב בכפתור "הפעלה".'})
         molt_log({'kind': 'error', 'text': 'שלושה אתגרי אימות נכשלו ברצף, והניסוי כובה כדי שהחשבון לא יושעה.'})
     return ok
 
