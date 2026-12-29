@@ -38,6 +38,8 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from live_bus_gtfs import city_of, desc_parts, rows, secs  # noqa: E402
 
+# גרסת מבנה הלוח: כשהיא עולה, gtfs_publish.sh בונה מחדש את הלוח גם לקובץ GTFS שכבר פורסם (2 = עמודת pd)
+TT_VERSION = 2
 WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
 SCHEMA = '''
@@ -178,6 +180,9 @@ def dates(src):
 
 
 def main():
+    if sys.argv[1:] == ['--version']:
+        print(TT_VERSION)
+        return
     if len(sys.argv) == 3 and sys.argv[1] == '--dates':
         print(*dates(sys.argv[2]))
         return
