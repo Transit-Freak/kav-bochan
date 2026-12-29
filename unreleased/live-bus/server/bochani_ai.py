@@ -1595,9 +1595,11 @@ def _plan_legs(S, routes, parent, k, c, dst_walk):
         _, rk, ti, bstop, bpos, apos = p
         pat, off, deps, rids = routes[rk]
         r = S['routes'].get(rids[ti]) or (None,) * 7
+        # יעד שהוא עיר: הקו ממשיך בתוכה — התחנות הבאות שלו בעיר (אפשר לרדת בהן), כדי שלא ייראה שהוא נעצר בקצה
+        more = [(pat[j][1], deps[ti] + off[pat[j][0]]) for j in range(apos + 1, len(pat)) if pat[j][1] in dst_walk and pat[j][2] not in (2, 3)] if not legs else []
         legs.append({'mode': {2: 'train', 0: 'light_rail'}.get(r[6], 'bus'), 'line': r[1], 'operator': r[0], 'route': r[2], 'makat': r[3],
                      'route_id': rids[ti], 'from': bstop, 'to': pat[apos][1],
-                     'dep': deps[ti] + off[pat[bpos][0]], 'arr': deps[ti] + off[pat[apos][0]], 'stops': apos - bpos})
+                     'dep': deps[ti] + off[pat[bpos][0]], 'arr': deps[ti] + off[pat[apos][0]], 'stops': apos - bpos, '_more': more})
         c = bstop
         k -= 1
     legs.reverse()
@@ -1608,6 +1610,10 @@ def _plan_legs(S, routes, parent, k, c, dst_walk):
         if g['mode'] == 'walk':
             out.append({'mode': 'walk', 'from': nm(g['from']), 'to': nm(g['to']), 'minutes': g['minutes']})
         else:
+            more = g.pop('_more', [])
+            if len(more) > 1:
+                g['continues_in_destination'] = {'stops': len(more), 'last': {**nm(more[-1][0]), 'time': hm(more[-1][1])},
+                                                 'via': [nm(c)['name'] + ' ' + hm(t) for c, t in more[1:-1:max(1, len(more) // 6)]][:6]}
             out.append({**g, 'from': nm(g['from']), 'to': nm(g['to']), 'dep': hm(g['dep']), 'arr': hm(g['arr']), '_dep': g['dep']})
     return out
 
@@ -1640,7 +1646,7 @@ def tool_plan_trip(origin, destination, date, time='08:00', max_transfers=2):
             start = opts[0]['_dep'] + 60          # האפשרות הבאה: אחרי שהראשונה יוצאת
         found, parent = _plan_run(S, routes, by_stop, src, dst, start, rounds)
         for arr, k, c in found:
-            legs = _plan_legs(S, routes, parent, k, c, dst[c])
+            legs = _plan_legs(S, routes, parent, k, c, dst if kd == 'city' else {})
             rides = [g for g in legs if g['mode'] != 'walk']
             if not rides:
                 continue
@@ -1661,8 +1667,8 @@ def tool_plan_trip(origin, destination, date, time='08:00', max_transfers=2):
             'source': f'לוח הזמנים של משרד התחבורה ליום {day.isoformat()}',
             'note': ('planned times, not live; walking is estimated from straight-line distance; boarding only where the timetable allows it. '
                      + ('origin is "any stop in the city": say from which stop each option leaves. ' if ks == 'city' else '')
-                     + ('destination is a whole city: arrival is at the first stop reached in it, which may be at its edge (an airport, a junction); '
-                        'ask for a stop or address if it matters. ' if kd == 'city' else '')
+                     + ('destination is a whole city: "arrive" is the first stop reached in it. When the last leg has continues_in_destination, the line goes on '
+                        'inside the city (its last stop there and time are given): never say it only drops at the edge; ask where in the city they are going. ' if kd == 'city' else '')
                      + ('no option found: try a later time, more transfers, or nearby stops.' if not opts else ''))}
 
 
