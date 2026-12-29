@@ -13,7 +13,9 @@
   tt_meta(first_date, last_date, built_at)           תאריכים YYYY-MM-DD
   tt_cal(service_id, d0, d1, days)                   days — ספרות 1=ראשון ... 7=שבת (‎strftime('%w')+1‎)
   tt_trips(route_id, service_id, dep, pat, off)      dep — יציאה מהתחנה הראשונה, בשניות
-  tt_pat_stops(stop_code, pat, idx)                  idx — המקום של התחנה במסלול (גם ב-tt_off.secs)
+  tt_pat_stops(stop_code, pat, idx, pd)              idx — המקום של התחנה במסלול (גם ב-tt_off.secs);
+                                                     pd — 0 עולים ויורדים, 1 הורדה בלבד (pickup_type), 2 איסוף בלבד
+                                                     (drop_off_type), 3 בלי עצירה לנוסעים
   tt_off(off, secs, dur)                             secs — JSON, שניות מהיציאה לכל תחנה; dur — המקסימום
   tt_routes(route_id, agency_id, agency, short, long_name, makat, direction, alternative, route_type)
   tt_stops(stop_code, name, city, lat, lon)
@@ -42,7 +44,7 @@ SCHEMA = '''
 CREATE TABLE tt_meta(first_date TEXT, last_date TEXT, built_at TEXT);
 CREATE TABLE tt_cal(service_id INTEGER PRIMARY KEY, d0 TEXT, d1 TEXT, days TEXT);
 CREATE TABLE tt_trips(route_id INTEGER, service_id INTEGER, dep INTEGER, pat INTEGER, off INTEGER);
-CREATE TABLE tt_pat_stops(stop_code INTEGER, pat INTEGER, idx INTEGER, PRIMARY KEY(stop_code, pat, idx)) WITHOUT ROWID;
+CREATE TABLE tt_pat_stops(stop_code INTEGER, pat INTEGER, idx INTEGER, pd INTEGER, PRIMARY KEY(stop_code, pat, idx)) WITHOUT ROWID;
 CREATE TABLE tt_off(off INTEGER PRIMARY KEY, secs TEXT, dur INTEGER);
 CREATE TABLE tt_routes(route_id INTEGER PRIMARY KEY, agency_id INTEGER, agency TEXT, short TEXT, long_name TEXT,
                        makat TEXT, direction TEXT, alternative TEXT, route_type INTEGER);
@@ -65,6 +67,10 @@ def read_trips(z, trips):
     rd = csv.reader(f)
     h = next(rd)
     ia, ii, isq, it = h.index('arrival_time'), h.index('stop_id'), h.index('stop_sequence'), h.index('trip_id')
+    # הורדה בלבד / איסוף בלבד (שלמה 29.12: בוחני הציע לעלות לקו בתחנה שבה הוא רק מוריד). בלי העמודות — עולים ויורדים
+    ip = h.index('pickup_type') if 'pickup_type' in h else None
+    idr = h.index('drop_off_type') if 'drop_off_type' in h else None
+    flag = lambda p, i: 1 if i is not None and p[i] not in ('', '0') else 0  # noqa: E731
     cur, seq, seen = None, [], set()
     for p in rd:
         tid = p[it]
@@ -76,7 +82,7 @@ def read_trips(z, trips):
             if tid in seen:
                 raise ValueError(f'stop_times.txt לא ממוין לפי נסיעה ({tid})')
         if tid in trips:
-            seq.append((int(p[isq]), p[ii], secs(p[ia])))
+            seq.append((int(p[isq]), p[ii], secs(p[ia]), flag(p, ip) + 2 * flag(p, idr)))
     if seq:
         yield cur, seq
 
@@ -92,7 +98,7 @@ def build(src, out):
     for tid, seq in read_trips(z, trips):
         seq.sort()
         dep = seq[0][2]
-        pk = tuple(x[1] for x in seq)
+        pk = tuple((x[1], x[3]) for x in seq)
         ok = tuple(x[2] - dep for x in seq)
         rid, sid = trips[tid]
         T.append((num(rid), num(sid), dep, pats.setdefault(pk, len(pats)), offs.setdefault(ok, len(offs))))
@@ -109,11 +115,11 @@ def build(src, out):
     db.executemany('INSERT INTO tt_trips VALUES(?,?,?,?,?)', T)
     ps = set()
     for pk, pi in pats.items():
-        for i, sid in enumerate(pk):
+        for i, (sid, pd) in enumerate(pk):
             c = stops[sid]['stop_code'] if sid in stops else ''
             if c.isdigit():
-                ps.add((int(c), pi, i))
-    db.executemany('INSERT INTO tt_pat_stops VALUES(?,?,?)', sorted(ps))
+                ps.add((int(c), pi, i, pd))
+    db.executemany('INSERT INTO tt_pat_stops VALUES(?,?,?,?)', sorted(ps))
     db.executemany('INSERT INTO tt_off VALUES(?,?,?)',
                    [(oi, json.dumps(list(ok), separators=(',', ':')), max(ok)) for ok, oi in offs.items()])
     used = {t[0] for t in T}
