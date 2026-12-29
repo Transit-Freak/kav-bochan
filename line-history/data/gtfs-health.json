@@ -1,5 +1,5 @@
 {
- "gen": "2026-12-28T17:10:33+00:00",
+ "gen": "2026-12-29T14:11:07+00:00",
  "days": [
   {
    "d": "2026-11-29",
@@ -9599,6 +9599,28 @@
     "stops.txt": 35397,
     "translations.txt": 102953,
     "trips.txt": 308694
+   },
+   "cases": [],
+   "nights": {
+    "unavailable": "OSError"
+   }
+  },
+  {
+   "d": "2026-12-29",
+   "src": "gtfs.zip",
+   "status": "ok",
+   "new": [],
+   "sigs": [],
+   "files": {},
+   "rows": {
+    "agency.txt": 37,
+    "calendar.txt": 34320,
+    "fare_attributes.txt": 15,
+    "fare_rules.txt": 970030,
+    "routes.txt": 7771,
+    "stops.txt": 35397,
+    "translations.txt": 102956,
+    "trips.txt": 319309
    },
    "cases": [],
    "nights": {
