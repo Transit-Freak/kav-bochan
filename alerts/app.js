@@ -19,7 +19,9 @@
     return MY.cs.some(function (c) { return matches(a, c); });
   }
   var TZ = "Asia/Jerusalem";
-  var fmtD = function (t) { return new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "numeric", month: "numeric" }).format(new Date(t * 1000)); };
+  // תאריך בלי שנה, ועם שנה כשהוא לא בשנה הנוכחית (שלמה 29.12: "17.1.2027", ושנה שגויה במקור נראית מיד)
+  var yearOf = function (t) { return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric" }).format(new Date(t * 1000)); };
+  var fmtD = function (t) { return new Intl.DateTimeFormat("he-IL", yearOf(t) === yearOf(now()) ? { timeZone: TZ, day: "numeric", month: "numeric" } : { timeZone: TZ, day: "numeric", month: "numeric", year: "numeric" }).format(new Date(t * 1000)); };
   var fmtT = function (t) { return new Intl.DateTimeFormat("he-IL", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t * 1000)); };
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
   var now = function () { return Date.now() / 1000; };
