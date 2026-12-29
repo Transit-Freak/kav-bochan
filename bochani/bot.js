@@ -317,7 +317,7 @@
   function limitNote() { msg('אפשר לשאול את בוחני עד 10 שאלות ביום.'); }
   function limitReached() {
     const d = document.createElement('div'); d.className = 'kbb-m b';
-    d.append('זהו ל-5 השאלות של היום. אפשר להמשיך מחר, או לחפש ישירות בכלים. הקו הבוחן הוא פרויקט התנדבותי, ומי שרוצה לעזור במימון כדי שבוחני יענה ליותר אנשים מוזמן לכתוב ל-');
+    d.append('זהו לשאלות של היום. אפשר להמשיך מחר, או לחפש ישירות בכלים. הקו הבוחן הוא פרויקט התנדבותי, ומי שרוצה לעזור במימון כדי שבוחני יענה ליותר אנשים מוזמן לכתוב ל-');
     const a = document.createElement('a'); a.href = 'mailto:shlomihartman@gmail.com'; a.textContent = 'shlomihartman@gmail.com'; a.dir = 'ltr';
     d.append(a); log.appendChild(d); log.scrollTop = 1e9;
   }
