@@ -5,7 +5,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var CAUSE_COLOR = { works: "#B45309", police: "#1E3A8A", protest: "#7C3AED", event: "#0E7490", accident: "#BE123C",
     stuck: "#9A3412", weather: "#0369A1", strike: "#4B5563", traffic: "#A16207", fault: "#57534E", relocate: "#0F766E", other: "#6B7280" };
-  var ALL = [], CAUSES = {}, ALIAS = {}, GROUPS = {}, GRP = [], sel = null, when = "now", cause = null, map = null, layer = null, cur = null;
+  var ALL = [], RAW = [], SUS = {}, GEN = "", CAUSES = {}, ALIAS = {}, GROUPS = {}, GRP = [], sel = null, when = "now", cause = null, map = null, layer = null, cur = null;
   // ההגדרות מהאזור האישי (account/panels/alerts.js) — מצב הפתיחה בלבד
   var TP = window.KBToolPrefs ? KBToolPrefs("alerts") : {};
   if (TP.when === "today" || TP.when === "all") when = TP.when;
@@ -38,13 +38,35 @@
   function periods(a) { return (a.per || []).map(function (p) { return [p[0] || 0, p[1] || 4e9]; }); }
   // תאריך שגוי מהמקור (שנת 2030; תאונה מ-11.08 שמופיעה כ-8.11) — לא מציגים כאילו היא עתידית:
   // התחלה יותר משנה אחרי העדכון, או שכל התאריכים בכותרת יותר מיומיים לפני ההתחלה
+  // שלמה 30.12: תאריך שגוי רק בכותרת ("27-30.12.12.2026", "29.1.2026" במקום 29.12) לא מסתיר התראה שתאריכיה נכונים —
+  // מסתירים רק כשההתחלה עצמה רחוקה (יותר משנה), או עתידית והכותרת אומרת שזה כבר היה
+  function headDates(a, g) {
+    var hd = [], re = /(^|[^\d])(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/g, m;
+    while ((m = re.exec(a.h || ""))) { var y = +m[4], t = Date.UTC(y < 100 ? 2000 + y : y, m[3] - 1, +m[2], 10) / 1000; if (!g || Math.abs(t - g) < 400 * 86400) hd.push(t); }
+    return hd;
+  }
+  function headOff(a, gen) {
+    var ps = periods(a); if (!ps.length) return false;
+    var s = Math.min.apply(null, ps.map(function (p) { return p[0]; })), hd = headDates(a, Date.parse(gen) / 1000);
+    return hd.length > 0 && hd.every(function (t) { return t < s - 2 * 86400; });
+  }
   function badDate(a, gen) {
     var ps = periods(a); if (!ps.length) return false;
     var s = Math.min.apply(null, ps.map(function (p) { return p[0]; })), g = Date.parse(gen) / 1000;
     if (g && s > g + 365 * 86400) return true;
-    var hd = [], re = /(^|[^\d])(\d{1,2})[./](\d{1,2})[./](\d{4}|\d{2})(?!\d)/g, m;
-    while ((m = re.exec(a.h || ""))) { var y = +m[4]; hd.push(Date.UTC(y < 100 ? 2000 + y : y, m[3] - 1, +m[2], 10) / 1000); }
-    return hd.length > 0 && hd.every(function (t) { return t < s - 2 * 86400; });
+    return !!g && s > g + 2 * 86400 && headOff(a, gen);
+  }
+  // התראות חשודות (שלמה 30.12, רעיון מ-Moltbook): בלי תאריך סיום ופתוחות כבר חודשיים, נמשכות יותר משנה,
+  // סיום לפני ההתחלה, או תאריך לא הגיוני (badDate — מוסתרות מהרשימה הרגילה). מחזיר את הסיבה, או ריק
+  function suspect(a) {
+    var ps = (a.per || []); if (!ps.length) return "";
+    if (badDate(a, GEN)) return "תאריך לא הגיוני, כנראה טעות במקור";
+    if (ps.some(function (p) { return p[0] && p[1] && p[1] < p[0]; })) return "תאריך הסיום לפני תאריך ההתחלה";
+    if (headOff(a, GEN)) return "התאריך בכותרת לא תואם את תאריכי ההתראה";
+    var q = periods(a), s = Math.min.apply(null, q.map(function (p) { return p[0]; })), e = Math.max.apply(null, q.map(function (p) { return p[1]; }));
+    if (e > 3.9e9 && s && now() - s > 60 * 86400) return "בלי תאריך סיום, פתוחה כבר " + Math.round((now() - s) / 86400) + " ימים";
+    if (e < 3.9e9 && s && e - s > 365 * 86400) return "נמשכת יותר משנה";
+    return "";
   }
   function isNow(a) { var t = now(); return periods(a).some(function (p) { return p[0] <= t && t <= p[1]; }); }
   function isToday(a) { var b = dayBounds(); return periods(a).some(function (p) { return p[0] < b[1] && p[1] > b[0]; }); }
@@ -99,6 +121,7 @@
   }
   function visible() {
     var q = $("q").value.trim(), only = $("onlyMap").checked;
+    if (when === "sus") return RAW.filter(function (a) { return SUS[a.id] && (!cause || a.cause === cause) && (!only || a.map) && isMine(a) && matches(a, q); });
     return ALL.filter(function (a) {
       if (when === "now" && !isNow(a)) return false;
       if (when === "today" && !isToday(a)) return false;
@@ -109,7 +132,7 @@
     });
   }
   function drawChips() {
-    var base = ALL.filter(function (a) { return (when === "all" || (when === "now" ? isNow(a) : isToday(a))) && isMine(a); });
+    var base = when === "sus" ? RAW.filter(function (a) { return SUS[a.id] && isMine(a); }) : ALL.filter(function (a) { return (when === "all" || (when === "now" ? isNow(a) : isToday(a))) && isMine(a); });
     // הודעות מקובצות נספרות פעם אחת, כמו בכרטיסים
     var g = {}; base = base.filter(function (a) { var k = a.grp && GROUPS[a.grp] && GROUPS[a.grp].length > 1 ? "g" + a.grp : a.id; if (g[k]) return false; g[k] = 1; return true; });
     var cnt = {}; base.forEach(function (a) { cnt[a.cause] = (cnt[a.cause] || 0) + 1; });
@@ -154,6 +177,7 @@
         '<div class="meta"><span class="cz" style="background:' + (CAUSE_COLOR[a.cause] || "#888") + '">' + esc(CAUSES[a.cause] || "") + "</span>" +
         (isNow(a) ? '<span class="now">פעיל עכשיו</span>' : "") + "<span>" + esc(span(a)) + "</span></div>" +
         '<div class="h">' + esc(a.h || "התראה") + "</div>" +
+        (SUS[a.id] ? '<div class="meta"><span class="sus">⚠ ' + esc(SUS[a.id]) + "</span></div>" : "") +
         (a.ms ? '<div class="meta"><span class="grp">' + a.ms.length + " הודעות על אותן עבודות · " + esc(a.ag.join(", ")) + "</span></div>" : "") +
         '<div class="meta">' + (n.length ? "<span>" + n.slice(0, 12).map(function (x) { return '<span class="ln">' + esc(x) + "</span>"; }).join("") + (n.length > 12 ? " +" + (n.length - 12) : "") + "</span>" : "") +
         (a.rm && a.rm.length ? "<span>" + a.rm.length + " תחנות בוטלו זמנית</span>" : "") +
@@ -170,7 +194,7 @@
 
   function open(id, push) {
     if (ALIAS[id]) id = ALIAS[id];   // הודעה שאוחדה להודעה מפורטת יותר על אותו שינוי
-    var a = ALL.filter(function (x) { return x.id === id; })[0];
+    var a = ALL.filter(function (x) { return x.id === id; })[0] || RAW.filter(function (x) { return x.id === id; })[0];
     if (!a) return;
     var own = a.rcs || (a.map ? [a.id] : []), ownL = a.lines || [];
     a = combine(a);
@@ -474,7 +498,9 @@
 
   getJSON("data/alerts.json").then(function (d) {
     if (!d) { $("list").innerHTML = '<div class="empty">הנתונים לא נטענו. נסו לרענן.</div>'; return; }
-    ALL = (d.alerts || []).filter(function (a) { return !badDate(a, d.gen); }); CAUSES = d.causes || {}; ALIAS = d.alias || {};
+    GEN = d.gen || ""; RAW = d.alerts || [];
+    RAW.forEach(function (a) { var r = suspect(a); if (r) SUS[a.id] = r; });
+    ALL = RAW.filter(function (a) { return !badDate(a, d.gen); }); CAUSES = d.causes || {}; ALIAS = d.alias || {};
     ALL.forEach(function (a) { if (a.grp) (GROUPS[a.grp] = GROUPS[a.grp] || []).push(a); });
     if (d.gen) $("upd").textContent = "עודכן " + new Intl.DateTimeFormat("he-IL", { timeZone: TZ, day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(d.gen));
     var h = "";
@@ -494,7 +520,7 @@
       b.classList.toggle("on", b.getAttribute("data-v") === when);
       b.onclick = function () { when = b.getAttribute("data-v"); Array.prototype.forEach.call($("when").querySelectorAll("button"), function (x) { x.classList.toggle("on", x === b); }); drawChips(); drawList(); };
     });
-    var hint = function () { $("whenHint").textContent = { now: "התראות שבתוקף ברגע זה", today: "גם מה שמתחיל או נגמר בהמשך היום", all: "כולל התראות שעוד לא התחילו" }[when]; };
+    var hint = function () { $("whenHint").textContent = { now: "התראות שבתוקף ברגע זה", today: "גם מה שמתחיל או נגמר בהמשך היום", all: "כולל התראות שעוד לא התחילו", sus: "התראות עם תאריכים חשודים: בלי סיום כבר חודשיים, יותר משנה, סיום לפני התחלה, או תאריך לא הגיוני. כנראה התראה שנשכחה או טעות במקור" }[when]; };
     hint();
     Array.prototype.forEach.call($("when").querySelectorAll("button"), function (b) { b.addEventListener("click", hint); });
     $("q").oninput = drawList; $("onlyMap").onchange = drawList;
