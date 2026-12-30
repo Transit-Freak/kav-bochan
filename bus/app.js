@@ -1077,6 +1077,7 @@ function renderLineDetail() {
       ${s.cov[0] ? `<div><b>${pct(s.cov[1], s.cov[0])}</b><span>מהתחנות שבדרך נקלטו (השאר: חורי GPS)</span></div>` : ''}
     </div>
     <div id="lsplit" class="lsplit">${oT && s.meas ? `<div class="ptitle">מאיפה בא האיחור</div><p class="pdesc">${pct(s.o[2] + s.o[3] + s.o[4], oT)} מהנסיעות יצאו מהמוצא באיחור, ו-${pct(s.c[2] + s.c[3] + s.c[4], s.meas)} מההגעות לתחנות היו באיחור (יותר מ-5 דקות).</p>` : ''}</div>
+    <p class="pdesc"><a class="deplink" href="${tabHref('dep', {dl: lineKeyOf(openLine)})}">כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←</a></p>
     <div id="lchg" class="lchg"></div>
     ${vehicleDetails(s)}
     ${distHtml(s)}
@@ -1086,6 +1087,7 @@ function renderLineDetail() {
   </div>`;
   barChart($('#c-lh'), hours, {color: C.line, max: 100, unit: '%', h: 160});
   $('#close-l').onclick = () => { openLine = null; el.innerHTML = ''; };
+  const dlk = $('.deplink', el); if (dlk) dlk.onclick = e => { if (!nv(e)) return; depAg = ''; depCl = ''; depQ = ''; depLine = lineKeyOf(openLine); showTab('dep', true); };
   const rid = openLine, days = M.days;
   loadLineChanges(days).then(chg => { if (openLine === rid) renderLineChanges(rid, s, days, chg); });
   loadProfiles(days).then(() => {

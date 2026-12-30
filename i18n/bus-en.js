@@ -228,6 +228,7 @@
     'רוב האיחור נוצר בדרך: עומס בכביש, או לו״ז שלא מתאים לזמני הנסיעה.': 'Most of the delay builds up on the way: traffic, or a timetable that does not fit real travel times.',
     'רוב האיחור כבר ביציאה מהמוצא: זה אצל המפעיל (נהגים, אוטובוסים, נסיעה קודמת שאיחרה).': 'Most of the delay is already there at departure: it is on the operator (drivers, buses, a late previous trip).',
     'האיחור מתחלק בין היציאה מהמוצא לבין הדרך.': 'The delay is split between the departure and the way.',
+    'כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←': 'Every scheduled trip of the line, whether it was seen and when it left, with an Excel download: in the departures report →',
     'שינויים שנכנסו בקו בתקופה': 'Changes to the line in this period', 'עמודה לכל יום: כמה נסיעות היו בלו״ז. בכתום: יום שבו נכנס שינוי. כדאי להשוות את הימים שלפניו ואחריו.': 'A bar for each day: how many trips were scheduled. In orange: a day a change took effect. Compare the days before and after it.',
     'הפירוט המלא של כל שינוי בהקו בזמן ←': 'Full details of each change in Line History →', 'בתקופה הזו לא נכנס שינוי בקו.': 'No change to the line took effect in this period.', 'כל השינויים בקו בהקו בזמן ←': 'All changes to the line in Line History →',
     'קו חדש': 'New line', 'הקו בוטל': 'Line cancelled', 'שינוי מסלול': 'Route change', 'שינוי קצה המסלול': 'Route end changed', 'הארכת קו': 'Line extended', 'קיצור קו': 'Line shortened',
