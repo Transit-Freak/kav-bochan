@@ -144,6 +144,16 @@ CREATE TABLE route_extra (period TEXT, route_id TEXT, avg_delay_min REAL, median
   reached_end INTEGER, part_way INTEGER, start_only INTEGER, static_only INTEGER, bunch_pairs INTEGER, bunched INTEGER, double_gaps INTEGER,
   planned_size TEXT, size_compared INTEGER, smaller INTEGER, larger INTEGER);
 CREATE TABLE group_extra (period TEXT, scope TEXT, name TEXT, avg_delay_min REAL, bunch_pairs INTEGER, bunched INTEGER, double_gaps INTEGER);
+CREATE TABLE route_regularity (period TEXT, route_id TEXT, runs INTEGER, scheduled_wait_min REAL, actual_wait_min REAL, excess_wait_min REAL);
+CREATE TABLE operator_rt_quality (period TEXT, operator TEXT, reports INTEGER, stale_share REAL, future_share REAL);
+CREATE TABLE validations_operator (month TEXT, operator TEXT, scheduled_trips INTEGER, seen_trips INTEGER, unseen_trips INTEGER, unseen_ran INTEGER, unseen_none INTEGER);
+CREATE TABLE validations_line (month TEXT, makat TEXT, direction TEXT, line TEXT, operator TEXT, scheduled_trips INTEGER, seen_trips INTEGER, unseen_ran INTEGER, unseen_none INTEGER, validations_per_trip REAL);
+-- route_regularity (from 30.12.2026, frequent lines only, scheduled every 15 min or less): average wait of a passenger who arrives at a random
+-- time = sum(h^2)/(2*sum(h)) over the gaps h between buses, by the timetable and by the actual arrivals; excess_wait_min = actual - scheduled.
+-- operator_rt_quality (from 30.12.2026): every minute, each bus's report time vs the Ministry's response time. stale_share = reports 5+ min
+-- old (the device on the bus sent no new position; counted every minute it repeats); future_share = device clock more than 1 min ahead.
+-- validations_* (monthly, Rav-Kav validations from data.gov.il vs trips our index did not see): unseen_ran = unseen trips the day's validations
+-- account for (probably ran, the device did not transmit); unseen_none = unseen trips without validations (probably did not run). An estimate.
 -- route_extra: average/median/90th percentile arrival delay (minutes, negative = early); seen trips split by how far they were tracked
 -- (reached_end = to the last stop, part_way, start_only, static_only = broadcast but did not move: a trip that vanished mid-route);
 -- bunching (התקבצות): bunch_pairs = consecutive trip pairs checked, bunched = arrived together, double_gaps = followed by a double gap;
@@ -232,7 +242,7 @@ CREATE TABLE rail_hourly (date TEXT, hour INTEGER, rides INTEGER, measured INTEG
 CREATE TABLE lightrail_daily (date TEXT, city TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, early_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
 CREATE TABLE lightrail_line_daily (date TEXT, city TEXT, line TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, early_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
 CREATE TABLE lightrail_station_daily (date TEXT, city TEXT, station_code TEXT, station TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, early_share REAL, avg_delay_min REAL);
-CREATE TABLE lightrail_segment_gain (date TEXT, line TEXT, from_station TEXT, to_station TEXT, trains INTEGER, avg_gain_min REAL, share_over_2min REAL);
+CREATE TABLE lightrail_segment_gain (date TEXT, line TEXT, from_station TEXT, to_station TEXT, trains INTEGER, avg_gain_min REAL, share_over_2min REAL, lost_min REAL, recovered_min REAL);
 CREATE TABLE lightrail_cut (date TEXT, train TEXT, line TEXT, at_station TEXT, minute REAL, kind TEXT);
 CREATE TABLE lightrail_dark (date TEXT, city TEXT, line TEXT, scheduled_rides INTEGER);
 -- מדד אמינות הרכבת הקלה (light-rail/): ירושלים (כפיר) and גוש דן (תבל), per day. city 'הכל' in lightrail_daily = both together.
@@ -440,7 +450,7 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'street_speed': ['street_speed'], 'dep_hourly': ['dep_hourly'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'], 'lightrail': ['lightrail_daily', 'lightrail_line_daily', 'lightrail_station_daily', 'lightrail_segment_gain', 'lightrail_cut', 'lightrail_dark'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
-          'route_more': ['route_extra', 'route_hourly', 'group_extra'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
+          'route_more': ['route_extra', 'route_hourly', 'group_extra', 'route_regularity', 'operator_rt_quality'], 'validations': ['validations_operator', 'validations_line'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
           'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues'], 'site_files': ['site_files']}
 
 
@@ -670,6 +680,27 @@ def _build(path, tmp):
                     (per, scope, g[0], (g[idx] or [None])[0], *((bb.get(g[0]) or []) + [None] * 3)[:3]) for g in P.get(key) or []])
             db.executemany('INSERT INTO group_extra VALUES (?,?,?,?,?,?,?)', [
                 (per, 'region', k, None, *((list(v) + [None] * 3)[:3])) for k, v in (B.get('regions') or {}).items()])
+            ew = []
+            for rid, v in (P.get('ewt') or {}).items():
+                if v[0] >= 5 and v[1] and v[3]:
+                    sw, aw = v[2] / (2 * v[1]), v[4] / (2 * v[3])
+                    ew.append((per, rid, v[0], round(sw, 2), round(aw, 2), round(aw - sw, 2)))
+            db.executemany('INSERT INTO route_regularity VALUES (?,?,?,?,?,?)', ew)
+            db.executemany('INSERT INTO operator_rt_quality VALUES (?,?,?,?,?)', [
+                (per, ag, v[0], round(v[2] / v[0], 4), round(v[1] / v[0], 4)) for ag, v in (P.get('rtq') or {}).items() if v and v[0]])
+
+    def validations():
+        try:
+            I = get('bus/data/validations/index.json')
+        except Exception:  # noqa: BLE001 — עד החישוב הראשון (30.12.2026) אין קובץ
+            return
+        for m in [r['month'] for r in I.get('months') or []]:
+            X = get(f'bus/data/validations/{m}.json')
+            db.executemany('INSERT INTO validations_operator VALUES (?,?,?,?,?,?,?)', [(m, ag, *v[:5]) for ag, v in (X.get('ops') or {}).items()])
+            db.executemany('INSERT INTO validations_line VALUES (?,?,?,?,?,?,?,?,?,?)', [(m, *l[:9]) for l in X.get('lines') or []])
+        ms = [r['month'] for r in I.get('months') or []]
+        if ms:
+            meta('validations_operator', 'תיקופי רב-קו מול נסיעות שלא נצפו (data.gov.il)', ms[0], ms[-1], None, None)
 
     def changes():
         C = get('line-changes/data/index.json')
@@ -1118,8 +1149,10 @@ def _build(path, tmp):
                     if not line and not (on(city_of(a), d) and on(city_of(b), d)):
                         continue
                     n = v[0] or 0
-                    rows.append((d, line, nm(a), nm(b), n, round(v[1] / n, 2) if n else None, round(v[3] / n, 3) if n else None))
-            db.executemany('INSERT INTO lightrail_segment_gain VALUES (?,?,?,?,?,?,?)', rows)
+                    lost = v[2] if len(v) > 2 and v[2] is not None else None
+                    rows.append((d, line, nm(a), nm(b), n, round(v[1] / n, 2) if n else None, round(v[3] / n, 3) if n else None,
+                                 round(lost, 1) if lost is not None else None, round(lost - v[1], 1) if lost is not None else None))
+            db.executemany('INSERT INTO lightrail_segment_gain VALUES (?,?,?,?,?,?,?,?,?)', rows)
             db.executemany('INSERT INTO lightrail_cut VALUES (?,?,?,?,?,?)', [(d, c.get('tn'), c.get('nm'), nm(c.get('at')), c.get('m'), c.get('k')) for c in S.get('cut') or [] if on((c.get('nm') or '').split(' · ')[0], d)])
         meta('lightrail_daily', 'מדד אמינות הרכבת הקלה', I['days'][0]['d'], I['days'][-1]['d'], I.get('updated'), None)
 
@@ -1389,7 +1422,7 @@ def _build(path, tmp):
     for name, fn in [('fleet', fleet), ('suspect', suspect), ('line_fleet', lines_fleet), ('city_veh', city_veh), ('reliability', reliability), ('history', history), ('rishui', rishui),
                      ('ridership', riders), ('rail', rail), ('alerts', alerts),
                      ('reliability_more', reliability_more), ('rel_daily', rel_daily), ('speed', speed), ('street_speed', street_speed), ('dep_hourly', dep_hourly), ('stops', stops), ('kavpach', kavpach), ('kavpach_scores', kavpach_scores), ('fares', fares), ('rail_more', rail_more), ('rail_trace', rail_trace), ('lightrail', lightrail),
-                     ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('changes', changes), ('stop_hist', stop_hist),
+                     ('line_veh', line_veh), ('fleet_day', fleet_day), ('route_more', route_more), ('validations', validations), ('changes', changes), ('stop_hist', stop_hist),
                      ('ratzif', ratzif), ('feeder', feeder), ('skip', skip), ('reception', reception), ('next_station', next_station), ('parks', parks), ('kavbug', kavbug), ('site_files', site_files)]:
         step(name, fn)
     for sql in ['CREATE INDEX i1 ON vehicles(plate)', 'CREATE INDEX i2 ON line_fleet(line)', 'CREATE INDEX i3 ON route_reliability(route_id)',
