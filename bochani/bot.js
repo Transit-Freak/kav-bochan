@@ -52,7 +52,12 @@
 
   // ---------- נתונים (נטענים רק כששואלים) ----------
   const cache = {};
+  let cacheUntil = 0;
   function data(path) {
+    if (Date.now() >= cacheUntil) {
+      for (const key of Object.keys(cache)) delete cache[key];
+      cacheUntil = Date.now() + 15 * 60 * 1000;
+    }
     return cache[path] || (cache[path] = fetch(ROOT + path, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { delete cache[path]; throw e; }));
   }
   const dmy = d => d ? d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '';
@@ -331,14 +336,47 @@
     const a = document.createElement('a'); a.href = 'mailto:shlomihartman@gmail.com'; a.textContent = 'shlomihartman@gmail.com'; a.dir = 'ltr';
     d.append(a); log.appendChild(d); log.scrollTop = 1e9;
   }
+  // הניהול יכול להחליף מודל גם כשהשיחה כבר פתוחה.
+  const modelNames = {
+    'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.1-terra': 'GPT-6.1 Terra', 'gpt-6-luna': 'GPT-6 Luna',
+    'claude-opus-5-5': 'Claude Opus 5.5'
+  };
+  let modelRequest = 0;
+  function showProcessor(model) {
+    const el = log.querySelector('.kbb-processor');
+    if (!el) return;
+    const provider = /^gpt-/.test(model) ? 'OpenAI' : /^claude-/.test(model) ? 'Anthropic' : '';
+    el.textContent = provider
+      ? 'עיבוד שאלות בעזרת ⁦' + (modelNames[model] || model) + '⁩ של ⁦' + provider + '⁩.'
+      : 'שאלות עשויות להישלח לעיבוד ב־OpenAI או ב־Anthropic לפי המודל הפעיל.';
+  }
+  async function refreshProcessor() {
+    if (panel.hidden || document.hidden) return;
+    const id = ++modelRequest;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
+    try {
+      const url = AI_URL.replace(/\/?$/, '/health');
+      const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+      const status = res.ok ? await res.json() : {};
+      if (id === modelRequest) showProcessor(status.model);
+    } catch (_) {
+      if (id === modelRequest) showProcessor(null);
+    } finally { clearTimeout(timer); }
+  }
+  document.addEventListener('visibilitychange', refreshProcessor);
+  let processorTimer;
   function privacyNote(top) {
     const d = document.createElement('div'); d.className = 'kbb-priv';
     const t = document.createElement('span');
-    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם ליוצר האתר את השאלה בקצרה, בלי פרטים מזהים. כשמסמנים 👍 או 👎 מתחת לתשובה, השאלה והתשובה נשלחות אליו. השאלות עוברות לעיבוד אצל Claude של Anthropic.';
+    t.textContent = 'כשמשהו חסר באתר, כששאלה נשארת בלי תשובה, כשמציעים רעיון או כשמתברר שטעיתי, אני רושם ליוצר האתר את השאלה בקצרה, בלי פרטים מזהים. כשמסמנים 👍 או 👎 מתחת לתשובה, השאלה והתשובה נשלחות אליו.';
     const l = document.createElement('label'); const c = document.createElement('input'); c.type = 'checkbox'; c.checked = noSave;
     c.onchange = () => { noSave = c.checked; try { localStorage.setItem('kbbNoSave', noSave ? '1' : '0'); } catch (e) {} };
     l.appendChild(c); l.appendChild(document.createTextNode(' לא לשמור את הבקשות, הרעיונות והתיקונים שלי'));
+    const processor = document.createElement('span');
+    processor.className = 'kbb-processor';
+    t.append(' ', processor);
     d.appendChild(t); d.appendChild(l); if (top) log.prepend(d); else log.appendChild(d);
+    showProcessor(null);
   }
   const att = host.querySelector('.kbb-att'), fileIn = host.querySelector('.kbb-clip input');
   function showAtt() {
@@ -382,7 +420,10 @@
     }
     log.appendChild(d); log.scrollTop = 1e9;
   }
-  function open(on) { panel.hidden = !on; fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); limitNote(); readyChips(); privacyNote(); } inp.focus(); } }
+  function open(on) { panel.hidden = !on;
+    clearInterval(processorTimer);
+    if (on) processorTimer = setInterval(refreshProcessor, 60000);
+    fab.setAttribute('aria-expanded', on); if (on) { if (!log.children.length) { msg('היי, אני בוחני. אני עוזר לחקור את התחבורה הציבורית בעזרת הכלים של הקו הבוחן: צי רכבים, קווים, אמינות, עומסים ומחירים. שאלו שאלה, ואחפש את התשובה במאגרים. אני עדיין בבטא ויכול לטעות, אז כדאי לבדוק מספרים חשובים בכלי עצמו.'); limitNote(); readyChips(); privacyNote(); } refreshProcessor(); inp.focus(); } }
   fab.onclick = () => open(panel.hidden);
   // בטלפון האוטובוס מסתיר תוכן: נעלם כשגוללים למטה, וחוזר כשגוללים למעלה או מגיעים לסוף הדף
   let lastY = scrollY;
@@ -526,6 +567,7 @@
       }
       const j = await r.json().catch(() => ({}));
       if (!r.ok && !j.answer) { hist.pop(); return null; }
+      if (r.ok && j.model) { ++modelRequest; showProcessor(j.model); }
       if (r.ok) remember('assistant', j.answer);
       const links = j.links || [];
       return { q, text: j.answer, found: j.found, ai: true, file: j.file || null, steps: j.steps || null, go: links[0] && links[0].path, goLabel: links[0] && links[0].label, go2: links[1] && links[1].path, go2Label: links[1] && links[1].label, ui: Array.isArray(j.ui) ? j.ui.slice(0, 2) : null, follow: Array.isArray(j.follow) ? j.follow.filter(x => typeof x === 'string').slice(0, 3) : null };
