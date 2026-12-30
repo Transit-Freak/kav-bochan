@@ -19,7 +19,7 @@
     ((new URLSearchParams(q || '').get('c')) || '').split(',').forEach(function (id) { var m = String(id).match(/\d{4,6}/); if (m) mks[m[0]] = 1; });
     idx.changes.forEach(function (c) {
       var d = c.formal || c.eff;
-      if (!mks[c.makat] || !d || d < idx.gen) return;
+      if (c.comb || !mks[c.makat] || !d || d < idx.gen) return;   // comb — השוואה משולבת של שינויים שכבר ברשימה
       out.push({ line: c.line, d: d, kind: KT[c.kind || 'route'] || 'שינוי', id: c.id });
     });
     return out.sort(function (a, b) { return a.d < b.d ? -1 : 1; });
@@ -233,7 +233,7 @@
     if (!on) return h + '</div>';
     if (!idx) return h + '<p class="muted">טוען את רשימת השינויים…</p></div>';
     var mk = {}; l.forEach(function (x) { mk[String(x.m).replace(/^0+/, '')] = 1; });
-    var ch = idx.changes.filter(function (c) { var d = c.formal || c.eff; return mk[String(c.makat).replace(/^0+/, '')] && d && d >= idx.gen; })
+    var ch = idx.changes.filter(function (c) { var d = c.formal || c.eff; return !c.comb && mk[String(c.makat).replace(/^0+/, '')] && d && d >= idx.gen; })
       .sort(function (a, b) { return (a.formal || a.eff) < (b.formal || b.eff) ? -1 : 1; });
     if (!ch.length) return h + '<p class="muted">אין כרגע שינויים קרובים בקווים שלך.</p></div>';
     return h + '<ul class="kbl">' + ch.map(function (c) {

@@ -272,6 +272,9 @@ var LCDeck = (function () {
       var lat = {}; (p.dirs || []).forEach(function (d) { (d.tt || []).forEach(function (e) { if (e.e) lat[dtE(e)] = 1; }); });
       Object.keys(lat).forEach(function (t) { sub += ' · ' + t; });
     }
+    // מצגת אחת לכמה שינויים באותו קו (comb): השינוי מגיע לצורתו הסופית רק בתאריך האחרון
+    var cbL = single && p.comb && p.comb.length > 1 ? p.comb[p.comb.length - 1] : '';
+    if (cbL) sub += ' · ' + (en ? X.a_T.combLast + X.a_dy(cbL) : 'השלב האחרון מ-' + LC.dmy(cbL));
     var opPhone = ops.length === 1 && phoneOf(ops[0]);
     var hd = function (iso) { return en ? X.a_heb(iso) : hebDate(iso); };
     var ttN = one ? ttCount(pages[0]) : 0;
@@ -288,7 +291,8 @@ var LCDeck = (function () {
           : hk ? '<div class="fact"><span class="l">' + (en ? 'Dates' : 'מתי') + '</span><span class="v">' + E(holRng(p, true)) + '</span>' +
             (en ? '<span class="vh"> · </span>' : '') + '<span class="x">' + E(holN(p)) + '</span>'
           : '<div class="fact"><span class="l">' + (multiDate ? tx('factFromMulti', 'החל מ') : tx('factFrom', 'ממתי')) + '</span><span class="v">' + E(en ? X.a_dl(s0) : enWd(s0, en) + ' ' + LC.dmy(s0)) + '</span>' +
-            (en ? '<span class="vh"> · </span>' : '') + '<span class="x">' + E(hd(s0)) + '</span>') + (firstTrip ? '<span class="x">' + E(firstTrip) + '</span>' : '') + '</div>' +
+            (en ? '<span class="vh"> · </span>' : '') + '<span class="x">' + E(hd(s0)) + '</span>') + (firstTrip ? '<span class="x">' + E(firstTrip) + '</span>' : '') +
+            (cbL ? '<span class="x">' + E(tx('combNote', 'השינוי נכנס בשלבים. המסלול במצגת הוא המסלול מ-') + (en ? X.a_dl(cbL) : LC.dmy(cbL))) + '</span>' : '') + '</div>' +
           '<div class="fact"><span class="l">' + (ops.length > 1 ? tx('companies', 'חברות') : tx('company', 'חברת האוטובוסים')) + '</span><span class="v">' + E(ops.map(enOp).join(' · ')) + '</span>' +
             '<span class="x num">' + (opPhone ? tx('infoLine', 'מוקד: ') + '<span class="ltr">' + E(opPhone) + '</span>' : '') + '</span></div>' +
           '<div class="fact"><span class="l">' + tx('mot', 'משרד התחבורה') + '</span><span class="v num"><span class="ltr">' + MOT + '</span></span><span class="x">' + tx('motX', 'מוקד המידע') + '</span></div>' +

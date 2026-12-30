@@ -46,6 +46,7 @@
     // שלב 2
     'אין שינוי בקו הזה בשבועיים הקרובים או בשבועיים האחרונים.': 'No change on this line in the next two weeks or the last two weeks.',
     'השינוי עודכן — זה המידע העדכני על הקו': 'The change was updated — this is the current information on the line',
+    'השינויים יחד': 'All changes together', 'מצגת אחת לשני השינויים': 'One presentation for both changes', 'מהמסלול של היום למסלול האחרון': 'From today\'s route to the final one',
     'בקרוב': 'Soon', 'נכנס לתוקף': 'Takes effect', 'היה ב': 'Was on', 'היה ב-': 'Was on ', 'מהארכיון': 'from the archive',
     'הקו מתחיל לנסוע': 'Line starts running', 'הקו התחיל לנסוע': 'Line started running', 'הנסיעה האחרונה': 'Last trip', 'לוח זמנים חדש מ': 'New timetable from',
     'מפה של המסלול, התחנות ומתי הקו נוסע': 'Map of the route, the stops and when the line runs', 'מפה של המסלול, ואילו קווים עוצרים באותן תחנות': 'Map of the route, and which lines stop at the same stops',
