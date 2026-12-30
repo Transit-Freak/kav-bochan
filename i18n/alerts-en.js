@@ -31,7 +31,10 @@
     // index.html
     'שינויי שירות זמניים': 'Temporary service changes', 'חיפוש: מספר קו, עיר, רחוב או תחנה': 'Search: line number, city, street or stop',
     'מתי': 'When', 'פעיל עכשיו': 'Active now', 'גם מה שמתחיל או נגמר בהמשך היום': 'Also what starts or ends later today',
-    'הכול, כולל עתידי': 'All, including future', 'רק התראות עם מפה של הקווים שהשתנו': 'Only alerts with a map of the changed lines',
+    'הכול, כולל עתידי': 'All, including future', 'חשודות': 'Suspicious', 'התראות עם תאריכים לא הגיוניים': 'Alerts with dates that make no sense',
+    'התראות עם תאריכים חשודים: בלי סיום כבר חודשיים, יותר משנה, סיום לפני התחלה, או תאריך לא הגיוני. כנראה התראה שנשכחה או טעות במקור': 'Alerts with suspicious dates: no end for two months or more, longer than a year, ending before they start, or an impossible date. Probably a forgotten alert or an error in the source',
+    '⚠ תאריך לא הגיוני, כנראה טעות במקור': '⚠ Impossible date, probably an error in the source', '⚠ תאריך הסיום לפני תאריך ההתחלה': '⚠ Ends before it starts',
+    '⚠ נמשכת יותר משנה': '⚠ Lasts more than a year', '⚠ התאריך בכותרת לא תואם את תאריכי ההתראה': '⚠ The date in the title does not match the alert dates', 'רק התראות עם מפה של הקווים שהשתנו': 'Only alerts with a map of the changed lines',
     'רק עם מפה': 'Only with a map', 'התראות שבתוקף ברגע זה': 'Alerts in effect right now', 'כולל התראות שעוד לא התחילו': 'Including alerts that have not started yet',
     'בחרו התראה מהרשימה': 'Pick an alert from the list', 'המקור: משרד התחבורה דרך': 'Source: the Ministry of Transport via',
     '. מתעדכן פעמיים ביום. המסלול החלופי משוער מנוסח ההודעה.': '. Updated twice a day. The detour route is estimated from the notice text.',
@@ -66,6 +69,7 @@
 
   var D = '\\d{1,2}\\.\\d{1,2}(?:\\.\\d{4})?', T = '\\d\\d:\\d\\d';
   var UIP = [
+    [/^⚠ בלי תאריך סיום, פתוחה כבר (\d+) ימים$/, '⚠ No end date, open for $1 days'],
     // התאריכים והשעות (span)
     [new RegExp('^(\\d+) ימים בין (' + D + ') ל-(' + D + '), (כל לילה|כל יום) (' + T + '–' + T + ')$'), function (m, n, a, b, e, t) { return n + ' days between ' + a + ' and ' + b + ', ' + EVERY[e] + ' ' + t; }],
     [new RegExp('^([\\d.,–\\s]+), (כל לילה|כל יום) (' + T + '–' + T + ')$'), function (m, d, e, t) { return d + ', ' + EVERY[e] + ' ' + t; }],

@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script src="../i18n/i18n.js" data-dict="alerts" data-v="20261229" data-toggle-before="[data-a11y-slot]"></script>
+<script src="../i18n/i18n.js" data-dict="alerts" data-v="20261230" data-toggle-before="[data-a11y-slot]"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/alerts.css?v=20261119">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -115,6 +115,7 @@
   .card.on{border-color:var(--brand);box-shadow:0 0 0 3px rgba(14,165,233,.18),var(--shadow)}
   .card.on::before{content:"";position:absolute;inset:12px auto 12px -1px;width:4px;border-radius:4px 0 0 4px;background:var(--brand)}
   .card .h{font-family:var(--disp);font-weight:700;font-size:15.5px;line-height:1.4;color:var(--ink)}
+  .card .sus{background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;font-weight:600;border-radius:8px;padding:1px 8px}
   .card .grp{background:var(--acc2);color:var(--acc-dk);border:1px solid var(--acc-ln);font-weight:600;border-radius:8px;padding:1px 8px}
   details.msg{border:1px solid var(--line);border-radius:14px;padding:0;margin:0;background:#fff;box-shadow:var(--shadow-sm);overflow:hidden}
   details.msg summary{cursor:pointer;font-size:14px;line-height:1.55;padding:11px 14px;list-style:none;display:block;position:relative;padding-left:36px}
@@ -238,6 +239,7 @@
     <button type="button" data-v="now" class="on">פעיל עכשיו</button>
     <button type="button" data-v="today" title="גם מה שמתחיל או נגמר בהמשך היום">היום</button>
     <button type="button" data-v="all">הכול, כולל עתידי</button>
+    <button type="button" data-v="sus" title="התראות עם תאריכים לא הגיוניים">חשודות</button>
   </div>
   <label class="note sw" title="רק התראות עם מפה של הקווים שהשתנו"><input type="checkbox" id="onlyMap"> רק עם מפה</label>
 </div>
@@ -253,6 +255,6 @@
 </div></footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="../my-place.js?v=5"></script>
-<script src="app.js?v=20261229"></script>
+<script src="app.js?v=20261230"></script>
 </body>
 </html>

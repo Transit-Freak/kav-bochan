@@ -458,7 +458,7 @@ function renderBlame() {
 }
 
 function mergeDays(days) {
-  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {};
+  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {}, RQ = {}, EW = {};
   const Bn = {tot: [0, 0, 0], A: {}, Cc: {}, Rg: {}, Rr: {}, H: {}, stops: {}, ex: [], days: 0, missing: []};
   const Bl = {tot: [], A: {}, C: {}, days: 0, L: {tot: [], A: {}, C: {}, lines: {}, days: 0}, K: {tot: [], A: {}, C: {}, lines: {}, days: 0, from: '', dh: {tot: [], A: {}, C: {}}}};   // Bl.K = למה יצאו באיחור (מ-23.11.2026)   // Bl.L = האם הסדרנים מתחשבים בפקקים (מ-07.10.2026); שאר Bl (מי אשם באיחור) כבר לא מוצג (13.10)
   const addV = (grp, nm, v) => { const x = grp[nm] || (grp[nm] = []); v.forEach((n, i) => x[i] = (x[i] || 0) + n); };
@@ -521,6 +521,8 @@ function mergeDays(days) {
       const [h, n, on] = row, x = H[h] || (H[h] = [0, 0, 0, 0, 0]); x[0] += n; x[1] += on;
       if (row.length >= 6) { x[2] += row[3]; x[3] += row[4]; x[4] += row[5]; } else if (row.length === 4) { x[2] += row[3]; x[3] += n; x[4] += on; }
     }
+    for (const [rid, v] of Object.entries(d.ewt || {})) { const x = EW[rid] || (EW[rid] = [0, 0, 0, 0, 0]); v.forEach((n, i) => { x[i] += n || 0; }); }   // סדירות (מ-30.12.2026)
+    for (const [ag, v] of Object.entries(d.rtq || {})) { const x = RQ[ag] || (RQ[ag] = [0, 0, 0]); v.forEach((n, i) => { x[i] += n || 0; }); }   // איכות הזמנים בזמן אמת (מ-30.12.2026)
     for (const [h, sch, un] of d.hu || []) { const x = HU[h] || (HU[h] = [0, 0]); x[0] += sch; x[1] += un; }   // נסיעות בלו״ז / שלא נצפו
     for (const r of d.routes) {
       const [rid, sched, obs, meas, c, s, o, hours, ws, vt, reach, cov] = r;
@@ -550,7 +552,7 @@ function mergeDays(days) {
     }
   }
   Object.values(K).forEach(finish); Object.values(LT).forEach(finish);
-  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, days: days.flatMap(d => d.period ? d.days : [d.d])};
+  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, RQ, EW, days: days.flatMap(d => d.period ? d.days : [d.d])};
 }
 
 function lineLabel(rid) {
@@ -717,6 +719,7 @@ function renderMain(days) {
       <div class="ptitle" style="margin-top:12px">לפי מפעיל</div><div id="t-bunch-ag"></div>
       <div class="ptitle" style="margin-top:12px">הקווים שמתקבצים הכי הרבה</div><p class="pdesc">כיוון של קו עם 30 זוגות לפחות. לחיצה על מספר הקו פותחת את הפירוט שלו.</p><div class="filters" id="bunch-filters"></div><div id="t-bunch-l"></div>
       <div class="ptitle" style="margin-top:12px">התחנות שבהן זה קורה הכי הרבה</div><div id="t-bunch-st"></div>
+      <div id="t-ewt"></div>
       <div class="ptitle" style="margin-top:12px">דוגמאות</div><p class="pdesc">זוגות שהגיעו הכי צמוד יחסית למתוכנן.</p><div id="t-bunch-ex"></div></div>
     </div>
     <div class="tabsec" data-tab="ops">
@@ -725,6 +728,10 @@ function renderMain(days) {
     <div class="tabsec" data-tab="blame" id="blame-box"></div>
     <div class="tabsec" data-tab="vanish">
     <div class="panel" id="p-vanish"><div class="ptitle">איפה האוטובוס נעלם</div><p class="pdesc">עד איפה נראה כל אוטובוס לאורך המסלול. היעלמות היא קליטה גרועה, או נסיעה שלא הושלמה.</p><details class="bmore"><summary>איך זה מחושב</summary><p class="pdesc">משרד התחבורה סופר נסיעה כ"בוצעה" אם האוטובוס דיווח בתחנת המוצא. כאן עוקבים אחרי כל נסיעה תחנה אחרי תחנה: האם נראתה עד סוף המסלול, נעלמה באמצע הדרך, נראתה רק בהתחלה, או שידרה מיקום 5 דקות ומעלה בלי לזוז על המסלול. היעלמות יכולה להיות קליטה גרועה, נסיעה שקוצרה, או נסיעה שדווחה ולא נסעה. תחנה שבה אוטובוסים של כמה חברות נעלמים היא כנראה בעיית קליטה, לא של החברה.</p></details><div id="t-vanish"></div></div>
+    </div>
+    <div class="tabsec" data-tab="ops">
+    <div class="panel" id="p-rtq"></div>
+    <div class="panel" id="p-val"></div>
     </div>
     <div class="tabsec" data-tab="ops">
     <div class="panel"><div class="ptitle">לפי אשכול</div><p class="pdesc">אשכול הוא קבוצת קווים שיוצאת למכרז אחד ומופעלת בידי חברה אחת.</p><div id="lt-sum"></div><div id="t-cl"></div></div>
@@ -756,7 +763,7 @@ function renderMain(days) {
   lineChart($('#c-trend'), trend, {color: C.line, min: 0, max: 100, unit: '%'});
   barChart($('#c-hours'), hours, {color: C.line, max: 100, unit: '%'});
   if (hasUnseen) barChart($('#c-unseen'), unseenH, {color: C.line, max: Math.max(12, Math.ceil(Math.max(...unseenH.map(b => b.y || 0)) / 4) * 4), unit: '%', h: 160});
-  renderAgencies(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
+  renderAgencies(); renderRtq(); renderVal(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
   renderEarly(); renderRegions(); renderBunch(); renderGps(); renderBlame();
 }
 // איפה האוטובוס נעלם (שלמה 17.09): עד איפה נראו הנסיעות, לפי מפעיל, והתחנות שאחריהן נסיעות נעלמות
@@ -824,6 +831,42 @@ function renderVanish() {
       holes.map(x => `<tr><td class="nm">${esc(stopName(x.code))} <small style="color:var(--dim)">${esc(x.code)}</small></td><td style="font-size:12px">${esc(x.city)}</td><td>${num(x.passed)}</td><td class="d4">${pct(x.measured, x.passed)}</td><td>${num(x.ags)}</td></tr>`).join('') + '</tbody></table></div>' : '');
   });
 }
+// איכות הזמנים בזמן אמת לפי מפעיל (שלמה 30.12, רעיון מ-Moltbook): בכל קובץ דקה, זמן הדיווח של כל רכב מול זמן התשובה
+// של משרד התחבורה. דיווח מהעתיד = שעון לא מכוון במכשיר. דיווח ישן = הרכב לא שלח מיקום חדש 5 דקות ויותר (נספר בכל דקה שהוא חוזר)
+function renderRtq() {
+  const box = $('#p-rtq'); if (!box) return;
+  const rows = Object.entries(M.RQ || {}).filter(([, v]) => v[0] >= 500).map(([nm, v]) => ({nm, n: v[0], fut: v[1] / v[0], old: v[2] / v[0]})).sort((a, b) => b.old + b.fut - a.old - a.fut);
+  const T = Object.values(M.RQ || {}).reduce((a, v) => a.map((x, i) => x + v[i]), [0, 0, 0]);
+  if (!rows.length) { box.innerHTML = '<div class="ptitle">איכות הזמנים בזמן אמת</div><div class="empty">נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.</div>'; return; }
+  const cls = v => v >= 0.15 ? 'd4' : v >= 0.05 ? 'd3' : '', p1 = v => (Math.round(v * 1000) / 10).toFixed(1) + '%';
+  box.innerHTML = `<div class="ptitle">איכות הזמנים בזמן אמת</div><p class="pdesc">כל דקה משרד התחבורה מחזיר את המיקום האחרון של כל אוטובוס ואת השעה שבה הוא נשלח. "ישן": המיקום נשלח לפני 5 דקות ויותר, כלומר המכשיר באוטובוס לא שלח מיקום חדש. "מהעתיד": השעה במכשיר מקדימה ביותר מדקה. כל דקה שמיקום ישן חוזר נספרת שוב. בכל המפעילים: ${p1(T[2] / T[0])} ישנים, ${p1(T[1] / T[0])} מהעתיד.</p>
+    <div class="tblbox"><table><thead><tr><th>מפעיל</th><th>דיווחים</th><th>ישנים (5 דק׳ ויותר)</th><th>מהעתיד (יותר מדקה)</th></tr></thead><tbody>${rows.map(r => `<tr><td class="nm">${opTxt(r.nm)}</td><td>${num(r.n)}</td><td class="${cls(r.old)}">${p1(r.old)}</td><td class="${cls(r.fut)}">${p1(r.fut)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+// נסיעות שלא נצפו מול תיקופי רב-קו (שלמה 30.12, רעיון מ-Moltbook; tools/bus_validations.py): לפי חודש, כי התיקופים
+// מתפרסמים פעם בחודש. בלי קשר לתקופה שנבחרה בדף
+let VAL = null, valM = '';
+function renderVal() {
+  const box = $('#p-val'); if (!box) return;
+  if (VAL === null) { VAL = {}; load(DATA + 'validations/index.json').then(j => { VAL.idx = (j && j.months) || []; valM = valM || (VAL.idx.length ? VAL.idx[VAL.idx.length - 1].month : ''); renderVal(); }).catch(() => { VAL.idx = []; renderVal(); }); }
+  if (!VAL.idx) return;
+  if (!VAL.idx.length) { box.innerHTML = ''; return; }
+  const j = VAL[valM];
+  if (!j) { if (j !== null) { VAL[valM] = null; load(DATA + 'validations/' + valM + '.json').then(x => { VAL[valM] = x; renderVal(); }).catch(() => { VAL[valM] = {ops: {}, lines: []}; renderVal(); }); } box.innerHTML = '<div class="msg">טוען את התיקופים…</div>'; return; }
+  const mName = m => new Intl.DateTimeFormat(document.documentElement.getAttribute('data-kb-lang') === 'en' ? 'en-GB' : 'he-IL', {month: 'long', year: 'numeric'}).format(new Date(m + '-15'));
+  const rows = Object.entries(j.ops || {}).filter(([, v]) => v[2] >= 200).map(([nm, v]) => ({nm, sched: v[0], un: v[2], ran: v[3], none: v[4]})).sort((a, b) => b.un - a.un);
+  const T = Object.values(j.ops || {}).reduce((a, v) => a.map((x, i) => x + v[i]), [0, 0, 0, 0, 0]);
+  const sel = VAL.idx.length > 1 ? `<select id="val-m" aria-label="חודש">${VAL.idx.slice().reverse().map(r => `<option value="${esc(r.month)}"${r.month === valM ? ' selected' : ''}>${esc(mName(r.month))}</option>`).join('')}</select>` : `<b>${esc(mName(valM))}</b>`;
+  box.innerHTML = `<div class="ptitle">נסיעות שלא נצפו מול תיקופי רב-קו</div>
+    <p class="pdesc">נסיעה שלא נצפתה יכולה להיות נסיעה שלא יצאה, או נסיעה שיצאה בלי שהמכשיר באוטובוס שידר. התיקופים של משרד התחבורה מבדילים ביניהן: לכל קו וכיוון בדקנו כמה נוסעים מתקפים בנסיעה רגילה, ובכל יום כמה נסיעות התיקופים מסבירים. זו הערכה: לא כל נוסע מתקף, והנוסעים משתנים מיום ליום. התיקופים מתפרסמים פעם בחודש.</p>
+    <div class="filters">${sel}</div>
+    <div class="stat-row"><div><b>${num(T[2])}</b><span>נסיעות לא נצפו (${pct(T[2], T[0])} מהנסיעות בלו״ז)</span></div><div><b>${pct(T[3], T[2])}</b><span>מהן נסעו לפי התיקופים: המכשיר לא שידר</span></div><div><b>${pct(T[4], T[2])}</b><span>מהן בלי תיקופים: כנראה לא יצאו</span></div></div>
+    <div class="tblbox"><table><thead><tr><th>מפעיל</th><th>נסיעות בלו״ז</th><th>לא נצפו</th><th>נסעו לפי התיקופים</th><th>בלי תיקופים</th></tr></thead><tbody>${rows.map(r => `<tr><td class="nm">${opTxt(r.nm)}</td><td>${num(r.sched)}</td><td>${num(r.un)} <small>(${pct(r.un, r.sched)})</small></td><td>${pct(r.ran, r.un)}</td><td class="${r.none / r.sched >= 0.03 ? 'd4' : r.none / r.sched >= 0.015 ? 'd3' : ''}">${pct(r.none, r.un)} <small>(${num(r.none)})</small></td></tr>`).join('')}</tbody></table></div>
+    ${(j.lines || []).length ? `<div class="ptitle" style="margin-top:12px">הקווים עם הכי הרבה נסיעות שלא נצפו</div><div class="tblbox"><table><thead><tr><th>קו</th><th>מפעיל</th><th>כיוון</th><th>בלו״ז</th><th>לא נצפו</th><th>נסעו לפי התיקופים</th><th>בלי תיקופים</th><th>מתקפים בנסיעה</th></tr></thead><tbody>${j.lines.slice(0, 20).map(l => `<tr><td class="nm">${esc(l[2])}</td><td>${opTxt(l[3])}</td><td>${esc(l[1])}</td><td>${num(l[4])}</td><td>${num(l[4] - l[5])}</td><td>${num(l[6])}</td><td>${num(l[7])}</td><td>${fmt1(l[8])}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="mut" style="margin-top:6px"><span>${num(j.days || 0)} ימים</span>${(j.skipped || []).length ? ` · <span>בלי ימים שבהם חסרו אצלנו נתוני זמן אמת: ${j.skipped.map(d => dmy(d)).join(' ')}</span>` : ''} · <span>המקור: תיקופי מסלקה בתחבורה ציבורית (data.gov.il)</span></div>`;
+  const ms = $('#val-m'); if (ms) ms.onchange = e => { valM = e.target.value; renderVal(); };
+}
+// שם מפעיל בטבלה: עם סימן בלתי נראה (U+2060) שהמילון האנגלי מזהה ומתרגם כשם חברה ("קווים" → Kavim, לא Lines)
+const opTxt = nm => '\u2060' + esc(nm);
 const LTNAME = {'עירוני': 'עירוניים', 'אזורי': 'אזוריים', 'בינעירוני': 'בינעירוניים'};
 function renderClusters() {
   const box = $('#t-cl'); if (!box) return;
@@ -876,7 +919,7 @@ function renderAgencies() {
   const rows = Object.entries(M.A).map(([nm, s]) => { const oT = s.o.reduce((x, y) => x + y, 0), rT = reachT(s); return {nm, sched: s.sched, obs: s.obs, meas: s.meas, on: s.on, oon: oT ? s.o[1] / oT : null, oearly: oT ? s.o[0] / oT : null, avg: s.avg, b4: s.meas ? s.c[4] / s.meas : null, rend: rT ? s.reach[0] / rT : null, rstart: rT ? (s.reach[2] + s.reach[3]) / rT : null, rT}; });
   sortRows(rows, sortA);
   $('#t-ag').innerHTML = `<div class="tblbox"><table id="ta"><thead><tr>${th('מפעיל', 'nm', sortA)}${th('נסיעות בלו״ז', 'sched', sortA)}${th('נצפו', 'obs', sortA)}${th('הגעות נמדדו', 'meas', sortA)}${th('בזמן בתחנות', 'on', sortA)}${th('יציאה בזמן מהמוצא', 'oon', sortA, TIP.oon)}${th('יצאו מוקדם', 'oearly', sortA)}${th('איחור ממוצע', 'avg', sortA)}${th('מעל 20 דק׳', 'b4', sortA, TIP.b4)}${anyReach ? th('נראו עד הסוף', 'rend', sortA, TIP.rend) + th('רק בהתחלה', 'rstart', sortA, TIP.rstart + ', או לא זזו') : ''}</tr></thead><tbody>` +
-    rows.map(r => `<tr><td class="nm"><a class="linebtn" data-ag="${esc(r.nm)}" href="${tabHref('line', {ag: r.nm, cl: cluster})}" title="סינון הקווים למפעיל הזה">${esc(r.nm)}</a></td><td>${num(r.sched)}</td><td>${num(r.obs)} <small style="color:var(--dim)">(${pct(r.obs, r.sched)})</small></td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.oon == null ? '—' : Math.round(r.oon * 100) + '%'}</td><td>${r.oearly == null ? '—' : Math.round(r.oearly * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td>${anyReach ? `<td>${r.rend == null ? '—' : Math.round(r.rend * 100) + '%'}</td><td class="${r.rstart == null ? '' : r.rstart >= 0.1 ? 'd4' : r.rstart >= 0.05 ? 'd3' : ''}" title="${r.rT ? num(r.rT) + ' נסיעות ששודרו' : ''}">${r.rstart == null ? '—' : Math.round(r.rstart * 100) + '%'}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' +
+    rows.map(r => `<tr><td class="nm"><a class="linebtn" data-ag="${esc(r.nm)}" href="${tabHref('line', {ag: r.nm, cl: cluster})}" title="סינון הקווים למפעיל הזה">${opTxt(r.nm)}</a></td><td>${num(r.sched)}</td><td>${num(r.obs)} <small style="color:var(--dim)">(${pct(r.obs, r.sched)})</small></td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.oon == null ? '—' : Math.round(r.oon * 100) + '%'}</td><td>${r.oearly == null ? '—' : Math.round(r.oearly * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td>${anyReach ? `<td>${r.rend == null ? '—' : Math.round(r.rend * 100) + '%'}</td><td class="${r.rstart == null ? '' : r.rstart >= 0.1 ? 'd4' : r.rstart >= 0.05 ? 'd3' : ''}" title="${r.rT ? num(r.rT) + ' נסיעות ששודרו' : ''}">${r.rstart == null ? '—' : Math.round(r.rstart * 100) + '%'}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' +
     (anyReach ? '<p class="pdesc">"נראו עד הסוף", "רק בהתחלה": עד איפה נראה האוטובוס לאורך המסלול. פירוט — ב"איפה האוטובוס נעלם".</p>' : '');
   $('#ta thead').onclick = e => { const k = e.target.closest('th') && e.target.closest('th').dataset.k; if (!k) return; sortA = {k, dir: sortA.k === k ? -sortA.dir : (k === 'nm' ? 1 : -1)}; renderAgencies(); };
   $('#t-ag').querySelectorAll('.linebtn').forEach(b => b.onclick = e => { if (!nv(e)) return; agency = b.dataset.ag; rank = rank || 'worst'; showAllL = false; renderFilters(); renderLines(); renderWorst(); showTab('line'); $('#lfilters').scrollIntoView({behavior: 'smooth', block: 'start'}); });
@@ -1030,6 +1073,34 @@ function profileOf(rid, days) {
   }
   return [...acc.values()].sort((a, b) => a.i - b.i).map(x => ({code: x.code, n: x.n, avg: x.sum / x.n, on: x.on / x.n, plan: x.plan}));
 }
+// שינויים בקו שנכנסו בתקופה (שלמה 30.12, רעיון מ-Moltbook): מהקו בזמן (line-history/data/changes/YYYY-MM.json),
+// לפי המק"ט, הכיוון והחלופה. ליד עמודות הנסיעות המתוכננות לכל יום, כדי לראות לפני ואחרי
+const CHG_LABEL = {new: 'קו חדש', removed: 'הקו בוטל', route: 'שינוי מסלול', terminal: 'שינוי קצה המסלול', extend: 'הארכת קו', shorten: 'קיצור קו',
+  stops: 'שינוי תחנות', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו', sched: 'שינוי לו״ז', mode: 'שינוי סוג הקו', access: 'שינוי נגישות',
+  platform: 'שינוי רציף', operator: 'החלפת מפעיל', dest: 'שינוי יעד', renum: 'שינוי מספר'};
+const chgKind = c => c.k === 'freq' ? (/תגבור/.test(c.note || '') ? 'שינוי תגבור' : 'שינוי לו״ז') : CHG_LABEL[c.k] || '';
+const chgCache = {};
+function loadLineChanges(days) {
+  if (!days.length) return Promise.resolve([]);
+  const ms = [...new Set([days[0].slice(0, 7), days[days.length - 1].slice(0, 7)])];
+  return Promise.all(ms.map(m => chgCache[m] || (chgCache[m] = gzJson('../line-history/data/changes/' + m + '.json', '?v=' + ilToday()).then(j => (j && j.changes) || [], () => []))))
+    .then(a => a.flat());
+}
+function renderLineChanges(rid, s, days, chg) {
+  const box = $('#lchg'); if (!box || days.length < 2) return;
+  const c = CAT[rid] || [], rd = `${c[0]}-${c[4]}-${c[5]}`, d0 = days[0], d1 = days[days.length - 1];
+  const by = {};
+  chg.forEach(x => { if (x.rd === rd && x.d >= d0 && x.d <= d1) { const k = chgKind(x); if (k) (by[x.d] = by[x.d] || new Set()).add(k); } });
+  const ds = Object.keys(by).sort();
+  if (!ds.length) { box.innerHTML = `<p class="pdesc"><span>בתקופה הזו לא נכנס שינוי בקו.</span> <a href="../line-history/#${encodeURIComponent(rd)}">כל השינויים בקו בהקו בזמן ←</a></p>`; return; }
+  box.innerHTML = `<div class="ptitle">שינויים שנכנסו בקו בתקופה</div><p class="pdesc">עמודה לכל יום: כמה נסיעות היו בלו״ז. בכתום: יום שבו נכנס שינוי. כדאי להשוות את הימים שלפניו ואחריו.</p>
+    <div class="chart" id="c-lchg"></div>
+    <ul class="chglist">${ds.map(d => `<li><b>${dmy(d)}</b><span>${[...by[d]].map(esc).join(' · ')}</span></li>`).join('')}</ul>
+    <p class="pdesc"><a href="../line-history/#${encodeURIComponent(rd)}">הפירוט המלא של כל שינוי בהקו בזמן ←</a></p>`;
+  const sb = s.schedByDay || {}, mx = Math.max(1, ...days.map(d => sb[d] || 0));
+  barChart($('#c-lchg'), days.map(d => ({x: `${+d.slice(8, 10)}.${+d.slice(5, 7)}`, y: sb[d] || 0, color: by[d] ? C.late : '#9AA5B4',
+    tip: `<b>${dmy(d)}</b><br>${num(sb[d] || 0)} נסיעות בלו״ז${by[d] ? '<br>' + [...by[d]].map(esc).join(' · ') : ''}`})), {max: Math.ceil(mx * 1.1), unit: '', h: 140});
+}
 function renderLineDetail() {
   const el = $('#line-detail'); if (!el) return;
   const s = openLine && M.Rr[openLine];
@@ -1048,6 +1119,10 @@ function renderLineDetail() {
       ${reachT(s) ? `<div><b>${pct(s.reach[0], reachT(s))}</b><span>נראו עד סוף המסלול</span></div><div><b>${pct(s.reach[1], reachT(s))}</b><span>נעלמו באמצע הדרך</span></div><div><b>${pct(s.reach[2], reachT(s))}</b><span>נראו רק בהתחלה</span></div><div><b>${pct(s.reach[3], reachT(s))}</b><span>שידרו ולא זזו</span></div>` : ''}
       ${s.cov[0] ? `<div><b>${pct(s.cov[1], s.cov[0])}</b><span>מהתחנות שבדרך נקלטו (השאר: חורי GPS)</span></div>` : ''}
     </div>
+    ${(e => e ? `<div class="lewt"><div class="ptitle">כמה מחכים בתחנה</div><p class="pdesc">הקו תדיר, ולכן מה שחשוב הוא הרווחים בין האוטובוסים.</p><p class="pdesc">נוסע שמגיע לתחנה בזמן אקראי מחכה בממוצע ${fmt1(e.aw)} דק׳, לעומת ${fmt1(e.sw)} דק׳ לפי הלו״ז.</p></div>` : '')(ewtOf((M.EW || {})[openLine]))}
+    <div id="lsplit" class="lsplit">${oT && s.meas ? `<div class="ptitle">מאיפה בא האיחור</div><p class="pdesc">${pct(s.o[2] + s.o[3] + s.o[4], oT)} מהנסיעות יצאו מהמוצא באיחור, ו-${pct(s.c[2] + s.c[3] + s.c[4], s.meas)} מההגעות לתחנות היו באיחור (יותר מ-5 דקות).</p>` : ''}</div>
+    <p class="pdesc"><a class="deplink" href="${tabHref('dep', {dl: lineKeyOf(openLine)})}">כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←</a></p>
+    <div id="lchg" class="lchg"></div>
     ${vehicleDetails(s)}
     ${distHtml(s)}
     <div class="cols2" style="margin-top:10px"><div><div class="ptitle">אחוז בזמן לפי השעה ביום</div><p class="pdesc">ירוק: 80% ומעלה בזמן · אדום: פחות מ-50%.</p><div class="chart" id="c-lh"></div></div>
@@ -1056,13 +1131,31 @@ function renderLineDetail() {
   </div>`;
   barChart($('#c-lh'), hours, {color: C.line, max: 100, unit: '%', h: 160});
   $('#close-l').onclick = () => { openLine = null; el.innerHTML = ''; };
+  const dlk = $('.deplink', el); if (dlk) dlk.onclick = e => { if (!nv(e)) return; depAg = ''; depCl = ''; depQ = ''; depLine = lineKeyOf(openLine); showTab('dep', true); };
   const rid = openLine, days = M.days;
+  loadLineChanges(days).then(chg => { if (openLine === rid) renderLineChanges(rid, s, days, chg); });
   loadProfiles(days).then(() => {
     if (openLine !== rid) return;
     const prof = profileOf(rid, days);
     const box = $('#lprof'), ch = $('#c-lp');
     if (!box) return;
     if (!prof.length) { box.innerHTML = '<div class="empty">אין עדיין פירוט לתחנות ליום הזה (מחושב מהריצה הבאה)</div>'; ch.innerHTML = '<div class="empty">אין נתונים</div>'; return; }
+    // פירוק האיחור (שלמה 30.12, רעיון מ-Moltbook): כמה איחור יש כבר ביציאה מהמוצא, וכמה נצבר או הושלם בדרך עד היעד
+    const sp = $('#lsplit');
+    // סוף המסלול = התחנה האחרונה שנמדדה בה לפחות שליש מההגעות של התחנה העמוסה (בתחנת היעד עצמה נמדדות לפעמים רק הגעות בודדות)
+    const nMax = Math.max(...prof.map(p => p.n)); let ei = prof.length - 1;
+    while (ei > 0 && prof[ei].n < Math.max(5, nMax / 3)) ei--;
+    if (sp && ei > 0 && prof[0].n >= 5) {
+      const dep = prof[0].avg, end = prof[ei].avg, way = end - dep;
+      const verdict = way <= 0.5 && dep < 1 ? 'הקו כמעט לא מאחר.' : way <= 0 ? 'בדרך הקו משלים זמן: כנראה יש בלו״ז זמן עודף.'
+        : dep <= way / 3 ? 'רוב האיחור נוצר בדרך: עומס בכביש, או לו״ז שלא מתאים לזמני הנסיעה.'
+        : dep >= way * 2 ? 'רוב האיחור כבר ביציאה מהמוצא: זה אצל המפעיל (נהגים, אוטובוסים, נסיעה קודמת שאיחרה).'
+        : 'האיחור מתחלק בין היציאה מהמוצא לבין הדרך.';
+      sp.innerHTML = `<div class="ptitle">מאיפה בא האיחור</div><div class="stat-row">
+        <div><b>${delayTxt(dep)}<i>דק׳</i></b><span>ביציאה מהמוצא, בממוצע</span></div>
+        <div><b>${delayTxt(way)}<i>דק׳</i></b><span>${way >= 0 ? 'נצברו' : 'הושלמו'} בדרך</span></div>
+        <div><b>${delayTxt(end)}<i>דק׳</i></b><span>בסוף המסלול, בממוצע</span></div></div><p class="pdesc">${verdict}</p>`;
+    }
     const mx = Math.max(10, Math.ceil(Math.max(...prof.map(p => p.avg)) / 5) * 5);
     barChart(ch, prof.map((p, i) => ({x: String(i + 1), y: Math.max(0, p.avg), color: BCOL[catOf(p.avg)], tip: `<b>${esc(stopName(p.code))}</b><br>איחור ממוצע ${delayTxt(p.avg)} דק׳ · ${pct(p.on * p.n, p.n)} בזמן · ${num(p.n)} הגעות`})), {color: C.line, max: mx, unit: '׳', h: 160});
     const planCls = p => !p.plan ? '' : p.n / p.plan >= 0.8 ? 'd1' : p.n / p.plan >= 0.6 ? 'd2' : p.n / p.plan >= 0.4 ? 'd3' : 'd4';
@@ -1275,8 +1368,20 @@ function renderStopCard() {
   if ($('#sc-more')) $('#sc-more').onclick = () => { scLim += 200; renderStopCard(); };
   box.querySelectorAll('.linebtn').forEach(x => x.onclick = e => { if (!nv(e)) return; openLine = x.dataset.rid; showTab('line'); renderLineDetail(); $('#line-detail').scrollIntoView({behavior: 'smooth', block: 'start'}); });
 }
+// סדירות בקווים תדירים (tools/bus_reliability.py, EWT): זמן ההמתנה הממוצע לנוסע שמגיע לתחנה בלי להסתכל על הלו"ז
+const ewtOf = v => v && v[0] >= 5 && v[1] && v[3] ? {sw: v[2] / (2 * v[1]), aw: v[4] / (2 * v[3]), n: v[0]} : null;
+function renderEwt() {
+  const box = $('#t-ewt'); if (!box) return;
+  const rows = Object.entries(M.EW || {}).map(([rid, v]) => ({rid, e: ewtOf(v), l: lineLabel(rid)})).filter(r => r.e && r.e.n >= 20).sort((a, b) => (b.e.aw - b.e.sw) - (a.e.aw - a.e.sw));
+  if (!rows.length) { box.innerHTML = '<div class="ptitle" style="margin-top:12px">המתנה עודפת בקווים תדירים</div><div class="empty">נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.</div>'; return; }
+  box.innerHTML = `<div class="ptitle" style="margin-top:12px">המתנה עודפת בקווים תדירים</div><p class="pdesc">בקו שמתוכנן לצאת כל 15 דקות או פחות, הנוסע מגיע לתחנה בלי להסתכל על הלו״ז. כמה הוא מחכה בממוצע תלוי ברווחים בין האוטובוסים: שני אוטובוסים יחד ואחריהם רווח ארוך מאריכים את ההמתנה, גם אם כל אחד מהם מאחר מעט. "המתנה עודפת" היא ההפרש בין ההמתנה בפועל לבין ההמתנה לפי הלו״ז. רק תחנות שנמדדו בהן 90% מהנסיעות של הקו לפחות.</p>
+    <div class="tblbox"><table><thead><tr><th>קו</th><th>מפעיל</th><th>המתנה לפי הלו״ז</th><th>המתנה בפועל</th><th>המתנה עודפת</th></tr></thead><tbody>${rows.slice(0, 25).map(r => `<tr><td class="nm"><a class="linebtn" data-rid="${esc(r.rid)}" href="${tabHref('line', {line: r.rid})}">${esc(r.l.short)}</a> <small>${esc(r.l.long)}</small></td><td>${opTxt(r.l.agency)}</td><td>${fmt1(r.e.sw)} דק׳</td><td>${fmt1(r.e.aw)} דק׳</td><td class="${r.e.aw - r.e.sw >= 3 ? 'd4' : r.e.aw - r.e.sw >= 1.5 ? 'd3' : ''}">+${fmt1(r.e.aw - r.e.sw)} דק׳</td></tr>`).join('')}</tbody></table></div>
+    <div class="mut" style="margin-top:6px">${num(rows.length)} כיווני קווים תדירים</div>`;
+  box.querySelectorAll('.linebtn').forEach(b => b.onclick = e => { if (!nv(e)) return; openLine = b.dataset.rid; showTab('line'); renderLineDetail(); const el = $('#line-detail'); if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); });
+}
 function renderBunch() {
   renderStopCard();
+  renderEwt();
   const box = $('#bunch-sum'); if (!box) return;
   const B = M.Bn;
   if (!B.tot[0]) { box.innerHTML = `<div class="empty">אין נתוני התקבצות לימים שנבחרו (החישוב קיים מ-21.09.2026; ימים קודמים מתמלאים בהדרגה).</div>`; return; }
