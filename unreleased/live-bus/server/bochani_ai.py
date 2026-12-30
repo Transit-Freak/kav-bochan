@@ -2039,6 +2039,10 @@ def oa_create(model, system, messages, max_tokens, effort, timeout, tools=True):
             'input': oa_input(messages), 'reasoning': {'effort': effort}, 'max_output_tokens': max_tokens,
             'tools': [{'type': 'function', 'name': t['name'], 'description': t.get('description', ''), 'parameters': t['input_schema']} for t in TOOLS],
             'store': False, 'include': ['reasoning.encrypted_content']}   # בלי שמירה אצלם: החשיבה חוזרת מוצפנת ונשלחת בסבב הבא
+    if model == 'gpt-6.2-sol':
+        # ב-GPT-6.2 השדה instructions מחויב בכל סבב מחוץ למטמון.
+        # אותה הודעת מפתח בתחילת הקלט מאפשרת שימוש חוזר גם בין סבבי כלים.
+        body['input'].insert(0, {'role': 'developer', 'content': body.pop('instructions')})
     if not tools:
         body['tool_choice'] = 'none'
     req = urllib.request.Request('https://api.openai.com/v1/responses', data=json.dumps(body, ensure_ascii=False).encode(),
