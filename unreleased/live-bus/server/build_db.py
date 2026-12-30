@@ -218,11 +218,13 @@ CREATE TABLE fare_bands (band TEXT, km_from REAL, km_to REAL, bus REAL, train RE
 -- Exceptions (meta.note): Eilat ~15% cheaper (no VAT), periphery cap, some lines with a flat fare. For an exact price point to fares/.
 
 CREATE TABLE rail_station_daily (date TEXT, station_code TEXT, station TEXT, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
-CREATE TABLE rail_segment_gain (date TEXT, line TEXT, from_code TEXT, from_station TEXT, to_code TEXT, to_station TEXT, trains INTEGER, avg_gain_min REAL, added_min REAL, share_over_2min REAL, max_gain_min REAL);
+CREATE TABLE rail_segment_gain (date TEXT, line TEXT, from_code TEXT, from_station TEXT, to_code TEXT, to_station TEXT, trains INTEGER, avg_gain_min REAL, added_min REAL, share_over_2min REAL, max_gain_min REAL, net_min REAL);
 -- רכבת "איפה נצבר איחור" (rail/, מהמעקב דקה-אחר-דקה): per day and segment between two consecutive stations, how much delay trains added
 -- in it (including the stop at its first station). line NULL = all lines together, otherwise one line (e.g. 'נהריה ← באר שבע מרכז').
--- avg_gain_min = average delay added per train (can be negative = caught up), added_min = total minutes added, share_over_2min = share of
--- trains that added more than 2 min. Last ~60 days.
+-- avg_gain_min = net average per train: delay added minus time made up (negative = trains caught up); net_min = the same as a total
+-- (net_min = avg_gain_min × trains). added_min = minutes LOST only: a train that made time up counts as 0, so added_min / trains is always
+-- larger than avg_gain_min — never quote them as if one were total and the other average. To rank segments use avg_gain_min (or
+-- share_over_2min), not a total, which grows with the number of trains. share_over_2min = share of trains that added more than 2 min. Last ~60 days.
 CREATE TABLE rail_cut (date TEXT, train TEXT, line TEXT, at_code TEXT, at_station TEXT, minute REAL, kind TEXT);
 -- trains that stopped in the middle of their route (kind 'silent' = stopped reporting), minute = minutes after midnight.
 CREATE TABLE rail_hourly (date TEXT, hour INTEGER, rides INTEGER, measured INTEGER, on_time_share REAL, avg_delay_min REAL);
@@ -1016,8 +1018,8 @@ def _build(path, tmp):
                 for k, v in segs.items():
                     a, b = k.split('>')
                     n = v[0] or 0
-                    rows.append((d, line, a, nm(a), b, nm(b), n, round(v[1] / n, 2) if n else None, v[2], round(v[3] / n, 3) if n else None, v[4]))
-            db.executemany('INSERT INTO rail_segment_gain VALUES (?,?,?,?,?,?,?,?,?,?,?)', rows)
+                    rows.append((d, line, a, nm(a), b, nm(b), n, round(v[1] / n, 2) if n else None, v[2], round(v[3] / n, 3) if n else None, v[4], v[1]))
+            db.executemany('INSERT INTO rail_segment_gain VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', rows)
             db.executemany('INSERT INTO rail_cut VALUES (?,?,?,?,?,?,?)',
                            [(d, c.get('tn'), c.get('nm'), str(c.get('at')), nm(c.get('at')), c.get('m'), c.get('k')) for c in S.get('cut') or []])
         meta('rail_segment_gain', 'רכבת · איפה נצבר איחור', sums[0].get('d'), sums[-1].get('d'), sums[-1].get('d'), None)
