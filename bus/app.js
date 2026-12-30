@@ -458,7 +458,7 @@ function renderBlame() {
 }
 
 function mergeDays(days) {
-  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {};
+  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {}, RQ = {};
   const Bn = {tot: [0, 0, 0], A: {}, Cc: {}, Rg: {}, Rr: {}, H: {}, stops: {}, ex: [], days: 0, missing: []};
   const Bl = {tot: [], A: {}, C: {}, days: 0, L: {tot: [], A: {}, C: {}, lines: {}, days: 0}, K: {tot: [], A: {}, C: {}, lines: {}, days: 0, from: '', dh: {tot: [], A: {}, C: {}}}};   // Bl.K = למה יצאו באיחור (מ-23.11.2026)   // Bl.L = האם הסדרנים מתחשבים בפקקים (מ-07.10.2026); שאר Bl (מי אשם באיחור) כבר לא מוצג (13.10)
   const addV = (grp, nm, v) => { const x = grp[nm] || (grp[nm] = []); v.forEach((n, i) => x[i] = (x[i] || 0) + n); };
@@ -521,6 +521,7 @@ function mergeDays(days) {
       const [h, n, on] = row, x = H[h] || (H[h] = [0, 0, 0, 0, 0]); x[0] += n; x[1] += on;
       if (row.length >= 6) { x[2] += row[3]; x[3] += row[4]; x[4] += row[5]; } else if (row.length === 4) { x[2] += row[3]; x[3] += n; x[4] += on; }
     }
+    for (const [ag, v] of Object.entries(d.rtq || {})) { const x = RQ[ag] || (RQ[ag] = [0, 0, 0]); v.forEach((n, i) => { x[i] += n || 0; }); }   // איכות הזמנים בזמן אמת (מ-30.12.2026)
     for (const [h, sch, un] of d.hu || []) { const x = HU[h] || (HU[h] = [0, 0]); x[0] += sch; x[1] += un; }   // נסיעות בלו״ז / שלא נצפו
     for (const r of d.routes) {
       const [rid, sched, obs, meas, c, s, o, hours, ws, vt, reach, cov] = r;
@@ -550,7 +551,7 @@ function mergeDays(days) {
     }
   }
   Object.values(K).forEach(finish); Object.values(LT).forEach(finish);
-  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, days: days.flatMap(d => d.period ? d.days : [d.d])};
+  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, RQ, days: days.flatMap(d => d.period ? d.days : [d.d])};
 }
 
 function lineLabel(rid) {
@@ -727,6 +728,9 @@ function renderMain(days) {
     <div class="panel" id="p-vanish"><div class="ptitle">איפה האוטובוס נעלם</div><p class="pdesc">עד איפה נראה כל אוטובוס לאורך המסלול. היעלמות היא קליטה גרועה, או נסיעה שלא הושלמה.</p><details class="bmore"><summary>איך זה מחושב</summary><p class="pdesc">משרד התחבורה סופר נסיעה כ"בוצעה" אם האוטובוס דיווח בתחנת המוצא. כאן עוקבים אחרי כל נסיעה תחנה אחרי תחנה: האם נראתה עד סוף המסלול, נעלמה באמצע הדרך, נראתה רק בהתחלה, או שידרה מיקום 5 דקות ומעלה בלי לזוז על המסלול. היעלמות יכולה להיות קליטה גרועה, נסיעה שקוצרה, או נסיעה שדווחה ולא נסעה. תחנה שבה אוטובוסים של כמה חברות נעלמים היא כנראה בעיית קליטה, לא של החברה.</p></details><div id="t-vanish"></div></div>
     </div>
     <div class="tabsec" data-tab="ops">
+    <div class="panel" id="p-rtq"></div>
+    </div>
+    <div class="tabsec" data-tab="ops">
     <div class="panel"><div class="ptitle">לפי אשכול</div><p class="pdesc">אשכול הוא קבוצת קווים שיוצאת למכרז אחד ומופעלת בידי חברה אחת.</p><div id="lt-sum"></div><div id="t-cl"></div></div>
     </div>
     <div class="tabsec" data-tab="city">
@@ -756,7 +760,7 @@ function renderMain(days) {
   lineChart($('#c-trend'), trend, {color: C.line, min: 0, max: 100, unit: '%'});
   barChart($('#c-hours'), hours, {color: C.line, max: 100, unit: '%'});
   if (hasUnseen) barChart($('#c-unseen'), unseenH, {color: C.line, max: Math.max(12, Math.ceil(Math.max(...unseenH.map(b => b.y || 0)) / 4) * 4), unit: '%', h: 160});
-  renderAgencies(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
+  renderAgencies(); renderRtq(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
   renderEarly(); renderRegions(); renderBunch(); renderGps(); renderBlame();
 }
 // איפה האוטובוס נעלם (שלמה 17.09): עד איפה נראו הנסיעות, לפי מפעיל, והתחנות שאחריהן נסיעות נעלמות
@@ -823,6 +827,17 @@ function renderVanish() {
       (holes.length ? `<div class="ptitle" style="margin-top:12px">חורי קליטה באמצע הדרך</div><p class="pdesc">תחנות שהאוטובוסים ודאי עברו בהן (נמדדו לפניהן ואחריהן) ובכל זאת פחות מ-70% מהמעברים נקלטו.</p><div class="tblbox"><table><thead><tr><th>תחנה</th><th>עיר</th><th>עברו</th><th>נקלטו</th><th>חברות</th></tr></thead><tbody>` +
       holes.map(x => `<tr><td class="nm">${esc(stopName(x.code))} <small style="color:var(--dim)">${esc(x.code)}</small></td><td style="font-size:12px">${esc(x.city)}</td><td>${num(x.passed)}</td><td class="d4">${pct(x.measured, x.passed)}</td><td>${num(x.ags)}</td></tr>`).join('') + '</tbody></table></div>' : '');
   });
+}
+// איכות הזמנים בזמן אמת לפי מפעיל (שלמה 30.12, רעיון מ-Moltbook): בכל קובץ דקה, זמן הדיווח של כל רכב מול זמן התשובה
+// של משרד התחבורה. דיווח מהעתיד = שעון לא מכוון במכשיר. דיווח ישן = הרכב לא שלח מיקום חדש 5 דקות ויותר (נספר בכל דקה שהוא חוזר)
+function renderRtq() {
+  const box = $('#p-rtq'); if (!box) return;
+  const rows = Object.entries(M.RQ || {}).filter(([, v]) => v[0] >= 500).map(([nm, v]) => ({nm, n: v[0], fut: v[1] / v[0], old: v[2] / v[0]})).sort((a, b) => b.old + b.fut - a.old - a.fut);
+  const T = Object.values(M.RQ || {}).reduce((a, v) => a.map((x, i) => x + v[i]), [0, 0, 0]);
+  if (!rows.length) { box.innerHTML = '<div class="ptitle">איכות הזמנים בזמן אמת</div><div class="empty">נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.</div>'; return; }
+  const cls = v => v >= 0.15 ? 'd4' : v >= 0.05 ? 'd3' : '', p1 = v => (Math.round(v * 1000) / 10).toFixed(1) + '%';
+  box.innerHTML = `<div class="ptitle">איכות הזמנים בזמן אמת</div><p class="pdesc">כל דקה משרד התחבורה מחזיר את המיקום האחרון של כל אוטובוס ואת השעה שבה הוא נשלח. "ישן": המיקום נשלח לפני 5 דקות ויותר, כלומר המכשיר באוטובוס לא שלח מיקום חדש. "מהעתיד": השעה במכשיר מקדימה ביותר מדקה. כל דקה שמיקום ישן חוזר נספרת שוב. בכל המפעילים: ${p1(T[2] / T[0])} ישנים, ${p1(T[1] / T[0])} מהעתיד.</p>
+    <div class="tblbox"><table><thead><tr><th>מפעיל</th><th>דיווחים</th><th>ישנים (5 דק׳ ויותר)</th><th>מהעתיד (יותר מדקה)</th></tr></thead><tbody>${rows.map(r => `<tr><td class="nm">${esc(r.nm)}</td><td>${num(r.n)}</td><td class="${cls(r.old)}">${p1(r.old)}</td><td class="${cls(r.fut)}">${p1(r.fut)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 const LTNAME = {'עירוני': 'עירוניים', 'אזורי': 'אזוריים', 'בינעירוני': 'בינעירוניים'};
 function renderClusters() {

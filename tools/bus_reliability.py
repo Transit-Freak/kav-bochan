@@ -369,16 +369,27 @@ def load_vehicle_types(site):
 
 
 # ---------------------------------------------------------------- SIRI
+RTQ_AHEAD, RTQ_STALE = 60, 300   # איכות הזמנים בזמן אמת: דיווח שזמנו יותר מדקה אחרי זמן התשובה, או ישן מ-5 דקות
+
+
 def parse_minute(args):
-    """קובץ דקה → רשומות מצומצמות: (frame, ref, line, op, dep, veh, t_sec, order, dist, stopcode)."""
+    """קובץ דקה → (רשומות מצומצמות, איכות הזמנים לפי מפעיל).
+    רשומה: (ref, line, op, dep, veh, t_sec, order, dist, stopcode).
+    איכות (שלמה 30.12, רעיון מ-Moltbook): לכל OperatorRef [דיווחים, זמן הדיווח בעתיד, דיווח ישן] מול
+    ResponseTimestamp של משרד התחבורה באותו קובץ. רכב שתקוע על אותו דיווח נספר כישן בכל דקה שהוא חוזר."""
     fn, day = args
     try:
         raw = open(fn, 'rb').read()
         j = json.loads(brotli.decompress(raw))
     except Exception:  # noqa: BLE001
-        return []
-    out = []
-    for dlv in j.get('Siri', {}).get('ServiceDelivery', {}).get('StopMonitoringDelivery', []) or []:
+        return [], {}
+    out, q = [], {}
+    sd = j.get('Siri', {}).get('ServiceDelivery', {}) or {}
+    try:
+        rs = il_sec(sd['ResponseTimestamp'], day) if sd.get('ResponseTimestamp') else None
+    except Exception:  # noqa: BLE001
+        rs = None
+    for dlv in sd.get('StopMonitoringDelivery', []) or []:
         for v in dlv.get('MonitoredStopVisit', []) or []:
             m = v.get('MonitoredVehicleJourney') or {}
             fr = (m.get('FramedVehicleJourneyRef') or {})
@@ -391,10 +402,20 @@ def parse_minute(args):
                 dist = int(call.get('DistanceFromStop') or 0)
             except Exception:  # noqa: BLE001
                 continue
-            out.append((fr.get('DatedVehicleJourneyRef') or '0', m.get('LineRef') or '', m.get('OperatorRef') or '',
+            op = m.get('OperatorRef') or ''
+            out.append((fr.get('DatedVehicleJourneyRef') or '0', m.get('LineRef') or '', op,
                         m.get('OriginAimedDepartureTime') or '', m.get('VehicleRef') or '', t, order, dist,
                         str(call.get('StopPointRef') or '')))
-    return out
+            if rs is not None:
+                x = q.get(op)
+                if x is None:
+                    x = q[op] = [0, 0, 0]
+                x[0] += 1
+                if t - rs > RTQ_AHEAD:
+                    x[1] += 1
+                elif rs - t > RTQ_STALE:
+                    x[2] += 1
+    return out, q
 
 
 IL_TZ = zoneinfo.ZoneInfo('Asia/Jerusalem')
@@ -1194,8 +1215,13 @@ def main():
     journeys = collections.defaultdict(list)   # key → [(t, order, dist)]
     meta = {}                                  # key → (line, op, dep, veh, stopcode_sample)
     n_rec = 0
+    RTQ = {}                                   # OperatorRef → [דיווחים, בעתיד, ישנים]
     with Pool(a.workers) as pool:
-        for recs in pool.imap(parse_minute, [(f, day) for f in files], chunksize=4):
+        for recs, q in pool.imap(parse_minute, [(f, day) for f in files], chunksize=4):
+            for op, v in q.items():
+                x = RTQ.setdefault(op, [0, 0, 0])
+                for i in range(3):
+                    x[i] += v[i]
             for ref, line, op, dep, veh, t, order, dist, code in recs:
                 n_rec += 1
                 # מפתח הנסיעה: קו + יציאה מתוכננת + רכב (+ מזהה הנסיעה של SIRI, שאינו
@@ -1796,6 +1822,7 @@ def main():
                 'far': far, 'extra': unmatched.get('no_trip', 0), 'vt': vt_tot, 'reach': tot['reach'], 'cov': tot['cov']},
         'hours': [[h, v[0], v[1], v[2]] for h, v in sorted(H.items())],
         'hu': [[h, v[0], v[1]] for h, v in sorted(HU.items())],
+        'rtq': {g['agencies'].get(op, op): v for op, v in RTQ.items() if op and v[0]},
         'agencies': sorted([[ag, v['sched'], v['obs'], v['meas'], v['c'], stats(v['d']), v['o'], VA.get(ag, [0, 0, 0]), v['reach'], v['cov']] for ag, v in A.items()], key=lambda x: -x[3]),
         'cities': sorted([[c, v['meas'], v['c'], stats(v['d'])] + city_trips.get(c, [0, 0]) for c, v in C.items() if v['meas'] >= 50], key=lambda x: -x[1]),
         'regions': sorted([[reg, v['meas'], v['c'], stats(v['d']), dict(HUBS_D).get(reg, ''), v['o'],

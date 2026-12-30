@@ -108,7 +108,7 @@ def build(days, files, catalog):
     nd = len(days)
     tot = Agg()
     tot_extra = {'far': 0, 'extra': 0, 'o': [], 'vt': [], 'reach': [], 'cov': []}
-    A, Cc, Rg, H, HU = {}, {}, {}, {}, {}
+    A, Cc, Rg, H, HU, RTQ = {}, {}, {}, {}, {}, {}
     R = {}
     worst, bunch_ex, bunch_missing = [], [], []
     B = {'tot': [0, 0, 0], 'agencies': {}, 'cities': {}, 'regions': {}, 'routes': {}, 'hours': {}, 'stops': {}}
@@ -162,6 +162,8 @@ def build(days, files, catalog):
                 y[2] += row[3]; y[3] += row[4]; y[4] += row[5]
             elif len(row) == 4:
                 y[2] += row[3]; y[3] += n; y[4] += on
+        for ag, v in (d.get('rtq') or {}).items():   # איכות הזמנים בזמן אמת לפי מפעיל (מ-30.12.2026)
+            addl(RTQ.setdefault(ag, [0, 0, 0]), v)
         for h, sch, un in d.get('hu') or []:      # נסיעות בלו"ז / שלא נצפו לפי שעה (מ-28.12.2026)
             y = HU.setdefault(h, [0, 0])
             y[0] += sch
@@ -262,6 +264,7 @@ def build(days, files, catalog):
                      x['agg'].obs, x['nroutes']] for nm, x in Rg.items()],
         'hours': [[h] + v for h, v in sorted(H.items())],
         'hu': [[h] + v for h, v in sorted(HU.items())],
+        'rtq': RTQ,
         'routes': [[rid, x['agg'].sched, x['agg'].obs, x['agg'].meas, x['agg'].c, x['agg'].s(), x['agg'].o,
                     [[h, n, on] for h, (n, on) in sorted(x['hours'].items())], [], x['vt'],
                     x['agg'].reach or None, x['agg'].cov or None, x['sbd']] for rid, x in R.items()],

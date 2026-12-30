@@ -229,6 +229,8 @@
     'רוב האיחור כבר ביציאה מהמוצא: זה אצל המפעיל (נהגים, אוטובוסים, נסיעה קודמת שאיחרה).': 'Most of the delay is already there at departure: it is on the operator (drivers, buses, a late previous trip).',
     'האיחור מתחלק בין היציאה מהמוצא לבין הדרך.': 'The delay is split between the departure and the way.',
     'כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←': 'Every scheduled trip of the line, whether it was seen and when it left, with an Excel download: in the departures report →',
+    'איכות הזמנים בזמן אמת': 'Real-time timestamp quality', 'דיווחים': 'Reports', 'ישנים (5 דק׳ ויותר)': 'Stale (5+ min)', 'מהעתיד (יותר מדקה)': 'From the future (1+ min)',
+    'נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.': 'Measured from 30.12.2026. The data will appear after the next run.',
     'שינויים שנכנסו בקו בתקופה': 'Changes to the line in this period', 'עמודה לכל יום: כמה נסיעות היו בלו״ז. בכתום: יום שבו נכנס שינוי. כדאי להשוות את הימים שלפניו ואחריו.': 'A bar for each day: how many trips were scheduled. In orange: a day a change took effect. Compare the days before and after it.',
     'הפירוט המלא של כל שינוי בהקו בזמן ←': 'Full details of each change in Line History →', 'בתקופה הזו לא נכנס שינוי בקו.': 'No change to the line took effect in this period.', 'כל השינויים בקו בהקו בזמן ←': 'All changes to the line in Line History →',
     'קו חדש': 'New line', 'הקו בוטל': 'Line cancelled', 'שינוי מסלול': 'Route change', 'שינוי קצה המסלול': 'Route end changed', 'הארכת קו': 'Line extended', 'קיצור קו': 'Line shortened',
@@ -305,6 +307,7 @@
   var N = '([\\d,]+)', PC = '(\\d+%)', D1 = '([+\\-\u2212]?[\\d.,]+|—)';
   var R = function (s) { return new RegExp('^' + s + '$'); };
   var UIP = [
+    [/^כל דקה משרד התחבורה מחזיר את המיקום האחרון של כל אוטובוס ואת השעה שבה הוא נשלח\. "ישן": המיקום נשלח לפני 5 דקות ויותר, כלומר המכשיר באוטובוס לא שלח מיקום חדש\. "מהעתיד": השעה במכשיר מקדימה ביותר מדקה\. כל דקה שמיקום ישן חוזר נספרת שוב\. בכל המפעילים: ([\d.]+%) ישנים, ([\d.]+%) מהעתיד\.$/, 'Every minute the Ministry of Transport returns the last position of each bus and the time it was sent. "Stale": the position was sent 5 or more minutes earlier, so the device on the bus did not send a new one. "From the future": the device clock is more than a minute ahead. Each minute a stale position repeats is counted again. All operators: $1 stale, $2 from the future.'],
     [/^([\d,]+) נסיעות בלו״ז$/, '$1 scheduled trips'],
     [/^([\d.,]+%) מהנסיעות יצאו מהמוצא באיחור, ו-([\d.,]+%) מההגעות לתחנות היו באיחור \(יותר מ-5 דקות\)\.$/, '$1 of trips left the origin late, and $2 of stop arrivals were late (more than 5 minutes).'],
     // יחידות
