@@ -231,6 +231,9 @@
     'כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←': 'Every scheduled trip of the line, whether it was seen and when it left, with an Excel download: in the departures report →',
     'איכות הזמנים בזמן אמת': 'Real-time timestamp quality', 'דיווחים': 'Reports', 'ישנים (5 דק׳ ויותר)': 'Stale (5+ min)', 'מהעתיד (יותר מדקה)': 'From the future (1+ min)',
     'נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.': 'Measured from 30.12.2026. The data will appear after the next run.',
+    'כמה מחכים בתחנה': 'How long people wait at the stop', 'הקו תדיר, ולכן מה שחשוב הוא הרווחים בין האוטובוסים.': 'The line is frequent, so what matters is the gaps between buses.',
+    'המתנה עודפת בקווים תדירים': 'Excess waiting on frequent lines', 'המתנה לפי הלו״ז': 'Scheduled wait', 'המתנה בפועל': 'Actual wait', 'המתנה עודפת': 'Excess wait',
+    'בקו שמתוכנן לצאת כל 15 דקות או פחות, הנוסע מגיע לתחנה בלי להסתכל על הלו״ז. כמה הוא מחכה בממוצע תלוי ברווחים בין האוטובוסים: שני אוטובוסים יחד ואחריהם רווח ארוך מאריכים את ההמתנה, גם אם כל אחד מהם מאחר מעט. "המתנה עודפת" היא ההפרש בין ההמתנה בפועל לבין ההמתנה לפי הלו״ז. רק תחנות שנמדדו בהן 90% מהנסיעות של הקו לפחות.': 'On a line scheduled every 15 minutes or less, passengers arrive at the stop without checking the timetable. How long they wait on average depends on the gaps between buses: two buses together followed by a long gap stretch the wait, even when each is only a little late. "Excess wait" is the actual wait minus the scheduled wait. Only stops where at least 90% of the line\'s trips were measured.',
     'נסיעות שלא נצפו מול תיקופי רב-קו': 'Unseen trips vs Rav-Kav validations',
     'נסיעה שלא נצפתה יכולה להיות נסיעה שלא יצאה, או נסיעה שיצאה בלי שהמכשיר באוטובוס שידר. התיקופים של משרד התחבורה מבדילים ביניהן: לכל קו וכיוון בדקנו כמה נוסעים מתקפים בנסיעה רגילה, ובכל יום כמה נסיעות התיקופים מסבירים. זו הערכה: לא כל נוסע מתקף, והנוסעים משתנים מיום ליום. התיקופים מתפרסמים פעם בחודש.': 'An unseen trip may be a trip that never left, or one that ran while the device on the bus did not transmit. The Ministry of Transport validations tell them apart: for each line and direction we checked how many passengers validate on a normal trip, and each day how many trips the validations account for. This is an estimate: not every passenger validates, and ridership changes from day to day. Validations are published once a month.',
     'מהן נסעו לפי התיקופים: המכשיר לא שידר': 'Of these ran according to validations: the device did not transmit', 'מהן בלי תיקופים: כנראה לא יצאו': 'Of these without validations: probably did not run',
@@ -312,6 +315,8 @@
   var N = '([\\d,]+)', PC = '(\\d+%)', D1 = '([+\\-\u2212]?[\\d.,]+|—)';
   var R = function (s) { return new RegExp('^' + s + '$'); };
   var UIP = [
+    [/^נוסע שמגיע לתחנה בזמן אקראי מחכה בממוצע ([\d.,]+) דק׳, לעומת ([\d.,]+) דק׳ לפי הלו״ז\.$/, 'A passenger arriving at a random time waits $1 min on average, against $2 min by the timetable.'],
+    [/^([\d,]+) כיווני קווים תדירים$/, '$1 frequent line directions'],
     [/^\u2060(.+)$/, function (m, a) { return O(a); }],   // שם מפעיל מסומן (opTxt ב-bus/app.js)
     [/^נסיעות לא נצפו \(([\d.,]+%) מהנסיעות בלו״ז\)$/, 'trips not seen ($1 of scheduled trips)'],
     [/^בלי ימים שבהם חסרו אצלנו נתוני זמן אמת: (.+)$/, 'excluding days when our real-time data was missing: $1'],

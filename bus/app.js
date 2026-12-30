@@ -458,7 +458,7 @@ function renderBlame() {
 }
 
 function mergeDays(days) {
-  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {}, RQ = {};
+  const tot = emptyAgg(), A = {}, Cc = {}, H = {}, HU = {}, Rr = {}, worst = [], Rg = {}, RQ = {}, EW = {};
   const Bn = {tot: [0, 0, 0], A: {}, Cc: {}, Rg: {}, Rr: {}, H: {}, stops: {}, ex: [], days: 0, missing: []};
   const Bl = {tot: [], A: {}, C: {}, days: 0, L: {tot: [], A: {}, C: {}, lines: {}, days: 0}, K: {tot: [], A: {}, C: {}, lines: {}, days: 0, from: '', dh: {tot: [], A: {}, C: {}}}};   // Bl.K = למה יצאו באיחור (מ-23.11.2026)   // Bl.L = האם הסדרנים מתחשבים בפקקים (מ-07.10.2026); שאר Bl (מי אשם באיחור) כבר לא מוצג (13.10)
   const addV = (grp, nm, v) => { const x = grp[nm] || (grp[nm] = []); v.forEach((n, i) => x[i] = (x[i] || 0) + n); };
@@ -521,6 +521,7 @@ function mergeDays(days) {
       const [h, n, on] = row, x = H[h] || (H[h] = [0, 0, 0, 0, 0]); x[0] += n; x[1] += on;
       if (row.length >= 6) { x[2] += row[3]; x[3] += row[4]; x[4] += row[5]; } else if (row.length === 4) { x[2] += row[3]; x[3] += n; x[4] += on; }
     }
+    for (const [rid, v] of Object.entries(d.ewt || {})) { const x = EW[rid] || (EW[rid] = [0, 0, 0, 0, 0]); v.forEach((n, i) => { x[i] += n || 0; }); }   // סדירות (מ-30.12.2026)
     for (const [ag, v] of Object.entries(d.rtq || {})) { const x = RQ[ag] || (RQ[ag] = [0, 0, 0]); v.forEach((n, i) => { x[i] += n || 0; }); }   // איכות הזמנים בזמן אמת (מ-30.12.2026)
     for (const [h, sch, un] of d.hu || []) { const x = HU[h] || (HU[h] = [0, 0]); x[0] += sch; x[1] += un; }   // נסיעות בלו״ז / שלא נצפו
     for (const r of d.routes) {
@@ -551,7 +552,7 @@ function mergeDays(days) {
     }
   }
   Object.values(K).forEach(finish); Object.values(LT).forEach(finish);
-  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, RQ, days: days.flatMap(d => d.period ? d.days : [d.d])};
+  return {tot, A, Cc, H, HU, Rr, K, LT, worst, Rg, Bn, Bl, RQ, EW, days: days.flatMap(d => d.period ? d.days : [d.d])};
 }
 
 function lineLabel(rid) {
@@ -718,6 +719,7 @@ function renderMain(days) {
       <div class="ptitle" style="margin-top:12px">לפי מפעיל</div><div id="t-bunch-ag"></div>
       <div class="ptitle" style="margin-top:12px">הקווים שמתקבצים הכי הרבה</div><p class="pdesc">כיוון של קו עם 30 זוגות לפחות. לחיצה על מספר הקו פותחת את הפירוט שלו.</p><div class="filters" id="bunch-filters"></div><div id="t-bunch-l"></div>
       <div class="ptitle" style="margin-top:12px">התחנות שבהן זה קורה הכי הרבה</div><div id="t-bunch-st"></div>
+      <div id="t-ewt"></div>
       <div class="ptitle" style="margin-top:12px">דוגמאות</div><p class="pdesc">זוגות שהגיעו הכי צמוד יחסית למתוכנן.</p><div id="t-bunch-ex"></div></div>
     </div>
     <div class="tabsec" data-tab="ops">
@@ -1117,6 +1119,7 @@ function renderLineDetail() {
       ${reachT(s) ? `<div><b>${pct(s.reach[0], reachT(s))}</b><span>נראו עד סוף המסלול</span></div><div><b>${pct(s.reach[1], reachT(s))}</b><span>נעלמו באמצע הדרך</span></div><div><b>${pct(s.reach[2], reachT(s))}</b><span>נראו רק בהתחלה</span></div><div><b>${pct(s.reach[3], reachT(s))}</b><span>שידרו ולא זזו</span></div>` : ''}
       ${s.cov[0] ? `<div><b>${pct(s.cov[1], s.cov[0])}</b><span>מהתחנות שבדרך נקלטו (השאר: חורי GPS)</span></div>` : ''}
     </div>
+    ${(e => e ? `<div class="lewt"><div class="ptitle">כמה מחכים בתחנה</div><p class="pdesc">הקו תדיר, ולכן מה שחשוב הוא הרווחים בין האוטובוסים.</p><p class="pdesc">נוסע שמגיע לתחנה בזמן אקראי מחכה בממוצע ${fmt1(e.aw)} דק׳, לעומת ${fmt1(e.sw)} דק׳ לפי הלו״ז.</p></div>` : '')(ewtOf((M.EW || {})[openLine]))}
     <div id="lsplit" class="lsplit">${oT && s.meas ? `<div class="ptitle">מאיפה בא האיחור</div><p class="pdesc">${pct(s.o[2] + s.o[3] + s.o[4], oT)} מהנסיעות יצאו מהמוצא באיחור, ו-${pct(s.c[2] + s.c[3] + s.c[4], s.meas)} מההגעות לתחנות היו באיחור (יותר מ-5 דקות).</p>` : ''}</div>
     <p class="pdesc"><a class="deplink" href="${tabHref('dep', {dl: lineKeyOf(openLine)})}">כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←</a></p>
     <div id="lchg" class="lchg"></div>
@@ -1365,8 +1368,20 @@ function renderStopCard() {
   if ($('#sc-more')) $('#sc-more').onclick = () => { scLim += 200; renderStopCard(); };
   box.querySelectorAll('.linebtn').forEach(x => x.onclick = e => { if (!nv(e)) return; openLine = x.dataset.rid; showTab('line'); renderLineDetail(); $('#line-detail').scrollIntoView({behavior: 'smooth', block: 'start'}); });
 }
+// סדירות בקווים תדירים (tools/bus_reliability.py, EWT): זמן ההמתנה הממוצע לנוסע שמגיע לתחנה בלי להסתכל על הלו"ז
+const ewtOf = v => v && v[0] >= 5 && v[1] && v[3] ? {sw: v[2] / (2 * v[1]), aw: v[4] / (2 * v[3]), n: v[0]} : null;
+function renderEwt() {
+  const box = $('#t-ewt'); if (!box) return;
+  const rows = Object.entries(M.EW || {}).map(([rid, v]) => ({rid, e: ewtOf(v), l: lineLabel(rid)})).filter(r => r.e && r.e.n >= 20).sort((a, b) => (b.e.aw - b.e.sw) - (a.e.aw - a.e.sw));
+  if (!rows.length) { box.innerHTML = '<div class="ptitle" style="margin-top:12px">המתנה עודפת בקווים תדירים</div><div class="empty">נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.</div>'; return; }
+  box.innerHTML = `<div class="ptitle" style="margin-top:12px">המתנה עודפת בקווים תדירים</div><p class="pdesc">בקו שמתוכנן לצאת כל 15 דקות או פחות, הנוסע מגיע לתחנה בלי להסתכל על הלו״ז. כמה הוא מחכה בממוצע תלוי ברווחים בין האוטובוסים: שני אוטובוסים יחד ואחריהם רווח ארוך מאריכים את ההמתנה, גם אם כל אחד מהם מאחר מעט. "המתנה עודפת" היא ההפרש בין ההמתנה בפועל לבין ההמתנה לפי הלו״ז. רק תחנות שנמדדו בהן 90% מהנסיעות של הקו לפחות.</p>
+    <div class="tblbox"><table><thead><tr><th>קו</th><th>מפעיל</th><th>המתנה לפי הלו״ז</th><th>המתנה בפועל</th><th>המתנה עודפת</th></tr></thead><tbody>${rows.slice(0, 25).map(r => `<tr><td class="nm"><a class="linebtn" data-rid="${esc(r.rid)}" href="${tabHref('line', {line: r.rid})}">${esc(r.l.short)}</a> <small>${esc(r.l.long)}</small></td><td>${opTxt(r.l.agency)}</td><td>${fmt1(r.e.sw)} דק׳</td><td>${fmt1(r.e.aw)} דק׳</td><td class="${r.e.aw - r.e.sw >= 3 ? 'd4' : r.e.aw - r.e.sw >= 1.5 ? 'd3' : ''}">+${fmt1(r.e.aw - r.e.sw)} דק׳</td></tr>`).join('')}</tbody></table></div>
+    <div class="mut" style="margin-top:6px">${num(rows.length)} כיווני קווים תדירים</div>`;
+  box.querySelectorAll('.linebtn').forEach(b => b.onclick = e => { if (!nv(e)) return; openLine = b.dataset.rid; showTab('line'); renderLineDetail(); const el = $('#line-detail'); if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); });
+}
 function renderBunch() {
   renderStopCard();
+  renderEwt();
   const box = $('#bunch-sum'); if (!box) return;
   const B = M.Bn;
   if (!B.tot[0]) { box.innerHTML = `<div class="empty">אין נתוני התקבצות לימים שנבחרו (החישוב קיים מ-21.09.2026; ימים קודמים מתמלאים בהדרגה).</div>`; return; }

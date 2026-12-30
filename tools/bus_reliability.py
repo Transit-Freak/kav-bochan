@@ -67,6 +67,8 @@ BUNCH_MAX_SCHED = 20 * 60
 BUNCH_MIN_SCHED = 60
 BUNCH_RATIO = 0.3
 GAP_RATIO = 2.0
+EWT_MAX_SCHED = 15 * 60   # סדירות: רק רצפים שבהם הלו"ז מתוכנן כל 15 דקות או פחות (קו תדיר)
+EWT_MIN_COVER = 0.9       # רק תחנה שנמדדו בה 90% מהנסיעות של הקו לפחות — אחרת נסיעה חסרה נראית כמו פער
 # הקו המזין (14.10): זמני המעבר בפועל בכל תחנת אוטובוס
 # עד FEED_M מטר מתחנת רכבת נשמרים ל-bus/data/feeder/D.json, והדף feeder/ משווה אותם לזמני
 # הרכבות בפועל (rail/data/days). FEED_M רחב — המרחק נשמר, והדף מסנן.
@@ -370,6 +372,20 @@ def load_vehicle_types(site):
 
 # ---------------------------------------------------------------- SIRI
 RTQ_AHEAD, RTQ_STALE = 60, 300   # איכות הזמנים בזמן אמת: דיווח שזמנו יותר מדקה אחרי זמן התשובה, או ישן מ-5 דקות
+
+
+def acc_ewt(acc, run):
+    """רצף נסיעות בתחנה (מתוכנן, בפועל) → מוסיף ל-acc את סכומי הרווחים לפי הלו"ז ובפועל (ראו EWT)"""
+    hs = [b[0] - a[0] for a, b in zip(run, run[1:])]
+    act = sorted(x[1] for x in run)
+    ha = [b - a for a, b in zip(act, act[1:])]
+    if sum(hs) <= 0 or sum(ha) <= 0:
+        return
+    acc[0] += 1
+    acc[1] += sum(hs)
+    acc[2] += round(sum(h * h for h in hs) / 60)
+    acc[3] += sum(ha)
+    acc[4] += round(sum(h * h for h in ha) / 60)
 
 
 def parse_minute(args):
@@ -1708,6 +1724,25 @@ def main():
                 if code:
                     B_pairs[code].append([rid, s1, s2, a1, a2])
     B_ex.sort(key=lambda e: (e[5] - e[4]) - (e[3] - e[2]))
+    # סדירות בקווים תדירים (שלמה 30.12, רעיון מ-Moltbook): בקו שיוצא כל כמה דקות הנוסע לא מסתכל על הלו"ז, ומה שחשוב
+    # הוא הרווחים בין האוטובוסים. זמן ההמתנה הממוצע לנוסע שמגיע בזמן אקראי = Σh²/(2Σh). מחשבים אותו לפי הלו"ז ולפי
+    # ההגעות בפועל (ממוינות לפי מה שקרה), בכל רצף של נסיעות שמתוכננות כל 15 דקות או פחות.
+    # EWT[route_id] = [רצפים, Σh מתוכנן, Σh² מתוכנן, Σh בפועל, Σh² בפועל] (שניות; h² ב-60 כדי שהמספרים יישארו קטנים)
+    EWT = collections.defaultdict(lambda: [0, 0, 0, 0, 0])
+    for (rid, sid), lst in BP.items():
+        need = sched_per_route.get(rid, 0)
+        if len(lst) < 3 or not need or len(lst) < EWT_MIN_COVER * need:
+            continue
+        run = [lst[0]]
+        for prev, cur in zip(lst, lst[1:]):
+            if cur[0] - prev[0] <= EWT_MAX_SCHED:
+                run.append(cur)
+                continue
+            if len(run) >= 3:
+                acc_ewt(EWT[rid], run)
+            run = [cur]
+        if len(run) >= 3:
+            acc_ewt(EWT[rid], run)
     # התקבצות לכל תחנה ושעה — שכבה נפרדת במפה של "איפה האוטובוס נתקע" (שלמה 29.10). נכתב רק כש-BUNCH_DIR
     # מוגדר, ל-BUNCH_DIR/D.bunch.json.gz (מועלה ל-release של bus-speed — לא בגיט). BUNCH_ONLY=1: רק זה, ויציאה
     # (מילוי לאחור בלי לשנות את שאר קובצי היום). המבנה:
@@ -1823,6 +1858,7 @@ def main():
         'hours': [[h, v[0], v[1], v[2]] for h, v in sorted(H.items())],
         'hu': [[h, v[0], v[1]] for h, v in sorted(HU.items())],
         'rtq': {g['agencies'].get(op, op): v for op, v in RTQ.items() if op and v[0]},
+        'ewt': {rid: v for rid, v in EWT.items() if v[0] >= 3},
         'agencies': sorted([[ag, v['sched'], v['obs'], v['meas'], v['c'], stats(v['d']), v['o'], VA.get(ag, [0, 0, 0]), v['reach'], v['cov']] for ag, v in A.items()], key=lambda x: -x[3]),
         'cities': sorted([[c, v['meas'], v['c'], stats(v['d'])] + city_trips.get(c, [0, 0]) for c, v in C.items() if v['meas'] >= 50], key=lambda x: -x[1]),
         'regions': sorted([[reg, v['meas'], v['c'], stats(v['d']), dict(HUBS_D).get(reg, ''), v['o'],
