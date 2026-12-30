@@ -2,7 +2,7 @@
 """מסד נתונים אחד (SQLite) מכל הנתונים של הכלים באתר, בשביל בוחני.
 
 בוחני (bochani_ai.py) כותב עליו שאילתות SQL לקריאה בלבד, וכך יכול לחשב סיכומים
-והשוואות שלא מופיעים באתר. נבנה מחדש כל לילה מהקבצים שהאתר עצמו מפרסם.
+והשוואות שלא מופיעים באתר. נבנה מחדש מדי יום וכשמתגלים עדכונים בקבצים שהאתר עצמו מפרסם.
 
 שימוש: python3 build_db.py /var/lib/kav-live/bochani.db
 SCHEMA למטה הוא גם התיעוד שבוחני מקבל, ולכן כל עמודה מתוארת בו.
@@ -413,7 +413,7 @@ SITE_SKIP = {'gis', 'unreleased', 's', '.github', 'docs', 'account', 'game', 'ap
 def get(path):
     if path in _cache:
         return _cache[path]
-    req = urllib.request.Request(path if path.startswith('https://') else SITE + path, headers={'User-Agent': 'bochani-db/1.0'})
+    req = urllib.request.Request(path if path.startswith('https://') else SITE + path, headers={'User-Agent': 'bochani-db/1.0', 'Cache-Control': 'no-cache'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=180) as r:
@@ -444,6 +444,49 @@ TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line
           'ratzif': ['platform_conflicts'], 'feeder': ['feeder'], 'skip': ['skipped_stops'], 'reception': ['rail_reception'], 'next_station': ['stop_names', 'stop_checks'], 'parks': ['industrial_zones'], 'kavbug': ['kavbug_issues'], 'site_files': ['site_files']}
 
 
+# Track completed builds separately from SQLite mtime: hourly alert writes also touch the file.
+WATCH = {
+    'line_fleet': ('line_fleet',), 'line_veh': ('line_vehicles',),
+    'reliability': ('route_reliability:30', 'route_reliability:7'),
+    'rail': ('rail_daily',), 'lightrail': ('lightrail_daily',),
+    'fleet_day': ('fleet_daily',), 'history': ('line_changes',),
+}
+
+
+def coverage(db):
+    return {key: str(end or '')[:10] for key, end in db.execute('SELECT dataset, period_to FROM meta')}
+
+
+def snapshot(path):
+    if not os.path.exists(path):
+        return 0, {}, []
+    with sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=5) as db:
+        dates = coverage(db)
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='build_status'").fetchone():
+            return 0, dates, []  # upgrade: require a first verified build
+        stamp, failed = db.execute('SELECT completed, failed FROM build_status').fetchone()
+        return stamp, dates, json.loads(failed)
+
+
+def check_step(db, name, previous):
+    if name not in WATCH:
+        return
+    dates = coverage(db)
+    for key in WATCH[name]:
+        end = dates.get(key, '')
+        if not end or end < previous.get(key, ''):
+            raise ValueError(f'{key}: missing or regressed coverage {end} < {previous.get(key)}')
+    if name in ('line_fleet', 'line_veh', 'reliability', 'rail', 'lightrail', 'fleet_day'):
+        table = {'reliability': 'route_reliability'}.get(name, WATCH[name][0])
+        if not db.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone():
+            raise ValueError(f'empty source: {name}')
+
+
+def record_build(db, failed):
+    db.execute('CREATE TABLE build_status (completed REAL, failed TEXT)')
+    db.execute('INSERT INTO build_status VALUES (?,?)', (time.time(), json.dumps(failed)))
+
+
 def build(path):
     _cache.clear()
     # בנייה אחת בכל פעם (הבנייה היומית בשרת והכפתור בדף הניהול): נעילה על קובץ, וקובץ זמני משלה
@@ -465,18 +508,21 @@ def _build(path, tmp):
     db = sqlite3.connect(tmp, uri=True)
     db.executescript(SCHEMA)
     meta = lambda *row: db.execute('INSERT INTO meta VALUES (?,?,?,?,?,?)', row)  # noqa: E731
-    done = []
+    done, failed = [], []
+    previous = snapshot(path)[1]
 
     def step(name, fn):
         db.execute('SAVEPOINT step')
         try:
             fn()
+            check_step(db, name, previous)
             db.execute('RELEASE step')
             done.append(name)
         except Exception as e:  # noqa: BLE001 — טבלה אחת שנכשלה לא מפילה את השאר
             db.execute('ROLLBACK TO step')
             db.execute('RELEASE step')
             print('failed', name, type(e).__name__, e, flush=True)
+            failed.append(name)
             keep_old(name)
 
     def fleet():
@@ -1356,6 +1402,7 @@ def _build(path, tmp):
                 'CREATE INDEX i28 ON platform_conflicts(station_code)', 'CREATE INDEX i29 ON feeder(station_code)', 'CREATE INDEX i30 ON skipped_stops(line)',
                 'CREATE INDEX i31 ON skipped_stops(stop_code)', 'CREATE INDEX i32 ON stop_names(stop_code)', 'CREATE INDEX i33 ON stop_names(city)', 'CREATE INDEX i34 ON industrial_zones(city)', 'CREATE INDEX i35 ON rail_segment_gain(date, line)', 'CREATE INDEX i36 ON kavbug_issues(line)', 'CREATE INDEX i38 ON route_daily(route_id)', 'CREATE INDEX i37 ON kavbug_issues(rd)', 'CREATE INDEX i39 ON site_files(dir)', 'CREATE INDEX i40 ON kavpach_scores(makat)']:
         db.execute(sql)
+    record_build(db, failed)
     db.commit()
     core = {t: db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('vehicles', 'routes', 'lines_catalog')}
     db.close()
@@ -1437,6 +1484,7 @@ def fetch_timetables(tt_dir):
 
 def refresh_alerts(path):
     """ההתרעות מתעדכנות באתר כל שעה: מחליפים רק את הטבלה שלהן במסד הקיים."""
+    _cache.clear()
     A = get('alerts/data/alerts.json')
     _cache.clear()
     causes = A.get('causes') or {}

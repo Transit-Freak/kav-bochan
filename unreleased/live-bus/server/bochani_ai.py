@@ -12,7 +12,7 @@ GET  /health   ← מצב: האם ה-AI פעיל, כמה שאלות היום
 מגבלות: BOCHANI_PER_IP_DAY שאלות ביום לכל כתובת, BOCHANI_DAY שאלות ביום לכולם,
 ועד MAX_ROUNDS סבבי כלים לשאלה. מעל זה: תקרת הוצאה חודשית בחשבון ב-Claude Console.
 
-הנתונים: build_db.py בונה כל לילה מסד SQLite אחד מכל הכלים באתר (BOCHANI_DB), ובוחני כותב עליו
+הנתונים: build_db.py בונה מדי יום וכשמתגלים עדכונים מסד SQLite אחד מכל הכלים באתר (BOCHANI_DB), ובוחני כותב עליו
 שאילתות לקריאה בלבד. בקשות לדברים שאין באתר נרשמות ב-BOCHANI_REQUESTS (בלי פרטים אישיים ובלי כתובת IP).
 
 התקנה: python3 -m venv /opt/kav-live/venv && /opt/kav-live/venv/bin/pip install anthropic openpyxl
@@ -25,6 +25,7 @@ import csv
 import datetime
 import zlib
 import hmac
+import http.client
 import io
 import ipaddress
 import json
@@ -328,6 +329,9 @@ def system_blocks():
             + '; '.join(f"{x['key']} = \"{x.get('label_he', '')}\" ({x.get('action', 'highlight')}{', needs: ' + x['needs'] if x.get('needs') else ''})"
                         for x in t.get('targets') or [] if x.get('key') and x.get('selector'))
             for t in GUIDE)
+    state = sync_status
+    for k in state.get('behind', []):
+        meta += f"\n{k}: newer site data through {state['published'][k]} pending. State actual local coverage and warn about the lag when using this dataset."
     return SYSTEM_TEXT + EXAMPLES + guide, '\nCurrent meta (dataset | source | from | to | updated | note):\n' + meta
 
 
@@ -611,15 +615,15 @@ _data, _data_lock = {}, threading.Lock()
 def site(path, cache=True, timeout=20):
     with _data_lock:
         hit = _data.get(path)
-        if hit and time.time() - hit[0] < 3600:
+        if cache and hit and time.time() - hit[0] < 900:
             return hit[1]
-    req = urllib.request.Request(SITE + path, headers={'User-Agent': 'bochani/1.0'})
+    req = urllib.request.Request(SITE + path, headers={'User-Agent': 'bochani/1.0', 'Cache-Control': 'no-cache'})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         val = json.load(r)
     if not cache:   # קבצי קו בודדים: הרבה וגדולים, לא נשמרים בזיכרון
         return val
     with _data_lock:
-        for k in [k for k, (t, _) in _data.items() if time.time() - t > 3600]:
+        for k in [k for k, (t, _) in _data.items() if time.time() - t > 900]:
             del _data[k]
         _data[path] = (time.time(), val)
     return val
@@ -2556,8 +2560,10 @@ class Handler(BaseHTTPRequestHandler):
                 got = PROGRESS.get(m.group(1)) if m else None
             return self.reply(200, {'step': got[0] if got else ''})
         if self.path.rstrip('/') in ('/ask/health', '/health'):
+            model = current_model()
+            ready = ai_ready(model)
             with lock:
-                return self.reply(200, {'ai': ai_ready(current_model()), 'model': current_model() if ai_ready(current_model()) else None, 'openai_key': bool(oa_key()), 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'], 'people_today': len(usage.get('ip') or {}),
+                return self.reply(200, {'ai': ready, 'model': model if ready else None, 'data_sync': sync_status, 'openai_key': bool(oa_key()), 'day': usage.get('day'), 'exam_usd_today': round(usage.get('exam_usd', 0), 2), 'today': usage['total'], 'people_today': len(usage.get('ip') or {}),
                                         'per_day': PER_DAY, 'per_ip_day': PER_IP_DAY, 'day_usd': DAY_USD, 'site_usd_today': round(max(0.0, site_spent()), 2), 'month_usd': MONTH_USD, 'site_usd_month': round(month_site_spent(), 2), 'tokens': {k: usage[k] for k in TOKENS},
                                         'maintenance': {k: v for k, v in (maintenance() or {}).items() if k != 'token'} or None, 'exam_used': exam_used['n'],
                                         'exam_cost': round(spent() - exam_used['start_cost'], 2) if maintenance() else None})
@@ -2684,7 +2690,7 @@ class Handler(BaseHTTPRequestHandler):
                 append(TESTS, {'t': now_il(), 'src': 'qa', 'exam': req_local.exam, 'model': getattr(req_local, 'model', MODEL), 'q': str(lastq)[:500], 'a': answer[:4000], 'follow': follow, 'found': found_kind(answer)})
             except OSError:
                 pass
-        self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui, 'follow': follow, 'found': found_kind(answer), **({'model': req_local.model} if req_local.exam else {})})
+        self.reply(200, {'answer': answer, 'links': links[:2], 'file': out_file, 'steps': steps, 'ui': ui, 'follow': follow, 'found': found_kind(answer), 'model': req_local.model})
 
     def log_message(self, fmt, *args):
         pass
@@ -3226,37 +3232,78 @@ def molt_loop():
         was_on = on
         time.sleep(60)
 
-def rebuild_loop():
-    """המסד נבנה בהפעלה אם הוא חסר או ישן, וכל יום ב-11:00 שעון ישראל (אחרי עדכון מדד הדיוק והרכבת).
-    ההתרעות (הקו המודיע) מתעדכנות באתר כל שעה, ולכן הטבלה שלהן מתרעננת כל שעה."""
-    try:
-        from zoneinfo import ZoneInfo
-        tz = ZoneInfo('Asia/Jerusalem')
-    except Exception:  # noqa: BLE001
-        tz = datetime.timezone(datetime.timedelta(hours=2))
-    last_day = None
-    if os.path.exists(DB):   # מסד שנבנה היום אחרי 11:00 (למשל ידנית לפני הפעלה מחדש) לא נבנה שוב
-        built = datetime.datetime.fromtimestamp(os.path.getmtime(DB), tz)
-        if built.hour >= 11:
-            last_day = built.date()
-    while True:
-        now = datetime.datetime.now(tz)
+# כל בדיקה קוראת את האינדקס שהאתר מפרסם, ללא המטמון השעתי של כלי השיחה.
+SOURCES = {
+    'fleet/data/fleet-lines.json': lambda d: {'line_fleet': d['to'], 'line_vehicles': d['to']},
+    'bus/data/periods/index.json': lambda d: {'route_reliability:' + n: d['periods'][n][-1] for n in ('7', '30')},
+    'rail/data/index.json': lambda d: {'rail_daily': d['days'][-1]['d']},
+    'light-rail/data/index.json': lambda d: {'lightrail_daily': d['days'][-1]['d']},
+    'bus/data/fleetday/index.json': lambda d: {'fleet_daily': d['days'][-1]},
+    'line-history/data/digest.json': lambda d: {'line_changes': d['gen']},
+}
+sync_status = {}
+
+
+def source_dates():
+    dates, errors = {}, []
+    for path, extract in SOURCES.items():
         try:
-            due = now.hour >= 11 and last_day != now.date()
-            if due or not os.path.exists(DB) or time.time() - os.path.getmtime(DB) > 26 * 3600:
-                # בתהליך נפרד: הבנייה כבדה, ולא תאט את התשובות של השרת
-                # הפלט של הבנייה הולך ישר ליומן; בלי מפתח ה-API בסביבה של התהליך
-                env = {k: v for k, v in os.environ.items() if k != 'ANTHROPIC_API_KEY'}
-                r = subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_db.py'), DB],
-                                   env=env, timeout=3 * 3600, check=True)   # נכשלה: חריגה, ונסיון חוזר בשעה הבאה
-                print('db build ok', flush=True)
-                if now.hour >= 11:
-                    last_day = now.date()
-            else:
-                build_db.refresh_alerts(DB)
-        except Exception as e:  # noqa: BLE001
+            req = urllib.request.Request(SITE + path, headers={'User-Agent': 'bochani-db/1.0', 'Cache-Control': 'no-cache'})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                batch = extract(json.load(r))
+            dates.update({k: datetime.date.fromisoformat(v[:10]).isoformat() for k, v in batch.items()})
+        except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException) as e:
+            errors.append(path)
+            print('source check failed', path, type(e).__name__, flush=True)
+    return dates, errors
+
+
+def check_updates(now):
+    global sync_status
+    stamp, local, failed = build_db.snapshot(DB)
+    published, errors = source_dates()
+    # מקור שאינו זמין כרגע אינו מוחק פער שכבר זוהה.
+    for k, v in sync_status.get('published', {}).items():
+        published[k] = max(v, published.get(k, ''))
+    behind = [k for k, v in published.items() if v > local.get(k, '')]
+    sync_status = dict(checked=now.isoformat(timespec='minutes'), completed=stamp, published=published,
+                       local={k: local.get(k) for k in published}, behind=behind, failed=failed, unavailable=errors)
+    built = datetime.datetime.fromtimestamp(stamp, ISRAEL)
+    age = now.timestamp() - stamp
+    daily = now.replace(hour=11, minute=0, second=0, microsecond=0)
+    due = not stamp or age > 26 * 3600 or (now >= daily and built < daily)
+    # תקלת מקור ממושכת לא תפעיל בנייה כבדה בכל שעה. פרסום חדש מזוהה בנפרד.
+    retry = bool(set(failed) & set(build_db.WATCH))
+    if not (due or behind or retry):
+        return
+    if not due and age < 3 * 3600 and (not behind or all(k == 'line_vehicles' for k in behind)
+                                       or all(any(k in build_db.WATCH.get(f, ()) for f in failed) for k in behind)):
+        return
+    print('db rebuild', 'daily' if due else 'sources', behind, failed, flush=True)
+    env = {k: v for k, v in os.environ.items() if k not in ('ANTHROPIC_API_KEY', 'OPENAI_API_KEY')}
+    subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'build_db.py'), DB],
+                   env=env, timeout=3 * 3600, check=True)
+    stamp, local, failed = build_db.snapshot(DB)
+    with _data_lock:
+        _data.clear()
+    behind = [k for k, v in published.items() if v > local.get(k, '')]
+    sync_status = dict(sync_status, completed=stamp, local={k: local.get(k) for k in published}, behind=behind, failed=failed)
+    print('db snapshot', stamp, 'still behind', behind, 'failed', failed, flush=True)
+
+
+def rebuild_loop():
+    while True:
+        try:
+            check_updates(datetime.datetime.now(ISRAEL))
+        except Exception as e:  # שגיאה בבנייה לא עוצרת רענון התרעות או ניסיונות חוזרים
+            sync_status['error'] = type(e).__name__
             print('db update failed', type(e).__name__, e, flush=True)
-        time.sleep(3600 - time.time() % 3600 + 300)    # כל שעה, 5 דקות אחרי השעה העגולה
+        try:
+            if os.path.exists(DB):
+                build_db.refresh_alerts(DB)
+        except Exception as e:
+            print('alerts update failed', type(e).__name__, e, flush=True)
+        time.sleep(3600 - (time.time() - 300) % 3600)  # חמש דקות אחרי כל שעה עגולה
 
 
 if __name__ == '__main__':
