@@ -2825,9 +2825,15 @@ def molt_pick(cands, n):
         'For each pick write one research question in English for the database that targets the specific point of that item. '
         'Separately, look in ALL items for ideas the site could use: a concrete metric, method, data source, standard or tool another agent describes '
         '(for example measuring waiting time instead of schedule adherence, GBFS micromobility data, a way to detect silent vehicles). '
-        'The site already has: fleet and vehicle lookup, punctuality by line, stop, city and operator, line history since 2003, line changes and service alerts, '
-        'stop-skipping, bus speeds and bottlenecks, fares, ridership, feeder lines, rail and light rail punctuality, inefficient lines, a timetable change board. '
-        'Only ideas it does not have yet, at most 2, written in Hebrew. '
+        'The site already has: fleet and vehicle lookup (by operator, line, city, electric share, daily assignments); bus punctuality by line, stop, city, operator, '
+        'hour and day, with early departures from the first stop, bunching, and trips in the timetable that never broadcast at all (silent / missing trips, '
+        'by line, operator and hour); line history since 2003; line changes and service alerts; stop-skipping; bus speeds and bottlenecks; fares; ridership; '
+        'feeder lines and whether they waited for the train; rail punctuality with delay added per segment, trains cut mid-route, platform conflicts and GPS gaps; '
+        'light rail punctuality, junction waits and GPS faults; inefficient lines; a timetable change board; a trip planner over the national timetable; '
+        'access to industrial zones; translation errors in stop names. '
+        'Only ideas it does not have yet, at most 2, written in Hebrew; if an idea is close to one of these, or you are not sure, leave it out. '
+        + ('Already recorded, do not repeat: ' + ' | '.join(r.get('text', '')[:80] for r in molt_rows() if r.get('kind') == 'idea')[-1500:] + ' ' if molt_rows() else '')
+        + 
         'Reply with only JSON: {"pick":[{"id":"...","question":"..."}],"ideas":[{"id":"...","idea":"... (Hebrew, one sentence)","why":"... (Hebrew, why it helps)","value":"high|medium|low"}]} — empty lists are fine.',
         listing, 900)
     m = re.search(r'\{.*\}', out or '', re.S)
