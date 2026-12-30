@@ -222,6 +222,12 @@
     'כל כיוון של כל קו בנפרד. לחיצה על קו — איפה בדרך נצבר האיחור.': 'Each direction of each line separately. Click a line to see where along the way the delay builds up.',
     'הכי הרבה יציאות מוקדמות': 'Most early departures', 'הכי הרבה נעלמו בדרך': 'Most vanished en route', 'כל האשכולות': 'All clusters',
     'חיפוש קו: מספר, יעד…': 'Search a line: number, destination in Hebrew…', '⭐ הקו שלי': '⭐ My line', 'אין נסיעות מתוכננות לחישוב': 'No planned trips to calculate',
+    'מאיפה בא האיחור': 'Where the delay comes from', 'ביציאה מהמוצא, בממוצע': 'At departure from the origin, on average',
+    'נצברו בדרך': 'Added on the way', 'הושלמו בדרך': 'Made up on the way', 'בסוף המסלול, בממוצע': 'At the end of the route, on average',
+    'הקו כמעט לא מאחר.': 'The line is hardly ever late.', 'בדרך הקו משלים זמן: כנראה יש בלו״ז זמן עודף.': 'The line makes up time on the way: the timetable probably has slack.',
+    'רוב האיחור נוצר בדרך: עומס בכביש, או לו״ז שלא מתאים לזמני הנסיעה.': 'Most of the delay builds up on the way: traffic, or a timetable that does not fit real travel times.',
+    'רוב האיחור כבר ביציאה מהמוצא: זה אצל המפעיל (נהגים, אוטובוסים, נסיעה קודמת שאיחרה).': 'Most of the delay is already there at departure: it is on the operator (drivers, buses, a late previous trip).',
+    'האיחור מתחלק בין היציאה מהמוצא לבין הדרך.': 'The delay is split between the departure and the way.',
     'בזמן, בכל התחנות': 'On time, at all stops', 'יציאה מוקדמת מהמוצא': 'Early departure from origin',
     'ירוק: 80% ומעלה בזמן · אדום: פחות מ-50%.': 'Green: 80% or more on time · Red: under 50%.', 'האיחור הממוצע לאורך הקו': 'Average delay along the line',
     'עמודה לכל תחנה, מהמוצא (ימין) ליעד. איפה שהעמודות קופצות, שם הקו מאבד זמן.': 'One bar per stop, from the origin (left) to the destination. Where the bars jump, the line loses time.',
@@ -293,6 +299,7 @@
   var N = '([\\d,]+)', PC = '(\\d+%)', D1 = '([+\\-\u2212]?[\\d.,]+|—)';
   var R = function (s) { return new RegExp('^' + s + '$'); };
   var UIP = [
+    [/^([\d.,]+%) מהנסיעות יצאו מהמוצא באיחור, ו-([\d.,]+%) מההגעות לתחנות היו באיחור \(יותר מ-5 דקות\)\.$/, '$1 of trips left the origin late, and $2 of stop arrivals were late (more than 5 minutes).'],
     // יחידות
     [/^\u200e?([+\-\u2212]?[\d.,]+|—) דק[׳']$/, function (m, v) { return v === '—' ? '—' : v + ' min'; }],
     [/^(\d+)׳$/, '$1′'], [/^בטא (\S+)$/, 'Beta $1'],

@@ -1048,6 +1048,7 @@ function renderLineDetail() {
       ${reachT(s) ? `<div><b>${pct(s.reach[0], reachT(s))}</b><span>נראו עד סוף המסלול</span></div><div><b>${pct(s.reach[1], reachT(s))}</b><span>נעלמו באמצע הדרך</span></div><div><b>${pct(s.reach[2], reachT(s))}</b><span>נראו רק בהתחלה</span></div><div><b>${pct(s.reach[3], reachT(s))}</b><span>שידרו ולא זזו</span></div>` : ''}
       ${s.cov[0] ? `<div><b>${pct(s.cov[1], s.cov[0])}</b><span>מהתחנות שבדרך נקלטו (השאר: חורי GPS)</span></div>` : ''}
     </div>
+    <div id="lsplit" class="lsplit">${oT && s.meas ? `<div class="ptitle">מאיפה בא האיחור</div><p class="pdesc">${pct(s.o[2] + s.o[3] + s.o[4], oT)} מהנסיעות יצאו מהמוצא באיחור, ו-${pct(s.c[2] + s.c[3] + s.c[4], s.meas)} מההגעות לתחנות היו באיחור (יותר מ-5 דקות).</p>` : ''}</div>
     ${vehicleDetails(s)}
     ${distHtml(s)}
     <div class="cols2" style="margin-top:10px"><div><div class="ptitle">אחוז בזמן לפי השעה ביום</div><p class="pdesc">ירוק: 80% ומעלה בזמן · אדום: פחות מ-50%.</p><div class="chart" id="c-lh"></div></div>
@@ -1063,6 +1064,22 @@ function renderLineDetail() {
     const box = $('#lprof'), ch = $('#c-lp');
     if (!box) return;
     if (!prof.length) { box.innerHTML = '<div class="empty">אין עדיין פירוט לתחנות ליום הזה (מחושב מהריצה הבאה)</div>'; ch.innerHTML = '<div class="empty">אין נתונים</div>'; return; }
+    // פירוק האיחור (שלמה 30.12, רעיון מ-Moltbook): כמה איחור יש כבר ביציאה מהמוצא, וכמה נצבר או הושלם בדרך עד היעד
+    const sp = $('#lsplit');
+    // סוף המסלול = התחנה האחרונה שנמדדה בה לפחות שליש מההגעות של התחנה העמוסה (בתחנת היעד עצמה נמדדות לפעמים רק הגעות בודדות)
+    const nMax = Math.max(...prof.map(p => p.n)); let ei = prof.length - 1;
+    while (ei > 0 && prof[ei].n < Math.max(5, nMax / 3)) ei--;
+    if (sp && ei > 0 && prof[0].n >= 5) {
+      const dep = prof[0].avg, end = prof[ei].avg, way = end - dep;
+      const verdict = way <= 0.5 && dep < 1 ? 'הקו כמעט לא מאחר.' : way <= 0 ? 'בדרך הקו משלים זמן: כנראה יש בלו״ז זמן עודף.'
+        : dep <= way / 3 ? 'רוב האיחור נוצר בדרך: עומס בכביש, או לו״ז שלא מתאים לזמני הנסיעה.'
+        : dep >= way * 2 ? 'רוב האיחור כבר ביציאה מהמוצא: זה אצל המפעיל (נהגים, אוטובוסים, נסיעה קודמת שאיחרה).'
+        : 'האיחור מתחלק בין היציאה מהמוצא לבין הדרך.';
+      sp.innerHTML = `<div class="ptitle">מאיפה בא האיחור</div><div class="stat-row">
+        <div><b>${delayTxt(dep)}<i>דק׳</i></b><span>ביציאה מהמוצא, בממוצע</span></div>
+        <div><b>${delayTxt(way)}<i>דק׳</i></b><span>${way >= 0 ? 'נצברו' : 'הושלמו'} בדרך</span></div>
+        <div><b>${delayTxt(end)}<i>דק׳</i></b><span>בסוף המסלול, בממוצע</span></div></div><p class="pdesc">${verdict}</p>`;
+    }
     const mx = Math.max(10, Math.ceil(Math.max(...prof.map(p => p.avg)) / 5) * 5);
     barChart(ch, prof.map((p, i) => ({x: String(i + 1), y: Math.max(0, p.avg), color: BCOL[catOf(p.avg)], tip: `<b>${esc(stopName(p.code))}</b><br>איחור ממוצע ${delayTxt(p.avg)} דק׳ · ${pct(p.on * p.n, p.n)} בזמן · ${num(p.n)} הגעות`})), {color: C.line, max: mx, unit: '׳', h: 160});
     const planCls = p => !p.plan ? '' : p.n / p.plan >= 0.8 ? 'd1' : p.n / p.plan >= 0.6 ? 'd2' : p.n / p.plan >= 0.4 ? 'd3' : 'd4';
