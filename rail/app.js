@@ -642,7 +642,7 @@ async function renderGain() {
   }
   if (gLine && !names.has(gLine)) gLine = '';
   const multi = ds.length > 1, minN = multi ? 5 : 2;
-  const rows = Object.entries(seg).map(([k, v]) => { const [a, b] = k.split('>'); return {a, b, n: v[0], avg: v[1] / v[0], add: v[2], p2: v[3] / v[0], mx: v[4], nogps: v[5] != null && v[5] / v[0] < NOGPS}; })
+  const rows = Object.entries(seg).map(([k, v]) => { const [a, b] = k.split('>'); return {a, b, n: v[0], avg: v[1] / v[0], add: v[2], rec: Math.max(0, v[2] - v[1]), p2: v[3] / v[0], mx: v[4], nogps: v[5] != null && v[5] / v[0] < NOGPS}; })
     .filter(r => r.n >= minN).sort((x, y) => y.add - x.add);
   const lineOpts = [...names].sort((a, b) => a.localeCompare(b, 'he'));
   let h = `<div class="panel"><p class="ptitle">איפה הרכבות צוברות איחור <small>${city ? esc((CITIES.find(x => x[0] === city) || [])[1]) + ' · ' : ''}${multi ? `${ds.length} ימים` : heDate(ds[0])}${plan ? ` · נמדדו ${pct(meas, plan)} מההגעות לתחנות` : ''}</small></p>
@@ -651,8 +651,8 @@ async function renderGain() {
     <div id="gmap"></div>
     ${gainLegend}
   </div>`;
-  h += `<div class="panel"><p class="ptitle">הקטעים שבהם נוסף הכי הרבה איחור <small>${num(rows.length)} קטעים · לפי סך הדקות שנוספו</small></p>` + (rows.length ? `<div class="tblbox"><table><thead><tr><th>קטע</th><th>רכבות</th><th>נוסף בממוצע</th><th>סך דקות שנוספו</th><th title="אחוז הרכבות שאיבדו בקטע לפחות 2 דק׳">2 דק׳ ומעלה</th><th title="התוספת הגדולה ביותר ברכבת אחת">הכי הרבה</th></tr></thead><tbody>` +
-    rows.slice(0, 60).map(r => `<tr><td class="nm">${esc(stn(r.a))} ← ${esc(stn(r.b))}${r.nogps ? ' <small class="nogps" title="ברוב הנסיעות אין GPS בקטע הזה — נמדד לפי שידור התחנה">ללא GPS</small>' : ''}</td><td>${num(r.n)}</td><td class="${gainCls(r.avg)}">${plus(r.avg)} דק׳</td><td>${num(Math.round(r.add))}</td><td>${Math.round(r.p2 * 100)}%</td><td>${plus(r.mx)} דק׳</td></tr>`).join('') + '</tbody></table></div><p class="note">"2 דק׳ ומעלה": אחוז הרכבות שאיבדו בקטע לפחות 2 דק׳. "הכי הרבה": התוספת הגדולה ביותר ברכבת אחת.</p>' : '<div class="empty">אין קטעים שנמדדו</div>') + `</div>`;
+  h += `<div class="panel"><p class="ptitle">הקטעים שבהם נוסף הכי הרבה איחור <small>${num(rows.length)} קטעים · לפי הדקות שאבדו</small></p>` + (rows.length ? `<div class="tblbox"><table><thead><tr><th>קטע</th><th>רכבות</th><th title="דקות שאבדו פחות דקות שהושלמו, חלקי מספר הרכבות">נטו לרכבת</th><th title="סך הדקות שרכבות איבדו בקטע (רכבת שהשלימה זמן נספרת כאפס)">דקות שאבדו</th><th title="סך הדקות שרכבות השלימו בקטע">דקות שהושלמו</th><th title="אחוז הרכבות שאיבדו בקטע לפחות 2 דק׳">2 דק׳ ומעלה</th><th title="התוספת הגדולה ביותר ברכבת אחת">הכי הרבה</th></tr></thead><tbody>` +
+    rows.slice(0, 60).map(r => `<tr><td class="nm">${esc(stn(r.a))} ← ${esc(stn(r.b))}${r.nogps ? ' <small class="nogps" title="ברוב הנסיעות אין GPS בקטע הזה — נמדד לפי שידור התחנה">ללא GPS</small>' : ''}</td><td>${num(r.n)}</td><td class="${gainCls(r.avg)}">${plus(r.avg)} דק׳</td><td>${num(Math.round(r.add))}</td><td>${num(Math.round(r.rec))}</td><td>${Math.round(r.p2 * 100)}%</td><td>${plus(r.mx)} דק׳</td></tr>`).join('') + '</tbody></table></div><p class="note">"דקות שאבדו": כל הדקות שרכבות איבדו בקטע. "דקות שהושלמו": כל הדקות שרכבות השלימו בו. "נטו לרכבת": ההפרש, חלקי מספר הרכבות. "2 דק׳ ומעלה": אחוז הרכבות שאיבדו בקטע לפחות 2 דק׳. "הכי הרבה": התוספת הגדולה ביותר ברכבת אחת.</p>' : '<div class="empty">אין קטעים שנמדדו</div>') + `</div>`;
   if (!gLine) {
     const orows = Object.entries(origin).filter(([, v]) => v[0] >= minN).map(([c, v]) => ({c, n: v[0], avg: v[1] / v[0], p3: v[2] / v[0]})).sort((x, y) => y.avg - x.avg);
     h += `<div class="panel"><p class="ptitle">יציאה באיחור מתחנת המוצא <small>איחור כבר לפני שהרכבת זזה</small></p>` + (orows.length ? `<div class="tblbox"><table><thead><tr><th>תחנת מוצא</th><th>רכבות שנמדדו</th><th>איחור ממוצע ביציאה</th><th title="אחוז הרכבות שיצאו באיחור של 3 דק׳ או יותר">3 דק׳ ומעלה</th></tr></thead><tbody>` +
