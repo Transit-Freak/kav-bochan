@@ -228,6 +228,11 @@
     'רוב האיחור נוצר בדרך: עומס בכביש, או לו״ז שלא מתאים לזמני הנסיעה.': 'Most of the delay builds up on the way: traffic, or a timetable that does not fit real travel times.',
     'רוב האיחור כבר ביציאה מהמוצא: זה אצל המפעיל (נהגים, אוטובוסים, נסיעה קודמת שאיחרה).': 'Most of the delay is already there at departure: it is on the operator (drivers, buses, a late previous trip).',
     'האיחור מתחלק בין היציאה מהמוצא לבין הדרך.': 'The delay is split between the departure and the way.',
+    'שינויים שנכנסו בקו בתקופה': 'Changes to the line in this period', 'עמודה לכל יום: כמה נסיעות היו בלו״ז. בכתום: יום שבו נכנס שינוי. כדאי להשוות את הימים שלפניו ואחריו.': 'A bar for each day: how many trips were scheduled. In orange: a day a change took effect. Compare the days before and after it.',
+    'הפירוט המלא של כל שינוי בהקו בזמן ←': 'Full details of each change in Line History →', 'בתקופה הזו לא נכנס שינוי בקו.': 'No change to the line took effect in this period.', 'כל השינויים בקו בהקו בזמן ←': 'All changes to the line in Line History →',
+    'קו חדש': 'New line', 'הקו בוטל': 'Line cancelled', 'שינוי מסלול': 'Route change', 'שינוי קצה המסלול': 'Route end changed', 'הארכת קו': 'Line extended', 'קיצור קו': 'Line shortened',
+    'שינוי תחנות': 'Stops changed', 'תחנות נוספו': 'Stops added', 'תחנות ירדו': 'Stops removed', 'שינוי לו״ז': 'Timetable change', 'שינוי תגבור': 'Extra-bus change', 'שינוי סוג הקו': 'Line type changed',
+    'שינוי נגישות': 'Accessibility change', 'שינוי רציף': 'Platform change', 'החלפת מפעיל': 'Operator changed', 'שינוי יעד': 'Destination changed', 'שינוי מספר': 'Line number changed',
     'בזמן, בכל התחנות': 'On time, at all stops', 'יציאה מוקדמת מהמוצא': 'Early departure from origin',
     'ירוק: 80% ומעלה בזמן · אדום: פחות מ-50%.': 'Green: 80% or more on time · Red: under 50%.', 'האיחור הממוצע לאורך הקו': 'Average delay along the line',
     'עמודה לכל תחנה, מהמוצא (ימין) ליעד. איפה שהעמודות קופצות, שם הקו מאבד זמן.': 'One bar per stop, from the origin (left) to the destination. Where the bars jump, the line loses time.',
@@ -299,6 +304,7 @@
   var N = '([\\d,]+)', PC = '(\\d+%)', D1 = '([+\\-\u2212]?[\\d.,]+|—)';
   var R = function (s) { return new RegExp('^' + s + '$'); };
   var UIP = [
+    [/^([\d,]+) נסיעות בלו״ז$/, '$1 scheduled trips'],
     [/^([\d.,]+%) מהנסיעות יצאו מהמוצא באיחור, ו-([\d.,]+%) מההגעות לתחנות היו באיחור \(יותר מ-5 דקות\)\.$/, '$1 of trips left the origin late, and $2 of stop arrivals were late (more than 5 minutes).'],
     // יחידות
     [/^\u200e?([+\-\u2212]?[\d.,]+|—) דק[׳']$/, function (m, v) { return v === '—' ? '—' : v + ' min'; }],

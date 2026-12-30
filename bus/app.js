@@ -1030,6 +1030,34 @@ function profileOf(rid, days) {
   }
   return [...acc.values()].sort((a, b) => a.i - b.i).map(x => ({code: x.code, n: x.n, avg: x.sum / x.n, on: x.on / x.n, plan: x.plan}));
 }
+// שינויים בקו שנכנסו בתקופה (שלמה 30.12, רעיון מ-Moltbook): מהקו בזמן (line-history/data/changes/YYYY-MM.json),
+// לפי המק"ט, הכיוון והחלופה. ליד עמודות הנסיעות המתוכננות לכל יום, כדי לראות לפני ואחרי
+const CHG_LABEL = {new: 'קו חדש', removed: 'הקו בוטל', route: 'שינוי מסלול', terminal: 'שינוי קצה המסלול', extend: 'הארכת קו', shorten: 'קיצור קו',
+  stops: 'שינוי תחנות', 'stops-add': 'תחנות נוספו', 'stops-del': 'תחנות ירדו', sched: 'שינוי לו״ז', mode: 'שינוי סוג הקו', access: 'שינוי נגישות',
+  platform: 'שינוי רציף', operator: 'החלפת מפעיל', dest: 'שינוי יעד', renum: 'שינוי מספר'};
+const chgKind = c => c.k === 'freq' ? (/תגבור/.test(c.note || '') ? 'שינוי תגבור' : 'שינוי לו״ז') : CHG_LABEL[c.k] || '';
+const chgCache = {};
+function loadLineChanges(days) {
+  if (!days.length) return Promise.resolve([]);
+  const ms = [...new Set([days[0].slice(0, 7), days[days.length - 1].slice(0, 7)])];
+  return Promise.all(ms.map(m => chgCache[m] || (chgCache[m] = gzJson('../line-history/data/changes/' + m + '.json', '?v=' + ilToday()).then(j => (j && j.changes) || [], () => []))))
+    .then(a => a.flat());
+}
+function renderLineChanges(rid, s, days, chg) {
+  const box = $('#lchg'); if (!box || days.length < 2) return;
+  const c = CAT[rid] || [], rd = `${c[0]}-${c[4]}-${c[5]}`, d0 = days[0], d1 = days[days.length - 1];
+  const by = {};
+  chg.forEach(x => { if (x.rd === rd && x.d >= d0 && x.d <= d1) { const k = chgKind(x); if (k) (by[x.d] = by[x.d] || new Set()).add(k); } });
+  const ds = Object.keys(by).sort();
+  if (!ds.length) { box.innerHTML = `<p class="pdesc"><span>בתקופה הזו לא נכנס שינוי בקו.</span> <a href="../line-history/#${encodeURIComponent(rd)}">כל השינויים בקו בהקו בזמן ←</a></p>`; return; }
+  box.innerHTML = `<div class="ptitle">שינויים שנכנסו בקו בתקופה</div><p class="pdesc">עמודה לכל יום: כמה נסיעות היו בלו״ז. בכתום: יום שבו נכנס שינוי. כדאי להשוות את הימים שלפניו ואחריו.</p>
+    <div class="chart" id="c-lchg"></div>
+    <ul class="chglist">${ds.map(d => `<li><b>${dmy(d)}</b><span>${[...by[d]].map(esc).join(' · ')}</span></li>`).join('')}</ul>
+    <p class="pdesc"><a href="../line-history/#${encodeURIComponent(rd)}">הפירוט המלא של כל שינוי בהקו בזמן ←</a></p>`;
+  const sb = s.schedByDay || {}, mx = Math.max(1, ...days.map(d => sb[d] || 0));
+  barChart($('#c-lchg'), days.map(d => ({x: `${+d.slice(8, 10)}.${+d.slice(5, 7)}`, y: sb[d] || 0, color: by[d] ? C.late : '#9AA5B4',
+    tip: `<b>${dmy(d)}</b><br>${num(sb[d] || 0)} נסיעות בלו״ז${by[d] ? '<br>' + [...by[d]].map(esc).join(' · ') : ''}`})), {max: Math.ceil(mx * 1.1), unit: '', h: 140});
+}
 function renderLineDetail() {
   const el = $('#line-detail'); if (!el) return;
   const s = openLine && M.Rr[openLine];
@@ -1049,6 +1077,7 @@ function renderLineDetail() {
       ${s.cov[0] ? `<div><b>${pct(s.cov[1], s.cov[0])}</b><span>מהתחנות שבדרך נקלטו (השאר: חורי GPS)</span></div>` : ''}
     </div>
     <div id="lsplit" class="lsplit">${oT && s.meas ? `<div class="ptitle">מאיפה בא האיחור</div><p class="pdesc">${pct(s.o[2] + s.o[3] + s.o[4], oT)} מהנסיעות יצאו מהמוצא באיחור, ו-${pct(s.c[2] + s.c[3] + s.c[4], s.meas)} מההגעות לתחנות היו באיחור (יותר מ-5 דקות).</p>` : ''}</div>
+    <div id="lchg" class="lchg"></div>
     ${vehicleDetails(s)}
     ${distHtml(s)}
     <div class="cols2" style="margin-top:10px"><div><div class="ptitle">אחוז בזמן לפי השעה ביום</div><p class="pdesc">ירוק: 80% ומעלה בזמן · אדום: פחות מ-50%.</p><div class="chart" id="c-lh"></div></div>
@@ -1058,6 +1087,7 @@ function renderLineDetail() {
   barChart($('#c-lh'), hours, {color: C.line, max: 100, unit: '%', h: 160});
   $('#close-l').onclick = () => { openLine = null; el.innerHTML = ''; };
   const rid = openLine, days = M.days;
+  loadLineChanges(days).then(chg => { if (openLine === rid) renderLineChanges(rid, s, days, chg); });
   loadProfiles(days).then(() => {
     if (openLine !== rid) return;
     const prof = profileOf(rid, days);
