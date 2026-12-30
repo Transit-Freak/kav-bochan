@@ -5,7 +5,7 @@
   var T = {
     // שער
     lines: 'Lines', line: 'Line', and: ' and ', starting: 'Effective ', from: 'From ', lastTrip: 'Last trip', lastTripS: 'Last trip ',
-    firstTrip: 'First trip on the new route: ', factFrom: 'Effective', factFromMulti: 'Starting from', company: 'Bus company', companies: 'Bus companies',
+    firstTrip: 'First trip on the new route: ', combLast: 'final stage ', combNote: 'The change comes in stages. The route shown is the route from ', factFrom: 'Effective', factFromMulti: 'Starting from', company: 'Bus company', companies: 'Bus companies',
     infoLine: 'Info line: ', mot: 'Ministry of Transport', motX: 'Information line', whatNew: 'What you need to know', what: 'What changes?',
     oneTrip: 'one trip', trips: ' trips', onlyTimes: 'The route and stops remain unchanged — only the times of ',
     noteA: 'Prepared by a private individual. This is not an official publication of the Ministry of Transport or of ',

@@ -52,7 +52,7 @@
   var KIND_TXT = { route: 'דרך אחרת ותחנות אחרות', stops: 'שינוי בתחנות', 'stops-add': 'נוספו תחנות', 'stops-del': 'בוטלו תחנות',
     extend: 'הקו הוארך', shorten: 'הקו קוצר', terminal: 'שינוי בתחנה הראשונה או האחרונה' };
 
-  var LINES = [], OPS = [], OP_PHONES = [], CITIES = [], idx = { changes: [] }, upByMakat = {};
+  var LINES = [], OPS = [], OP_PHONES = [], CITIES = [], idx = { changes: [] }, upByMakat = {}, combByMakat = {};
   // סוג הקו לפי משרד התחבורה (lines.json — lt: u עירוני, i בינעירוני, r אזורי), והמקומות שיש בהם לפחות שני קווים פנימיים
   // (TOWNS — לסיווג קו שאין לו סוג בנתונים: קצה שאינו כזה — מושב, קיבוץ, מועצה אזורית — קו אזורי)
   var LT = {}, TOWNS = null;
@@ -104,6 +104,10 @@
     // לו״ז לחג שכבר נגמר (היום האחרון של החג עבר) — לא מוצע יותר
     var today = LC.todayIso();
     idx.changes = idx.changes.filter(function (c) { if (c.kind !== 'holiday') return true; return (c.hds || [c.eff]).slice().sort().pop() >= today; });
+    // השוואה משולבת של כמה שינויים באותו קו (comb) — לא נספרת ברשימות ובסינון, רק כרטיס נוסף בשלב 2
+    idx.comb = idx.changes.filter(function (c) { return c.comb; });
+    idx.changes = idx.changes.filter(function (c) { return !c.comb; });
+    idx.comb.forEach(function (c) { (combByMakat[c.makat] = combByMakat[c.makat] || []).push(c); });
     idx.changes.forEach(function (c) { (upByMakat[c.makat] = upByMakat[c.makat] || []).push(c); });
     LINES.forEach(function (l) { l.n = LC.norm(l.line + ' ' + l.op + ' ' + l.from + ' ' + l.to + ' ' + l.cities.join(' ')); l.up = upByMakat[l.makat] || []; });
     if (idx.feed) $('feed').textContent = ' מ-' + LC.dmy(idx.feed);
@@ -307,12 +311,13 @@
   }
   /* כתובות קצרות: c=27018 כשלקו יש שינוי קרוב אחד; c=27018.1118 כשצריך את התאריך; c=27018.1118t כשגם זה לא מספיק.
      (r שינוי מסלול · n קו חדש · e קו מבוטל · t לו"ז · v חלופה שבוטלה או נוספה). מזהים ארוכים (27018-20261118-t, p-...) — עובדים כמו קודם */
-  var KL = { '': 'r', '-n': 'n', '-e': 'e', '-t': 't', '-h': 'h', '-v': 'v' };
-  function idParts(id) { var m = String(id).match(/^(\d+)-(\d{8})(-[nethv])?$/); return m ? { mk: m[1], md: m[2].slice(4), k: KL[m[3] || ''] } : null; }
+  var KL = { '': 'r', '-n': 'n', '-e': 'e', '-t': 't', '-h': 'h', '-v': 'v' };   // c — כמה שינויים יחד (סיומת -c)
+  function idParts(id) { var m = String(id).match(/^(\d+)-(\d{8})(-[nethv])?(-c)?$/); return m ? { mk: m[1], md: m[2].slice(4), k: m[4] ? 'c' : KL[m[3] || ''] } : null; }
+  function allCh() { return idx.changes.concat(idx.comb || []); }
   function shortId(id) {
     if (/^tt-/.test(id)) return id.slice(3);
     var a = idParts(id); if (!a) return id;
-    var same = idx.changes.map(function (c) { return idParts(c.id); }).filter(function (b) { return b && b.mk === a.mk; });
+    var same = allCh().map(function (c) { return idParts(c.id); }).filter(function (b) { return b && b.mk === a.mk; });
     if (same.length <= 1) return a.mk;
     var sd = same.filter(function (b) { return b.md === a.md; });
     return a.mk + '.' + a.md + (sd.length > 1 ? a.k : '');
@@ -331,15 +336,15 @@
     tok = String(tok);
     var lp = idParts(tok);
     if (lp) {   // מזהה ארוך: 10970-20261118
-      if (idx.changes.some(function (c) { return c.id === tok; })) return tok;
+      if (allCh().some(function (c) { return c.id === tok; })) return tok;
       var al = aliasOf(tok, lp.mk);
       if (al === undefined) goneMk = lp.mk;
       return al || null;
     }
-    var m = tok.match(/^(\d+)(?:\.(\d{4}))?([rnethv])?$/);
+    var m = tok.match(/^(\d+)(?:\.(\d{4}))?([rnethvc])?$/);
     if (!m) return tok;
-    var match = function (b) { return b && b.mk === m[1] && (!m[2] || b.md === m[2]) && (!m[3] || b.k === m[3]); };
-    var hit = idx.changes.filter(function (c) { return match(idParts(c.id)); });
+    var match = function (b) { return b && b.mk === m[1] && (!m[2] || b.md === m[2]) && (m[3] ? b.k === m[3] : b.k !== 'c'); };
+    var hit = allCh().filter(function (c) { return match(idParts(c.id)); });
     if (hit.length) return hit[0].id;
     var old = Object.keys(idx.alias || {}).filter(function (id) { return match(idParts(id)); })[0];
     var to = old ? aliasOf(old, m[1]) : undefined;
@@ -839,6 +844,10 @@
       return card({ key: c.id, date: c.formal || c.eff, tot: c.tot, soon: (c.formal || c.eff) >= idx.gen, dirs: c.dirs.length, size: c.kind ? null : sm,
         kind: c.kind, last: c.last, summary: c.summary, hol: c.hol, hds: c.hds, kchip: many && !c.kind, basis: c.inferred ? null : c.basis, inferred: c.inferred });
     }).join('');
+    // כמה שינויי מסלול באותו קו, בהפרש של כמה ימים: גם מצגת אחת לכולם (מהמסלול של היום ישר למסלול האחרון)
+    html += (combByMakat[l.makat] || []).filter(function (c) { return c.op === l.op; }).map(function (c) {
+      return card({ key: c.id, date: c.formal || c.eff, tot: c.tot, soon: true, dirs: c.dirs.length, size: false, comb: c.comb });
+    }).join('');
     // שינוי מהארכיון שכבר יש לו רישום מלא (גם לפי התאריך של כיוון אחד) — פעם אחת.
     // הארכיון רושם את יום הפרסום של קובץ הלו"ז, והרישום המלא את היום הראשון שהשינוי נוסע — עד שבועיים אחרי
     // (קו 175 של קווים: בארכיון 15.11, ובפועל מ-20.11). מעבר ל-3 ימים — רק כשסוג השינוי מתאים
@@ -908,12 +917,12 @@
         '<span class="meta">' + E(KIND_META[c.kind]) + ' · ' + (c.dirs > 1 ? 'הלוך וחזור' : 'רק בנסיעה לצד אחד') + '</span></span>' +
         '<span class="pick-arrow" aria-hidden="true">←</span></a>';
     }
-    var lbl = c.past ? 'היה ב' : (c.soon ? 'בקרוב' : 'נכנס לתוקף');
-    var chips = (c.kchip ? '<span class="chip kd">שינוי מסלול</span>' : '') + (c.inferred ? '<span class="chip inf">השוואה משוערת</span>' : '') + (c.tot ? LC.chips(c.tot) : '<span class="chip mv">טוען…</span>');
+    var lbl = c.past ? 'היה ב' : c.comb ? 'השינויים יחד' : (c.soon ? 'בקרוב' : 'נכנס לתוקף');
+    var chips = (c.comb ? '<span class="chip kd">מצגת אחת לשני השינויים</span>' : '') + (c.kchip ? '<span class="chip kd">שינוי מסלול</span>' : '') + (c.inferred ? '<span class="chip inf">השוואה משוערת</span>' : '') + (c.tot ? LC.chips(c.tot) : '<span class="chip mv">טוען…</span>');
     var kinds = c.kinds ? Object.keys(c.kinds).map(function (k) { return KIND_TXT[k] || k; }).join(' · ') : '';
     return '<a class="ccard' + (c.past ? ' past' : '') + '" href="' + resHref('c=' + shortId(c.key)) + '" data-key="' + E(c.key) + '">' +
-      '<span class="when"><span class="l">' + lbl + '</span><b>' + E(LC.wd(c.date) + ' ' + LC.dmy(c.date)) + '</b>' +
-      (c.past ? '' : '<span class="l">' + E(LC.rel(idx.gen, c.date)) + '</span>') + '</span>' +
+      '<span class="when"><span class="l">' + lbl + '</span><b>' + E(c.comb ? c.comb.map(LC.dm).join(' + ') : LC.wd(c.date) + ' ' + LC.dmy(c.date)) + '</b>' +
+      (c.past ? '' : '<span class="l">' + E(c.comb ? 'מהמסלול של היום למסלול האחרון' : LC.rel(idx.gen, c.date)) + '</span>') + '</span>' +
       '<span class="what"><span class="chips">' + chips + '</span>' +
       '<span class="size">' + (c.size == null ? '' : c.size ? 'שינוי קטן — עמוד אחד' : 'שינוי גדול — מצגת מלאה') + '</span><span class="meta">' + (kinds ? E(kinds) + ' · ' : '') +
       (c.dirs > 1 ? 'הלוך וחזור' : 'רק בנסיעה לצד אחד') + (c.past ? ' · מהארכיון' : '') + '</span>' + basisLine(c.basis) + '</span>' +

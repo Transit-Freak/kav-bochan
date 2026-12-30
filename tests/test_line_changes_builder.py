@@ -597,6 +597,50 @@ def test_keep_prev_keeps_different_later_timetable_change():
     assert sorted(f['eff'] for f in L.keep_prev(late, prev, '2026-11-19', '2026-11-05')) == ['2026-11-18', '2026-11-27']
 
 
+# ---------------------------------------------------------------- כמה שינויים באותו קו: מצגת אחת (comb_hit)
+
+def _hit(day, codes_):
+    st = line_stops(codes_)
+    return (day, day, day, (1, 's'), st, [], None, None)
+
+
+def test_comb_hit_compares_today_with_the_last_change():
+    """קו 38: שינוי ב-1.1 (פתח תקווה) ועוד שינוי ב-8.1 (תל אביב) — רישום משולב מהמצב של היום ישר למצב של 8.1,
+    בתאריך של השינוי הראשון ועם שני התאריכים"""
+    base = line_stops('abcdef')
+    h1 = _hit(D(2027, 1, 1), 'abcdeX')
+    h2 = _hit(D(2027, 1, 8), 'aYcdeX')
+    cb = L.comb_hit([h1, h2], (base, {s['code']: s for s in base}, []))
+    assert cb[1] == D(2027, 1, 1)
+    assert sorted(s['code'] for s in cb[6]['added']) == ['X', 'Y']
+    assert sorted(s['code'] for s in cb[6]['removed']) == ['b', 'f']
+    assert cb[8] == ['2027-01-01', '2027-01-08']
+
+
+def test_comb_hit_needs_two_changes_and_a_real_difference():
+    base = line_stops('abcdef')
+    bs = (base, {s['code']: s for s in base}, [])
+    assert L.comb_hit([_hit(D(2027, 1, 1), 'abcdeX')], bs) is None
+    # השינוי השני מחזיר את המסלול של היום — אין מה להציג יחד
+    assert L.comb_hit([_hit(D(2027, 1, 1), 'abcdeX'), _hit(D(2027, 1, 8), 'abcdef')], bs) is None
+
+
+def test_keep_prev_never_keeps_a_combined_record():
+    """ההשוואה המשולבת נבנית מחדש בכל לילה; אחרי שהשינוי הראשון התחיל היא לא נשמרת מהריצה הקודמת"""
+    rec = lambda eff, comb=None: dict(rd='22038-1-0', eff=eff, found=eff, new={'stops': [['a']]}, **({'comb': comb} if comb else {}))   # noqa: E731
+    prev = [rec('2026-11-15'), rec('2026-11-15', ['2026-11-15', '2026-11-22'])]
+    out = L.keep_prev([], prev, '2026-11-19', '2026-11-05')
+    assert len(out) == 1 and 'comb' not in out[0]
+
+
+def test_alias_does_not_send_an_old_link_to_the_combined_page():
+    new_pages = {'22038-20270102': [{'rd': '22038-1-0'}], '22038-20270101-c': [{'rd': '22038-1-0'}]}
+    index = [{'makat': '22038', 'id': i} for i in new_pages]
+    new_pages = {k: [x['rd'] for x in v] for k, v in new_pages.items()}
+    out = L.make_alias({'22038-20270101': {'eff': '2027-01-01', 'rds': ['22038-1-0']}}, {}, new_pages, index, '2026-12-30')
+    assert out['22038-20270101'][0] == '22038-20270102'
+
+
 # ---------------------------------------------------------------- לו"ז עדכני: השבוע שאחרי (current_tts — w1)
 
 class TTFeed:

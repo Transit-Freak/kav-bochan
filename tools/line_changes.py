@@ -927,6 +927,20 @@ def chain_hits(firsts, pick, base):
     return hits, last_minor
 
 
+def comb_hit(hits, base):
+    """כמה שינויים באותו כיוון-חלופה (hits של run, כל אחד מול המצב שלפניו): עוד רישום אחד שמשווה את המצב של
+    היום (base) ישר למצב אחרי השינוי האחרון, בתאריך של השינוי הראשון — למצגת אחת לכולם (שלמה 30.12, קו 38).
+    מחזיר רשומה כמו של hits ועוד רשימת התאריכים, או None כשיש שינוי אחד, או כשהמצב האחרון חוזר למצב של היום"""
+    if len(hits) < 2:
+        return None
+    D1, eff1, formal1 = hits[0][:3]
+    nm, codes, shape = hits[-1][3:6]
+    res, _m = compare(base[0], codes, base[1], {s['code']: s for s in codes}, base[2], shape)
+    if not (res['added'] or res['removed'] or res['moved'] or res['geo']):
+        return None
+    return (D1, eff1, formal1, nm, codes, shape, res, base, [(f or e).isoformat() for _d, e, f, *_r in hits])
+
+
 def od_by_stops(long, codes):
     """מוצא ויעד של התקופה: לפי route_long_name, אבל צד שבו התחנה בשם הקו היא לא התחנה הראשונה (או האחרונה) של
     הנסיעות בתקופה — שם הקו לא עודכן (קו 4 בבאר שבע מ-20.12.2026) — העיר לפי התחנה עצמה"""
@@ -1748,7 +1762,12 @@ def run():
             if not last_minor:
                 filtered['timetable'] += 0
             continue
-        for D, eff, formal, nm, n_codes, n_shape, res, (p_codes, _p_stops, p_shape) in hits:
+        # שני שינויים או יותר באותו כיוון: גם רישום אחד שמשווה את המצב של היום ישר למצב האחרון
+        # (שלמה 30.12, קו 38 של סופרבוס: שינוי בפתח תקווה ב-1.1 ועוד שינוי בתל אביב ב-8.1) — מצגת אחת לשניהם
+        cb = comb_hit(hits, (o_codes, o_stops, o_shape))
+        if cb:
+            hits.append(cb)
+        for D, eff, formal, nm, n_codes, n_shape, res, (p_codes, _p_stops, p_shape), *comb in hits:
             r_new = new.routes[new_v[k][nm]['rid']]
             found.append(dict(
                 rd=k, makat=k.split('-')[0], dir=(k.split('-') + ['', ''])[1], alt=(k.split('-') + ['', '', ''])[2],
@@ -1760,6 +1779,7 @@ def run():
                 new=dict(stops=[stop_arr(s) for s in n_codes], shp=encode_shape(simplify(n_shape)), **np_kw(new, nm[0], new_v[k][nm]['rid'])),
                 added=[s['code'] for s in res['added']], removed=[s['code'] for s in res['removed']],
                 moved=res['moved'], geo=res['geo'], dev=res['dev'], swaps=res['swaps'], ext=res['ext'],
+                **({'comb': comb[0]} if comb else {}),
             ))
     found += rename_records(renamed, old_v, new_v, old, new, shp_old, shp_new, t0, stats)
     found += variant_records(varis, old, new, shp_old, shp_new, t0, stats)
@@ -1831,7 +1851,7 @@ def run():
     # שינוי מסלול שבא יחד עם לו"ז חדש (שלמה 24.12, קו 160): הלו"ז נבדק גם כאן, ונרשם כשינוי לו"ז נפרד
     route_recs = defaultdict(list)
     for f in found:
-        if not f.get('kind'):
+        if not f.get('kind') and not f.get('comb'):
             route_recs[dir_key(f['rd'])].append(f)
     keys_of = defaultdict(list)
     for k in keys:
@@ -3040,7 +3060,8 @@ def keep_prev(found, prev, t0, keep_from, keep_all=False):
     (אותן תחנות; בלו"ז — אותו לוח חדש) — זה אותו שינוי: נשאר הרישום הקודם, עם התאריך המקורי ומזהה הדף.
     ואם היום נמצא אותו מצב "אחרי" עם תאריך מוקדם יותר — נשאר הרישום של היום.
     שינוי אחר באותו כיוון (קרוב, או למצב אחר) — נשמר לצידו."""
-    kind = lambda f: f.get('kind') or 'route'   # noqa: E731
+    kind = lambda f: (f.get('kind') or 'route') + ('|c' if f.get('comb') else '')   # noqa: E731
+    prev = [p for p in prev if not p.get('comb')]   # השוואה משולבת נבנית מחדש בכל לילה, ולא נשמרת אחרי שהשינוי הראשון התחיל
     codes = lambda f: [s[0] for s in (f.get('new') or {}).get('stops', [])]   # noqa: E731
     sn = lambda f: [e.get('sn') for e in f.get('tt', [])]   # noqa: E731
     # לו"ז מיוחד לחג — נשאר גם עד REF_DAYS ימים אחרי היום האחרון שלו: השבוע שעבר עוד בלו"ז המיוחד (hol_fix)
@@ -3083,7 +3104,7 @@ def make_alias(prev_pages, prev_alias, new_pages, index, t0):
     השתנה, או שהשינוי ירד) — המזהה החדש: באותו מק"ט ובאותו סוג, עם כיוון משותף (ואחרת — כל סוג עם כיוון משותף,
     למשל שינוי בלו"ז שהתברר כשינוי מסלול). אין כזה — None, והדף מציג את הקו. נשמר ALIAS_DAYS ימים, עם הכינויים
     מהריצות הקודמות; כינוי שהיעד שלו ירד היום — מצביע על היעד החדש של היעד."""
-    suf = lambda i: (re.match(r'^\d+-\d{8}(-[nethv])?$', i) or [None, None])[1] or ''   # noqa: E731
+    suf = lambda i: (re.match(r'^\d+-\d{8}(.*)$', i) or [None, None])[1] or ''   # noqa: E731
     dk = lambda rds: {dir_key(r) for r in rds}   # noqa: E731
     by_mk = defaultdict(list)
     for r in index:
@@ -3160,7 +3181,7 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
     cnt = defaultdict(int)
     for f in sorted(found, key=lambda f: f['eff']):
         # חלופה שבוטלה / חדשה — דף משלה (לא מתערבב עם שינוי המסלול של הקו, ולא משנה את התאריך שלו)
-        key = (f['ag'], f['makat'], kind(f) + (':' + f['var'] if f.get('var') else ''))
+        key = (f['ag'], f['makat'], kind(f) + (':' + f['var'] if f.get('var') else '') + ('|c' if f.get('comb') else ''))
         pages[key + (cnt[key + (f['rd'],)],)].append(f)
         cnt[key + (f['rd'],)] += 1
     index = []
@@ -3169,6 +3190,8 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
     tpl = open(os.path.join(OUTDIR, 'line-template.html'), encoding='utf-8').read()
     os.makedirs(os.path.join(OUTDIR, 'l'), exist_ok=True)
     for (ag, makat, kd, _n), dirs in pages.items():
+        cb = kd.endswith('|c')
+        kd = kd[:-2] if cb else kd
         vk = kd.partition(':')[2]
         kd = kd.partition(':')[0]
         dirs.sort(key=lambda f: (f['dir'], f['alt']))
@@ -3176,7 +3199,7 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
         formal = min((f['formal'] for f in dirs if f.get('formal')), default=None)
         # הכתובת לפי התאריך הרשמי של השינוי (או הנסיעה הראשונה כשאין) — יציבה בין הריצות.
         # הסוגים החדשים: עם סיומת (n קו חדש · e קו מבוטל · t לוח זמנים)
-        pid = f'{makat}-{(formal or eff).replace("-", "")}' + KIND_SUFFIX.get(kd, '') + ('-v' if vk else '')
+        pid = f'{makat}-{(formal or eff).replace("-", "")}' + KIND_SUFFIX.get(kd, '') + ('-v' if vk else '') + ('-c' if cb else '')
         want.add(pid)
         pages_rds[pid] = dirs
         f0 = dirs[0]
@@ -3211,6 +3234,9 @@ def write_out(found, stats, filtered, new_day, old_day, lines=None, keep_all=Fal
             sl = summary_line(dict(tot, geo=False, ext=''))   # בחלופה — בלי "הקו נוסע בדרך אחרת": הדרך הראשית לא משתנה
             rec['summary'] = ('חלופה בוטלה' if rec['var'] == 'end' else 'חלופה חדשה') + (' · ' + sl if sl else '')
             summ = rec['summary']
+        if cb:
+            rec['comb'] = sorted({d for f in dirs for d in f['comb']})   # התאריכים של השינויים שמשולבים בדף
+            rec['summary'] = 'השינויים יחד · ' + rec['summary']
         if (formal or eff) < t0:
             rec['started'] = 1   # כבר התחיל (נשמר מהריצות הקודמות, KEEP_DAYS). לא "past" — בדף זה שינוי מהארכיון
         if kd != 'route':
