@@ -706,6 +706,8 @@ def _build(path, tmp):
         C = get('line-changes/data/index.json')
         rows = []
         for x in C['changes']:
+            if x.get('comb'):
+                continue   # השוואה משולבת של כמה שינויים שכבר ברשימה — לא שינוי נוסף
             od, t = (x.get('od') or [None, None]) + [None], x.get('tot') or {}
             rows.append((x.get('id'), x.get('eff'), x.get('line'), x.get('makat'), x.get('op'), od[0], od[1], ', '.join(x.get('chcities') or []),
                          x.get('kind'), x.get('summary'), t.get('add'), t.get('rem'), x.get('last') or ((x.get('hds') or [None])[-1])))
