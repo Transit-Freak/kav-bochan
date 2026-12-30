@@ -228,7 +228,7 @@
   .kbb-tw{overflow-x:auto}.kbb-card table{border-collapse:collapse;width:100%;font-size:13.5px}
   .kbb-card th{text-align:start;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;padding:3px 4px}
   .kbb-card td{padding:3px 4px;border-bottom:1px solid #f1f5f9}.kbb-card .n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .kbb-fb{display:flex;gap:6px;align-items:center;font-size:13px;color:#475569}.kbb-fb button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 10px;font-size:14px;cursor:pointer;color:#0f172a}.kbb-fb input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font:inherit;font-size:13.5px}
+  .kbb-fb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:#475569}.kbb-vote{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.kbb-fb button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:3px 10px;font-size:14px;cursor:pointer;color:#0f172a}.kbb-fb input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;font:inherit;font-size:13.5px}
   .kbb-go{align-self:flex-start;border:1px solid #0f172a;background:#fff;color:#0f172a;border-radius:999px;padding:5px 12px;font-size:13.5px;cursor:pointer}
   .kbb-go:hover{background:#0f172a;color:#fff}
   .kbb-chips{display:flex;flex-wrap:wrap;gap:6px}.kbb-follow{margin-top:8px}
@@ -514,15 +514,32 @@
       }
       d.appendChild(c);
     }
-    if (a.ai && a.text && !restoring) feedback(d, a);
+    if (a.ai && a.text) feedback(d, a, !restoring);
     log.appendChild(d); log.scrollTop = 1e9; if (!restoring) save();
   }
 
   // 👍 / 👎 מתחת לכל תשובה של ה-AI. 👎 שולח ליוצר האתר את השאלה והתשובה (ואם ביקשו לא לשמור: רק שהייתה בעיה)
-  function feedback(d, a) {
+  function feedback(d, a, vote) {
     const f = document.createElement('div'); f.className = 'kbb-fb';
+    // העתקת התשובה (שלמה 30.12): הטקסט והמקור, כדי להדביק במייל או בהודעה
+    const cp = document.createElement('button'); cp.type = 'button'; cp.textContent = 'העתקה'; cp.setAttribute('aria-label', 'העתקת התשובה');
+    cp.onclick = async () => {
+      const txt = a.text + (a.src ? '\n\nמקור: ' + a.src : '');
+      let ok = false;
+      try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {
+        const t = document.createElement('textarea'); t.value = txt; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+        document.body.appendChild(t); t.select();
+        try { ok = document.execCommand('copy'); } catch (e2) {}
+        t.remove();
+      }
+      cp.textContent = ok ? 'הועתק ✓' : 'לא הצלחתי להעתיק';
+      setTimeout(() => { cp.textContent = 'העתקה'; }, 2000);
+    };
+    f.appendChild(cp);
+    if (!vote) { d.appendChild(f); return; }
+    const v = document.createElement('span'); v.className = 'kbb-vote';
     const send = (vote, note) => {
-      f.textContent = vote === 'up' ? 'תודה!' : 'תודה, העברתי ליוצר האתר.';
+      v.textContent = vote === 'up' ? 'תודה!' : 'תודה, העברתי ליוצר האתר.';
       fetch(AI_URL.replace(/\/?$/, '/feedback'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(noSave ? { vote, no_save: true } : { vote, q: (a.q || '').slice(0, 2000), a: (a.text || '').slice(0, 4000), note: (note || '').slice(0, 1000) }) }).catch(() => {});
     };
@@ -530,13 +547,13 @@
     const dn = document.createElement('button'); dn.type = 'button'; dn.textContent = '👎'; dn.setAttribute('aria-label', 'התשובה לא טובה');
     up.onclick = () => send('up');
     dn.onclick = () => {
-      f.textContent = '';
+      v.textContent = '';
       const i = document.createElement('input'); i.type = 'text'; i.maxLength = 300; i.placeholder = 'מה לא היה טוב? (לא חובה)';
       const b = document.createElement('button'); b.type = 'button'; b.textContent = 'שליחה';
       b.onclick = () => send('down', i.value.trim()); i.onkeydown = e => { if (e.key === 'Enter') b.click(); };
-      f.append(i, b); i.focus();
+      v.append(i, b); i.focus();
     };
-    f.append(up, dn); d.appendChild(f);
+    v.append(up, dn); f.appendChild(v); d.appendChild(f);
   }
 
   async function askAI(q, onStep) {
