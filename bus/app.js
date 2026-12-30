@@ -729,6 +729,7 @@ function renderMain(days) {
     </div>
     <div class="tabsec" data-tab="ops">
     <div class="panel" id="p-rtq"></div>
+    <div class="panel" id="p-val"></div>
     </div>
     <div class="tabsec" data-tab="ops">
     <div class="panel"><div class="ptitle">לפי אשכול</div><p class="pdesc">אשכול הוא קבוצת קווים שיוצאת למכרז אחד ומופעלת בידי חברה אחת.</p><div id="lt-sum"></div><div id="t-cl"></div></div>
@@ -760,7 +761,7 @@ function renderMain(days) {
   lineChart($('#c-trend'), trend, {color: C.line, min: 0, max: 100, unit: '%'});
   barChart($('#c-hours'), hours, {color: C.line, max: 100, unit: '%'});
   if (hasUnseen) barChart($('#c-unseen'), unseenH, {color: C.line, max: Math.max(12, Math.ceil(Math.max(...unseenH.map(b => b.y || 0)) / 4) * 4), unit: '%', h: 160});
-  renderAgencies(); renderRtq(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
+  renderAgencies(); renderRtq(); renderVal(); renderClusters(); renderCities(); renderFilters(); renderLines(); renderWorst(); renderVehicles(); renderVanish();
   renderEarly(); renderRegions(); renderBunch(); renderGps(); renderBlame();
 }
 // איפה האוטובוס נעלם (שלמה 17.09): עד איפה נראו הנסיעות, לפי מפעיל, והתחנות שאחריהן נסיעות נעלמות
@@ -837,8 +838,33 @@ function renderRtq() {
   if (!rows.length) { box.innerHTML = '<div class="ptitle">איכות הזמנים בזמן אמת</div><div class="empty">נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.</div>'; return; }
   const cls = v => v >= 0.15 ? 'd4' : v >= 0.05 ? 'd3' : '', p1 = v => (Math.round(v * 1000) / 10).toFixed(1) + '%';
   box.innerHTML = `<div class="ptitle">איכות הזמנים בזמן אמת</div><p class="pdesc">כל דקה משרד התחבורה מחזיר את המיקום האחרון של כל אוטובוס ואת השעה שבה הוא נשלח. "ישן": המיקום נשלח לפני 5 דקות ויותר, כלומר המכשיר באוטובוס לא שלח מיקום חדש. "מהעתיד": השעה במכשיר מקדימה ביותר מדקה. כל דקה שמיקום ישן חוזר נספרת שוב. בכל המפעילים: ${p1(T[2] / T[0])} ישנים, ${p1(T[1] / T[0])} מהעתיד.</p>
-    <div class="tblbox"><table><thead><tr><th>מפעיל</th><th>דיווחים</th><th>ישנים (5 דק׳ ויותר)</th><th>מהעתיד (יותר מדקה)</th></tr></thead><tbody>${rows.map(r => `<tr><td class="nm">${esc(r.nm)}</td><td>${num(r.n)}</td><td class="${cls(r.old)}">${p1(r.old)}</td><td class="${cls(r.fut)}">${p1(r.fut)}</td></tr>`).join('')}</tbody></table></div>`;
+    <div class="tblbox"><table><thead><tr><th>מפעיל</th><th>דיווחים</th><th>ישנים (5 דק׳ ויותר)</th><th>מהעתיד (יותר מדקה)</th></tr></thead><tbody>${rows.map(r => `<tr><td class="nm">${opTxt(r.nm)}</td><td>${num(r.n)}</td><td class="${cls(r.old)}">${p1(r.old)}</td><td class="${cls(r.fut)}">${p1(r.fut)}</td></tr>`).join('')}</tbody></table></div>`;
 }
+// נסיעות שלא נצפו מול תיקופי רב-קו (שלמה 30.12, רעיון מ-Moltbook; tools/bus_validations.py): לפי חודש, כי התיקופים
+// מתפרסמים פעם בחודש. בלי קשר לתקופה שנבחרה בדף
+let VAL = null, valM = '';
+function renderVal() {
+  const box = $('#p-val'); if (!box) return;
+  if (VAL === null) { VAL = {}; load(DATA + 'validations/index.json').then(j => { VAL.idx = (j && j.months) || []; valM = valM || (VAL.idx.length ? VAL.idx[VAL.idx.length - 1].month : ''); renderVal(); }).catch(() => { VAL.idx = []; renderVal(); }); }
+  if (!VAL.idx) return;
+  if (!VAL.idx.length) { box.innerHTML = ''; return; }
+  const j = VAL[valM];
+  if (!j) { if (j !== null) { VAL[valM] = null; load(DATA + 'validations/' + valM + '.json').then(x => { VAL[valM] = x; renderVal(); }).catch(() => { VAL[valM] = {ops: {}, lines: []}; renderVal(); }); } box.innerHTML = '<div class="msg">טוען את התיקופים…</div>'; return; }
+  const mName = m => new Intl.DateTimeFormat(document.documentElement.getAttribute('data-kb-lang') === 'en' ? 'en-GB' : 'he-IL', {month: 'long', year: 'numeric'}).format(new Date(m + '-15'));
+  const rows = Object.entries(j.ops || {}).filter(([, v]) => v[2] >= 200).map(([nm, v]) => ({nm, sched: v[0], un: v[2], ran: v[3], none: v[4]})).sort((a, b) => b.un - a.un);
+  const T = Object.values(j.ops || {}).reduce((a, v) => a.map((x, i) => x + v[i]), [0, 0, 0, 0, 0]);
+  const sel = VAL.idx.length > 1 ? `<select id="val-m" aria-label="חודש">${VAL.idx.slice().reverse().map(r => `<option value="${esc(r.month)}"${r.month === valM ? ' selected' : ''}>${esc(mName(r.month))}</option>`).join('')}</select>` : `<b>${esc(mName(valM))}</b>`;
+  box.innerHTML = `<div class="ptitle">נסיעות שלא נצפו מול תיקופי רב-קו</div>
+    <p class="pdesc">נסיעה שלא נצפתה יכולה להיות נסיעה שלא יצאה, או נסיעה שיצאה בלי שהמכשיר באוטובוס שידר. התיקופים של משרד התחבורה מבדילים ביניהן: לכל קו וכיוון בדקנו כמה נוסעים מתקפים בנסיעה רגילה, ובכל יום כמה נסיעות התיקופים מסבירים. זו הערכה: לא כל נוסע מתקף, והנוסעים משתנים מיום ליום. התיקופים מתפרסמים פעם בחודש.</p>
+    <div class="filters">${sel}</div>
+    <div class="stat-row"><div><b>${num(T[2])}</b><span>נסיעות לא נצפו (${pct(T[2], T[0])} מהנסיעות בלו״ז)</span></div><div><b>${pct(T[3], T[2])}</b><span>מהן נסעו לפי התיקופים: המכשיר לא שידר</span></div><div><b>${pct(T[4], T[2])}</b><span>מהן בלי תיקופים: כנראה לא יצאו</span></div></div>
+    <div class="tblbox"><table><thead><tr><th>מפעיל</th><th>נסיעות בלו״ז</th><th>לא נצפו</th><th>נסעו לפי התיקופים</th><th>בלי תיקופים</th></tr></thead><tbody>${rows.map(r => `<tr><td class="nm">${opTxt(r.nm)}</td><td>${num(r.sched)}</td><td>${num(r.un)} <small>(${pct(r.un, r.sched)})</small></td><td>${pct(r.ran, r.un)}</td><td class="${r.none / r.sched >= 0.03 ? 'd4' : r.none / r.sched >= 0.015 ? 'd3' : ''}">${pct(r.none, r.un)} <small>(${num(r.none)})</small></td></tr>`).join('')}</tbody></table></div>
+    ${(j.lines || []).length ? `<div class="ptitle" style="margin-top:12px">הקווים עם הכי הרבה נסיעות שלא נצפו</div><div class="tblbox"><table><thead><tr><th>קו</th><th>מפעיל</th><th>כיוון</th><th>בלו״ז</th><th>לא נצפו</th><th>נסעו לפי התיקופים</th><th>בלי תיקופים</th><th>מתקפים בנסיעה</th></tr></thead><tbody>${j.lines.slice(0, 20).map(l => `<tr><td class="nm">${esc(l[2])}</td><td>${opTxt(l[3])}</td><td>${esc(l[1])}</td><td>${num(l[4])}</td><td>${num(l[4] - l[5])}</td><td>${num(l[6])}</td><td>${num(l[7])}</td><td>${fmt1(l[8])}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="mut" style="margin-top:6px"><span>${num(j.days || 0)} ימים</span>${(j.skipped || []).length ? ` · <span>בלי ימים שבהם חסרו אצלנו נתוני זמן אמת: ${j.skipped.map(d => dmy(d)).join(' ')}</span>` : ''} · <span>המקור: תיקופי מסלקה בתחבורה ציבורית (data.gov.il)</span></div>`;
+  const ms = $('#val-m'); if (ms) ms.onchange = e => { valM = e.target.value; renderVal(); };
+}
+// שם מפעיל בטבלה: עם סימן בלתי נראה (U+2060) שהמילון האנגלי מזהה ומתרגם כשם חברה ("קווים" → Kavim, לא Lines)
+const opTxt = nm => '\u2060' + esc(nm);
 const LTNAME = {'עירוני': 'עירוניים', 'אזורי': 'אזוריים', 'בינעירוני': 'בינעירוניים'};
 function renderClusters() {
   const box = $('#t-cl'); if (!box) return;
@@ -891,7 +917,7 @@ function renderAgencies() {
   const rows = Object.entries(M.A).map(([nm, s]) => { const oT = s.o.reduce((x, y) => x + y, 0), rT = reachT(s); return {nm, sched: s.sched, obs: s.obs, meas: s.meas, on: s.on, oon: oT ? s.o[1] / oT : null, oearly: oT ? s.o[0] / oT : null, avg: s.avg, b4: s.meas ? s.c[4] / s.meas : null, rend: rT ? s.reach[0] / rT : null, rstart: rT ? (s.reach[2] + s.reach[3]) / rT : null, rT}; });
   sortRows(rows, sortA);
   $('#t-ag').innerHTML = `<div class="tblbox"><table id="ta"><thead><tr>${th('מפעיל', 'nm', sortA)}${th('נסיעות בלו״ז', 'sched', sortA)}${th('נצפו', 'obs', sortA)}${th('הגעות נמדדו', 'meas', sortA)}${th('בזמן בתחנות', 'on', sortA)}${th('יציאה בזמן מהמוצא', 'oon', sortA, TIP.oon)}${th('יצאו מוקדם', 'oearly', sortA)}${th('איחור ממוצע', 'avg', sortA)}${th('מעל 20 דק׳', 'b4', sortA, TIP.b4)}${anyReach ? th('נראו עד הסוף', 'rend', sortA, TIP.rend) + th('רק בהתחלה', 'rstart', sortA, TIP.rstart + ', או לא זזו') : ''}</tr></thead><tbody>` +
-    rows.map(r => `<tr><td class="nm"><a class="linebtn" data-ag="${esc(r.nm)}" href="${tabHref('line', {ag: r.nm, cl: cluster})}" title="סינון הקווים למפעיל הזה">${esc(r.nm)}</a></td><td>${num(r.sched)}</td><td>${num(r.obs)} <small style="color:var(--dim)">(${pct(r.obs, r.sched)})</small></td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.oon == null ? '—' : Math.round(r.oon * 100) + '%'}</td><td>${r.oearly == null ? '—' : Math.round(r.oearly * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td>${anyReach ? `<td>${r.rend == null ? '—' : Math.round(r.rend * 100) + '%'}</td><td class="${r.rstart == null ? '' : r.rstart >= 0.1 ? 'd4' : r.rstart >= 0.05 ? 'd3' : ''}" title="${r.rT ? num(r.rT) + ' נסיעות ששודרו' : ''}">${r.rstart == null ? '—' : Math.round(r.rstart * 100) + '%'}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' +
+    rows.map(r => `<tr><td class="nm"><a class="linebtn" data-ag="${esc(r.nm)}" href="${tabHref('line', {ag: r.nm, cl: cluster})}" title="סינון הקווים למפעיל הזה">${opTxt(r.nm)}</a></td><td>${num(r.sched)}</td><td>${num(r.obs)} <small style="color:var(--dim)">(${pct(r.obs, r.sched)})</small></td><td>${num(r.meas)}</td><td>${onCell(r.on)}</td><td>${r.oon == null ? '—' : Math.round(r.oon * 100) + '%'}</td><td>${r.oearly == null ? '—' : Math.round(r.oearly * 100) + '%'}</td><td class="${dcls(r.avg)}">${r.avg == null ? '—' : fmt1(r.avg) + ' דק׳'}</td><td>${r.b4 == null ? '—' : Math.round(r.b4 * 100) + '%'}</td>${anyReach ? `<td>${r.rend == null ? '—' : Math.round(r.rend * 100) + '%'}</td><td class="${r.rstart == null ? '' : r.rstart >= 0.1 ? 'd4' : r.rstart >= 0.05 ? 'd3' : ''}" title="${r.rT ? num(r.rT) + ' נסיעות ששודרו' : ''}">${r.rstart == null ? '—' : Math.round(r.rstart * 100) + '%'}</td>` : ''}</tr>`).join('') + '</tbody></table></div>' +
     (anyReach ? '<p class="pdesc">"נראו עד הסוף", "רק בהתחלה": עד איפה נראה האוטובוס לאורך המסלול. פירוט — ב"איפה האוטובוס נעלם".</p>' : '');
   $('#ta thead').onclick = e => { const k = e.target.closest('th') && e.target.closest('th').dataset.k; if (!k) return; sortA = {k, dir: sortA.k === k ? -sortA.dir : (k === 'nm' ? 1 : -1)}; renderAgencies(); };
   $('#t-ag').querySelectorAll('.linebtn').forEach(b => b.onclick = e => { if (!nv(e)) return; agency = b.dataset.ag; rank = rank || 'worst'; showAllL = false; renderFilters(); renderLines(); renderWorst(); showTab('line'); $('#lfilters').scrollIntoView({behavior: 'smooth', block: 'start'}); });

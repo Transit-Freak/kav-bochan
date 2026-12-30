@@ -179,6 +179,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # 7 ו-30 ימים מחוברים מראש לקובץ אחד, שהדף טוען במקום 30 קבצי יום (שלמה 13.10)
           python3 tools/bus_periods.py --data bus/data
+          # נסיעות שלא נצפו מול תיקופי רב-קו, לפי חודש (שלמה 30.12): מדלג על חודש שכבר חושב מאותו קובץ תיקופים
+          python3 tools/bus_validations.py --data bus/data || echo "::warning::השוואת התיקופים נכשלה — נשארים הנתונים הקודמים"
           # הקו המזין: סיכומים מוכנים מראש, שהדף טוען במקום קובצי יום (שלמה 14.10) — ימי חול, שישי ומוצ"ש בנפרד (15.10)
           for k in wk fri sat; do node tools/feeder_summary.mjs --kind $k || echo "::warning::סיכום הקו המזין ($k) נכשל — הדף יחשב מקובץ יום"; done
           git add -A bus/data

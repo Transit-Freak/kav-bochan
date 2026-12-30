@@ -231,6 +231,11 @@
     'כל נסיעה בלו״ז של הקו, אם נצפתה ומתי יצאה, עם הורדה לאקסל: בדוח היציאות ←': 'Every scheduled trip of the line, whether it was seen and when it left, with an Excel download: in the departures report →',
     'איכות הזמנים בזמן אמת': 'Real-time timestamp quality', 'דיווחים': 'Reports', 'ישנים (5 דק׳ ויותר)': 'Stale (5+ min)', 'מהעתיד (יותר מדקה)': 'From the future (1+ min)',
     'נמדד מ-30.12.2026. הנתונים יופיעו אחרי החישוב הבא.': 'Measured from 30.12.2026. The data will appear after the next run.',
+    'נסיעות שלא נצפו מול תיקופי רב-קו': 'Unseen trips vs Rav-Kav validations',
+    'נסיעה שלא נצפתה יכולה להיות נסיעה שלא יצאה, או נסיעה שיצאה בלי שהמכשיר באוטובוס שידר. התיקופים של משרד התחבורה מבדילים ביניהן: לכל קו וכיוון בדקנו כמה נוסעים מתקפים בנסיעה רגילה, ובכל יום כמה נסיעות התיקופים מסבירים. זו הערכה: לא כל נוסע מתקף, והנוסעים משתנים מיום ליום. התיקופים מתפרסמים פעם בחודש.': 'An unseen trip may be a trip that never left, or one that ran while the device on the bus did not transmit. The Ministry of Transport validations tell them apart: for each line and direction we checked how many passengers validate on a normal trip, and each day how many trips the validations account for. This is an estimate: not every passenger validates, and ridership changes from day to day. Validations are published once a month.',
+    'מהן נסעו לפי התיקופים: המכשיר לא שידר': 'Of these ran according to validations: the device did not transmit', 'מהן בלי תיקופים: כנראה לא יצאו': 'Of these without validations: probably did not run',
+    'נסיעות בלו״ז': 'Scheduled trips', 'לא נצפו': 'Not seen', 'נסעו לפי התיקופים': 'Ran by validations', 'בלי תיקופים': 'No validations', 'הקווים עם הכי הרבה נסיעות שלא נצפו': 'Lines with the most unseen trips',
+    'בלו״ז': 'Scheduled', 'מתקפים בנסיעה': 'Validations per trip', 'טוען את התיקופים…': 'Loading validations…', 'המקור: תיקופי מסלקה בתחבורה ציבורית (data.gov.il)': 'Source: public transport clearing validations (data.gov.il)',
     'שינויים שנכנסו בקו בתקופה': 'Changes to the line in this period', 'עמודה לכל יום: כמה נסיעות היו בלו״ז. בכתום: יום שבו נכנס שינוי. כדאי להשוות את הימים שלפניו ואחריו.': 'A bar for each day: how many trips were scheduled. In orange: a day a change took effect. Compare the days before and after it.',
     'הפירוט המלא של כל שינוי בהקו בזמן ←': 'Full details of each change in Line History →', 'בתקופה הזו לא נכנס שינוי בקו.': 'No change to the line took effect in this period.', 'כל השינויים בקו בהקו בזמן ←': 'All changes to the line in Line History →',
     'קו חדש': 'New line', 'הקו בוטל': 'Line cancelled', 'שינוי מסלול': 'Route change', 'שינוי קצה המסלול': 'Route end changed', 'הארכת קו': 'Line extended', 'קיצור קו': 'Line shortened',
@@ -307,6 +312,9 @@
   var N = '([\\d,]+)', PC = '(\\d+%)', D1 = '([+\\-\u2212]?[\\d.,]+|—)';
   var R = function (s) { return new RegExp('^' + s + '$'); };
   var UIP = [
+    [/^\u2060(.+)$/, function (m, a) { return O(a); }],   // שם מפעיל מסומן (opTxt ב-bus/app.js)
+    [/^נסיעות לא נצפו \(([\d.,]+%) מהנסיעות בלו״ז\)$/, 'trips not seen ($1 of scheduled trips)'],
+    [/^בלי ימים שבהם חסרו אצלנו נתוני זמן אמת: (.+)$/, 'excluding days when our real-time data was missing: $1'],
     [/^כל דקה משרד התחבורה מחזיר את המיקום האחרון של כל אוטובוס ואת השעה שבה הוא נשלח\. "ישן": המיקום נשלח לפני 5 דקות ויותר, כלומר המכשיר באוטובוס לא שלח מיקום חדש\. "מהעתיד": השעה במכשיר מקדימה ביותר מדקה\. כל דקה שמיקום ישן חוזר נספרת שוב\. בכל המפעילים: ([\d.]+%) ישנים, ([\d.]+%) מהעתיד\.$/, 'Every minute the Ministry of Transport returns the last position of each bus and the time it was sent. "Stale": the position was sent 5 or more minutes earlier, so the device on the bus did not send a new one. "From the future": the device clock is more than a minute ahead. Each minute a stale position repeats is counted again. All operators: $1 stale, $2 from the future.'],
     [/^([\d,]+) נסיעות בלו״ז$/, '$1 scheduled trips'],
     [/^([\d.,]+%) מהנסיעות יצאו מהמוצא באיחור, ו-([\d.,]+%) מההגעות לתחנות היו באיחור \(יותר מ-5 דקות\)\.$/, '$1 of trips left the origin late, and $2 of stop arrivals were late (more than 5 minutes).'],
