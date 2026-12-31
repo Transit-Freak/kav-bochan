@@ -94,7 +94,7 @@ CREATE TABLE vehicle_lines (plate TEXT, operator TEXT, line_ref TEXT, makat TEXT
 
 CREATE TABLE fleet_daily (date TEXT, weekday TEXT, operator TEXT, vehicles INTEGER);
 CREATE TABLE fleet_daily_city (date TEXT, city TEXT, vehicles INTEGER);
--- מדד הדיוק · צי יומי: how many distinct buses broadcast on lines each day, nationally per operator and per city (a bus counts in each city
+-- כל ידע · צי יומי: how many distinct buses broadcast on lines each day, nationally per operator and per city (a bus counts in each city
 -- it passed). operator = '*' is the national total. weekday = 0 Sunday … 6 Saturday.
 CREATE TABLE fleet_daily_plates (date TEXT, weekday TEXT, plate TEXT, cluster TEXT, cluster_operators TEXT);
 -- Which bus ran on which day (and in which operating cluster): per-day questions about specific buses, e.g. contractor buses
@@ -109,7 +109,7 @@ CREATE TABLE routes (route_id TEXT PRIMARY KEY, makat TEXT, line TEXT, long_name
 CREATE TABLE route_reliability (period TEXT, route_id TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
--- מדד דיוק האוטובוסים, per route, period '7' or '30' (last 7/30 days, dates in meta).
+-- כל ידע, per route, period '7' or '30' (last 7/30 days, dates in meta).
 -- seen_trips = trips seen in the real-time data (not necessarily all that ran: a silent device also counts as not seen).
 -- arr_* = arrivals at stops; dep_* = departures from the first stop. early = more than 2 min early; on_time = up to 2 min early and up to 5 min late.
 -- On-time share = arr_on_time / measured_arrivals; departure on-time share = dep_on_time / (sum of dep_*).
@@ -126,7 +126,7 @@ CREATE TABLE route_daily (date TEXT, route_id TEXT, scheduled_trips INTEGER, see
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER,
   avg_delay_min REAL, median_delay_min REAL, p90_delay_min REAL);
 CREATE TABLE city_daily (date TEXT, city TEXT, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER, arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER);
--- route_daily: one line (route_id, JOIN routes for line/operator/cities) per day, the same as choosing a day in מדד הדיוק.
+-- route_daily: one line (route_id, JOIN routes for line/operator/cities) per day, the same as choosing a day in כל ידע.
 -- operator_daily / city_daily: the same figures per single day, for the days of the 30-day period. Use them for any split the period tables
 -- do not have: weekday vs Friday vs Saturday per operator or city (strftime('%w', date): 5 = Friday, 6 = Saturday), one week vs another,
 -- a specific date. Sum the counts over the days, then divide (on time % = SUM(arr_on_time)*100.0/SUM(measured_arrivals)); summed over all
@@ -158,18 +158,18 @@ CREATE TABLE validations_line (month TEXT, makat TEXT, direction TEXT, line TEXT
 -- (reached_end = to the last stop, part_way, start_only, static_only = broadcast but did not move: a trip that vanished mid-route);
 -- bunching (התקבצות): bunch_pairs = consecutive trip pairs checked, bunched = arrived together, double_gaps = followed by a double gap;
 -- vehicle size: planned_size, size_compared trips, smaller/larger than planned. group_extra: the same for scope 'operator','city','region'.
--- מדד הדיוק לפי שעה ביום (0-23), כל הארץ: on_time / measured_arrivals.
+-- כל ידע לפי שעה ביום (0-23), כל הארץ: on_time / measured_arrivals.
 CREATE TABLE region_reliability (period TEXT, region TEXT, district TEXT, routes INTEGER, scheduled_trips INTEGER, seen_trips INTEGER, measured_arrivals INTEGER,
   arr_early INTEGER, arr_on_time INTEGER, arr_late_5_10 INTEGER, arr_late_10_20 INTEGER, arr_late_20 INTEGER,
   dep_early INTEGER, dep_on_time INTEGER, dep_late_5_10 INTEGER, dep_late_10_20 INTEGER, dep_late_20 INTEGER);
--- מדד הדיוק לפי אזור (e.g. 'ירושלים והסביבה', 'נצרת והעמקים') and district (מחוז). routes = number of route variants (מסלולים: one per direction/alternative),
+-- כל ידע לפי אזור (e.g. 'ירושלים והסביבה', 'נצרת והעמקים') and district (מחוז). routes = number of route variants (מסלולים: one per direction/alternative),
 -- not lines; say "מסלולים" as the site does.
 
 CREATE TABLE city_speed (city TEXT, population INTEGER, samples INTEGER, hour INTEGER, weekday_kmh REAL, friday_kmh REAL);
 -- איפה האוטובוס נתקע: average bus speed (km/h) in each town per hour of day, Sunday-Thursday and Friday (period in meta).
 -- NULL = too few samples that hour. Slowest = lowest kmh.
 CREATE TABLE dep_hourly (route_id TEXT, hour INTEGER, scheduled INTEGER, seen INTEGER, measured INTEGER, early INTEGER, on_time INTEGER, late INTEGER);
--- מדד הדיוק, דוח יציאות: departures from the first stop by scheduled hour (0-23), per route_id (join routes for operator / line / city),
+-- כל ידע, דוח יציאות: departures from the first stop by scheduled hour (0-23), per route_id (join routes for operator / line / city),
 --   summed over the last 30 days. early = left more than 2 min before schedule, on_time = up to 2 min early to 5 min late, late = more than
 --   5 min late (same as the site's "יציאה מוקדמת" / "דוח יציאות" tabs). seen = trip was observed at all; measured = departure measured.
 CREATE TABLE street_speed (city TEXT, street TEXT, segments INTEGER, samples INTEGER, lat REAL, lon REAL, weekday_kmh REAL, friday_kmh REAL,
@@ -658,7 +658,7 @@ def _build(path, tmp):
             db.executemany('INSERT INTO fleet_daily_plates VALUES (?,?,?,?,?)', [
                 (d, X.get('wd'), v[0], c, ', '.join((x.get('op') or {}).keys())) for c, x in (X.get('cl') or {}).items() for v in x.get('v') or [] if v])
             _cache.pop(f'bus/data/fleetday/{d}.json', None)
-        meta('fleet_daily', 'מדד הדיוק · צי יומי', I['days'][0], I['days'][-1], I['days'][-1], None)
+        meta('fleet_daily', 'כל ידע · צי יומי', I['days'][0], I['days'][-1], I['days'][-1], None)
 
     def route_more():
         for per in ('7', '30'):
@@ -790,11 +790,11 @@ def _build(path, tmp):
                            [(per, a[0], a[1], a[2], a[3], *a[4], *a[6]) for a in P['agencies']])
             db.executemany('INSERT INTO city_reliability VALUES (?,?,?,?,?,?,?,?,?,?)', [(per, c[0], c[4], c[5], c[1], *c[2]) for c in P['cities']])
             days = idx['periods'][per]
-            meta(f'route_reliability:{per}', 'מדד דיוק האוטובוסים', days[0], days[-1], idx.get('updated'), f'period {per} days')
+            meta(f'route_reliability:{per}', 'כל ידע', days[0], days[-1], idx.get('updated'), f'period {per} days')
         I = get('bus/data/index.json')
         db.executemany('INSERT INTO daily_reliability VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                        [(d['d'], d['sched'], d['obs'], d['meas'], *d['c'], *(d.get('o') or [None] * 5)) for d in I['days']])
-        meta('daily_reliability', 'מדד דיוק האוטובוסים', I['days'][0]['d'], I['days'][-1]['d'], idx.get('updated'), None)
+        meta('daily_reliability', 'כל ידע', I['days'][0]['d'], I['days'][-1]['d'], idx.get('updated'), None)
 
     def history():
         L = get('line-history/data/lines.json')
@@ -894,7 +894,7 @@ def _build(path, tmp):
         db.executemany(f'INSERT INTO city_daily VALUES ({",".join("?" * 10)})', cities)
         db.executemany(f'INSERT INTO route_daily VALUES ({",".join("?" * 18)})', rts)
         for t in ('operator_daily', 'city_daily', 'route_daily'):
-            meta(t, 'מדד דיוק האוטובוסים', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
+            meta(t, 'כל ידע', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
 
     def reliability_more():
         for per in ('7', '30'):
@@ -940,7 +940,7 @@ def _build(path, tmp):
         if len(got) < max(1, len(days) - 5):
             raise RuntimeError(f'dep_hourly: only {len(got)} of {len(days)} departure files')   # נשארים עם הטבלה של אתמול
         db.executemany('INSERT INTO dep_hourly VALUES (?,?,?,?,?,?,?,?)', [(k[0], k[1], *v) for k, v in acc.items()])
-        meta('dep_hourly', 'מדד דיוק האוטובוסים (דוח יציאות)', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
+        meta('dep_hourly', 'כל ידע (דוח יציאות)', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
 
     def street_speed():
         C = get('bus-speed/data/cities.json')

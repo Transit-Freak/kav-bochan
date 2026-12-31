@@ -365,82 +365,212 @@
   },
   {
    "page": "bus/",
-   "name_he": "מדד דיוק האוטובוסים",
-   "guide_en": "Compares every bus, stop by stop, to that day's GTFS timetable (SIRI positions via Databus). Top: period chips \"היום (עד HH:MM)\" (partial, refreshes), \"יום\" (default: latest computed day; ‹ › and the date button open a calendar), \"7 ימים\", \"30 ימים\"; for 7/30 a day-type row \"כל הימים / ימי חול / שישי / מוצ״ש\". Below the summary, one category at a time in the tab bar: \"מבט כללי\", \"יציאה מוקדמת\", \"דוח יציאות\", \"מפעילים ואשכולות\", \"הסדרנים והפקקים\", \"לפי אזור\", \"לפי עיר\", \"לפי תחנה\", \"לפי קו\", \"התקבצות\", \"איפה האוטובוס נעלם\", \"חריגה מסוג הרכב\", \"הנסיעות שאיחרו\", \"אמינות השידורים\". \"לפי קו\" has operator/cluster selects, ranking chips (\"הכי לא מדייקים\", \"הכי מדייקים\"…; ranked lists need ≥10 observed trips) and search. Rules: on time = 2 min early to 5 min late, each stop arrival counted; \"לא נצפו\" (no broadcast) shown apart; bunching only on lines every ≤20 min; days with <30% trips observed excluded; \"מעל 20 דק׳\" = worst trips. Hash: #<YYYY-MM-DD|7|30[-wk|-fri|-sat]>/<tab>/<params>, e.g. #30/city/city=חיפה, #30/line/line=<route_id>&ag=<operator>, #/stop/st=<code>, #/dep/dl=<line> (values double URI-encoded). Method in \"איך זה מחושב\" at page bottom.",
+   "name_he": "כל ידע · אמינות הקווים",
+   "guide_en": "Default is the available range or personal preference. The calendar changes national results too. Coverage and partial days vary; fares and travel-time comparisons have separate periods. Home shows stop arrivals (-2 to +5 minutes is on time); depart is from origin with measured departures only. Unobserved is not proof of cancellation. bus_report keys: home, national, reports, saved, choose (compare), line, stop, agency, cluster, city, region. Pick a line then published destination, operator and variant. With route_id or line use overview, depart, stops, hours, vehicle (planned vs observed type AND size; incomplete excluded), contract (departures tagged contractor by day), early, worst (delays), lay (turnaround), bunch, wait (excess), vanish (signal continuity), gps (quality), fresh (delay from location timestamp to Ministry response across the journey, not service notices or last stop), changes (scheduled GTFS vs observed mean before/after route changes only), tickets (monthly/quarterly, compare or by hour), runs (quarterly validation aggregates by departure and day group, not one dated trip). General rankings: leaders + bus_measure; exceptions (type/size), bodies (bus_body incl double), contract by line/company. Contractor is separate from body type. Fleet details in fleet/. Use the actual coverage and denominator of the selected report.",
    "targets": [
     {
-     "key": "period_30",
-     "label_he": "30 ימים",
-     "selector": "#periods .pchip[data-p=\"30\"]",
-     "action": "click",
-     "needs": "",
-     "verified": true
-    },
-    {
-     "key": "day_picker",
-     "label_he": "בחירת יום (תאריך)",
-     "selector": "#dpick",
-     "action": "click",
-     "needs": "shows the date only in single-day mode",
-     "verified": true
-    },
-    {
-     "key": "tab_bar",
-     "label_he": "שורת הקטגוריות",
-     "selector": "#tabbar",
-     "action": "highlight",
-     "needs": "",
-     "verified": true
-    },
-    {
-     "key": "tab_line",
-     "label_he": "לפי קו",
-     "selector": "#tabbar a.tab[data-t=\"line\"]",
-     "action": "click",
-     "needs": "",
-     "verified": true
-    },
-    {
-     "key": "tab_city",
-     "label_he": "לפי עיר",
-     "selector": "#tabbar a.tab[data-t=\"city\"]",
+     "key": "calendar",
+     "label_he": "בחירת תאריך או טווח",
+     "selector": "#toolbar [data-dialog=\"calendar\"]",
      "action": "click",
      "needs": "",
      "verified": true
     },
     {
      "key": "line_search",
-     "label_he": "חיפוש קו: מספר, יעד…",
-     "selector": "#lq",
+     "label_he": "חיפוש לפי קו",
+     "selector": "#query",
      "action": "highlight",
-     "needs": "only in tab \"לפי קו\" (e.g. bus/#30/line)",
-     "verified": true
-    },
-    {
-     "key": "city_search",
-     "label_he": "חיפוש עיר או יישוב…",
-     "selector": "#cq",
-     "action": "highlight",
-     "needs": "only in tab \"לפי עיר\" (e.g. bus/#30/city)",
-     "verified": true
+     "needs": "",
+     "verified": true,
+     "bus_report": "line"
     },
     {
      "key": "stop_search",
-     "label_he": "חיפוש תחנה (שם תחנה, עיר או מק״ט)",
-     "selector": "#stq",
+     "label_he": "חיפוש לפי תחנה",
+     "selector": "#query",
      "action": "highlight",
-     "needs": "only in tab \"לפי תחנה\" (bus/#/stop)",
+     "needs": "",
+     "verified": true,
+     "bus_report": "stop"
+    },
+    {
+     "key": "city_search",
+     "label_he": "חיפוש יישוב",
+     "selector": "#query",
+     "action": "highlight",
+     "needs": "",
+     "verified": true,
+     "bus_report": "city"
+    },
+    {
+     "key": "operator_search",
+     "label_he": "חיפוש מפעיל",
+     "selector": "#query",
+     "action": "highlight",
+     "needs": "",
+     "verified": true,
+     "bus_report": "agency"
+    },
+    {
+     "key": "reports",
+     "label_he": "דוחות נוספים",
+     "selector": "#main [data-go=\"reports\"]",
+     "action": "click",
+     "needs": "",
      "verified": true
     },
     {
+     "key": "route_reports",
+     "label_he": "דוחות נוספים לקו",
+     "selector": "[data-dialog=\"topics\"]",
+     "action": "click",
+     "needs": "route_id",
+     "verified": true,
+     "bus_report": "overview",
+     "route": true
+    },
+    {
+     "key": "save_line",
+     "label_he": "שמירת יעד",
+     "selector": "[data-act=\"favorite\"]",
+     "action": "highlight",
+     "needs": "route_id",
+     "verified": true,
+     "bus_report": "overview",
+     "route": true
+    },
+    {
+     "key": "trip_filter",
+     "label_he": "סינון נסיעות לפי שעה, רכב או קבלן",
+     "selector": "#tripFilterBtn",
+     "action": "click",
+     "needs": "route_id",
+     "verified": true,
+     "bus_report": "depart",
+     "route": true
+    },
+    {
      "key": "method",
-     "label_he": "איך זה מחושב",
-     "selector": "#method summary",
+     "label_he": "הסבר המדד",
+     "selector": "#about",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "accessibility",
+     "label_he": "נגישות",
+     "selector": "[data-dialog=\"access\"]",
      "action": "click",
      "needs": "",
      "verified": true
     }
    ]
+  },
+  {
+   "page": "bus/changes/",
+   "name_he": "שינויים בקווים",
+   "guide_en": "Future and past changes, searchable by line, city, date and type. Open destination and variant for before/after map and ordered stops; additions, removals, platform, pickup/drop-off and geometry where supplied. A stop unique to an alternative is not necessarily closed. Signed-in users can remember filters for future, history and map separately. For a passenger notice use line-changes/.",
+   "targets": [
+    {
+     "key": "query",
+     "label_he": "חיפוש קו",
+     "selector": "#query",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "kind",
+     "label_he": "בחירת סוגי שינויים",
+     "selector": "#chooseKind",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "date",
+     "label_he": "תאריך השינוי",
+     "selector": "#date",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "city",
+     "label_he": "יישוב",
+     "selector": "#city",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "archive",
+     "label_he": "שינויים קודמים",
+     "selector": "#archive",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "future",
+     "label_he": "שינויים עתידיים",
+     "selector": "#future",
+     "action": "click",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "bus/classic.html",
+   "name_he": "מדד דיוק האוטובוסים הישן",
+   "guide_en": "Archived interface. Only link if specifically asked for the old index.",
+   "targets": []
+  },
+  {
+   "page": "light-rail/",
+   "name_he": "מדד אמינות הרכבת הקלה",
+   "guide_en": "Jerusalem (jlm) and Gush Dan (gd), with separate coverage. Select region, period or day, lines, stations, accumulated delay, GPS or single-day rides. Distinct from Israel Railways.",
+   "targets": [
+    {
+     "key": "city",
+     "label_he": "בחירת אזור",
+     "selector": ".citybar",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "period",
+     "label_he": "בחירת תקופה",
+     "selector": "#periods",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    },
+    {
+     "key": "tabs",
+     "label_he": "דוחות",
+     "selector": "#tabbar",
+     "action": "highlight",
+     "needs": "",
+     "verified": true
+    }
+   ]
+  },
+  {
+   "page": "account/#t=bus",
+   "name_he": "הגדרות כל ידע",
+   "guide_en": "Signed-in account: choose landing report, default range and days, city, line filters and order, links to saved destinations and changes.",
+   "targets": []
+  },
+  {
+   "page": "account/#t=light-rail",
+   "name_he": "הגדרות הרכבת הקלה",
+   "guide_en": "Signed-in account: area, period, initial tab and favorite endpoints, independent of rail/.",
+   "targets": []
   },
   {
    "page": "bus-speed/",
