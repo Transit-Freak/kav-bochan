@@ -2735,7 +2735,7 @@ def molt_cfg():
 
 def molt_log(row):
     # cum — העלות המצטברת של Moltbook היום, כדי שדף הניהול יראה כמה עלתה כל פעולה (ההפרש מהשורה הקודמת)
-    row = {'t': now_il(), 'cum': round(usage.get('molt_usd', 0), 4), **row}
+    row = {'t': now_il(), 'model': getattr(req_local, 'molt_model', ''), 'cum': round(usage.get('molt_usd', 0), 4), **row}
     with lock, open(MOLT_LOG, 'a', encoding='utf-8') as f:
         f.write(json.dumps(row, ensure_ascii=False) + '\n')
 
@@ -2763,11 +2763,18 @@ def molt_http(method, path, key, body=None, timeout=30):
 def molt_llm(system, text, max_tokens=800):
     max_tokens = max(max_tokens, 3000)   # במודל הזה החשיבה תמיד פועלת ונספרת בתוך max_tokens: 600 קטעו תגובה באמצע משפט (27.12)
     """קריאה קצרה בלי כלים. העלות נספרת ב-molt_usd."""
-    r = client.with_options(timeout=60, max_retries=1).beta.messages.create(
-        model=MODEL, max_tokens=max_tokens, system=system, messages=[{'role': 'user', 'content': text}],
-        output_config={'effort': 'low'})
+    model = getattr(req_local, 'molt_model', None) or current_model()
+    messages = [{'role': 'user', 'content': text}]
+    if model in OA_MODELS:
+        r = model_call(model, system, messages, max_tokens, 'low', 60, tools=False)
+    else:
+        r = client.with_options(timeout=60, max_retries=1).beta.messages.create(
+            model=model, max_tokens=max_tokens, system=system, messages=messages,
+            output_config={'effort': 'low'})
+        with lock:
+            add_tokens(r.usage)
     with lock:
-        add_tokens(r.usage)
+        save_usage()
     if r.stop_reason in ('refusal', 'max_tokens'):   # תשובה שנקטעה לא נשלחת (החשיבה נספרת בתוך max_tokens)
         return ''
     return ''.join(b.text for b in r.content if getattr(b, 'type', '') == 'text').strip()
@@ -2825,7 +2832,7 @@ def molt_verify(key, obj, state):
 def molt_research(question):
     """שאלה למאגר של בוחני, כמו באתר, בלי שמירה. מחזיר את התשובה באנגלית."""
     old = {k: getattr(req_local, k, None) for k in ('molt', 'exam', 'test', 'model', 'rid')}
-    req_local.molt, req_local.exam, req_local.test, req_local.model, req_local.rid = True, False, False, MODEL, ''
+    req_local.molt, req_local.exam, req_local.test, req_local.model, req_local.rid = True, False, False, getattr(req_local, 'molt_model', None) or current_model(), ''
     try:
         out = ask([{'role': 'user', 'content': question[:500]}], note=MOLT_NOTE, save=False)
         return (out[0] if out else '') or ''
@@ -3071,8 +3078,9 @@ def molt_run(fast=False):
         return 'off'
     if not key:
         return 'key'
-    if not client:
-        return 'claude'
+    model = req_local.molt_model = current_model()
+    if not ai_ready(model):
+        return 'openai' if model in OA_MODELS else 'claude'
     with lock:
         roll_usage_day()
     state = molt_load()
@@ -3083,6 +3091,7 @@ def molt_run(fast=False):
         if not fast:
             molt_log({'kind': 'status', 'text': f'Moltbook status: {code}'})
         return 'unclaimed' if code == 200 else 'error'
+    molt_report('running')
     seen = set(state.get('seen') or [])
     me = cfg.get('name') or ''
     u0 = usage.get('molt_usd', 0)
@@ -3211,7 +3220,7 @@ def molt_report(status):
     path = os.path.join(MOLT_DIR, 'molt-worker.json')
     try:
         with open(path + '.tmp', 'w', encoding='utf-8') as f:
-            json.dump({'status': status, 'checked': time.time()}, f)
+            json.dump({'status': status, 'checked': time.time(), 'model': getattr(req_local, 'molt_model', '')}, f)
         os.replace(path + '.tmp', path)
     except OSError as e:
         print('molt status failed', type(e).__name__, flush=True)
@@ -3231,7 +3240,8 @@ def molt_loop():
                 was_on = False
                 continue
             now = time.monotonic()
-            full = not was_on or now - last >= (MOLT_EVERY if molt_caps()[1] == MOLT_COMMENTS else 3600)
+            changed = current_model() != getattr(req_local, 'molt_model', None)
+            full = not was_on or changed or now - last >= (MOLT_EVERY if molt_caps()[1] == MOLT_COMMENTS else 3600)
             was_on = True
             if not full and now - quick < 300:
                 continue
@@ -3243,7 +3253,7 @@ def molt_loop():
                 status = 'budget' if molt_load()['usd'] >= molt_caps()[0] else 'active'
             molt_report(status)
         except Exception as e:
-            molt_report('error')
+            molt_report('api_error' if isinstance(e, (OAError, OATimeout)) else 'error')
             print('molt failed', type(e).__name__, flush=True)
             try:
                 molt_log({'kind': 'error', 'text': type(e).__name__})
