@@ -530,9 +530,15 @@ def build(n=DAYS):
         rec.append(1 if len(kinds[(cy, cx)]) > 1 else 0)
         rec.append(geoms.get((cy, cx, s), 0))
         rec.append('|'.join(''.join(cnt_enc(hrs[o + 2 * h]) if hrs[o + 2 * h] >= MIN_N else '.' for h in range(24)).rstrip('.') for o in (0, 48)))
-        rec.append(gid(cy, cx, s))   # [9] — המזהה בקבצים של כל יום (d/<תאריך>/<אריח>.json)
+        rec.append(gid(cy, cx, s))   # [9] — המזהה בקבצים של כל יום (d/<תאריך>/<אריח>.json). בקובץ: הפרש מהקודם
         t = tile_of(cy, cx)
         tiles[t].append(rec)
+    # כל אריח ממוין לפי המזהה, ו-[9] נשמר כהפרש מהרשומה הקודמת (הדף מחבר בחזרה) — כך המזהה מוסיף לאריח מעט
+    for recs in tiles.values():
+        recs.sort(key=lambda r: r[9])
+        prev = 0
+        for r in recs:
+            r[9], prev = r[9] - prev, r[9]
     os.makedirs(OUT, exist_ok=True)
     bunching(keep.get('wd', []))
     load_tiles(keep.get('wd', []), keep.get('fr', []))

@@ -174,7 +174,10 @@ function needTiles(set) {
   return out;
 }
 async function loadTile(k) {
-  if (!tiles.has(k)) tiles.set(k, fetch(D + 't/' + k + '.json').then(r => r.json()).then(a => { tiles.set(k, a); return a; }).catch(() => { tiles.set(k, []); return []; }));
+  if (!tiles.has(k)) tiles.set(k, fetch(D + 't/' + k + '.json').then(r => r.json()).then(a => {
+    if (a.length && a[0][9] != null) { let g = 0; a.forEach(r => { g += r[9]; r[9] = g; }); }   // המזהה נשמר כהפרש מהרשומה הקודמת
+    tiles.set(k, a); return a;
+  }).catch(() => { tiles.set(k, []); return []; }));
   return tiles.get(k);
 }
 let drawSeq = 0;
