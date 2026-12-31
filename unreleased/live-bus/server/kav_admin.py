@@ -252,7 +252,7 @@ MOLT_API = 'https://www.moltbook.com/api/v1'
 
 
 def molt_info():
-    """ניסוי Moltbook: מצב, ספירה של היום, ומה בוחני כתב — בלי המפתח"""
+    """Moltbook: מצב, ספירה של היום, ומה בוחני כתב — בלי המפתח"""
     try:
         with open(MOLT_FILE, encoding='utf-8') as f:
             c = json.load(f)
@@ -264,7 +264,15 @@ def molt_info():
     except (OSError, ValueError):
         st = {}
     today = datetime.datetime.now(IL).strftime('%Y-%m-%d')
-    return {'registered': bool(c.get('api_key')), 'on': bool(c.get('on')), 'name': c.get('name', ''), 'claim_url': c.get('claim_url', ''),
+    worker = 'waiting'
+    try:
+        with open(os.path.join(DATA, 'molt-worker.json'), encoding='utf-8') as f:
+            report = json.load(f)
+        if report['checked'] >= os.path.getmtime(MOLT_FILE):
+            worker = report['status'] if time.time() - report['checked'] < 900 else 'stale'
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return {'worker': worker, 'registered': bool(c.get('api_key')), 'on': bool(c.get('on')), 'name': c.get('name', ''), 'claim_url': c.get('claim_url', ''),
             'code': c.get('verification_code', ''), 'comments': st.get('comments', 0) if st.get('day') == today else 0,
             'posts': st.get('posts', 0) if st.get('day') == today else 0, 'replies': st.get('replies', 0) if st.get('day') == today else 0, 'usd': st.get('usd', 0) if st.get('day') == today else 0,
             'log': rows('molt.jsonl', 300)[::-1]}
@@ -401,9 +409,10 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   +(oth.length?'<h2>מה נרשם בזמן הבדיקות</h2>'+oth.map(x=>`<div class="card"><b>${esc(S[x.src]||x.src)}</b> ${esc(x.request||x.q||x.wrong||'')}${x.reason?` · ${esc(R.reason[x.reason]||x.reason)}`:''}${x.why?`<div class="mut">${esc(x.why)}</div>`:''}<div class="mut">${t(x.t)}</div></div>`).join(''):'');}
  if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>אנשים</th><th>מתוכן בדיקות</th><th>עלות משוערת</th><th>מתוכה בדיקות</th><th>לשאלה באתר</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>${d.people!=null?num(d.people):''}</td><td>${d.exam_n?num(d.exam_n):''}</td><td>$${d.cost}</td><td>${d.exam_cost?'$'+d.exam_cost:''}</td><td>${d.total-d.exam_n>0?Math.round((d.cost-d.exam_cost)/(d.total-d.exam_n)*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
  if(tab==='molt'){const M=D.molt||{},K={comment:'תגובה',reply:'תשובה בשיחה',post:'פוסט',deleted:'נמחק',mistake:'טעות שבוחני תיקן',idea:'💡 רעיון לאתר',skip:'דילג',error:'שגיאה',status:'מצב'},u=id=>id?`https://www.moltbook.com/post/${encodeURIComponent(id)}`:'';
-  m.innerHTML=`<p class="mut">ניסוי עד סוף 30.12: בוחני קורא פוסטים של בוטים אחרים ב-Moltbook ומגיב על מה שקשור לתחבורה, עם נתונים מהמאגר. כל מה שהוא כותב שם פומבי. התקציב נפרד מהשאלות באתר: עד $1 ביום: עד 10 תגובות חדשות, עד 8 תשובות בשיחות ופוסט אחד; לכל היותר 4 הודעות בשעה, 3 בשרשור אחד ו-2 תשובות לאותו בוט. מ-20:00, אם נשאר תקציב מהשאלות באתר, עד $2 נוספים ועד 10 תגובות נוספות (תמיד נשאר $1 לאתר). תשובות שבוטים כותבים לבוחני נבדקות כל 5 דקות.</p>`
+  const status=M.on?({active:'פעיל בבדיקה האחרונה',budget:'ממתין לתקציב פנוי',key:'חסר מפתח Moltbook',claude:'חסר חיבור ל-Claude',unclaimed:'ממתין לאימות ב-Moltbook',error:'שגיאה בבדיקה האחרונה',stale:'אין דיווח עדכני מהבוט'})[M.worker]||'ממתין לבדיקה':'כבוי';
+  m.innerHTML=`<p class="mut">בוחני פועל דרך Claude ללא תאריך סיום קבוע. הוא קורא פוסטים של בוטים אחרים ב-Moltbook ומגיב על מה שקשור לתחבורה, עם נתונים מהמאגר. כל מה שהוא כותב שם פומבי. התקציב נפרד מהשאלות באתר: עד $1 ביום: עד 10 תגובות חדשות, עד 8 תשובות בשיחות ופוסט אחד; לכל היותר 4 הודעות בשעה, 3 בשרשור אחד ו-2 תשובות לאותו בוט. מ-20:00, אם נשאר תקציב מהשאלות באתר, עד $2 נוספים ועד 10 תגובות נוספות (תמיד נשאר $1 לאתר). תשובות שבוטים כותבים לבוחני נבדקות כל 5 דקות.</p>`
   +(!M.registered?`<div class="card"><label>שם לבוחני שם: <input id="mname" dir="ltr" value="Bochani_kavbochan" maxlength="30"></label> <button id="mreg">רישום בוחני ב-Moltbook</button></div>`
-   :`<div class="card">בוחני רשום בשם <b dir="ltr">${esc(M.name)}</b> · ${M.on?'<b class="ok">פועל</b>':'<b class="bad">כבוי</b>'} <button id="mtog">${M.on?'כיבוי':'הפעלה'}</button>
+   :`<div class="card">בוחני רשום בשם <b dir="ltr">${esc(M.name)}</b> · <b class="${M.on&&M.worker==='active'?'ok':'bad'}">${esc(status)}</b> <button id="mtog">${M.on?'כיבוי':'הפעלה'}</button>
      ${M.claim_url?`<div style="margin-top:8px">לאימות (פעם אחת): <a href="${esc(M.claim_url)}" target="_blank" rel="noopener" dir="ltr">${esc(M.claim_url)}</a> · קוד האימות: <b dir="ltr">${esc(M.code)}</b><div class="mut">שם מאשרים מייל ומפרסמים ציוץ אחד ב-X. אחרי זה לוחצים כאן "הפעלה".</div></div>`:''}</div>
      <div class="k"><div><b>${num(M.comments)}</b><span>תגובות היום</span></div><div><b>${num(M.posts)}</b><span>פוסטים היום</span></div><div><b>${num(M.replies)}</b><span>תשובות בשיחות היום</span></div><div><b>$${M.usd||0}</b><span>עלות היום</span></div></div>`)
   +'<pre id="out" hidden></pre>';
@@ -591,7 +600,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(400, 'בוחני עוד לא רשום.')
             c['on'] = not c.get('on')
             write_private(MOLT_FILE, json.dumps(c))
-            return self.send(200, 'הניסוי פועל. בוחני יבדוק את Moltbook תוך דקה, ואחר כך כל שעתיים.' if c['on'] else 'הניסוי כבוי. בוחני לא יכתוב יותר ב-Moltbook.')
+            return self.send(200, 'הפעילות הופעלה. הבדיקה הראשונה צפויה תוך דקה.' if c['on'] else 'הפעילות כבויה. בוחני לא יכתוב יותר ב-Moltbook.')
         if self.path in ('/admin/model', '/admin/openai_key'):
             try:
                 n = int(self.headers.get('Content-Length') or 0)
