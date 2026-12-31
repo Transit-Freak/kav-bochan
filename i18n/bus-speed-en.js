@@ -109,7 +109,7 @@
     'אין כאן שעה עמוסה במיוחד': 'No especially busy hour here', '— המהירות כמעט זהה כל היום': '— the speed is almost the same all day',
     'השעות העמוסות:': 'Busy hours:', '— בלי איטיות חריגה לעומת הממוצע': '— no unusual slowness compared to the average',
     // לוח השנה
-    'השבוע האחרון (7 ימים)': 'Last week (7 days)', 'חודש קודם': 'Previous month', 'חודש הבא': 'Next month',
+    'השבוע האחרון (7 ימים)': 'Last week (7 days)', 'מ־': 'From', 'עד': 'To', 'חודש קודם': 'Previous month', 'חודש הבא': 'Next month',
     // יישובים
     'מעל 200 אלף': 'Over 200k', '100–200 אלף': '100k–200k', '50–100 אלף': '50k–100k', '20–50 אלף': '20k–50k', 'עד 20 אלף': 'Up to 20k',
     'תושבים:': 'Residents:', 'השוואה בין יישובים בגודל דומה, בימים א׳–ה׳. לחיצה על כותרת ממיינת.': 'Compare towns of similar size, Sunday to Thursday. Click a header to sort.',
@@ -143,7 +143,9 @@
     'רחוב': 'Street', 'כיוון': 'Direction', 'רוחב': 'Latitude', 'אורך': 'Longitude', 'דגימות': 'Samples', 'סוג יום': 'Day type',
     'האטה (%)': 'Slowdown (%)', 'מהירות בשעת השיא': 'Speed at peak hour', 'בלי עומס (קמ"ש)': 'Free-flow (km/h)',
     'ממוצע א׳–ה׳ (קמ"ש)': 'Sun–Thu average (km/h)', 'ממוצע שישי (קמ"ש)': 'Friday average (km/h)',
-    'קטעים': 'Segments', 'קטעים במפה': 'Segments on the map', 'מקום נבחר': 'Selected place'
+    'קטעים': 'Segments', 'קטעים במפה': 'Segments on the map', 'מקום נבחר': 'Selected place', 'כל יום בנפרד': 'Each day', 'תאריך': 'Date',
+    'לפי הימים שנבחרו בלוח, וכשנבחרו כמה ימים — גם גיליון עם כל יום בנפרד.': 'By the days picked in the calendar; with several days, also a sheet for each day.',
+    'גם הממוצע של הימים שנבחרו בלוח.': 'Also the average of the days picked in the calendar.'
   };
   for (var d in DIRS) UI[d] = DIRS[d].charAt(0).toUpperCase() + DIRS[d].slice(1);
   UI['צפון'] = 'North';
@@ -197,6 +199,10 @@
       function (m, n, mins, now) { return 'One bus broadcast a location where it was not' + (now ? ', and returned to its real location right away' : ': ' + n + ' broadcasts' + (mins ? ' over ' + mins + ' minutes' : '') + ', then it returned to its real location'); }],
     // סיכום התצוגה
     [/^בתחום המפה, (\d\d:\d\d)$/, 'In the map area, $1'],
+    // אקסל — הימים שנבחרו בלוח (טווח, ממוצע, יום בשבוע)
+    [/^((?:\d\d:\d\d )?\(?\d+\.\d+–\d+\.\d+), (\d+) ימים(\)?)$/, '$1, $2 days$3'],
+    [/^ממוצע (.+) \(קמ"ש\)$/, function (m, x) { var y = P(x); return y !== x || !HE.test(x) ? 'Average ' + y + ' (km/h)' : m; }],
+    [/^([אבגדהוש])׳ (\d+\.\d+)$/, function (m, d, t) { return { 'א': 'Sun', 'ב': 'Mon', 'ג': 'Tue', 'ד': 'Wed', 'ה': 'Thu', 'ו': 'Fri', 'ש': 'Sat' }[d] + ' ' + t; }],
     // המעבר כולו
     [new RegExp('^המעבר כולו ברחוב לכיוון (\\S+) — (\\d+(?:\\.\\d+)?) ק[״"]מ$'), function (m, d, k) { return DIRS[d] ? 'The whole stretch heading ' + DIRS[d] + ': ' + k + ' km' : m; }],
     [new RegExp('^(?:(\\d\\d:\\d\\d) · )?(\\d+(?:\\.\\d+)?) ' + KMH + ' · (\\d+) ' + MIN + '$'), function (m, h, v, n) { return (h ? h + ' · ' : '') + v + ' km/h · ' + n + ' min'; }],

@@ -98,7 +98,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /tmp/days
-          for i in $(seq 1 35); do
+          for i in $(seq 1 40); do
             d=$(TZ=Asia/Jerusalem date -d "-$i day" +%F)
             gh release download "$REL" -R "${{ github.repository }}" -p "$d.json.gz" -D /tmp/days 2>/dev/null || true
             gh release download "$REL" -R "${{ github.repository }}" -p "$d.bunch.json.gz" -D /tmp/days 2>/dev/null || true
@@ -107,9 +107,10 @@ jobs:
             gh release download "$REL" -R "${{ github.repository }}" -p "$d.gps.json.gz" -D /tmp/days 2>/dev/null || true
           done
           ls /tmp/days | wc -l
-          # ימים ישנים מ-40 יום — נמחקים מה-release
+          # ימים ישנים מ-40 יום — נמחקים מה-release (הסיכומים בלבד. d-<תאריך>.tar.gz, הקבצים של "לפי יום", נשארים)
           old=$(TZ=Asia/Jerusalem date -d "-40 day" +%F)
           for a in $(gh release view "$REL" -R "${{ github.repository }}" --json assets -q '.assets[].name'); do
+            [[ "$a" == d-* ]] && continue
             [[ "${a%.json.gz}" < "$old" ]] && gh release delete-asset "$REL" "$a" -R "${{ github.repository }}" -y || true
           done
       # מסלולי הקווים (shapes.txt) — כדי שהצבע יימשך לאורך הכביש
@@ -128,8 +129,31 @@ jobs:
       - name: מספר התושבים (data.gov.il)
         continue-on-error: true
         run: python3 tools/bus_speed.py pop
+      # "לפי יום" (שלמה 31.12 — כל הימים, לא רק 14): כל יום נבנה פעם אחת לקבצים לפי אריח, ונשמר ב-release
+      # כ-d-<תאריך>.tar.gz. לא בגיט; בפרסום האתר (pages-deploy) הם נכנסים לאתר ישר מה-release
+      - name: הימים לבחירה בלוח
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPEED_CACHE: /tmp/days
+        run: |
+          have=$(gh release view "$REL" -R "${{ github.repository }}" --json assets -q '.assets[].name')
+          mkdir -p /tmp/dt
+          for f in /tmp/days/????-??-??.json.gz; do
+            [ -e "$f" ] || continue
+            d=$(basename "$f" .json.gz)
+            [ "${{ inputs.redo }}" != "1" ] && grep -qx "d-$d.tar.gz" <<<"$have" && continue
+            python3 tools/bus_speed.py daytiles /tmp/dt "$d" || continue
+            [ -d "/tmp/dt/$d" ] || continue   # שבת — בלי קבצים
+            tar -czf "/tmp/dt/d-$d.tar.gz" -C /tmp/dt "$d"
+            gh release upload "$REL" -R "${{ github.repository }}" "/tmp/dt/d-$d.tar.gz" --clobber
+            rm -rf "/tmp/dt/$d" "/tmp/dt/d-$d.tar.gz"
+          done
+          gh release view "$REL" -R "${{ github.repository }}" --json assets -q '.assets[].name' \
+            | sed -n 's/^d-\(.*\)\.tar\.gz$/\1/p' | sort > /tmp/avail.txt
+          echo "ימים לבחירה: $(wc -l < /tmp/avail.txt) ($(head -1 /tmp/avail.txt)–$(tail -1 /tmp/avail.txt))"
       - name: אריחים וטבלת יישובים
         env:
+          SPEED_AVAIL: /tmp/avail.txt
           SPEED_CACHE: /tmp/days
           GTFS_ZIP: /tmp/gtfs.zip
           PAIRS_OUT: /tmp/bpairs
