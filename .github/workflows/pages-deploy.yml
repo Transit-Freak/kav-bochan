@@ -27,6 +27,7 @@ on:
       - line-hub
       - kavpach-build
       - bus-reliability
+      - bus-speed   # איפה האוטובוס נתקע — האריחים והימים לבחירה (31.12: עד עכשיו עלה רק עם הדחיפה הבאה)
       - rail-reliability
       - rail-trace
       - lightrail-reliability   # מדד אמינות הרכבת הקלה (27.12)
