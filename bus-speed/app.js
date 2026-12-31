@@ -49,12 +49,14 @@ const DD = () => (META && META.dd) || [];
 const ytype = () => S.dsel.length && S.dsel.every(d => (DD().find(x => x[0] === d) || [])[1] === 'fr') ? 'fr' : 'wd';
 function dayHours(r) {
   const key = '_y' + S.dsel.join();
-  if (!r[key] || !S.dsel.every(d => r._dd && d in r._dd)) {   // לא שומרים תוצאה לפני שכל הימים נטענו
+  // תוצאה שחושבה לפני שכל הימים נטענו מחושבת מחדש כשהם מגיעים (r[key + '!'] — כל הימים היו בחישוב)
+  if (!r[key] || !r[key + '!']) {
     const arrs = S.dsel.map(d => ((r._dd || {})[d] || '').split(','));
     r[key] = Array.from({ length: 24 }, (_, h) => {
       const v = arrs.map(a => a[h]).filter(x => x).map(Number);
       return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null;
     });
+    r[key + '!'] = S.dsel.every(d => r._dd && d in r._dd);
   }
   return r[key];
 }
@@ -705,7 +707,12 @@ function dayPicker() {
     cells.push(have.has(iso) ? `<button class="cd${S.dsel.includes(iso) ? ' on' : ''}" data-dd="${iso}" title="${dayName(iso)}">${day}</button>` : `<span class="cd off">${day}</span>`);
   }
   const all = DD().map(x => x[0]).sort(), canPrev = all[0] < `${y}-${mm}-01`, canNext = all[all.length - 1] > `${y}-${mm}-${nDays}`;
-  el.innerHTML = `<button class="cd wk" id="lastwk" style="width:100%;margin-bottom:6px">השבוע האחרון (7 ימים)</button><div class="calhead"><button class="cnav" data-nav="-1" title="חודש קודם" ${canPrev ? '' : 'disabled'}>‹</button><b>${HEM[m]} ${y}</b><button class="cnav" data-nav="1" title="חודש הבא" ${canNext ? '' : 'disabled'}>›</button></div>` +
+  // טווח תאריכים (שלמה 31.12): כל הימים שיש עליהם נתונים בין שני התאריכים, עד RANGE_MAX ימים
+  const sd = S.dsel.slice().sort();
+  el.innerHTML = `<button class="cd wk" id="lastwk" style="width:100%;margin-bottom:6px">השבוע האחרון (7 ימים)</button>` +
+    `<div class="rngf"><label>מ־<input type="date" id="rgA" min="${all[0]}" max="${all[all.length - 1]}" value="${sd[0] || ''}"></label>` +
+    `<label>עד <input type="date" id="rgB" min="${all[0]}" max="${all[all.length - 1]}" value="${sd[sd.length - 1] || ''}"></label></div>` +
+    `<div class="calhead"><button class="cnav" data-nav="-1" title="חודש קודם" ${canPrev ? '' : 'disabled'}>‹</button><b>${HEM[m]} ${y}</b><button class="cnav" data-nav="1" title="חודש הבא" ${canNext ? '' : 'disabled'}>›</button></div>` +
     `<div class="calgrid">${['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'].map(w => `<i>${w}׳</i>`).join('')}${cells.join('')}</div>` +
     `<div class="mut sm">${S.dsel.length === 1 ? dayName(S.dsel[0]) : `${S.dsel.length} ימים — מוצג הממוצע שלהם`}. אפשר לסמן כמה ימים. אפור: אין נתונים (שבת, או לפני ${dayShort(all[0])}).</div>`;
 }
@@ -801,9 +808,9 @@ function aboutPane() {
 function excelPane() {
   const inp = 'width:100%;margin:4px 0 8px;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink)';
   const hsel = (id, v) => `<select id="${id}" style="${inp};width:auto">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === v ? ' selected' : ''}>${fmt(h)}</option>`).join('')}</select>`;
-  $('#excel').innerHTML = `<div class="blk"><h3>הורדת סיכום לאקסל</h3><div class="mut">קובץ עם שלושה גיליונות: היישובים לפי שעה, כל הקטעים שבתחום המפה כרגע, והמקום שנבחר.</div>` +
+  $('#excel').innerHTML = `<div class="blk"><h3>הורדת סיכום לאקסל</h3><div class="mut">קובץ עם שלושה גיליונות: היישובים לפי שעה, כל הקטעים שבתחום המפה כרגע, והמקום שנבחר.${S.d === 'y' ? ' <span>לפי הימים שנבחרו בלוח, וכשנבחרו כמה ימים — גם גיליון עם כל יום בנפרד.</span>' : ''}</div>` +
     `<button class="btn" id="xl">הורדה (xlsx)</button></div>` +
-    `<div class="blk"><h3>רחובות ביישוב</h3><div class="mut">כל הקטעים שיש בהם מספיק נתונים (לפחות 6 שעות ביום): רחוב, כיוון, המהירות בכל שעה בא׳–ה׳ ובשישי, וממוצע.</div>` +
+    `<div class="blk"><h3>רחובות ביישוב</h3><div class="mut">כל הקטעים שיש בהם מספיק נתונים (לפחות 6 שעות ביום): רחוב, כיוון, המהירות בכל שעה בא׳–ה׳ ובשישי, וממוצע.${S.d === 'y' ? ' <span>גם הממוצע של הימים שנבחרו בלוח.</span>' : ''}</div>` +
     // שלמה 03.11: אפשר להקליד את היישוב והרחוב, ולבחור שעות
     `<label class="mut sm">יישוב</label><input id="xlc" list="xlc-l" placeholder="להקליד או לבחור" style="${inp}"><datalist id="xlc-l">${CITIES.map(c => c[0]).sort((a, b) => a.localeCompare(b, 'he')).map(n => `<option value="${esc(n)}">`).join('')}</datalist>` +
     `<label class="mut sm">רחוב (לא חובה — ריק = כל הרחובות)</label><input id="xls" list="xls-l" placeholder="להקליד או לבחור" style="${inp}"><datalist id="xls-l"></datalist>` +
@@ -831,6 +838,9 @@ async function excelCity() {
   try {
     if (!window.XLSX) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
     const x = await xlCity(ci), rows = [];
+    // "לפי יום" (שלמה 31.12): גם הימים שנבחרו (הממוצע שלהם), בעמודות נוספות
+    const yd = S.d === 'y' && S.dsel.length > 0;
+    if (yd) await loadDays(Object.keys(x.t));
     const avg = a => { const v = a.filter(v => v != null); return v.length ? Math.round(v.reduce((p, q) => p + q, 0) / v.length) : ''; };
     for (const [k, lst] of Object.entries(x.t)) {
       const recs = await loadTile(k);
@@ -840,14 +850,16 @@ async function excelCity() {
         if (street && !nm.includes(street)) continue;
         const wd = hours(r, 'wd'), fr = hours(r, 'fr');
         if (wd.filter(v => v != null).length < 6) continue;
-        const w = hs.map(h => wd[h]), f = hs.map(h => fr[h]);
-        rows.push([nm, dirName(r[2]), ...w.map(v => v ?? ''), ...f.map(v => v ?? ''), avg(w), avg(f)]);
+        const w = hs.map(h => wd[h]), f = hs.map(h => fr[h]), y = yd ? hs.map(h => dayHours(r)[h]) : [];
+        rows.push([nm, dirName(r[2]), ...w.map(v => v ?? ''), ...f.map(v => v ?? ''), avg(w), avg(f), ...(yd ? [...y.map(v => v ?? ''), avg(y)] : [])]);
       }
     }
     if (!rows.length) throw new Error(street ? `אין קטעים ברחוב "${street}" ב${name}` : 'אין נתונים ליישוב');
     rows.sort((p, q) => String(p[0]).localeCompare(String(q[0]), 'he') || String(p[1]).localeCompare(String(q[1]), 'he'));
     const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet([['רחוב', 'כיוון', ...hs.map(h => fmt(h) + ' א׳–ה׳'), ...hs.map(h => fmt(h) + ' שישי'), 'ממוצע א׳–ה׳ (קמ"ש)', 'ממוצע שישי (קמ"ש)'], ...rows]);
+    const yl = yd ? ylabelX() : '';
+    const ws = XLSX.utils.aoa_to_sheet([['רחוב', 'כיוון', ...hs.map(h => fmt(h) + ' א׳–ה׳'), ...hs.map(h => fmt(h) + ' שישי'), 'ממוצע א׳–ה׳ (קמ"ש)', 'ממוצע שישי (קמ"ש)',
+      ...(yd ? [...hs.map(h => fmt(h) + ' ' + yl), 'ממוצע ' + yl + ' (קמ"ש)'] : [])], ...rows]);
     ws['!cols'] = [{ wch: 22 }, { wch: 10 }];
     ws['!views'] = [{ RTL: true }];
     XLSX.utils.book_append_sheet(wb, ws, 'קטעים');
@@ -855,12 +867,18 @@ async function excelCity() {
   } catch (e) { alert('ההורדה נכשלה: ' + e.message); }
   b.disabled = false; b.textContent = 'הורדה (xlsx)';
 }
+// הימים שנבחרו, לכותרת באקסל: "29.12" או "1.12–29.12, 20 ימים"
+function ylabelX() {
+  const ds = S.dsel.slice().sort(), f = d => +d.slice(8) + '.' + +d.slice(5, 7);
+  return ds.length === 1 ? f(ds[0]) : `${f(ds[0])}–${f(ds[ds.length - 1])}, ${ds.length} ימים`;
+}
 function loadScript(u) { return new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = no; document.head.appendChild(s); }); }
 async function excel() {
   const b = $('#xl'); b.disabled = true; b.textContent = 'מכין…';
   try {
     if (!window.XLSX) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
     const H = Array.from({ length: 24 }, (_, h) => fmt(h));
+    if (S.d === 'y') await loadDays([...tiles.keys()]);   // כל הימים שנבחרו — גם אם המפה עוד לא סיימה לטעון אותם
     const wb = XLSX.utils.book_new();
     const add = (name, rows) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!views'] = [{ RTL: true }]; XLSX.utils.book_append_sheet(wb, ws, name); return ws; };
     const wc = add('יישובים', [['יישוב', 'תושבים', 'האטה (%)', 'שעת שיא', 'מהירות בשעת השיא', 'בלי עומס (קמ"ש)', ...H],
@@ -868,11 +886,19 @@ async function excel() {
     // מספר התושבים עם פסיק אלפים (1,118,430) ועמודות רחבות מספיק — אחרת מספר של מיליון נחתך בטלפון
     for (const k in wc) if (/^B\d+$/.test(k) && k !== 'B1' && typeof wc[k].v === 'number') wc[k].z = '#,##0';
     wc['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 9 }, { wch: 9 }, { wch: 14 }, { wch: 14 }];
-    const dl = S.d === 'fr' ? 'שישי' : 'א׳–ה׳';
+    const dl = S.d === 'y' ? ylabelX() : S.d === 'fr' ? 'שישי' : 'א׳–ה׳';
     add('קטעים במפה', [['רוחב', 'אורך', 'כיוון', 'דגימות', ...H.map(h => `${h} (${dl})`)],
       ...[...shown.keys()].map(r => [r[0], r[1], dirName(r[2]), r[3], ...hours(r, S.d).map(v => v ?? '')])]);
     if (S.spot) add('מקום נבחר', [['כיוון', 'סוג יום', ...H], ...[S.spot.r, S.spot.opp].filter(Boolean).flatMap(r =>
-      [['wd', 'א׳–ה׳'], ['fr', 'שישי']].map(([d, t]) => [dirName(r[2]), t, ...hours(r, d).map(v => v ?? '')]))]);
+      [['wd', 'א׳–ה׳'], ['fr', 'שישי'], ...(S.d === 'y' ? [['y', ylabelX()]] : [])].map(([d, t]) => [dirName(r[2]), t, ...hours(r, d).map(v => v ?? '')]))]);
+    // "לפי יום" עם כמה ימים: גם כל יום בנפרד, לכל קטע במפה
+    if (S.d === 'y' && S.dsel.length > 1) {
+      const ds = S.dsel.slice().sort();
+      add('כל יום בנפרד', [['רוחב', 'אורך', 'כיוון', 'תאריך', ...H], ...[...shown.keys()].flatMap(r => ds.map(d => {
+        const a = ((r._dd || {})[d] || '').split(',');
+        return [r[0], r[1], dirName(r[2]), dayShort(d), ...H.map((_, h) => a[h] ? +a[h] : '')];
+      }))]);
+    }
     XLSX.writeFile(wb, 'מהירות-האוטובוסים.xlsx');
   } catch (e) { alert('ההורדה נכשלה: ' + e.message); }
   b.disabled = false; b.textContent = 'הורדה (xlsx)';
@@ -905,6 +931,16 @@ function refresh() {
 }
 $('#hour').oninput = e => { S.h = +e.target.value; refresh(); };
 $('#dtype').onclick = e => { const b = e.target.closest('button'); if (b) { S.d = b.dataset.v; refresh(); if (S.d === 'y') draw(); } };
+const RANGE_MAX = 60;   // יותר ימים — מקצרים מההתחלה (כל יום הוא קובץ נוסף לכל אריח שבתצוגה)
+$('#dpick').onchange = e => {
+  if (!e.target.closest('#rgA, #rgB')) return;
+  let a = $('#rgA').value, b = $('#rgB').value;
+  if (!a || !b) return;
+  if (a > b) [a, b] = [b, a];
+  const inR = DD().map(x => x[0]).filter(d => d >= a && d <= b).sort().reverse();
+  if (!inR.length) return;
+  S.dsel = inR.slice(0, RANGE_MAX); refresh(); draw();
+};
 $('#dpick').onclick = e => {
   if (e.target.closest('#lastwk')) {   // שלמה 02.11: לבדוק לפי שבוע — 7 הימים האחרונים בלחיצה אחת
     const all = DD().map(x => x[0]).sort().reverse(), last = all[0];

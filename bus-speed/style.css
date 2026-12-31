@@ -242,6 +242,9 @@ table.t tbody tr:hover { background: var(--acc-xl); }
 .lg .dot { width: 13px; height: 13px; border-radius: 50%; border: 1px solid #0f172a; display: inline-block; }
 #dpick { display: flex; flex-direction: column; gap: 8px; }
 /* לוח השנה של "לפי יום" — כמו במדד הדיוק */
+.rngf { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.rngf label { display: flex; gap: 6px; align-items: center; font-size: 13px; font-weight: 700; color: var(--mut); flex: 1 1 140px; }
+.rngf input { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); min-height: 36px; width: 100%; min-width: 0; }
 .calhead { display: flex; align-items: center; justify-content: space-between; font: 800 14px var(--disp); }
 .cnav { border: 1px solid var(--line); background: var(--panel); color: var(--mut); border-radius: 10px; width: 34px; height: 32px; cursor: pointer; font: 800 15px 'Heebo', sans-serif; }
 .cnav:hover:not(:disabled) { color: var(--acc-ink); border-color: var(--acc); background: var(--acc-xl); }
