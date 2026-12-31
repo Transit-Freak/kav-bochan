@@ -96,7 +96,7 @@
       if (label && label.textContent !== name) label.textContent = name;
       if (info && info.textContent !== desc) info.textContent = desc;
       if (orb) el.setAttribute("aria-label", name);
-      if (img) img.src = base + "bus/icon-180.png?v=100";
+      if (img) img.src = base + "bus/icon-180.png?v=100b";
     });
   }
   function render() {
