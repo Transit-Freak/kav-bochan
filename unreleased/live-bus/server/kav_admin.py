@@ -431,6 +431,12 @@ function doneBox(items,f){if(!items||!items.length)return'';return`<details clas
 document.getElementById('m').addEventListener('click',async e=>{const b=e.target.closest('.dn');if(!b)return;b.disabled=true;
  try{const r=await fetch('done',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b.dataset.u?{k:b.dataset.k,undo:true}:{k:b.dataset.k})});
   if(!r.ok)throw 0;b.closest('.card').remove();load();}catch(x){b.disabled=false;b.textContent='לא נשמר, נסו שוב';}});
+let comparing=false;
+const comparisons=[
+ ['דיוק ותדירות','For the last 30 days of available data, compare bunching rates for frequent bus routes with over 25% late departures versus under 10%. Use comparable dates and denominators, cite sources, and explain whether this proves causation.'],
+ ['נסיעות חסרות','Compare scheduled and observed bus trips for the same recent period across operators. Which operator has the highest share missing from live observations among those with at least 10000 scheduled trips? Does that establish cancellations? Give counts, dates and sources.'],
+ ['שמות תחנות ותרגומים','Can we conclude that all Israeli stops with identical Hebrew names have identical English translations? Check coverage, whitespace differences and whether the translation source preserves alternative spellings. Do not infer a national result from a partial table.']
+];
 function draw(){const m=document.getElementById('m');if(!D){return;}
  const b=D.bochani||{},today=D.days[0]||{};
  if(tab==='home'){m.innerHTML=`<div class="k">
@@ -448,8 +454,12 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
  if(tab==='mist')m.innerHTML=list(D.mistakes,x=>`<div class="card">${ok(x)}<div class="bad">✗ ${esc(x.wrong)}</div><div class="ok">✓ ${esc(x.correct)}</div><div class="mut">${t(x.t)} · ${esc(x.cause)}${x.src==='moltbook'?' · ב-Moltbook':''}</div></div>`)+doneBox(D.done.mist,(x,bt)=>`<div class="card">${bt(x)}<div>✗ ${esc(x.wrong)}</div><div class="mut">${t(x.t)}</div></div>`);
  if(tab==='tests'){const F={yes:'😊 ענה',partly:'😐 ענה חלקית',no:'😟 לא מצא'},S={requests:'נרשם כשאלה או רעיון',failures:'כשל',mistakes:'טעות',timings:'זמן'};
   const qa=D.tests.filter(x=>x.src==='qa'),oth=D.tests.filter(x=>x.src!=='qa'&&x.src!=='timings');
-  m.innerHTML=`<p class="mut">שאלות ששאלו את בוחני בבדיקה (במצב בדיקה, או עם מפתח הבדיקה). הן לא נכנסות לרעיונות, לשאלות בלי תשובה, לכשלים ולטעויות.</p><div class="card">${num(qa.length)} שאלות · 😊 ${qa.filter(x=>x.found==='yes').length} · 😐 ${qa.filter(x=>x.found==='partly').length} · 😟 ${qa.filter(x=>x.found==='no').length}</div>`
-  +list(qa,x=>`<div class="card"><b>${esc(x.q)}</b><div class="mut">${t(x.t)} · ${esc(F[x.found]||x.found)}${x.exam?' · מצב בדיקה':''}</div><details><summary class="mut">התשובה</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details></div>`)
+  m.innerHTML=`<div class="card"><b>השוואת מחקר ב־Moltbook</b><p>אותה שאלה באותו מודל עם ההנחיות המקוריות והמקוצרות. שתי הרצות בתשלום מתוך המכסה הקיימת, בלי פרסום. בדקו מספרים, מקורות, תקופות והסתייגויות.</p>
+  <select id="compareTopic">${comparisons.map(([name],i)=>`<option value="${i}">${esc(name)}</option>`).join('')}</select>
+  <button id="compareRun" ${comparing||!D.test_key?'disabled':''}>השווה שתי גרסאות</button>
+  <div id="compareStatus">${comparing?'ההשוואה רצה…':!D.test_key?'מפתח הבדיקה אינו זמין':''}</div></div>
+  <p class="mut">שאלות ששאלו את בוחני בבדיקה (במצב בדיקה, או עם מפתח הבדיקה). הן לא נכנסות לרעיונות, לשאלות בלי תשובה, לכשלים ולטעויות.</p><div class="card">${num(qa.length)} שאלות · 😊 ${qa.filter(x=>x.found==='yes').length} · 😐 ${qa.filter(x=>x.found==='partly').length} · 😟 ${qa.filter(x=>x.found==='no').length}</div>`
+  +list(qa,x=>`<div class="card">${x.variant?`<b>${x.variant==='compact'?'מקוצרת':'מקורית'} · ${esc(x.model)} · ${num(x.calls)} פניות · $${Number(x.usd).toFixed(4)}</b><p dir="auto">${esc(x.a)}</p>`:''}<b>${esc(x.q)}</b><div class="mut">${t(x.t)} · ${esc(F[x.found]||x.found)}${x.exam?' · מצב בדיקה':''}</div><details><summary class="mut">התשובה</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details></div>`)
   +(oth.length?'<h2>מה נרשם בזמן הבדיקות</h2>'+oth.map(x=>`<div class="card"><b>${esc(S[x.src]||x.src)}</b> ${esc(x.request||x.q||x.wrong||'')}${x.reason?` · ${esc(R.reason[x.reason]||x.reason)}`:''}${x.why?`<div class="mut">${esc(x.why)}</div>`:''}<div class="mut">${t(x.t)}</div></div>`).join(''):'');}
  if(tab==='use')m.innerHTML=`<div class="tw"><table><tr><th>יום</th><th>שאלות באתר</th><th>עלות באתר</th><th>לשאלה באתר</th><th>Moltbook</th><th>עלות בדיקות</th><th>ללא שיוך</th><th>סה״כ משוער</th><th>אנשים</th><th>בדיקות</th><th>זמן תשובה (חציון / 90%)</th></tr>${D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.site_n)}</td><td>${money(d.site_cost)}</td><td>${d.site_avg==null?'—':d.site_avg+'¢'}</td><td>${money(d.molt_cost)}</td><td>${money(d.exam_cost)}</td><td>${money(d.other_cost)}</td><td>${money(d.cost)}</td><td>${d.people!=null?num(d.people):''}</td><td>${num(d.exam_n)}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')}</table></div>
  <p class="mut">הסכומים הם אומדנים לפי אסימונים ותעריפי המודלים בקוד. הממוצע כולל רק שאלות באתר. בימים ישנים נעזרנו ביומן השאלות. עלויות שלא ניתן לזהות מוצגות ללא שיוך. מקף מציין שאין נתונים לחישוב.</p>`;
@@ -503,6 +513,24 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   <h2>ניסוי מטרופולין</h2><div class="btns"><button data-a="metro_schedule">ליום החול הבא</button><button data-a="metro_week">חמישה ימי חול, מהיום</button></div>
   <h2>השרת</h2><div class="btns"><button data-a="status">מצב השרת</button></div><pre id="out" hidden></pre>`;}}
 document.getElementById('m').addEventListener('click',async e=>{
+ if(e.target.id==='compareRun'&&!comparing&&D.test_key){
+  const q=comparisons[Number(document.getElementById('compareTopic').value)][1],model=D.model,key=D.test_key;
+  comparing=true;e.target.disabled=true;
+  let msg='';
+  try{
+   for(const variant of ['original','compact']){
+    const status=document.getElementById('compareStatus');
+    if(status)status.textContent=variant==='original'?'בודק את הגרסה המקורית…':'בודק את הגרסה המקוצרת…';
+    const r=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','X-Bochani-Test':key},
+      body:JSON.stringify({messages:[{role:'user',content:q}],compare_research:variant,compare_model:model})});
+    const data=await r.json();
+    if(!r.ok||data.variant!==variant)throw Error(data.error||'comparison unavailable');
+   }
+   msg='שתי התשובות מופיעות בראש הרשימה.';
+  }catch(err){msg='ההשוואה לא הושלמה. בדקו את המודל, המכסה וגרסת השרת. '+err.message;}
+  finally{comparing=false;await load();const status=document.getElementById('compareStatus');if(status)status.textContent=msg;}
+  return;
+ }
  const ms=e.target.closest('[data-ms]');if(ms){MSUB=ms.dataset.ms;draw();return;}
  if(e.target.classList.contains('mdel')){if(!confirm('למחוק את הפוסט הזה מ-Moltbook?'))return;e.target.disabled=true;
   try{const r=await fetch('molt/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:e.target.dataset.id})});alert(await r.text());await load();}catch(x){e.target.disabled=false;}return;}
