@@ -299,3 +299,11 @@ table.bt td { white-space: normal; } table.bt td.n { white-space: nowrap; }
   html[data-kb-lang="en"] #bar { padding-left: 54px; }
   html[data-kb-lang="en"] .brand h1 { font-size: 13.5px; line-height: 1.15; }
 }
+/* בוחני (שלמה 31.12: "מכסה שטח"): מעל שורת המצב, ובטלפון מעל סרגל הכלים — וכשהלוח פתוח, מעליו, על המפה */
+.kbb-fab { bottom: calc(26px + 12px + env(safe-area-inset-bottom, 0px)) !important; }
+.kbb-panel { bottom: calc(26px + 88px + env(safe-area-inset-bottom, 0px)) !important; }
+@media (max-width: 760px) {
+  .kbb-fab { bottom: calc(var(--tb-h) + 26px + 10px + env(safe-area-inset-bottom, 0px)) !important; }
+  :root:has(#main:not(.nopane)) .kbb-fab { bottom: calc(var(--tb-h) + 26px + 52vh + 10px + env(safe-area-inset-bottom, 0px)) !important; }
+  .kbb-panel { bottom: calc(var(--tb-h) + 26px + 8px + env(safe-area-inset-bottom, 0px)) !important; max-height: calc(100vh - var(--head-h) - var(--tb-h) - 26px - 24px) !important; }
+}
