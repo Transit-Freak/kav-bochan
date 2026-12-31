@@ -26,7 +26,7 @@
       'קווים שחולפים ליד תחנה פעילה — בלי לעצור בה': 'Lines that pass an active stop without stopping there',
       'היסטוריית קווים מ-2003 ועד היום — מסלול, שרטוט, תחנות, שמות ולוחות זמנים': 'Line history from 2003 to today: route, map, stops, names and timetables',
       'מצגת PDF לנוסעים על שינוי בקו, עם מפה ותחנות חלופיות': 'A PDF for passengers about a line change, with a map and alternative stops',
-      'האם כל אוטובוס הגיע בזמן, לפי קו, חברה, עיר ושעה': 'Did each bus arrive on time? By line, operator, city and hour',
+      'אמינות הקווים, יציאות, סוגי רכבים, תיקופים ושינויים במסלול': 'Bus reliability, departures, vehicle types, fare validations and route changes',
       'המהירות של האוטובוסים בכל רחוב ובכל שעה, לפי המיקום שהם משדרים: איפה נתקעים, מתי, ואיזה יישוב הכי עמוס':
         'Bus speeds on every street at every hour, from the positions buses broadcast: where they get stuck, when, and which town is the most congested',
       'עבודות, אירועים, הפגנות וחסימות: כל השינויים הזמניים בקווים, עם המסלול העוקף על המפה, התחנות שבוטלו זמנית והתחנות החלופיות':

@@ -36,7 +36,6 @@
   /* הכלים המועדפים (שלמה 05.12): רק הם מסתובבים סביב העין בדף הבית, והם ראשונים ברשימת הכלים (home/home.js, applyFav).
      נשמרים בדפדפן (kb.fav), ובחשבון כשמחוברים (user_metadata.fav) — כדי שיופיעו גם במכשיר אחר */
   var H = window.KBH, favMsg = '', hagMsg = '';
-  if (H && H.ALL) H.ALL.forEach(function (t) { if (t.k === 'bus') t.n = 'כל ידע'; });
   // kb.fav.pin = הבחירה בדפדפן עוד לא נשמרה בחשבון — כמו בחגים (kb.hagim.pin). אותו סדר ב-home/home.js (favTools)
   function favs() {
     var l = null; try { l = JSON.parse(localStorage.getItem('kb.fav') || 'null'); } catch (e) { }
@@ -282,7 +281,7 @@
     }
     app.innerHTML = h;
     if (H && H.fillIcons) { H.fillIcons(app);
-      app.querySelectorAll('[data-icon="bus"] img').forEach(function (img) { img.src = '../bus/icon-180.png?v=100b'; }); var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
+      var pk = app.querySelector('.fi[data-icon="parks"] img'); if (pk) pk.src = '../parks/icon-180.png'; }
     Object.keys(keep).forEach(function (id) { var el = document.getElementById(id); if (el && keep[id]) el.value = keep[id]; });
     var f = document.getElementById(u ? 'lnq' : 'u');
     if (f && (u ? lnOpen && focusLn : !document.activeElement.closest('#app'))) { f.focus({ preventScroll: true }); if (u) { var v = f.value; f.value = ''; f.value = v; } }

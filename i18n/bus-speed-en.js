@@ -85,7 +85,7 @@
     'איפה הוא היה באמת': 'Where it really was', 'המרחק מהמיקום האמיתי': 'Distance from the real location',
     'אי אפשר לנסוע ככה — השידורים האלה לא נכנסים למהירויות': 'No bus can travel like that. These broadcasts are left out of the speeds',
     'ירוק במפה — המיקום האמיתי, כחול — המסלול המזויף.': 'On the map, green is the real location and blue is the fake route.',
-    'כל הזיופים לפי מפעיל, קו ורכב — במדד דיוק האוטובוסים ←': 'All fakes by operator, line and vehicle in the Bus Punctuality Index →',
+    'דוח אמינות השידורים ב״כל ידע״ ←': 'Signal reliability report in Kol Yeda →',
     // שכבות
     'מהירות האוטובוסים': 'Bus speed', 'הצבע לאורך הכביש — כמה מהר נוסעים בכל קטע': 'Color along the road: how fast buses go on each segment',
     'התקבצות בתחנות': 'Bunching at stops', 'תחנות שבהן אוטובוסים מגיעים צמודים': 'Stops where buses arrive bunched',
