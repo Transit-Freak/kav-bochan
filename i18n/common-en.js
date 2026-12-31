@@ -10,6 +10,7 @@
   var TOOLS = {
     'הקו הבוחן': 'HaKav HaBochen', 'קו פח': 'Kav Pach', 'הקו המוזהב': 'The Golden Line', 'קו באג': 'Kav Bug',
     'התחנה הבאה': 'Next Stop', 'הקו המדלג': 'The Skipping Line', 'הקו בזמן': 'Line History', 'מצגת לשינוי בקו': 'Line change slides',
+    'כל ידע': 'Kol Yeda',
     'מדד דיוק האוטובוסים': 'Bus Punctuality Index', 'איפה האוטובוס נתקע': 'Where the Bus Gets Stuck', 'הקו המודיע': 'Service Alerts',
     'האוטובוס הבא': 'Next Bus', 'צי הרכבים': 'Bus Fleet', 'מדד אמינות הרכבת': 'Rail Reliability Index',
     'מדד אמינות הרכבת הקלה': 'Light Rail Reliability Index', 'קליטה ברכבת': 'Train Reception', 'הקו המזין': 'Feeder Lines',

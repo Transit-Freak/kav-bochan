@@ -156,6 +156,8 @@ function ticks(cx,cy,r0,r1,a0,a1,n,attr){let s='';for(let i=0;i<=n;i++){const a=
 const FONT=`font-family="Rubik,sans-serif"`;
 
 /* ===== 18 הסמלים ===== */
+// כתובת יחסית בבנייה הסטטית, ולפי מיקום הסקריפט גם כשהמועדפים מוצגים בדף פנימי.
+const BUS_ICON = (src || '').replace(/home\/home\.js.*$/, '') + 'bus/icon-180.png?v=100b';
 const ICON={
 /* האוטובוס הבא — לוח יציאות עם שעה בענבר, חזית אוטובוס ושעון */
 'live-bus':()=>tile('live-bus','#1e3f8a','#0a1226',`
@@ -477,19 +479,8 @@ const ICON={
   <g transform="translate(68 67) scale(.56)">${busSide('fd',{stripe:'#16a34a'})}</g>
   <g filter="url(#kb-drop)"><rect x="99.2" y="34" width="1.6" height="16" fill="#dcfce7"/><circle cx="100" cy="26" r="9" fill="#fff"/><circle cx="100" cy="26" r="7" fill="none" stroke="#16a34a" stroke-width="1.4"/><path d="M100 26 V21.5 M100 26 L103.4 27.6" stroke="#14532d" stroke-width="1.5" stroke-linecap="round"/></g>`)},
 
-/* מדד דיוק האוטובוסים — אוטובוס עירוני ושעון עצר */
-'bus':()=>tile('bus','#10b981','#063b2c',`
-  <path d="M12 108.5 H108" stroke="#fff" stroke-opacity=".35" stroke-width="3" stroke-linecap="round"/>
-  ${[18,44,70].map(x=>`<circle cx="${x}" cy="108.5" r="4.4" fill="#4ade80" stroke="#fff" stroke-width="2"/>`).join('')}<circle cx="96" cy="108.5" r="4.4" fill="#fbbf24" stroke="#fff" stroke-width="2"/>
-  <g transform="translate(13 51)">${busSide('bu',{stripe:'#059669'})}</g>
-  <g filter="url(#kb-drop)">
-    <rect x="88.6" y="10.5" width="7" height="5" rx="1.5" fill="#e2e8f0"/><rect x="90.6" y="14.5" width="3" height="4" fill="#cbd5e1"/>
-    <rect x="103.5" y="15.5" width="5.4" height="4" rx="1.2" transform="rotate(45 106.2 17.5)" fill="#e2e8f0"/>
-    <circle cx="92" cy="33" r="15.5" fill="#fff"/>
-    <circle cx="92" cy="33" r="12" fill="#ecfdf5"/>
-    <path d="${arc(92,33,12,-90,220)}" stroke="#10b981" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-    <path d="M86 33.5 l4 4 l8 -8.6" stroke="#047857" stroke-width="3.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  </g>`),
+/* כל ידע — אותו סמל כמו בדף הכלי, כבר לפני טעינת הגרסאות */
+'bus':()=>`<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false"><image href="${esc(BUS_ICON)}" width="120" height="120"/></svg>`,
 
 /* משחק הקווים (בטא) — עיר קטנה באיזומטריה עם אוטובוס, ומנעול זהב בפינה */
 'game':()=>tile('game','#fb7185','#4c0519',`
@@ -537,7 +528,7 @@ const GROUPS = [
   {k:'line-history',n:'הקו בזמן',d:'היסטוריית קווים מ-2003 ועד היום — מסלול, שרטוט, תחנות, שמות ולוחות זמנים',h:'line-history/',vk:'line-history',a:'#7c3aed'},
   {k:'line-changes',n:'מצגת לשינוי בקו',d:'מצגת PDF לנוסעים על שינוי בקו, עם מפה ותחנות חלופיות',h:'line-changes/',vk:'line-changes',a:'#16a34a'}]},
  {id:'g-live',name:'ביצועים בשטח',tools:[
-  {k:'bus',n:'מדד דיוק האוטובוסים',d:'האם כל אוטובוס הגיע בזמן, לפי קו, חברה, עיר ושעה',h:'bus/',vk:'bus',a:'#059669'},
+  {k:'bus',n:'כל ידע',d:'אמינות הקווים, יציאות, סוגי רכבים, תיקופים ושינויים במסלול',h:'bus/',vk:'bus',a:'#059669'},
   {k:'bus-speed',n:'איפה האוטובוס נתקע',d:'המהירות של האוטובוסים בכל רחוב ובכל שעה, לפי המיקום שהם משדרים: איפה נתקעים, מתי, ואיזה יישוב הכי עמוס',h:'bus-speed/',vk:'bus-speed',a:'#dc2626'},
   {k:'alerts',n:'הקו המודיע',d:'עבודות, אירועים, הפגנות וחסימות: כל השינויים הזמניים בקווים, עם המסלול העוקף על המפה, התחנות שבוטלו זמנית והתחנות החלופיות',h:'alerts/',vk:'alerts',a:'#c026d3'},
   {k:'live-bus',n:'האוטובוס הבא',d:'איזה אוטובוס משובץ לכל נסיעה, עד שעתיים מראש, והאם הוא יספיק להגיע — לפי קו, תחנה או מספר רכב',h:'live-bus/',vk:'live-bus',a:'#d97706'},
@@ -572,7 +563,7 @@ const updOf = (D, vk) => (D && D[vk] ? 'נתונים: ' + fmtD(D[vk]) : '');
 const linkAttrs = t => `href="${esc(t.h)}"` + (t.ext ? ' target="_blank" rel="noopener"' : '') + (t.pick ? ` data-pick="${t.pick}" data-boot-tool` : '');
 function card(t, V) {
   const v = verOf(V, t.vk);
-  return `<a class="card${t.wide ? ' wide' : ''} rv" data-k="${t.k}" ${linkAttrs(t)} style="--acc:${t.a}"><span class="ver" data-ver="${t.vk}">${v.v}</span><div class="ico" data-icon="${t.k}"></div><h2>${esc(t.n)}</h2><p>${esc(t.d)}</p><div class="card-foot"><span class="upd" data-upd="${t.vk}"></span><span class="go"><span data-cta>כניסה</span>${arrow}</span></div></a>`;
+  return `<a class="card${t.wide ? ' wide' : ''} rv" data-k="${t.k}" ${linkAttrs(t)} style="--acc:${t.a}"><span class="ver" data-ver="${t.vk}">${v.v}</span><div class="ico" data-icon="${t.k}">${t.k === 'bus' ? iconImg(t.k) : ''}</div><h2>${esc(t.n)}</h2><p>${esc(t.d)}</p><div class="card-foot"><span class="upd" data-upd="${t.vk}"></span><span class="go"><span data-cta>כניסה</span>${arrow}</span></div></a>`;
 }
 const HALF = 42; // חצי צלע הריבוע שהסמלים יושבים עליו, באחוזים מרוחב הבמה
 // סמל בכל פינה, והשאר מתחלקים ברווחים שווים על ארבע הצלעות; מתחילים בפינה הימנית העליונה ומתקדמים נגד כיוון השעון (כמו קריאה מימין)
@@ -592,7 +583,7 @@ function orb(t, i, n) {
   const [x, y] = sqPts(n)[i];
   const th = Math.atan2(y, x) * 180 / Math.PI, c = x / HALF;
   const cls = 'orb' + (c < -.45 ? ' lb-l' : '') + (c > .45 ? ' lb-r' : '');
-  return `<a class="${cls}" ${linkAttrs(t)} data-k="${t.k}" data-th="${f(th)}" data-r="${f(Math.hypot(x, y) - 7)}" aria-label="${esc(t.on || t.n)}" style="left:calc(${(50 + x).toFixed(3)}% - var(--s) / 2);top:calc(${(50 + y).toFixed(3)}% - var(--s) / 2)"><span data-icon="${t.k}"></span><b>${esc(t.on || t.n)}</b></a>`;
+  return `<a class="${cls}" ${linkAttrs(t)} data-k="${t.k}" data-th="${f(th)}" data-r="${f(Math.hypot(x, y) - 7)}" aria-label="${esc(t.on || t.n)}" style="left:calc(${(50 + x).toFixed(3)}% - var(--s) / 2);top:calc(${(50 + y).toFixed(3)}% - var(--s) / 2)"><span data-icon="${t.k}">${t.k === 'bus' ? iconImg(t.k) : ''}</span><b>${esc(t.on || t.n)}</b></a>`;
 }
 function html(V) {
   const hv = verOf(V, 'home').v;
@@ -650,6 +641,7 @@ const RM = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduc
 const DEFS_INNER = DEFS.replace(/^[\s\S]*?<defs>/, '').replace(/<\/defs>[\s\S]*$/, '');
 const ICON_URI = {};
 function iconImg(k) {
+  if (k === 'bus') return '<img alt="" draggable="false" src="' + esc(BUS_ICON) + '">';
   /* הסמל של נגישות אזורי תעשייה הוא התמונה המקורית של האתר שלהם — SVG כתמונה לא יכול לטעון תמונה חיצונית, אז ישירות */
   if (k === 'parks') return '<img alt="" decoding="async" draggable="false" src="parks/icon-180.png" style="background:#fff;border-radius:28%;box-shadow:inset 0 0 0 1.5px rgba(15,23,42,.1)">';
   if (!ICON_URI[k]) {

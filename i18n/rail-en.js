@@ -179,7 +179,7 @@
     'בזמן:': 'On time:', 'עד 5 דקות איחור. מוצג גם 5–10, 10–20 ומעל 20 דקות.': 'Up to 5 minutes late. Also shown: 5–10, 10–20 and over 20 minutes.',
     'בזמן ביעד:': 'On time at destination:',
     'כל רכבת פעם אחת, לפי התחנה האחרונה שנמדדה. השידור נפסק פעמים רבות לפני היעד, ולכן מצוין עד איפה נמדד.': 'Each train once, by the last station measured. The broadcast often stops before the destination, so it says how far it was measured.',
-    'הגעות בזמן לתחנות:': 'On-time station arrivals:', 'כל הגעה לכל תחנה, כמו במדד האוטובוסים.': 'Every arrival at every station, as in the bus index.',
+    'הגעות בזמן לתחנות:': 'On-time station arrivals:', 'כל הגעה לכל תחנה, כמו ב״כל ידע״.': 'Every arrival at every station, as in Kol Yeda.',
     'לא נמדד:': 'Not measured:',
     'היציאה מתחנת המוצא, כי המיקום נתקע בתחנה גם אחרי שהרכבת יצאה. רכבת בלי שום שידור לא נספרת כאיחור ולא כביטול, ומוצגת בנפרד.': 'The departure from the origin station, because the location stays stuck at the station even after the train has left. A train with no broadcast at all counts neither as late nor as cancelled, and is shown separately.',
     'איפה נצבר איחור:': 'Where delay builds up:',

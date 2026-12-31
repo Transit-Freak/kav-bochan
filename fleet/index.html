@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<script src="../i18n/i18n.js" data-dict="fleet-models fleet"></script>
+<script src="../i18n/i18n.js" data-v="20261231b" data-dict="fleet-models fleet"></script>
 <script src="../theme-boot.js?v=20261120c"></script>
 <link rel="stylesheet" href="../dark/fleet.css?v=20261120">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -755,12 +755,12 @@ function clPair(x,a,b){
 function clusterHome(f){
   if(FD===null){loadFD();return kpis()+'<div class="msg">⏳ טוען את הספירה היומית…</div>';}
   const ds=FD.days||[];
-  if(!ds.length) return kpis()+'<div class="panel"><div class="empty">הספירה היומית נאספת מעכשיו, עם עיבוד כל יום במדד הדיוק — חזרו מחר.</div></div>';
+  if(!ds.length) return kpis()+'<div class="panel"><div class="empty">הספירה היומית נאספת מעכשיו, עם עיבוד כל יום ב״כל ידע״ — חזרו מחר.</div></div>';
   const sel=FDSEL.filter(d=>FDC[d]);
   const chips=dayPicker();
   const head=`<tr><th style="text-align:right">${CLSEL?'עיר':'אשכול'}</th>${sel.map(d=>`<th>${dlab(d)}</th>`).join('')}</tr>`;
   const cell=v=>`<td>${v==null?'—':fmt(v)}</td>`;
-  const note=`<p style="font-size:11.5px;color:var(--dim);line-height:1.7;margin-top:10px">כמה אוטובוסים שונים נסעו באותו יום. רכב שעבד בשתי ערים נספר בשתיהן.</p>${fold('לפי מספר הרכב בשידור האיכון. רכב נספר בעיר אם נסע באותו יום בקו שעובר בה (בתוך אשכול: בקו שאחד מקצותיו בעיר). אשכול = אשכול המכרז של משרד התחבורה (ClusterToLine). המקור: דאטאבוס, דרך מדד הדיוק של האתר.')}`;
+  const note=`<p style="font-size:11.5px;color:var(--dim);line-height:1.7;margin-top:10px">כמה אוטובוסים שונים נסעו באותו יום. רכב שעבד בשתי ערים נספר בשתיהן.</p>${fold('לפי מספר הרכב בשידור האיכון. רכב נספר בעיר אם נסע באותו יום בקו שעובר בה (בתוך אשכול: בקו שאחד מקצותיו בעיר). אשכול = אשכול המכרז של משרד התחבורה (ClusterToLine). המקור: דאטאבוס, דרך ״כל ידע״.')}`;
   if(!CLSEL){
     const last=FDC[sel[sel.length-1]]||{cl:{},city:{}};
     // חיפוש עיר: כמה אוטובוסים עבדו בה בכל יום (מכל האשכולות)
@@ -1836,7 +1836,7 @@ async function showV(plate){
     ${km&&km[0]!=null?`<div class="k">ק"מ ביום פעילות (משוער)</div><div class="v2">כ-${fmt(km[0])} ק"מ</div>`:''}
     ${km?`<div class="k">ק"מ שנמדדו בסך הכול (משוער)</div><div class="v2">כ-${fmt(km[1])} ק"מ</div>`:''}
     ${(()=>{const g=recs.indexOf(recs.find(r=>r[1]===v2))===0&&GPSV?GPSV[clean]:null;
-      return g?`<div class="k">תדירות שידור מיקום</div><div class="v2">משדר מיקום בממוצע כל ${g[2]} שניות<div style="font-size:11px;color:var(--dim)">חציון ${g[3]} שנ׳ · ${fmt(g[4])} דיווחים ב-${g[5]} ימים · הדגימה פעם בדקה, כך ש-60 שנ׳ הוא המינימום הנמדד · <a href="../bus/#/gps">מדד האמינות</a></div></div>`:'';})()}
+      return g?`<div class="k">תדירות שידור מיקום</div><div class="v2">משדר מיקום בממוצע כל ${g[2]} שניות<div style="font-size:11px;color:var(--dim)">חציון ${g[3]} שנ׳ · ${fmt(g[4])} דיווחים ב-${g[5]} ימים · הדגימה פעם בדקה, כך ש-60 שנ׳ הוא המינימום הנמדד · <a href="../bus/#v1//gps/">אמינות השידורים ב״כל ידע״</a></div></div>`:'';})()}
     <div class="k">מצב</div><div class="v2">${on2?'✅ פעיל':recs.length>1&&on?'↩️ כבר לא משדר אצל המפעיל הזה':'🔴 '+offT(v2)}</div></div>`;
   }
   if(anyKm) rows+=`<p class="note">הערכה גסה: אורך הקווים כפול מספר הנסיעות שנקלטו, רק בימים שנסרקו.</p>`;

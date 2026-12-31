@@ -107,8 +107,7 @@ async function shot(html, out) {
   console.log('נוצר', out);
 }
 if (all || want.includes('home')) {
-  const bus = JSON.parse(fs.readFileSync(path.join(ROOT, 'versions.json'), 'utf8')).bus;
-  const tools = KBH.ALL.map(t => t.k === 'bus' ? { ...t, n: bus.name } : t);
+  const tools = KBH.ALL;
   console.log(tools.length, 'כלים:', tools.map(t => t.n).join(' · '));
   await shot(homeHtml(tools), 'og-image.png');
   await siteIcons();

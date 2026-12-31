@@ -57,9 +57,6 @@ function buildIndex() {
   vm.runInContext(fs.readFileSync(path.join(REPO, 'home/home.js'), 'utf8'), h);
   let ver = null;
   try { ver = JSON.parse(fs.readFileSync(path.join(REPO, 'versions.json'), 'utf8')); } catch (e) { /* בלי גרסאות */ }
-  // A tool relaunch can change the card before the next static homepage build.
-  const busCard = h.window.KBH.ALL.find(t => t.k === 'bus');
-  if (busCard && ver?.bus?.card) Object.assign(busCard, { n: ver.bus.name, d: ver.bus.card.he });
   const home = h.window.KBH.html(ver);
   return fs.readFileSync(path.join(REPO, 'index.html'), 'utf8').replace(/<!-- kbh:start -->[\s\S]*?<!-- kbh:end -->/, () => '<!-- kbh:start -->\n' + home + '\n<!-- kbh:end -->');
 }
@@ -196,11 +193,19 @@ async function home() {
   if (statKeys.join() !== tools.map((t) => t.k).join()) bad(where, 'הכרטיסים הקבועים ב-index.html לא תואמים את home/home.js (להריץ node tools/build_kavpach.mjs): ' + statKeys.join(' '));
   if (!stat.includes(K.COUNT + ' כלים')) bad(where, 'בדף הקבוע ב-index.html לא כתוב "' + K.COUNT + ' כלים"');
 
+  const busVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'versions.json'), 'utf8')).bus;
+  if (!busVersion.card?.he || !busVersion.name) bad(where, 'חסרים שם או תיאור לכרטיס כל ידע');
+  // גם בלי גרסאות: הכרטיס והסמל סביב העין חייבים להיות נכונים לפני הרכבת הדף.
+  const bus = tools.find(t => t.k === 'bus');
+  if (bus?.n !== busVersion.name || bus?.d !== busVersion.card.he) bad(where, 'פרטי כל ידע תלויים בטעינת הגרסאות');
+  for (const markup of [stat, K.html(null)]) {
+    const icons = [...markup.matchAll(/data-icon="bus">\s*<img\b[^>]*\bsrc="([^"]+)"/g)];
+    if (icons.length !== 2 || icons.some(m => m[1].split('?')[0] !== 'bus/icon-180.png')) bad(where, 'חסר הסמל החדש של כל ידע בטעינה הראשונה');
+  }
+
   const pg = await newPage();
   await open(pg, '');
   await pg.waitForFunction(() => window.__kavpachReady && document.querySelector('#root .kbh-host .kbh'), null, { timeout: 30000 }).catch(() => bad(where, 'האפליקציה לא עלתה (אין .kbh-host בתוך #root)'));
-  const busVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'versions.json'), 'utf8')).bus;
-  if (!busVersion.card?.he || !busVersion.name) bad(where, 'חסרים שם או תיאור לכרטיס כל ידע');
   await pg.waitForFunction(() => {
     const img = document.querySelector('.kbh .card[data-k="bus"] .ico img');
     return img && new URL(img.src).pathname === '/bus/icon-180.png' && img.naturalWidth > 0;

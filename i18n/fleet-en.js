@@ -83,7 +83,7 @@
     'עוד אין נתונים — הריצו את ה-workflow ‏fleet-scan ב-GitHub Actions.': 'No data yet. Run the fleet-scan workflow in GitHub Actions.',
     '📡 הנתונים לא ירדו — כנראה תקלת אינטרנט רגעית.': "📡 The data didn't download, probably a brief internet problem.", '↻ נסו שוב': '↻ Try again',
     'הנתונים יופיעו אחרי העדכון הלילי': 'The data will appear after the nightly update',
-    'הספירה היומית נאספת מעכשיו, עם עיבוד כל יום במדד הדיוק — חזרו מחר.': 'The daily count is collected from now on, as each day is processed in the punctuality index. Come back tomorrow.',
+    'הספירה היומית נאספת מעכשיו, עם עיבוד כל יום ב״כל ידע״ — חזרו מחר.': 'The daily count is collected from now on, as each day is processed in Kol Yeda. Come back tomorrow.',
     'נתוני הערים ייבנו בריצת האיסוף הקרובה — הסריקה החלה לשמור את הקווים של כל רכב רק עכשיו. חזרו מחר.': 'City data will be built in the next collection run. The scan has only just started saving the lines of each vehicle. Come back tomorrow.',
     'רשימת הרכבים לעיר תיבנה בריצת האיסוף הקרובה': "The city's vehicle list will be built in the next collection run",
     'קובץ הלוגיקה של המעברים (moves.js) לא נטען — נסו לרענן': "The moves logic file (moves.js) didn't load. Try refreshing",
@@ -161,8 +161,8 @@
     'עיר': 'City', 'אשכול': 'Cluster', 'כמה אוטובוסים עבדו ביום — לפי אשכול': 'How many buses worked each day, by cluster',
     'כמה אוטובוסים שונים נסעו באותו יום. רכב שעבד בשתי ערים נספר בשתיהן.': 'How many different buses drove that day. A vehicle that worked in two cities counts in both.',
     'איך זה מחושב': 'How it is calculated',
-    'לפי מספר הרכב בשידור האיכון. רכב נספר בעיר אם נסע באותו יום בקו שעובר בה (בתוך אשכול: בקו שאחד מקצותיו בעיר). אשכול = אשכול המכרז של משרד התחבורה (ClusterToLine). המקור: דאטאבוס, דרך מדד הדיוק של האתר.':
-      "By the vehicle number in the location broadcast. A vehicle counts in a city if it drove that day on a line through it (within a cluster: on a line with one of its ends in the city). Cluster = the Ministry of Transport tender cluster (ClusterToLine). Source: DataBus, via the site's punctuality index.",
+    'לפי מספר הרכב בשידור האיכון. רכב נספר בעיר אם נסע באותו יום בקו שעובר בה (בתוך אשכול: בקו שאחד מקצותיו בעיר). אשכול = אשכול המכרז של משרד התחבורה (ClusterToLine). המקור: דאטאבוס, דרך ״כל ידע״.':
+      "By the vehicle number in the location broadcast. A vehicle counts in a city if it drove that day on a line through it (within a cluster: on a line with one of its ends in the city). Cluster = the Ministry of Transport tender cluster (ClusterToLine). Source: DataBus, via Kol Yeda.",
     'אוטובוסים שעבדו בעיר — מכל האשכולות': 'Buses that worked in the city, from all clusters', 'לא נמצא': 'Not found', '→ כל האשכולות': '← All clusters',
     'אוטובוסים שעבדו באשכול, לפי עיר': 'Buses that worked in the cluster, by city', 'כל האשכול': 'Whole cluster',
     'פיצול האשכול: שתי ערים': 'Splitting the cluster: two cities', 'בוחרים שתי ערים ורואים כמה רכבים משותפים להן': 'Pick two cities and see how many vehicles they share',
@@ -231,7 +231,7 @@
     'מושבים': 'Seats', 'צבע': 'Color', 'משקל כולל': 'Gross weight', 'רישיון בתוקף עד': 'License valid until', 'ק"מ שנמדדו (משוער)': 'Measured km (est.)',
     'בוטל סופית': 'Permanently deregistered', 'לא פעיל': 'Inactive', 'איפה הוא נסע': 'Where it drove', 'הצגה ▾': 'Show ▾', 'שנת ייצור': 'Production year',
     'נפילות וחזרות': 'Dropouts and returns', 'נסיעות ביום בממוצע': 'Trips per day on average', 'ק"מ ביום פעילות (משוער)': 'Km per day in service (est.)',
-    'ק"מ שנמדדו בסך הכול (משוער)': 'Total measured km (est.)', 'תדירות שידור מיקום': 'Location broadcast frequency', 'מדד האמינות': 'Reliability index',
+    'ק"מ שנמדדו בסך הכול (משוער)': 'Total measured km (est.)', 'תדירות שידור מיקום': 'Location broadcast frequency', 'אמינות השידורים ב״כל ידע״': 'Signal reliability in Kol Yeda',
     '✅ פעיל': '✅ Active', '↩️ כבר לא משדר אצל המפעיל הזה': '↩️ No longer broadcasting with this operator',
     'הערכה גסה: אורך הקווים כפול מספר הנסיעות שנקלטו, רק בימים שנסרקו.': 'Rough estimate: line length times the number of trips received, only on scanned days.',
     'רכב קבלן נוסע בקווים של כמה חברות לפי עבודה, ולכן הופעה אצל כמה חברות היא רגילה.': 'A contractor vehicle drives lines of several operators as work comes, so appearing at several operators is normal.',
