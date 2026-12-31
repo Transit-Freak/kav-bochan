@@ -210,6 +210,15 @@ jobs:
           else
             echo "::warning::live-bus-gtfs לא הורד — הדף ישאל את Open Bus"
           fi
+          # "איפה האוטובוס נתקע", לפי יום (שלמה 31.12): הקבצים של כל יום — מה-release bus-speed-days, לא מהמאגר
+          mkdir -p _site/bus-speed/data/d "$RUNNER_TEMP/sd"
+          n=0
+          for a in $(gh release view bus-speed-days --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep '^d-.*\.tar\.gz$'); do
+            gh release download bus-speed-days --repo "$GITHUB_REPOSITORY" --pattern "$a" --dir "$RUNNER_TEMP/sd" --clobber \
+              && tar xzf "$RUNNER_TEMP/sd/$a" -C _site/bus-speed/data/d && n=$((n+1))
+            rm -f "$RUNNER_TEMP/sd/$a"
+          done
+          echo "איפה האוטובוס נתקע — ימים באתר: $n ($(du -sh _site/bus-speed/data/d | cut -f1))"
           # קו באג (kavbug/): הקוד נמצא בריפו kav-bug ומועתק לכאן בכל פרסום, כדי שהכתובת תהיה kavbochan.app/kavbug/
           # כמו בשאר הכלים (שלמה 16.12). רק הקוד; קובצי הנתונים הגדולים (סריקה שבועית) נטענים מהאתר של kav-bug
           # (KAVBUG_DATA_BASE ב-index.html שם). אם ההורדה נכשלת נשאר דף ההפניה של המאגר.

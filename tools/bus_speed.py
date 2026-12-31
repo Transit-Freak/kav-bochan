@@ -40,6 +40,16 @@ ARRIVE = 150         # מטרים מהתחנה האחרונה: אוטובוס ש
 CNT = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 
 
+def tile_of(cy, cx):
+    """האריח של ריבוע (לפי המרכז שלו, לא לפי ממוצע הדגימות) — קבוע מיום ליום, כמו בקבצים של כל יום"""
+    return (math.floor(cy * CY / TILE), math.floor(cx * CX / TILE))
+
+
+def gid(cy, cx, s):
+    """מזהה קבוע של מקום (ריבוע + כיוון): מחבר בדף את הימים שנבחרו למקומות במפה הראשית"""
+    return (cy * 50000 + cx) * 8 + s
+
+
 def cnt_enc(n):
     """מספר הדגימות בתו אחד (לשקלול לפי זמן בדף): q = 4·log2(n), כלומר דיוק של כ-±9%. הדף: n ≈ 2^(q/4)."""
     return CNT[max(0, min(len(CNT) - 1, round(4 * math.log2(max(n, 1)))))]
@@ -507,7 +517,6 @@ def build(n=DAYS):
         keep_k.append((cy, cx, s))
         kinds[(cy, cx)].add(s % 4)
     geoms = shape_geoms(set(keep_k))
-    tkeys = collections.defaultdict(list)
     for (cy, cx, s) in keep_k:
         n, sla, slo, ssin, scos, hrs = acc[(cy, cx, s)]
         la, lo = sla / n, slo / n
@@ -521,9 +530,9 @@ def build(n=DAYS):
         rec.append(1 if len(kinds[(cy, cx)]) > 1 else 0)
         rec.append(geoms.get((cy, cx, s), 0))
         rec.append('|'.join(''.join(cnt_enc(hrs[o + 2 * h]) if hrs[o + 2 * h] >= MIN_N else '.' for h in range(24)).rstrip('.') for o in (0, 48)))
-        t = (math.floor(la / TILE), math.floor(lo / TILE))
+        rec.append(gid(cy, cx, s))   # [9] — המזהה בקבצים של כל יום (d/<תאריך>/<אריח>.json)
+        t = tile_of(cy, cx)
         tiles[t].append(rec)
-        tkeys[t].append((cy, cx, s))
     os.makedirs(OUT, exist_ok=True)
     bunching(keep.get('wd', []))
     load_tiles(keep.get('wd', []), keep.get('fr', []))
@@ -536,7 +545,7 @@ def build(n=DAYS):
             json.dump(recs, f, separators=(',', ':'))
     city_export(names or [], tiles)
     gps_files(have, typ)
-    dd = by_day(have, typ, load, tiles, tkeys)
+    dd = avail_days()
     info = {'dd': dd, 'tile': TILE, 'tiles': sorted(f'{ty}_{tx}' for ty, tx in tiles),
             'days': {t: v for t, v in keep.items()}, 'skipped': [ds for ds in have if typ[ds] and ds not in keep[typ[ds]]],
             'cells': sum(len(v) for v in tiles.values()), 'built': datetime.date.today().isoformat()}
@@ -545,42 +554,56 @@ def build(n=DAYS):
     print(f'{info["cells"]:,} מקומות ב-{len(tiles)} אריחים · א\'–ה\': {len(keep["wd"])} ימים · שישי: {len(keep["fr"])} · בחוץ: {info["skipped"]}')
 
 
-BYDAY = 14   # כמה ימים אחרונים אפשר לבחור "לפי יום"
+def day_type(ds):
+    w = datetime.date.fromisoformat(ds).weekday()
+    return 'wd' if w in (6, 0, 1, 2, 3) else 'fr' if w == 4 else None
 
 
-def by_day(have, typ, load, tiles, tkeys):
-    """"לפי יום" (שלמה 29.10): לכל אחד מ-BYDAY הימים האחרונים (בלי שבת) — קובץ לכל אריח, באותו סדר של
-    המקומות באריח הראשי: מחרוזת מהירויות לכל שעה (שעה עם 2 דגימות ומעלה). OUT/d/<תאריך>/<אריח>.json.
-    הדף מציג יום אחד או ממוצע של כמה ימים שנבחרו. מחזיר [[תאריך, סוג יום]…] מהחדש לישן."""
+def avail_days():
+    """"לפי יום" (שלמה 29.10, כל הימים — 31.12): הימים שיש להם קבצים מוכנים. הקבצים עצמם לא בגיט: כל יום נבנה
+    פעם אחת (day_tiles) ונשמר ב-release, ובפרסום האתר הם נכנסים לאתר ישר משם (pages-deploy). SPEED_AVAIL — קובץ
+    עם התאריכים (אחד בשורה). מחזיר [[תאריך, סוג יום]…] מהחדש לישן"""
     import shutil
-    days = [ds for ds in have if typ[ds]][-BYDAY:]
     if os.path.isdir(f'{OUT}/d'):
-        for x in os.listdir(f'{OUT}/d'):
-            if x not in days:
-                shutil.rmtree(f'{OUT}/d/{x}')
-    want = {k for ks in tkeys.values() for k in ks}
-    for ds in days:
-        m = load(ds)
-        g = m['geo']
-        hrs = {}
-        for i, h, n, sv, slow in m['rows']:
-            k = tuple(g[i][:3])
-            if k not in want:
-                continue
-            a = hrs.get(k)
-            if a is None:
-                a = hrs[k] = [0] * 48
-            a[2 * h] += n; a[2 * h + 1] += sv
-        del m, g
-        os.makedirs(f'{OUT}/d/{ds}', exist_ok=True)
-        for t, ks in tkeys.items():
-            arr = []
-            for k in ks:
-                a = hrs.get(k)
-                arr.append(','.join(str(round(a[2 * h + 1] / a[2 * h])) if a[2 * h] >= 2 else '' for h in range(24)).rstrip(',') if a else '')
-            with open(f'{OUT}/d/{ds}/{t[0]}_{t[1]}.json', 'w') as f:
-                json.dump(arr, f, separators=(',', ':'))
-    return [[ds, typ[ds]] for ds in reversed(days)]
+        shutil.rmtree(f'{OUT}/d')   # הקבצים הישנים של 14 הימים, שהיו בגיט
+    p = os.environ.get('SPEED_AVAIL', '')
+    days = sorted({x.strip() for x in open(p)} - {''}) if p and os.path.exists(p) else []
+    return [[ds, day_type(ds)] for ds in reversed(days) if day_type(ds)]
+
+
+def day_tiles(ds, out):
+    """הקבצים של יום אחד לבחירה בלוח: out/<תאריך>/<אריח>.json — לכל מקום שיש בו שעה עם 2 דגימות ומעלה:
+    [הפרש מזהה, "מהירות לכל שעה", הפרש מזהה, ...] (מזהים gid ממוינים, כל אחד כהפרש מהקודם). לא תלוי במפה
+    הראשית, ולכן נבנה פעם אחת ולא משתנה. שבת — בלי קבצים"""
+    if not day_type(ds):
+        return False
+    with gzip.open(f'{CACHE}/{ds}.json.gz', 'rt') as f:
+        m = json.load(f)
+    g = m['geo']
+    hrs = {}
+    for i, h, n, sv, slow in m['rows']:
+        a = hrs.get(i)
+        if a is None:
+            a = hrs[i] = [0] * 48
+        a[2 * h] += n; a[2 * h + 1] += sv
+    del m
+    tiles = collections.defaultdict(list)
+    for i, a in hrs.items():
+        sp = ','.join(str(round(a[2 * h + 1] / a[2 * h])) if a[2 * h] >= 2 else '' for h in range(24)).rstrip(',')
+        if sp:
+            cy, cx, s = g[i][:3]
+            tiles[tile_of(cy, cx)].append((gid(cy, cx, s), sp))
+    os.makedirs(f'{out}/{ds}', exist_ok=True)
+    for (ty, tx), v in tiles.items():
+        v.sort()
+        arr, prev = [], 0
+        for k, sp in v:
+            arr += [k - prev, sp]
+            prev = k
+        with open(f'{out}/{ds}/{ty}_{tx}.json', 'w') as f:
+            json.dump(arr, f, separators=(',', ':'))
+    print(f'{ds}: {sum(len(v) for v in tiles.values()):,} מקומות ב-{len(tiles)} אריחים')
+    return True
 
 
 def bunching(days):
@@ -1140,5 +1163,8 @@ if __name__ == '__main__':
             day(ds)
     elif sys.argv[1] == 'pop':
         population()
+    elif sys.argv[1] == 'daytiles':
+        for ds in sys.argv[3:]:
+            day_tiles(ds, sys.argv[2])
     else:
         build(int(sys.argv[2]) if len(sys.argv) > 2 else DAYS)

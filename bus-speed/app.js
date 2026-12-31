@@ -67,11 +67,22 @@ function counts(r, d) {
   return r._c[k] || Array(24).fill(null);
 }
 const dtiles = new Map();   // "תאריך/אריח" → Promise
-function loadDays(ks) {     // מהירויות הימים שנבחרו לאריחים שבתצוגה — מוצמדות לרשומות לפי הסדר באריח
+// מהירויות הימים שנבחרו לאריחים שבתצוגה. הקובץ של יום: [הפרש מזהה, "מהירויות", ...] — מוצמד לרשומה לפי המזהה
+// שלה (r[9]), כי קובץ של יום שעבר לא משתנה והמפה הראשית כן (שלמה 31.12: כל הימים, לא רק 14)
+function dayMap(arr) {
+  const m = new Map();
+  for (let i = 0, k = 0; i + 1 < arr.length; i += 2) { k += arr[i]; m.set(k, arr[i + 1]); }
+  return m;
+}
+const r9missing = recs => recs.length > 0 && recs[0][9] == null;
+function loadDays(ks) {
   return Promise.all(ks.flatMap(k => S.dsel.map(d => {
     const id = d + '/' + k;
     if (!dtiles.has(id)) dtiles.set(id, Promise.all([loadTile(k), fetch(D + 'd/' + id + '.json').then(r => r.json()).catch(() => [])]).then(([recs, arr]) => {
-      recs.forEach((r, i) => { (r._dd = r._dd || {})[d] = arr[i] || ''; });
+      // מעבר (31.12): קובץ בפורמט הקודם — לפי הסדר באריח. אריח ישן בלי מזהים מול קובץ חדש — בלי ערכים עד הבנייה הבאה
+      if (typeof arr[0] === 'string') { recs.forEach((r, i) => { (r._dd = r._dd || {})[d] = arr[i] || ''; }); return; }
+      const m = r9missing(recs) ? new Map() : dayMap(arr);
+      recs.forEach(r => { (r._dd = r._dd || {})[d] = m.get(r[9]) || ''; });
     }));
     return dtiles.get(id);
   })));
