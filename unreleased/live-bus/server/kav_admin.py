@@ -129,8 +129,33 @@ def health(port):
             return None
 
 
-def cost(u):
-    return round(sum(u.get(k, 0) * p for k, p in PRICE.items()) / 1e6, 2)
+def current_usage():
+    # Only pass aggregate fields to the dashboard, never IP hashes or salts.
+    try:
+        with open(os.path.join(DATA, 'usage-today.json'), encoding='utf-8') as f:
+            u = json.load(f)
+        fields = ('day', 'total', 'exam_usd', 'molt_usd', 'web_usd', 'keytest_usd',
+                  'molt_aux_usd', 'research_calls', 'aux_calls', 'legacy_usage', *PRICE)
+        return {k: u[k] for k in fields if k in u}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def split_cost(d, tests, timings):
+    total = sum(d.get(k, 0) * p for k, p in PRICE.items()) / 1e6
+    legacy = 'web_usd' not in d or d.get('legacy_usage')
+    regular = max(0, d['total'] - tests)
+    web = d.get('web_usd', 0)
+    if legacy:
+        # Old timing records exclude tests and Moltbook. Never assign the residual to users.
+        web = sum(x['usd'] for x in timings) if len(timings) == regular and all('usd' in x for x in timings) else None
+    exam = (d.get('exam_usd') or 0) + d.get('keytest_usd', 0)
+    molt = d.get('molt_usd', 0) + d.get('molt_aux_usd', 0)
+    other = max(0, total - (web or 0) - exam - molt)
+    d.update(cost=round(total, 4), site_n=regular, exam_n=tests, exam_cost=round(exam, 4),
+             site_cost=round(web, 4) if web is not None else None,
+             site_avg=round(web / regular * 100, 2) if regular and web is not None else None,
+             molt_cost=round(molt, 4), other_cost=round(other, 4))
 
 
 DONE = os.path.join(DATA, 'done.jsonl')   # מה שסומן "טופל" בדף: נעלם מהרשימה (ומה שנשאל שוב אחר כך חוזר)
@@ -193,21 +218,27 @@ def summary():
         by_reason[f.get('reason', '?')] = by_reason.get(f.get('reason', '?'), 0) + 1
     days = rows('usage.jsonl', 60)
     b = health(8788) or {}
-    today = {'day': b.get('day') or datetime.datetime.now(IL).strftime('%Y-%m-%d'), 'total': b.get('today', 0), 'people': b.get('people_today'), 'exam_usd': b.get('exam_usd_today', 0), **(b.get('tokens') or {})}
-    days = list({d.get('day'): d for d in days if d.get('day') != today['day']}.values()) + [today]   # יום שנרשם כמה פעמים (הפעלה מחדש) מופיע פעם אחת
+    day = datetime.datetime.now(IL).strftime('%Y-%m-%d')
+    today = current_usage()
+    if today.get('day') != day:
+        if b.get('day') == day:
+            today = {'day': day, 'total': b.get('today', 0), 'exam_usd': b.get('exam_usd_today', 0), **(b.get('tokens') or {})}
+        else:
+            today = {'day': day, 'total': 0}
+    today['people'] = b.get('people_today') if b.get('day') == day else None
+    days = list({d.get('day'): d for d in days if d.get('day') != day}.values()) + [today]
     exam_n = {}
     for x in rows('tests.jsonl', 100000):
-        if x.get('exam'):
-            exam_n[(x.get('t') or '')[:10]] = exam_n.get((x.get('t') or '')[:10], 0) + 1
-    for d in days:
-        d['cost'] = cost(d)
-        d['exam_n'] = exam_n.get(d.get('day'), 0)
-        d['exam_cost'] = round(d.get('exam_usd') or 0, 2)
-    secs = {}
+        if x.get('src') == 'qa' or x.get('exam'):
+            key = (x.get('t') or '')[:10]
+            exam_n[key] = exam_n.get(key, 0) + 1
+    timings = {}
     for x in rows('timings.jsonl', 100000):
-        secs.setdefault((x.get('t') or '')[:10], []).append(float(x.get('secs') or 0))
+        timings.setdefault((x.get('t') or '')[:10], []).append(x)
     for d in days:
-        v = sorted(secs.get(d.get('day'), []))
+        records = timings.get(d.get('day'), [])
+        split_cost(d, exam_n.get(d.get('day'), 0), records)
+        v = sorted(float(x.get('secs') or 0) for x in records)
         if v:
             d['med_s'], d['p90_s'] = v[len(v) // 2], v[min(len(v) - 1, int(len(v) * .9))]
     metro = []
@@ -275,7 +306,15 @@ def molt_info():
         pass
     # Only an initial registration needs the one-time link. Never send it for an existing bot.
     initial = c.get('initial_registration') and not c.get('on') and not st
-    return {'worker': worker, 'model': model, 'registered': bool(c.get('api_key')), 'on': bool(c.get('on')), 'name': c.get('name', ''), 'claim_url': c.get('claim_url', '') if initial else '',
+    u = current_usage()
+    if u.get('day') != today:
+        u = {}
+    research = u.get('molt_usd', st.get('usd', 0) if st.get('day') == today else 0)
+    aux = u.get('molt_aux_usd', 0)
+    return {'day': today, 'research': round(research, 4), 'aux': round(aux, 4), 'combined': round(research + aux, 4),
+            'research_calls': u.get('research_calls', 0), 'aux_calls': u.get('aux_calls', 0),
+            'partial': bool(u.get('legacy_usage') or 'web_usd' not in u),
+            'worker': worker, 'model': model, 'registered': bool(c.get('api_key')), 'on': bool(c.get('on')), 'name': c.get('name', ''), 'claim_url': c.get('claim_url', '') if initial else '',
             'code': c.get('verification_code', '') if initial else '', 'comments': st.get('comments', 0) if st.get('day') == today else 0,
             'posts': st.get('posts', 0) if st.get('day') == today else 0, 'replies': st.get('replies', 0) if st.get('day') == today else 0, 'usd': st.get('usd', 0) if st.get('day') == today else 0,
             'log': rows('molt.jsonl', 300)[::-1]}
@@ -379,6 +418,7 @@ let D=null,tab=(location.hash||'#home').slice(1),MSUB='talk';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const t=s=>s?String(s).replace('T',' ').slice(5,16).replace(/^(\d\d)-(\d\d)/,'$2.$1'):'';
 const V={high:'חשוב',medium:'בינוני',low:'נמוך'},dm=d=>String(d||'').slice(8,10)+'.'+String(d||'').slice(5,7);
+const money=x=>x==null?'—':'$'+Number(x).toFixed(2);
 const num=x=>(x||0).toLocaleString('he-IL');
 const R={reason:{timeout:'נגמר הזמן',rounds:'יותר מדי סבבים',time:'נגמר הזמן',max_tokens:'תשובה ארוכה מדי',refusal:'סירוב',no_final_text:'בלי תשובה בסוף',no_answer:'בלי תשובה',many_tool_errors:'הרבה כלים נכשלו',record_failed:'רישום רעיון נכשל'},ans:{partly:'ענה חלקית',not_possible:'לא ידע לענות',computed_from_data:'חישב בעצמו',answered:'ענה'}};
 const more=g=>(g.wordings&&g.wordings.length?`<div class="mut">גם: ${g.wordings.map(esc).join(' · ')}</div>`:'')+`<div class="mut">${t(g.last)}${g.answered&&g.answered.length?' · '+g.answered.map(a=>esc(R.ans[a]||a)).join(', '):''}${g.auto?' · נרשם אוטומטית':''}</div>`;
@@ -394,7 +434,8 @@ document.getElementById('m').addEventListener('click',async e=>{const b=e.target
 function draw(){const m=document.getElementById('m');if(!D){return;}
  const b=D.bochani||{},today=D.days[0]||{};
  if(tab==='home'){m.innerHTML=`<div class="k">
-  <div><b>${num(today.total)}</b><span>שאלות היום</span></div><div><b>$${today.cost||0}</b><span>עלות משוערת היום</span></div>
+  <div><b>${num(today.site_n)}</b><span>שאלות באתר היום</span></div><div><b>${money(today.site_cost)}</b><span>עלות שאלות באתר</span></div>
+  <div><b>${money(today.molt_cost)}</b><span>Moltbook היום</span></div><div><b>${money(today.exam_cost)}</b><span>בדיקות היום</span></div>
   <div><b>${num(D.ideas.length)}</b><span>רעיונות שונים</span></div><div><b class="${D.fails.length?'bad':''}">${num(D.fails.length)}</b><span>כשלים אחרונים</span></div></div>
   <div class="card">בוחני: ${b.ai?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · מודל ${esc(b.model||'?')} · מכסה ${num(b.per_day)} ביום${b.month_usd!=null?` · תקציב החודש: $${b.site_usd_month??0} מתוך $${b.month_usd} (עד $${b.day_usd} ביום)`:''}${b.maintenance?` · <b class="bad">במצב בדיקה עד ${new Date(b.maintenance.until*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})} (${num(b.exam_used)} שאלות · $${b.exam_cost??0})</b>`:''}<br>
   האוטובוס הבא: ${D.live&&D.live.ok?'<b class="ok">עובד</b>':'<b class="bad">לא עונה</b>'} · ${num(D.live&&D.live.upstream_last_minute)} בקשות לגינזבורג בדקה האחרונה</div>
@@ -410,7 +451,8 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   m.innerHTML=`<p class="mut">שאלות ששאלו את בוחני בבדיקה (במצב בדיקה, או עם מפתח הבדיקה). הן לא נכנסות לרעיונות, לשאלות בלי תשובה, לכשלים ולטעויות.</p><div class="card">${num(qa.length)} שאלות · 😊 ${qa.filter(x=>x.found==='yes').length} · 😐 ${qa.filter(x=>x.found==='partly').length} · 😟 ${qa.filter(x=>x.found==='no').length}</div>`
   +list(qa,x=>`<div class="card"><b>${esc(x.q)}</b><div class="mut">${t(x.t)} · ${esc(F[x.found]||x.found)}${x.exam?' · מצב בדיקה':''}</div><details><summary class="mut">התשובה</summary><div style="white-space:pre-wrap">${esc(x.a)}</div></details></div>`)
   +(oth.length?'<h2>מה נרשם בזמן הבדיקות</h2>'+oth.map(x=>`<div class="card"><b>${esc(S[x.src]||x.src)}</b> ${esc(x.request||x.q||x.wrong||'')}${x.reason?` · ${esc(R.reason[x.reason]||x.reason)}`:''}${x.why?`<div class="mut">${esc(x.why)}</div>`:''}<div class="mut">${t(x.t)}</div></div>`).join(''):'');}
- if(tab==='use')m.innerHTML='<div class="tw"><table><tr><th>יום</th><th>שאלות</th><th>אנשים</th><th>מתוכן בדיקות</th><th>עלות משוערת</th><th>מתוכה בדיקות</th><th>לשאלה באתר</th><th>זמן תשובה (חציון / 90%)</th></tr>'+D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.total)}</td><td>${d.people!=null?num(d.people):''}</td><td>${d.exam_n?num(d.exam_n):''}</td><td>$${d.cost}</td><td>${d.exam_cost?'$'+d.exam_cost:''}</td><td>${d.total-d.exam_n>0?Math.round((d.cost-d.exam_cost)/(d.total-d.exam_n)*100)+'¢':''}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')+'</table></div><p class="mut">העלות מחושבת מהאסימונים לפי מחירי Claude Opus 5.5. הסכום המדויק נמצא ב-Console של Anthropic.</p>';
+ if(tab==='use')m.innerHTML=`<div class="tw"><table><tr><th>יום</th><th>שאלות באתר</th><th>עלות באתר</th><th>לשאלה באתר</th><th>Moltbook</th><th>עלות בדיקות</th><th>ללא שיוך</th><th>סה״כ משוער</th><th>אנשים</th><th>בדיקות</th><th>זמן תשובה (חציון / 90%)</th></tr>${D.days.map(d=>`<tr><td>${esc(dm(d.day))}</td><td>${num(d.site_n)}</td><td>${money(d.site_cost)}</td><td>${d.site_avg==null?'—':d.site_avg+'¢'}</td><td>${money(d.molt_cost)}</td><td>${money(d.exam_cost)}</td><td>${money(d.other_cost)}</td><td>${money(d.cost)}</td><td>${d.people!=null?num(d.people):''}</td><td>${num(d.exam_n)}</td><td>${d.med_s!=null?Math.round(d.med_s)+' / '+Math.round(d.p90_s)+' שנ׳':''}</td></tr>`).join('')}</table></div>
+ <p class="mut">הסכומים הם אומדנים לפי אסימונים ותעריפי המודלים בקוד. הממוצע כולל רק שאלות באתר. בימים ישנים נעזרנו ביומן השאלות. עלויות שלא ניתן לזהות מוצגות ללא שיוך. מקף מציין שאין נתונים לחישוב.</p>`;
  if(tab==='molt'){const M=D.molt||{},K={comment:'תגובה',reply:'תשובה בשיחה',post:'פוסט',deleted:'נמחק',mistake:'טעות שבוחני תיקן',idea:'💡 רעיון לאתר',skip:'דילג',error:'שגיאה',status:'מצב'},u=id=>id?`https://www.moltbook.com/post/${encodeURIComponent(id)}`:'';
   const label=id=>(id&&id.startsWith('gpt-')?'OpenAI · ':'')+(D.models[id]||id);
   const status=M.on?({running:'החשבון מאומת, הבדיקה מתבצעת',openai:'חסר מפתח OpenAI',api_error:'שגיאה בפנייה ל-OpenAI',active:'פעיל בבדיקה האחרונה',budget:'ממתין לתקציב פנוי',key:'חסר מפתח Moltbook',claude:'חסר חיבור ל-Claude',unclaimed:'ממתין לאימות ב-Moltbook',error:'שגיאה בבדיקה האחרונה',stale:'אין דיווח עדכני מהבוט'})[M.worker]||'ממתין לבדיקה אוטומטית של השרת':'כבוי';
@@ -421,11 +463,10 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
      ${M.on&&M.model&&M.model!==D.model?`<div>המודל בבדיקה האחרונה <b dir="ltr">${esc(label(M.model))}</b></div>`:''}
      ${M.on&&M.worker==='waiting'?'<div class="mut">המצב מתעדכן אוטומטית. אין צורך ללחוץ על קישור אימות.</div>':''}
      ${M.claim_url?`<div style="margin-top:8px">לאימות (פעם אחת): <a href="${esc(M.claim_url)}" target="_blank" rel="noopener" dir="ltr">${esc(M.claim_url)}</a> · קוד האימות: <b dir="ltr">${esc(M.code)}</b><div class="mut">שם מאשרים מייל ומפרסמים ציוץ אחד ב-X. אחרי זה לוחצים כאן "הפעלה".</div></div>`:''}</div>
-     <div class="k"><div><b>${num(M.comments)}</b><span>תגובות היום</span></div><div><b>${num(M.posts)}</b><span>פוסטים היום</span></div><div><b>${num(M.replies)}</b><span>תשובות בשיחות היום</span></div><div><b>$${M.usd||0}</b><span>עלות היום</span></div></div>`)
+     <div class="k"><div><b>${num(M.comments)}</b><span>תגובות היום</span></div><div><b>${num(M.posts)}</b><span>פוסטים היום</span></div><div><b>${num(M.replies)}</b><span>תשובות בשיחות היום</span></div><div><b>${money(M.combined)}</b><span>עלות Moltbook היום</span></div></div>`)
   +'<pre id="out" hidden></pre>';
   // לשוניות משנה (שלמה 28.12): פוסטים, תגובות, רעיונות, עלות — כל אחד בנפרד
   const L=M.log||[],G={post:['post'],talk:['comment','reply','mistake'],idea:['idea'],other:['skip','error','status']};
-  const cost=[];for(let i=L.length-1,prev=null;i>=0;i--){const x=L[i],d=String(x.t||'').slice(0,10);if(x.cum!=null){const pc=prev&&prev.d===d?prev.c:0;x.dc=Math.max(0,x.cum-pc);prev={d,c:x.cum};}}
   const card=x=>`<div class="card"><b class="${x.kind==='error'?'bad':''}">${esc(K[x.kind]||x.kind)}</b>${x.title?` על <a href="${esc(u(x.post_id))}" target="_blank" rel="noopener">${esc(x.title)}</a>`:''}${x.author?` <span class="mut" dir="ltr">(${esc(x.author)})</span>`:''}
    ${x.reply_to?`<div class="mut" dir="ltr" style="text-align:left">↩ ${esc(x.reply_to)}</div>`:''}${x.text?`<div dir="${['comment','reply','post'].includes(x.kind)?'ltr':'rtl'}" style="white-space:pre-wrap;${['comment','reply','post'].includes(x.kind)?'text-align:left':''}">${esc(x.text)}</div>`:''}
    ${x.q?`<details><summary class="mut">השאלה שבוחני שאל את המאגר</summary><div dir="ltr">${esc(x.q)}</div></details>`:''}<div class="mut">${t(x.t)}${x.model?` · <span dir="ltr">${esc(label(x.model))}</span>`:""}${x.verified===false?' · האימות נכשל, אולי לא פורסם':''}${x.kind==='post'&&x.post_id?((M.log||[]).some(y=>y.kind==='deleted'&&y.post_id===x.post_id)?' · <b class="bad">נמחק</b>':` · <button class="mdel" data-id="${esc(x.post_id)}">מחיקת הפוסט</button>`):''}</div></div>`;
@@ -434,11 +475,18 @@ function draw(){const m=document.getElementById('m');if(!D){return;}
   m.innerHTML+=`<nav id="msub" style="position:static;padding:0;margin:14px 0 8px;flex-wrap:wrap;background:none">${S.map(([k,l])=>`<button class="${MSUB===k?'on':''}" data-ms="${k}">${l}${k==='cost'?'':` (${n(k)})`}</button>`).join('')}</nav><div id="mbody"></div>`;
   const B=document.getElementById('mbody');
   if(MSUB!=='cost')B.innerHTML=list(L.filter(x=>G[MSUB].includes(x.kind)),card);
-  else{const today=String(new Date(Date.now()+3*3600e3).toISOString()).slice(0,10),by={};L.filter(x=>String(x.t||'').startsWith(today)&&x.dc).forEach(x=>{const k=K[x.kind]||x.kind;by[k]=(by[k]||0)+x.dc;});
-   const past=(D.days||[]).filter(d=>d.molt_usd).slice(-14).reverse();
-   B.innerHTML=`<div class="card"><b>היום: $${(M.usd||0).toFixed?(+M.usd).toFixed(2):M.usd}</b> מתוך עד $1 (ועוד עד $2 מהתקציב שנשאר לאתר אחרי 20:00)
-    ${Object.keys(by).length?`<table style="margin-top:8px"><tr><th>סוג</th><th>עלות</th></tr>${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${esc(k)}</td><td dir="ltr">$${v.toFixed(3)}</td></tr>`).join('')}</table>`:'<div class="mut">הפירוט לפי סוג מתחיל מהעדכון הזה של בוחני.</div>'}</div>
-    <h2>ימים קודמים</h2>${past.length?`<table><tr><th>יום</th><th>עלות Moltbook</th></tr>${past.map(d=>`<tr><td>${esc(d.day)}</td><td dir="ltr">$${(+d.molt_usd).toFixed(2)}</td></tr>`).join('')}</table>`:'<p class="mut">עוד אין ימים קודמים.</p>'}`;}
+  else{
+   const runs=L.filter(x=>x.kind==='research_cost'&&String(x.t).slice(0,10)===M.day);
+   const past=D.days.slice(1).filter(d=>d.molt_cost).slice(0,14);
+   B.innerHTML=`<div class="card"><b>עלות Moltbook היום · ${money(M.combined)}</b>
+    <table><tr><th>פעילות</th><th>עלות משוערת</th><th>פניות למודל</th></tr>
+    <tr><td>מחקר בנתונים</td><td dir="ltr">$${M.research.toFixed(4)}</td><td>${M.research_calls}</td></tr>
+    <tr><td>בחירה, ניסוח ואימות</td><td dir="ltr">$${M.aux.toFixed(4)}</td><td>${M.aux_calls}</td></tr></table>
+    <p class="mut">גם עבודה שלא הסתיימה בפרסום נכללת. רק המחקר נספר במכסת המחקר. שאר הפעולות ממשיכות להיספר בתקציב האתר.</p>
+    ${M.partial?'<p class="mut">מספר הפניות ועלות הניסוח והבחירה נמדדים רק מאז העדכון. הסכום להיום חלקי.</p>':''}</div>
+    ${runs.length?`<h2>פירוט מחקרים היום</h2><table><tr><th>שעה</th><th>מודל</th><th>פניות</th><th>עלות המחקר</th></tr>${runs.map(x=>`<tr><td>${esc(String(x.t).slice(11,19))}</td><td>${esc(label(x.model))}</td><td>${num(x.calls)}</td><td dir="ltr">$${Number(x.usd).toFixed(4)}</td></tr>`).join('')}</table>`:''}
+    <h2>ימים קודמים</h2>${past.length?`<table><tr><th>יום</th><th>עלות Moltbook שזוהתה</th></tr>${past.map(d=>`<tr><td>${esc(d.day)}</td><td dir="ltr">${money(d.molt_cost)}</td></tr>`).join('')}</table>`:'<p class="mut">עוד אין ימים קודמים.</p>'}`;}
+
  }
  if(tab==='act'){const now=new Date(Date.now()+3*3600e3),p=n=>String(n).padStart(2,'0'),dv=`${now.getFullYear()}-${p(now.getMonth()+1)}-${p(now.getDate())}T${p(now.getHours())}:${p(now.getMinutes())}`;
   m.innerHTML=`<h2>בוחני</h2><div class="btns"><button class="main" data-a="update">עדכון בוחני לגרסה האחרונה</button><button data-a="rebuild">בניית המאגר של בוחני עכשיו</button>

@@ -120,6 +120,9 @@ client = anthropic.Anthropic(max_retries=1, timeout=40) if os.environ.get('ANTHR
 lock = threading.Lock()
 TOKENS = ('input_tokens', 'output_tokens', 'cache_read', 'cache_write', 'cache_write_1h',
           *(p + x for p, *_ in OA_MODELS.values() for x in ('_in', '_cached', '_write', '_out')))
+# Reporting only. Moltbook writing still draws from the site budget.
+REPORT_FIELDS = ('web_usd', 'keytest_usd', 'molt_aux_usd', 'research_calls', 'aux_calls', 'legacy_usage')
+USAGE_FIELDS = ('day', 'total', 'exam_usd', 'molt_usd', *REPORT_FIELDS, *TOKENS)
 usage = {'day': '', 'total': 0, 'ip': {}, **{k: 0 for k in TOKENS}}
 USAGE_LOG = os.environ.get('BOCHANI_USAGE', '/var/lib/kav-live/usage.jsonl')   # שורה לכל יום: שאלות ואסימונים (לדף הניהול)
 USAGE_NOW = re.sub(r'(\.jsonl)?$', '', USAGE_LOG, count=1) + '-today.json'       # היום הנוכחי, כדי שהפעלה מחדש לא תאפס אותו
@@ -127,14 +130,16 @@ try:
     with open(USAGE_NOW, encoding='utf-8') as _f:
         _u = json.load(_f)
     if _u.get('day') == datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d'):
-        usage.update({k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', 'molt_usd', *TOKENS)})
+        usage.update({k: _u.get(k, 0) for k in USAGE_FIELDS})
+        if 'web_usd' not in _u:
+            usage['legacy_usage'] = 1
         if isinstance(_u.get('ip'), dict) and _u.get('salt'):
             usage.update(ip=_u['ip'], salt=_u['salt'])
         if 'exam_usd' not in _u:   # קובץ מלפני תקרת הדולרים: מה שהוצא היום עד עכשיו לא נספר בתקרה
             usage['exam_usd'] = (_u.get('input_tokens', 0) * 4 + _u.get('output_tokens', 0) * 20 + _u.get('cache_read', 0) * 0.2 + _u.get('cache_write', 0) * 5) / 1e6
-    elif _u.get('day') and _u.get('total'):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
+    elif _u.get('day') and (_u.get('total') or any(_u.get(k) for k in TOKENS)):   # הופעל מחדש אחרי חצות: היום הקודם נכנס ליומן ולא הולך לאיבוד
         with open(USAGE_LOG, 'a', encoding='utf-8') as _f:
-            _f.write(json.dumps({**{k: _u.get(k, 0) for k in ('day', 'total', 'exam_usd', 'molt_usd', *TOKENS)}, 'people': len(_u.get('ip') or {})}) + '\n')
+            _f.write(json.dumps({**{k: _u.get(k, 0) for k in USAGE_FIELDS if k in _u}, 'people': len(_u.get('ip') or {})}) + '\n')
         os.remove(USAGE_NOW)   # שהפעלה מחדש נוספת לא תרשום את אותו יום שוב
 except (OSError, ValueError):
     pass
@@ -150,7 +155,7 @@ def ipk(ip):
 def save_usage():
     try:
         with open(USAGE_NOW + '.tmp', 'w', encoding='utf-8') as f:
-            json.dump({**{k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', 'molt_usd', *TOKENS)}, 'ip': usage.get('ip') or {}, 'salt': usage.get('salt', '')}, f)
+            json.dump({**{k: usage.get(k, 0) for k in USAGE_FIELDS}, 'ip': usage.get('ip') or {}, 'salt': usage.get('salt', '')}, f)
         os.replace(USAGE_NOW + '.tmp', USAGE_NOW)
     except OSError:
         pass
@@ -2133,6 +2138,9 @@ def ask(history, upload=None, note='', save=True):
     finally:
         try:
             qt = getattr(req_local, 'qt', None) or {}
+            if getattr(req_local, 'molt', False) and qt.get('calls'):
+                molt_log({'kind': 'research_cost', 'calls': qt['calls'],
+                          'usd': round(sum(qt.get(k, 0) * PRICE[k] for k in PRICE) / 1e6, 5)})
             append(TIMINGS, {'t': now_il(), 'secs': round(time.monotonic() - t0, 1), 'file': bool(upload), 'model': getattr(req_local, 'model', MODEL),
                              'calls': qt.get('calls', 0), 'usd': round(sum(qt.get(k, 0) * PRICE[k] for k in PRICE) / 1e6, 4), 'tok': {k: qt[k] for k in PRICE if qt.get(k)}})
         except OSError:
@@ -2395,10 +2403,20 @@ def add_got(got):
         for k, v in got.items():
             qt[k] = qt.get(k, 0) + v
         qt['calls'] = qt.get('calls', 0) + 1
-    if getattr(req_local, 'exam', False):
-        usage['exam_usd'] = usage.get('exam_usd', 0) + sum(v * PRICE[k] for k, v in got.items()) / 1e6
-    if getattr(req_local, 'molt', False):   # ניסוי Moltbook: תקציב משלו, לא נספר בתקציב של האתר
-        usage['molt_usd'] = usage.get('molt_usd', 0) + sum(v * PRICE[k] for k, v in got.items()) / 1e6
+    if getattr(req_local, 'molt', False):
+        field = 'molt_usd'
+        usage['research_calls'] = usage.get('research_calls', 0) + 1
+    elif getattr(req_local, 'molt_model', None):
+        # Only the dedicated Moltbook worker sets molt_model, pinned for the whole run.
+        field = 'molt_aux_usd'
+        usage['aux_calls'] = usage.get('aux_calls', 0) + 1
+    elif getattr(req_local, 'exam', False):
+        field = 'exam_usd'
+    elif getattr(req_local, 'test', False):
+        field = 'keytest_usd'
+    else:
+        field = 'web_usd'
+    usage[field] = usage.get(field, 0) + sum(v * PRICE[k] for k, v in got.items()) / 1e6
 
 
 PROGRESS = {}   # מזהה שאלה → (מה בוחני עושה עכשיו, זמן), כדי שהצ'אט יראה התקדמות
@@ -2489,13 +2507,13 @@ def roll_usage_day():
     """Caller holds lock. Moltbook can be the first activity after midnight."""
     today = datetime.datetime.now(ISRAEL).strftime('%Y-%m-%d')
     if usage['day'] != today:
-        if usage['day'] and usage['total']:
+        if usage['day'] and (usage['total'] or any(usage.get(k) for k in TOKENS)):
             try:
                 with open(USAGE_LOG, 'a', encoding='utf-8') as f:
-                    f.write(json.dumps({**{k: usage.get(k, 0) for k in ('day', 'total', 'exam_usd', 'molt_usd', *TOKENS)}, 'people': len(usage.get('ip') or {})}) + '\n')
+                    f.write(json.dumps({**{k: usage.get(k, 0) for k in USAGE_FIELDS}, 'people': len(usage.get('ip') or {})}) + '\n')
             except OSError:
                 pass
-        usage.update(day=today, total=0, ip={}, salt=os.urandom(16).hex(), exam_usd=0, molt_usd=0, **{k: 0 for k in TOKENS})
+        usage.update(day=today, total=0, ip={}, salt=os.urandom(16).hex(), exam_usd=0, molt_usd=0, **dict.fromkeys(TOKENS + REPORT_FIELDS, 0))
         recent.clear()
 
 
@@ -2632,6 +2650,7 @@ class Handler(BaseHTTPRequestHandler):
             if not tok or not hmac.compare_digest(self.headers.get('X-Bochani-Exam', ''), tok):
                 return self.reply(503, {'error': 'maintenance', 'answer': f'בוחני בבדיקה כדי להשתפר, ויחזור בערך ב-{back}. בינתיים אפשר לחפש ישירות בכלים.'})
             with lock:
+                roll_usage_day()
                 if exam_used['until'] != m['until']:
                     exam_used.update(until=m['until'], n=0, start_cost=spent())
                 if exam_used['n'] >= int(m.get('cap', 200)):
@@ -2785,7 +2804,7 @@ def molt_http(method, path, key, body=None, timeout=30):
 
 def molt_llm(system, text, max_tokens=800):
     max_tokens = max(max_tokens, 3000)   # במודל הזה החשיבה תמיד פועלת ונספרת בתוך max_tokens: 600 קטעו תגובה באמצע משפט (27.12)
-    """קריאה קצרה בלי כלים. העלות נספרת ב-molt_usd."""
+    # Drafting and selection are reported separately from research.
     model = getattr(req_local, 'molt_model', None) or current_model()
     messages = [{'role': 'user', 'content': text}]
     if model in OA_MODELS:
