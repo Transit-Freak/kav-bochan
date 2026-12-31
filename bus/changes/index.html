@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><link rel="preload" href="changes.js?v=100" as="script">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<link rel="apple-touch-icon" href="../icon-180.png?v=100">
+<meta name="theme-color" content="#f5f8f9">
+<title>שינויים בקווים · כל ידע</title>
+<link rel="icon" href="../icon-180.png?v=100"><link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="view.css?v=100">
+<script defer src="../account-link.js?v=100"></script><script defer src="changes.js?v=100"></script>
+</head>
+<body>
+<header><div class="line shell">
+<a class="brand" href="../"><img src="../icon-180.png?v=100" alt="" width="43" height="43"><span><small>הקו הבוחן</small><b>כל ידע · אמינות הקווים</b></span></a>
+<div class="brandNote"><a href="../" class="toList">חזרה לכל ידע</a></div>
+</div></header>
+<main class="shell" id="main">
+<div class="titleline line">
+<h1>שינויים בקווים</h1>
+<a href="#list" class="toList" hidden id="allLink">כל השינויים</a>
+</div>
+<section id="list" hidden>
+ <p id="feedInfo" class="info" role="status"></p>
+ <div class="sourceSwitch" role="group" aria-label="בחירת תקופה"><button id="future" aria-pressed="true">שינויים צפויים</button><button id="archive" aria-pressed="false">הקו בזמן · דצמבר 2026</button></div>
+ <div class="filters">
+  <label class="search"><span id="glass"></span><input type="search" id="query" aria-label="חיפוש לפי מספר קו, חברה או תחנה" placeholder="מספר קו, חברה או תחנה" autocomplete="off"></label>
+  <select id="kind" hidden aria-label="סוג השינוי"></select><button class="field kind" id="chooseKind" aria-haspopup="dialog">סוג השינוי</button>
+  <label class="field"><select id="city" aria-label="יישוב"></select></label>
+  <label class="field"><select id="date" aria-label="מועד השינוי"></select></label>
+ </div>
+ <div id="kindTags" hidden></div><div class="line listInfo"><p id="count" aria-live="polite"></p><button class="link" id="reset" hidden>איפוס סינון</button></div>
+ <div id="rows"></div>
+</section>
+<section id="detail" hidden>
+ <div id="meta"></div>
+ <button id="layerTypes" hidden aria-haspopup="dialog"></button><div class="viewBar" hidden><button class="link" id="jump">לתחנה שהשתנתה</button><button id="toggleMap" class="link"></button></div>
+ <div id="stationList" hidden class="panel" aria-label="סדר התחנות במסלול"></div>
+ <div class="layout">
+  <section class="mapBox panel" id="mapBox" aria-label="מפת השינוי">
+   <div class="views" role="group" aria-label="בחירת מסלול">
+    <button data-view="both" aria-pressed="true">השוואה</button>
+    <button data-view="old" aria-pressed="false">לפני</button>
+    <button data-view="new" aria-pressed="false">אחרי</button>
+   </div>
+   <div id="canvas">
+    <div id="map" dir="ltr" aria-label="מפת המסלולים והתחנות"></div>
+    <div class="maptools">
+     <button id="expand" aria-label="הגדלת המפה"></button>
+     <div class="pair">
+      <button id="plus" aria-label="התקרבות">+</button><button id="minus" aria-label="התרחקות">−</button>
+     </div>
+    </div>
+    <div class="foottools"><button id="fit"></button><span id="offline" hidden>מוצג מסלול ללא רקע רחובות</span></div>
+   </div>
+   <div class="legend"><span data-layer="old"><i></i>מסלול קיים</span><span data-layer="new"><i></i>מסלול חדש</span><span data-layer="same"><i></i>ללא שינוי</span></div>
+  </section>
+  <aside aria-label="תחנות במסלול" id="stops" class="panel"></aside>
+ </div>
+</section>
+<dialog id="typeDialog" aria-labelledby="kindTitle">
+ <div class="typeHeader line"><h2 id="kindTitle">בחירת שינויים</h2><button id="closeKinds" aria-label="סגירה">×</button></div>
+ <p id="kindNote"></p>
+ <div id="kindGroups"></div>
+ <div class="typeFooter">
+  <label id="saveOption" hidden><input id="rememberTypes" type="checkbox">שמירת הבחירה באזור האישי</label>
+  <small id="guestNote">כדי לשמור את הבחירה לפעם הבאה, התחברו לאזור האישי.</small>
+  <small id="saveProblem" role="alert" hidden></small>
+  <div class="line"><button id="clearKinds" class="link">ניקוי הבחירה</button><button id="applyKinds">הצגת התוצאות</button></div>
+ </div>
+</dialog>
+
+<div id="message" role="status">טוען את השינויים…</div>
+<footer>לפי <a href="https://kavbochan.app/line-changes/" target="_blank" rel="noopener">הקו הבוחן</a>, <a href="https://kavbochan.app/line-history/" target="_blank" rel="noopener">הקו בזמן</a> וקובצי GTFS של משרד התחבורה. התכנון עשוי להשתנות.</footer>
+</main></body></html>

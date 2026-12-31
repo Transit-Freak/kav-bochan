@@ -81,7 +81,26 @@
   }
   // בוחני מראה את הגרסה שלו בכותרת החלון (שלמה 20.12): מפתח bochani ב-versions.json
   window.kbVersion = { open: open, current: function (t) { var T = DATA && DATA[t]; return T && T.versions && T.versions[0] ? T.versions[0].v : ""; } };
+  // The static homepage can lag behind a tool release. Keep its card and
+  // navigation label in sync, including when the choice screen is remounted.
+  function busCard() {
+    if (!window.KBH || !DATA || !DATA.bus || !DATA.bus.card) return;
+    var T = DATA.bus, name = nameOf(T), desc = EN ? T.card.en : T.card.he;
+    var catalog = (window.KBH.ALL || []).find(function (t) { return t.k === "bus"; });
+    if (catalog) { catalog.n = name; catalog.d = desc; }
+    document.querySelectorAll('.kbh [data-k="bus"]').forEach(function (el) {
+      var orb = el.classList.contains("orb");
+      var label = el.querySelector(orb ? "b" : "h2");
+      var info = el.querySelector("p");
+      var img = el.querySelector('[data-icon="bus"] img');
+      if (label && label.textContent !== name) label.textContent = name;
+      if (info && info.textContent !== desc) info.textContent = desc;
+      if (orb) el.setAttribute("aria-label", name);
+      if (img) img.src = base + "bus/icon-180.png?v=100";
+    });
+  }
   function render() {
+    busCard();
     var t = toolOf(), T = DATA && DATA[t];
     var box = document.getElementById("kb-ver");
     if (!T || !(T.versions || []).length) { if (box) box.remove(); return; }
@@ -120,7 +139,12 @@
         // קו פח והקו המוזהב מחליפים את דף הבית בלי לשנות את הכתובת — והשורה נמחקת יחד איתו.
         // אם היא נעלמה מהדף, מחזירים אותה (שלמה 18.11: בקו פח לא היה איפה לראות את הגרסה)
         var pend = 0;
-        new MutationObserver(function () {
+        new MutationObserver(function (events) {
+          if (window.KBH && events.some(function (e) {
+            return Array.prototype.some.call(e.addedNodes, function (n) {
+              return n.nodeType === 1 && (n.matches(".kbh") || n.querySelector(".kbh"));
+            });
+          })) busCard();
           if (pend || document.getElementById("kb-ver")) return;
           pend = requestAnimationFrame(function () { pend = 0; if (!document.getElementById("kb-ver")) render(); });
         }).observe(document.body, { childList: true, subtree: true });

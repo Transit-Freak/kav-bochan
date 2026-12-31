@@ -25,7 +25,7 @@ const TOOLS = {
   'skip-stops': { k: 'skip-stops', name: 'הקו המדלג', sub: 'קווים שחולפים ליד תחנה פעילה — בלי לעצור בה', bg: ['#1c0f07', '#7a2a0e', '#ea580c'], ink: '#fed7aa' },
   'line-history': { k: 'line-history', name: 'הקו בזמן', sub: 'היסטוריית הקווים מ-2003 ועד היום: מסלולים, תחנות ולוחות זמנים', bg: ['#1e0b3a', '#3b1478', '#7c3aed'], ink: '#ddd6fe' },
   'line-changes': { k: 'line-changes', name: 'מצגת לשינוי בקו', sub: 'מצגת PDF לנוסעים: מה משתנה בקו, מפה של המסלול הישן והחדש ותחנות', bg: ['#04200f', '#0b3d22', '#16a34a'], ink: '#bbf7d0' },
-  'bus': { k: 'bus', name: 'מדד דיוק האוטובוסים', sub: 'כל אוטובוס בארץ מול לוח הזמנים, תחנה אחרי תחנה', bg: ['#04201a', '#063b2c', '#059669'], ink: '#a7f3d0' },
+  'bus': { k: 'bus', name: 'כל ידע', sub: 'אמינות הקווים, יציאות, תיקופים ושינויי מסלול', bg: ['#04201a', '#063b2c', '#059669'], ink: '#a7f3d0' },
   'bus-speed': { k: 'bus-speed', name: 'איפה האוטובוס נתקע', sub: 'מהירות האוטובוסים בכל רחוב ובכל שעה', bg: ['#0f172a', '#1e293b', '#B91C1C'], ink: '#fecaca' },
   'alerts': { k: 'alerts', name: 'הקו המודיע', sub: 'עבודות, אירועים וחסימות — וכל המסלולים העוקפים', bg: ['#1a0b2e', '#4c1d95', '#c026d3'], ink: '#f5d0fe' },
   'fleet': { k: 'fleet', name: 'צי הרכבים', sub: 'כל האוטובוסים בישראל: חברה, דגם, שנתון, מיגון ותקלות', bg: ['#0a1120', '#1e293b', '#2563eb'], ink: '#bfdbfe' },
@@ -49,7 +49,7 @@ const KBH = (() => { const ctx = { window: {}, console }; vm.createContext(ctx);
 const DEFS_INNER = HOME_JS.match(/const DEFS = `([\s\S]*?)`;/)[1].replace(/^[\s\S]*?<defs>/, '').replace(/<\/defs>[\s\S]*$/, '');
 const iconSvg = k => KBH.ICON[k]().replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replace(/(<svg[^>]*>)/, '$1<defs>' + DEFS_INNER + '</defs>');
 // נגישות אזורי תעשייה — אתר של שותפים, עם הסמל שלהם
-const iconUri = k => k === 'parks' ? datauri('parks/icon-180.png') : 'data:image/svg+xml;base64,' + Buffer.from(iconSvg(k)).toString('base64');
+const iconUri = k => k === 'bus' ? datauri('bus/icon-512.png') : k === 'parks' ? datauri('parks/icon-180.png') : 'data:image/svg+xml;base64,' + Buffer.from(iconSvg(k)).toString('base64');
 
 // הכרטיס של הקו הבוחן (שלמה 07.11): רק העין והשם — בלי כל הסמלים, יש יותר מדי כלים בשביל כרטיס אחד
 const eyeSvg = () => KBH.eye('og').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
@@ -107,7 +107,8 @@ async function shot(html, out) {
   console.log('נוצר', out);
 }
 if (all || want.includes('home')) {
-  const tools = KBH.ALL;
+  const bus = JSON.parse(fs.readFileSync(path.join(ROOT, 'versions.json'), 'utf8')).bus;
+  const tools = KBH.ALL.map(t => t.k === 'bus' ? { ...t, n: bus.name } : t);
   console.log(tools.length, 'כלים:', tools.map(t => t.n).join(' · '));
   await shot(homeHtml(tools), 'og-image.png');
   await siteIcons();
