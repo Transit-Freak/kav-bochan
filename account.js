@@ -62,7 +62,7 @@
       document.head.appendChild(s);
     }).then(function () {
       sb = g.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: STORE } });
-      sb.auth.onAuthStateChange(function (ev, session) { var u = session && session.user || null; if ((u && u.id) !== (user && user.id)) { user = u; emit(); } });
+      sb.auth.onAuthStateChange(function (ev, session) { var u = session && session.user || null; if ((u && u.id) !== (user && user.id) || (u && (ev === 'USER_UPDATED' || ev === 'TOKEN_REFRESHED') && JSON.stringify(u.user_metadata) !== JSON.stringify(user.user_metadata))) { user = u; emit(); } });
       var ret = RET; RET = null;
       var first = ret && ret.at && ret.rt ? sb.auth.setSession({ access_token: ret.at, refresh_token: ret.rt }).catch(function () { return null; }) : Promise.resolve();
       if (ret && ret.err) { lastErr = ret.err; try { lastErr = decodeURIComponent(lastErr.replace(/\+/g, ' ')); } catch (e) { /* כמו שהוא */ } }
@@ -102,6 +102,17 @@
     },
     google: function () { return act(function (c) { return c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href } }); }); },
     // נתונים קטנים של המשתמש (user_metadata) — העדפות, בלי טבלה. ממזג במפתח העליון
+    // Read current metadata without changing sessions or overwriting an in-flight edit.
+    refreshProfile: function () {
+      var before = user;
+      if (!before) return Promise.resolve(null);
+      return lib().then(function (c) { return c.auth.getUser(); }).then(function (r) {
+        var u = r && !r.error && r.data && r.data.user;
+        if (!u || user !== before || u.id !== before.id) return null;
+        if (JSON.stringify(u.user_metadata) !== JSON.stringify(user.user_metadata)) { user = u; emit(); }
+        return u;
+      });
+    },
     meta: function () { return (user && user.user_metadata) || {}; },
     setMeta: function (d) { return act(function (c) { return c.auth.updateUser({ data: d }); }).then(function (r) { if (r.data && r.data.user) { user = r.data.user; emit(); } }); },
     // חשבון בשם משתמש (לא Google) — אפשר לשנות בו שם וסיסמה

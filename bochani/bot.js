@@ -13,7 +13,7 @@
     ['live-bus/', 'האוטובוס הבא', ['האוטובוס הבא', 'שיבוץ', 'מתי מגיע', 'זמן אמת']],
     ['fleet/', 'צי הרכבים', ['צי', 'רכבים', 'צי הרכבים']],
     ['line-history/', 'הקו בזמן', ['הקו בזמן', 'היסטוריה', 'היסטוריית', 'השתנה', 'שינויים בקו', 'מסלול']],
-    ['bus/', 'מדד דיוק האוטובוסים', ['דיוק', 'מדד דיוק', 'אמינות האוטובוס']],
+    ['bus/', 'כל ידע', ['כל ידע', 'אמינות הקווים', 'דיוק', 'מדד דיוק', 'אמינות האוטובוס']],
     ['bus-speed/', 'איפה האוטובוס נתקע', ['נתקע', 'מהירות', 'פקקים']],
     ['alerts/', 'הקו המודיע', ['המודיע', 'עבודות', 'חסימות', 'שינויים זמניים']],
     ['fares/', 'המחירון', ['מחירון', 'מחיר', 'כמה עולה', 'תעריף']],
@@ -29,7 +29,105 @@
   ];
 
   // ---------- הבנת הבקשה (בלי AI) ----------
+  // קישורים ל״כל ידע״. מספר קו אינו מזהה מסלול. כשחסר המזהה בוחרים יעד בדף הקו.
+  function busLink(period, page, id = '', query = {}) {
+    const qs = new URLSearchParams(query).toString();
+    return 'bus/#v1/' + period + '/' + page + '/' + encodeURIComponent(id) + (qs ? '?' + qs : '');
+  }
+  function busLine(period, line, report = '', agency = '') {
+    const q = {q:line};
+    if (report) q.report = report;
+    if (agency) q.agency = agency;
+    return busLink(period, 'line', '', q);
+  }
+  // גם תשובות שנשמרו לפני החלפת המדד צריכות להיפתח באותו תאריך ובאותו קו.
+  function modernPath(path) {
+    if (typeof path !== 'string' || !path.startsWith('bus/#') || path.startsWith('bus/#v1/')) return path;
+    const old = path.slice(5);
+    const m = /^(7|30|\d{4}-\d\d-\d\d(?:~\d{4}-\d\d-\d\d)?)(?:-(wk|fri|sat))?(?:\/([^/]+)\/?(.*))?$/.exec(old);
+    if (!m) return path;
+    const d = (m[1].length <= 2 ? 'last' + m[1] : m[1].replaceAll('-', '').replace('~', '-')) + (m[2] ? '~'+m[2] : '');
+    const page = m[3] || 'overview', value = m[4] || '';
+    if (page === 'line' && /^line=\d+$/.test(value)) return busLink(d, 'route', value.slice(5));
+    if (page === 'stop' && /^st=\d+$/.test(value)) return busLink(d, 'station', value.slice(3));
+    if (page === 'city' && /^city=.+/.test(value)) {
+      try { return busLink(d, 'town', decodeURIComponent(decodeURIComponent(value.slice(5)))); } catch (e) {}
+    }
+    if (!value && /^(overview|line|city|stop|agency|reports)$/.test(page)) return busLink(d, page === 'overview' ? 'home' : page);
+    return 'bus/classic.html#' + old;
+  }
+  function knowledgeHelp(q) {
+    const s = q.replace(/[״"׳'?!,]/g,' ').replace(/\s+/g,' ').trim();
+    const line = (s.match(/קו\s*(?:מספר\s*)?(\d{1,4}[א-ת]?)(?!\d)/) || [])[1];
+    const stop = (s.match(/תחנה\s*(?:מספר\s*)?(\d{3,6})(?!\d)/) || [])[1];
+    const brand = /כל ידע|אמינות הקווים|מדד (?:ה)?דיוק|מדד (?:ה)?אמינות/.test(s);
+    const result = (go, goLabel, text) => ({go, goLabel, text, pointer:'כל ידע'});
+    if (/רכבת קלה|רכבת הקלה/.test(s)) {
+      const settings = /אישי|הגדרות|העדפות/.test(s);
+      return result(settings?'account/#t=light-rail':'light-rail/','מדד אמינות הרכבת הקלה','במדד הרכבת הקלה אפשר לבחור בין ירושלים לגוש דן. באזור האישי אפשר לשמור אזור, תקופה, מסך פתיחה וקווים.');
+    }
+    if (/רכבת|רכבות/.test(s)) return null;
+    if (brand && /אזור (?:ה)?אישי|הגדרות (?:של )?כל ידע/.test(s)) return result('account/#t=bus','כל ידע באזור האישי','אפשר לבחור מסך פתיחה, תקופה, סינון ומיון קווים, ולפתוח את היעדים ששמרתם.');
+    if (/(?:אתר|מדד|גרסה|גירסה|גרסת) (?:ה)?ישנ|(?:אתר|מדד) (?:ה)?ישן|גרסה קלאסית|מדד (?:ה)?(?:דיוק|אמינות)(?: האוטובוסים)? הישן/.test(s) && (brand || !/צי |רכבת|פח|הקו בזמן|הקו הבוחן/.test(s)))
+      return result('bus/classic.html','למדד הדיוק הישן','הגרסה הישנה של מדד דיוק האוטובוסים נשמרה בנפרד.');
+    if (/מצגת|כרז|מודע[הת] שינוי|קו בזמן|היסטורי[הת] מסלול|מתי מגיע|בזמן אמת|צי הרכב/.test(s)) return null;
+    const period = /30 ה?ימים|שלושים ה?ימים/.test(s) ? 'last30' : /7 ה?ימים|שבעת הימים/.test(s) ? 'last7' : '';
+    const travel = /זמנ?י? (?:ה)?נסיע|משך (?:ה)?נסיע|לפני ואחרי/.test(s);
+    if (!travel && /שינויים (?:עתידיים|קרובים|מתוכננים|בקווים)|שינוי.{0,20}(?:עתידי|קרוב|מתוכנן)|תחנות (?:שיתווספו|שיבוטלו)|מפת (?:ה)?שינוי/.test(s))
+      return result('bus/changes/' + (line ? '?q='+encodeURIComponent(line) : ''),'לשינויים בקווים','בחרו שינוי כדי לראות את המסלול לפני ואחרי, תחנות שנוספו או ירדו ושינויים ברציף או באיסוף ובהורדה.');
+    const topics = [
+      [/תיקו[פף]|תיקו?פים|רב.?קו/, 'tickets', 'תיקופים', 'אפשר להשוות חודשים או רבעונים. בפירוט הרבעוני לפי יציאה מוצגים נתונים מצטברים לפי שעת יציאה וקבוצת ימים, ולא ספירה של נסיעה בודדת בתאריך מסוים.'],
+      [/קבלנ|קבלן/, 'contract', 'נסיעות קבלן', 'קבלן מציין מי ביצע את הנסיעה. בדוח היציאות אפשר לסנן לנסיעות קבלן ביום הנבחר כשיש מידע.'],
+      [/חריג.{0,16}(?:רכב|אוטובוס)|רכב.{0,12}תכנון/, 'exceptions', 'חריגות בסוג הרכב', 'הדוח משווה את הסוג והגודל שתוכננו לרכב שנצפה. נסיעות שחסר בהן סיווג להשוואה מוצגות בנפרד.'],
+      [/סוגי? (?:ה)?רכב|רכב בפועל|דו.?קומתי|קומתיים|מיניבוס|מידיבוס|מפרקי/, 'bodies', 'סוגי רכב', 'אפשר לבדוק אילו כלי רכב נצפו ולראות את ההתפלגות לפי סוג הרכב.'],
+      [/עדכניות (?:ה)?דיווח|גיל (?:ה)?דיווח/, 'fresh', 'עדכניות דיווחי המיקום', 'המדד בודק כמה זמן עבר מרגע מדידת מיקום הרכב ועד קבלת הדיווח. הוא מתייחס לדיווחי המיקום לאורך הנסיעה.'],
+      [/התקבצו|צמדי אוטובוסים/, 'bunch', 'התקבצות אוטובוסים'],
+      [/זמן המתנה|המתנה עודפת/, 'wait', 'זמן המתנה עודף'],
+      [/הפסקות|סדרנים/, 'lay', 'הפסקות בין נסיעות'],
+      [/רצף שידור|הפסקת שידור/, 'vanish', 'רצף שידורים'],
+      [/אמינות (?:ה)?שידור|דיוק המיקום/, 'gps', 'אמינות השידורים'],
+      [/יציא.{0,12}מוקדמ|הקדמות/, 'early', 'יציאות מוקדמות'],
+      [/יציאות|שעת יציאה|לפי יציאה/, 'depart', 'יציאות ונסיעות'],
+      [/הנסיעות שאיחרו|איחורים חריגים/, 'worst', 'הנסיעות שאיחרו'],
+      [/זמנ?י? (?:ה)?נסיע|משך (?:ה)?נסיע|לפני ואחרי/, 'changes', 'השוואת זמני נסיעה', 'בוחרים שינוי מסלול ומשווים בין הזמן המתוכנן לממוצע שנמדד לפני השינוי ואחריו, בהתאם לכיסוי הנתונים.'],
+      [/דירוג|קווים מובילים|הכי הרבה איחורים/, 'leaders', 'דירוג קווים'],
+      [/דיוק לפי שעה|אמינות לפי שעה/, 'hours', 'דיוק לפי שעה'],
+      [/תחנות לאורך הקו|תחנות הקו/, 'stops', 'תחנות לאורך הקו']
+    ];
+    const topic = topics.find(t => t[0].test(s));
+    if (!brand && !topic && !/אמינ|דיוק|איחורים|דוחות כלליים|איחר|מאחר/.test(s)) return null;
+    let [, report, label, info] = topic || [null, '', 'כל ידע', 'כל ידע מחליף את מדד דיוק האוטובוסים. אפשר לבדוק אמינות לפי קו, תחנה, עיר או מפעיל ולבחור תקופה. נסיעה שלא נצפתה לא בהכרח בוטלה.'];
+    const runs = report === 'tickets' && /לפי (?:נסיעה|יציאה)|שעת יציאה/.test(s);
+    if (line) {
+      if (report === 'exceptions' || report === 'bodies') report = 'vehicle';
+      if (runs) report = 'runs';
+      if (report === 'leaders') report = '';
+      return result(busLine(period,line,report),label+' · קו '+line,(topic && info ? info+' ' : '')+'בחרו את המפעיל ואת היעד של קו '+line+' כדי לפתוח את הדוח.');
+    }
+    if (stop) return result(busLink(period,'station',stop),'לתחנה '+stop,'בחרו תקופה כדי לבדוק את נתוני התחנה.');
+    const filters = {};
+    if (report === 'bodies') {
+      const body = [[/קומתי/,'double'],[/מיניבוס/,'mini'],[/מידיבוס/,'midi'],[/מפרקי/,'artic'],[/בין.?עירוני/,'intercity'],[/עירוני/,'urban']].find(t=>t[0].test(s));
+      if (body) filters.body = body[1];
+    }
+    if (['bodies','contract','exceptions'].includes(report) && /לפי (?:חברה|מפעיל)/.test(s)) filters.group = 'companies';
+    if (report === 'leaders' && /איחור/.test(s)) filters.focus = 'late';
+    if (runs || ['hours','stops'].includes(report)) return result(busLink(period,'line','',{report:runs?'runs':report}),'לבחירת קו ויעד',info || 'בחרו מספר קו ויעד.');
+    if (!report) {
+      report = /לפי קו/.test(s) ? 'line' : /לפי תחנה/.test(s) ? 'stop' : /לפי עיר|לפי יישוב/.test(s) ? 'city' : /לפי מפעיל|לפי חברה/.test(s) ? 'agency' : /דוחות/.test(s) ? 'reports' : 'home';
+    }
+    return result(busLink(period,report,'',filters),'פתיחת '+label,info || 'בדוח ״'+label+'״ אפשר לבדוק את הנתונים לתקופה שנבחרה.');
+  }
+  function directKnowledge(q) {
+    // Only explicit navigation and short definitions. Data queries still go to the assistant.
+    if (!/^(?:בבקשה )?(?:(?:תוכל |אפשר )?(?:ל?פת[ו]?ח|תפתח|הצג לי את הדוח|תראה לי איפה|שלח|תשלח|קישור|לינק)|איפה (?:רואים|מוצאים|נמצא|אפשר|יש)|איך (?:מגיעים|פותחים|מוצאים|רואים|בודקים)|מה (?:זה|זאת|הכוונה ב) ?(?:כל ידע|עדכניות הדיווחים|עדכניות דיווחי המיקום)[?!. ]*$)/.test(q.trim())) return null;
+    if (/כמה|מה אחוז|השווה|תשווה|האם|למה|אתמול|מחר|היום|\d{1,2}[./]\d{1,2}/.test(q)) return null;
+    return knowledgeHelp(q);
+  }
+
   function intent(q) {
+    const reply = knowledgeHelp(q);
+    if (reply) return {go:reply.go, name:reply.pointer, say:reply.goLabel};
     const s = q.replace(/[״"׳'?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
     let m;
     if ((m = s.match(/(?:רכב|רישוי|לוחית|אוטובוס)\s*(?:מספר\s*)?(\d[\d-]{5,10}\d)/)) || (m = s.match(/^(\d{2,3}-?\d{2,3}-?\d{2,3})$/))) {
@@ -98,7 +196,7 @@
   // COL-JSON-END
   const CR = COL.route, CM = COL.meta, CV = COL.veh, CL = COL.fl;
 
-  // דיוק ואמינות של קו: מדד דיוק האוטובוסים, 30 הימים האחרונים
+  // דיוק ואמינות של קו: כל ידע, 30 הימים האחרונים
   async function reliability(s, line) {
     const [P, R, f] = await Promise.all([data('bus/data/periods/30.json'), data('bus/data/routes.json'), data('fleet/data/fleet.json')]);
     const ops = findOperators(s, f.operators).map(o => o.name), words = cityWords(s);
@@ -107,15 +205,19 @@
       const meta = R[r[CR.id]]; if (!meta || meta[CM.line] !== line) continue;
       if (ops.length && !ops.includes(meta[CM.op])) continue;
       const k = meta[CM.op] + '|' + meta[CM.rd];
-      const g = groups[k] || (groups[k] = { op: meta[CM.op], ends: endsOf(meta[CM.name]), text: meta[CM.name] + ' ' + (meta[CM.via] || ''), sched: 0, obs: 0, meas: 0, onTime: 0, o: [0, 0, 0, 0, 0] });
+      const g = groups[k] || (groups[k] = { ids: [], op: meta[CM.op], ends: endsOf(meta[CM.name]), text: meta[CM.name] + ' ' + (meta[CM.via] || ''), sched: 0, obs: 0, meas: 0, onTime: 0, o: [0, 0, 0, 0, 0] });
+      g.ids.push(String(r[CR.id]));
       g.sched += r[CR.sched]; g.obs += r[CR.obs]; g.meas += r[CR.meas]; g.onTime += r[CR.arr][1]; r[CR.dep].forEach((x, i) => g.o[i] += x);
     }
     let list = Object.values(groups);
     const byCity = list.filter(g => words.some(w => g.text.includes(w)));
     if (byCity.length) list = byCity;
-    if (!list.length) return { text: `לא מצאתי מדידות לקו ${line} ב-30 הימים האחרונים.`, src: 'מדד דיוק האוטובוסים', go: 'bus/', goLabel: 'לפתוח את מדד הדיוק' };
+    if (!list.length) return { text: `לא מצאתי מדידות לקו ${line} ב-30 הימים האחרונים.`, src: 'כל ידע', go: busLine('',line), goLabel: 'לחיפוש הקו בכל ידע' };
     list.sort((a, b) => b.sched - a.sched);
     const days = P.days || [];
+    const period = days.length && days.every(d => /^\d{4}-\d\d-\d\d$/.test(d)) ? [days[0],days[days.length-1]].join('~').replaceAll('-','').replace('~','-') : 'last30';
+    const one = list.length === 1 && list[0];
+    const go = one && one.ids.length === 1 ? busLink(period,'route',one.ids[0]) : busLine(period,line,'',one ? one.op : '');
     return { blocks: list.slice(0, 3).map(g => {
       const oT = g.o.reduce((a, b) => a + b, 0);
       return { title: `קו ${line} · ${g.op} · ${g.ends}`,
@@ -123,8 +225,8 @@
         head: ['מדד', 'ערך'],
         rows: [['יצאו בזמן מהתחנה הראשונה', oT ? pct(g.o[1], oT) : '—'], ['יצאו באיחור', oT ? pct(g.o[2] + g.o[3] + g.o[4], oT) : '—'], ['הגיעו בזמן לתחנות', pct(g.onTime, g.meas)]] };
     }), more: list.length > 3 ? `ועוד ${list.length - 3} קווים באותו מספר. כתבו גם עיר או חברה.` : '',
-      src: `מדד דיוק האוטובוסים, מ-${dmy(days[0])} עד ${dmy(days[days.length - 1])}. "בזמן" = עד 2 דק׳ לפני הלו״ז ועד 5 אחריו`,
-      go: 'bus/', goLabel: 'לפתוח את מדד הדיוק' };
+      src: `כל ידע, מ-${dmy(days[0])} עד ${dmy(days[days.length - 1])}. "בזמן" = עד 2 דק׳ לפני הלו״ז ועד 5 אחריו`,
+      go, goLabel: 'קו '+line+' בכל ידע' };
   }
 
   // שינויים בקווים: הקו בזמן, השבועיים האחרונים
@@ -149,6 +251,9 @@
     const s = q.replace(/[״"׳'?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
     let m;
     const ln = (s.match(/קו\s*(\d{1,3}[א-ת]?)/) || [])[1];
+    const help = knowledgeHelp(q);
+    if (help && help.go.startsWith("light-rail/")) return help;
+    if (help && (directKnowledge(q) || /תיקו|קבל|שינוי.{0,20}(?:מסלול|עתיד)|רכב|מיקום|קומתי|המתנה|הדיווח|התקבצ|נסיע.{0,16}מוקדמ|זמני נסיע|אתר הישן|לפי שעה/.test(s) || !ln)) return help;
     if (/אמינ|דיוק|בזמן|איחור|מאחר|מקדים|יצאו בפועל|לא יצא/.test(s) && ln && !/שבועיים|השתנ/.test(s)) return reliability(s, ln);
     if (/השתנ|שינוי|שינויים|בוטל|ירד|חדש|הוארך|קוצר/.test(s) && (ln || /קווים/.test(s))) return changes(s, ln);
     // רכב לפי מספר רישוי
@@ -208,8 +313,10 @@
   // ---------- עיצוב ----------
   const css = `
   .kbb,.kbb *{box-sizing:border-box;font-family:Assistant,Rubik,system-ui,sans-serif}
-  .kbb-fab svg{display:block}.kbb-fab{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:64px;height:64px;border:0;border-radius:18px;background:none;box-shadow:0 8px 24px #0f172a55;cursor:pointer;padding:0}
-  @media (max-width:760px){.kbb-fab{width:50px;height:50px;border-radius:14px;bottom:calc(12px + env(safe-area-inset-bottom,0px));inset-inline-start:calc(12px + env(safe-area-inset-left,0px));transition:transform .25s ease,opacity .25s ease}.kbb-fab svg{width:50px;height:50px}.kbb-fab.kbb-away{transform:translateY(90px);opacity:0;pointer-events:none}}
+  .kbb .kbb-fab>svg,.kbb .kbb-h>span>svg,.kbb-car>svg{display:block;width:100%;height:100%;max-width:none;max-height:none;flex:none}
+  .kbb .kbb-fab{display:grid;place-items:center;line-height:0;min-width:0;min-height:0}
+  .kbb-fab{position:fixed;inset-inline-start:calc(16px + env(safe-area-inset-left,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:2147483000;width:64px;height:64px;border:0;border-radius:18px;background:none;box-shadow:0 8px 24px #0f172a55;cursor:pointer;padding:0}
+  @media (max-width:760px){.kbb-fab{width:50px;height:50px;border-radius:14px;bottom:calc(12px + env(safe-area-inset-bottom,0px));inset-inline-start:calc(12px + env(safe-area-inset-left,0px));transition:transform .25s ease,opacity .25s ease}.kbb-fab.kbb-away{transform:translateY(90px);opacity:0;pointer-events:none}}
   @media (max-width:760px) and (prefers-reduced-motion:reduce){.kbb-fab{transition:none}}
   .kbb-in{color:inherit;text-decoration:underline;text-underline-offset:2px;font-weight:600}
   .kbb-fab:focus-visible{outline:3px solid #f59e0b;outline-offset:3px}
@@ -318,7 +425,7 @@
   // מחוץ ל-body, כדי שהאוטובוס לא יזוז יחד עם הדף כשגוררים אותו
   const host = document.createElement('div'); host.className = 'kbb'; document.documentElement.appendChild(host);
   host.innerHTML = `<button class="kbb-fab" type="button" aria-label="בוחני, העוזר של הקו הבוחן" aria-expanded="false">${bochani('kbbF')}</button>
-  <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block">${bochani('kbbH')}</span>בוחני <button class="kbb-ver" type="button" title="מה חדש בבוחני">בטא</button><button class="kbb-new" type="button" aria-label="שיחה חדשה" title="שיחה חדשה">↻ שיחה חדשה</button><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
+  <section class="kbb-panel" hidden aria-label="בוחני, העוזר של הקו הבוחן"><div class="kbb-h"><span style="width:30px;height:30px;display:inline-block;flex:none">${bochani('kbbH')}</span>בוחני <button class="kbb-ver" type="button" title="מה חדש בבוחני">בטא</button><button class="kbb-new" type="button" aria-label="שיחה חדשה" title="שיחה חדשה">↻ שיחה חדשה</button><button class="kbb-x" type="button" aria-label="סגירה">×</button></div>
   <div class="kbb-log" aria-live="polite"></div>
   <div class="kbb-att" hidden></div>
   <form class="kbb-f"><label class="kbb-clip" title="צירוף קובץ CSV או Excel" aria-label="צירוף קובץ CSV או Excel"><input type="file" accept=".csv,.xlsx" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></label><input id="kbb-q" autocomplete="off" placeholder="למשל: באילו אוטובוסים נוסע קו 794 ברכסים" aria-label="מה לחפש"><button>שלח</button></form></section>`;
@@ -413,7 +520,8 @@
   function readyChips() {
     const d = document.createElement('div'); d.className = 'kbb-chips';
     const t = document.createElement('div'); t.className = 'kbb-ready-t'; t.textContent = 'לוחצים על שאלה, משלימים ושולחים:'; d.appendChild(t);
-    for (const c of READY) {
+    const prompts = /\/bus\//.test(location.pathname) ? ['איפה רואים תיקופים לפי יציאה בקו …', 'איפה רואים נסיעות קבלן בקו …', 'איפה רואים שינויים עתידיים בקו …', READY[2]] : READY;
+    for (const c of prompts) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'kbb-chip kbb-tpl'; b.textContent = c;
       b.onclick = () => { const at = c.indexOf('…'); inp.value = c.replace('…', c[at + 1] === ' ' || at === c.length - 1 ? '' : ' '); inp.focus(); inp.setSelectionRange(at, at); };
       d.appendChild(b);
@@ -452,7 +560,7 @@
     const re = /\[([^\[\]\n]{1,120})\]\(([^()\s\x00-\x1f\x85]{1,900})\)/g; let i = 0, m;
     while ((m = re.exec(text))) {
       p.appendChild(document.createTextNode(text.slice(i, m.index))); i = re.lastIndex;
-      const path = m[2], label = m[1];
+      const path = modernPath(m[2]), label = m[1];
       let okp = !/^[a-z][\w+.-]*:|^[\/\\]/i.test(path);
       try { okp = okp && new URL(ROOT + path, location.href).origin === new URL(ROOT, location.href).origin; } catch (e) { okp = false; }
       if (!okp) { p.appendChild(document.createTextNode(label)); continue; }
@@ -620,6 +728,8 @@
     // שאלה חדשה: כפתורי ההמשך של התשובות הקודמות כבר לא שייכים לשיחה
     log.querySelectorAll('.kbb-follow').forEach(c => { const d = c.closest('.kbb-card'); if (d && d._card) d._card.followUsed = true; c.remove(); });
     msg(q, 'u');
+    const direct = !upFile && directKnowledge(q);
+    if (direct) { remember('user', q); remember('assistant', direct.text+' ['+direct.goLabel+']('+direct.go+')'); card(direct); return; }
     const wait = msg('מחפש…');
     // מספר רכב: תשובה מיידית מצי הרכבים, בלי AI
     if (/^(?:מה עושה |מה עם |מה )?(?:רכב|אוטובוס)\s*(?:מספר\s*)?\d[\d-]{5,10}\d\s*\??$/.test(q.trim())) {
@@ -685,11 +795,18 @@
   function rampX(bx, by, road, from) { const h = road - by; const run = Math.max(h / Math.tan(40 / 57.3), 30); return Math.max(4, Math.min(innerWidth - BW - 4, bx + (from > bx ? run : -run))); }
 
   async function tow(go, say) {
+    go = modernPath(go);
     const u = new URL(ROOT + go, location.href);
     if (!/^https?:$/.test(u.protocol)) return;
     if (u.origin !== location.origin) { window.open(u.href, '_blank', 'noopener'); return; }   // דף בדיקה מחוץ לאתר: הדף נפתח בלשונית חדשה והצ'אט נשאר
     const same = u.pathname === location.pathname && u.search === location.search;
-    const leave = () => { save(); if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { goTo(u); return; } open(true); } else location.href = u.href; };
+    const leave = () => { save();
+      if (same && go.startsWith('bus/')) {
+        open(false);
+        if (u.hash !== location.hash) goTo(u);
+        return;
+      }
+      if (same) { const el = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1))); if (el) el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth' }); if (u.hash && u.hash !== location.hash) { goTo(u); return; } open(true); } else location.href = u.href; };
     let link = null;
     try { link = [...document.querySelectorAll('a[href]')].find(a => { if (host.contains(a)) return false; const h = a.getAttribute('href'); return h === go || h === ROOT + go || (go && a.href === u.href); }); } catch (e) {}
     if (RM() || !link) { leave(); return; }
@@ -764,6 +881,10 @@
   const handOff = t => { try { sessionStorage.setItem('kbbUi', JSON.stringify(Object.assign({}, t, { ts: Date.now() }))); } catch (e) {} };
   async function point(t) {
     if (busy) return;
+    if (t.path.startsWith('bus/#') && !t.path.startsWith('bus/#v1/')) {
+      const updated = modernPath(t.path);
+      if (updated !== t.path) { tow(updated,t.label); return; }
+    }
     const u = new URL(ROOT + t.path, location.href);
     if (u.origin !== location.origin || !/^https?:$/.test(u.protocol)) return;   // רק דפים של האתר
     if (!samePage(u)) { handOff(t); tow(t.path, t.label); return; }   // דף אחר: עוברים אליו, והסימון קורה שם אחרי הטעינה

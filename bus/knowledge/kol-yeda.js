@@ -36,6 +36,16 @@ function requestedPeriod(token){
  const [a,b,kind]=token.split(/~|-(?=wk$|fri$|sat$)/);
  return archiveKey(a)+(b&&a!==b?'-'+archiveKey(b)+(kind?'~'+kind:''):'')
 }
+// Stable external links. Resolve service dates through the archive's own keys.
+// In particular, #v1/30 is a single day. #v1/last30 is a rolling range.
+function linkedPeriod(token){
+ const rolling=/^last(7|30)(~(?:wk|fri|sat))?$/.exec(token);
+ if(rolling)return requestedPeriod(rolling[1]+(rolling[2]||'').replace('~','-'));
+ const key=v=>archiveKey(v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6));
+ const exact=/^(\d{8})(?:-(\d{8})(~(?:wk|fri|sat))?)?$/.exec(token);
+ if(!exact)return token;
+ return key(exact[1])+(exact[2]&&exact[2]!==exact[1]?'-'+key(exact[2])+(exact[3]||''):'')
+}
 function preferredPeriod(){
  const tp=window.KBToolPrefs?.('bus')||{};
  if(tp.period==='today')return dates[0];
@@ -45,7 +55,7 @@ function preferredPeriod(){
 }
 function lineDefaults(){
  const tp=window.KBToolPrefs?.('bus')||{};
- return {agency:tp.agency||'',cluster:tp.cluster||'',sort:({best:'fast',worst:'slow',early:'early',missing:'missing',late:'late'})[tp.rank]||''}
+ return {agency:tp.agency||'',cluster:tp.cluster||'',sort:({best:'fast',worst:'slow',early:'early',miss:'missing',missing:'missing',vanish:'vanished',late:'late',count:'count',trips:'trips'})[tp.rank]||''}
 }
 function originalLink(x){
  const [datesPart,kind]=x.d.split('~'),[a,b]=datesPart.split('-');
@@ -73,7 +83,7 @@ const WEEK={"10":{"d":"2026-12-10","tot":{"sched":115911,"obs":100816,"meas":335
  const existing=document.querySelector('script[src^="/account.js"]');
  if(existing){existing.addEventListener('load',ready,{once:true});return}
  const tag=document.createElement('script');
- tag.src='/account.js?v=7';tag.onload=ready;document.head.append(tag)
+ tag.src='/account.js?v=8';tag.onload=ready;document.head.append(tag)
 })();
 ;
 
@@ -140,12 +150,13 @@ function goBack(){
  else if(s.page==='route')next.page='line';
  history.replaceState(next,'',hash(next));render(next)
 }
-function shareSearch(x){return isGroup(x)||rankingPage(x.page)||x.page==='tickets'||!x.id&&['changes','line','vehicle','fresh'].includes(x.page)}
+function shareSearch(x){return isGroup(x)||rankingPage(x.page)||x.page==='tickets'||!x.id&&['changes','line','stop','vehicle','fresh'].includes(x.page)}
 const changeKeys=['cmp','pivot','window','daytype','traffic','leftDate','rightDate'];
 function queryPart(x){
  const bits=[];
  if(isGroup(x))scopeParams(x,bits);
  if(x.page==='fresh'&&x.sortBy==='count')bits.push('sortBy=count');
+ if(x.page==='line'&&x.report)bits.push('report='+encodeURIComponent(x.report));
  if(x.page==='line')for(const k of ['agency','cluster','sort'])if(x[k])bits.push(k+'='+encodeURIComponent(x[k]));
  if(x.page==='tickets'&&x.seg==='lines')bits.push('group=lines');
  if(x.page==='wait'&&x.order==='sample'||x.page==='changes'&&x.order==='events')bits.push('order='+x.order);
@@ -182,6 +193,7 @@ function hash(x){return '#v1/'+[x.d,x.page,encodeURIComponent(x.id||'')].join('/
 function start(checked=false){
  const [path,query]=location.hash.slice(1).replace(/^v1\//,'').split('?');
  let [d,page,id,tab,mode]=path.split('/');
+ d=linkedPeriod(d);
  if(window.knowledgeBookmark&&!location.hash.startsWith('#v1/')){
   d=requestedPeriod(window.knowledgeBookmark.period);page=window.knowledgeBookmark.route
  }
@@ -199,6 +211,11 @@ function start(checked=false){
  }
  let x={d:hasPeriod(d)?d:fullRange(),page:page||'home',id:'',idx:0,combined:mode==='all'&&['early','depart'].includes(tab),seg:page==='route'&&Object.hasOwn(routeTopics,tab)?tab:''};
  try{x.id=decodeURIComponent(id||'')}catch{}
+ if(!page&&!location.hash){
+  const landing=window.KBToolPrefs?.('bus')?.landing;
+  if(['home','line','saved','stop','city','agency','reports','leaders','tickets','changes','depart','exceptions','bodies','contract'].includes(landing))x.page=landing;
+  if(x.page==='line')Object.assign(x,lineDefaults())
+ }
  if(!page&&!location.hash&&window.KBToolPrefs?.('bus')?.mycity==='open'&&window.KBMyCity?.('bus')){
   x.page='town';x.id=window.KBMyCity('bus')
  }
@@ -224,6 +241,8 @@ function start(checked=false){
     if(page==='route'&&params.get('dir')==='one')x.fareDir='one'
    }
    if(page==='line'){
+    const report=params.get('report');
+    if(Object.hasOwn(routeTopics,report)||['contract','runs'].includes(report))x.report=report;
     for(const k of ['agency','cluster'])if(params.get(k))x[k]=params.get(k);
     if(Object.hasOwn(directorySort,params.get('sort')))x.sort=params.get('sort')
    }
@@ -392,10 +411,15 @@ function showLine(x){
 function lines(rows,ph='מספר קו, יעד, מפעיל או מק״ט',pref={}){
  return finder(lineItems(rows),ph,showLine,{sort:true,agency:true,byType:true,unit:'מסלולים',...pref})
 }
+function linkedTopic(report){
+ if(report==='contract')return {seg:'depart',vehicleOnly:true,vtag:'1'};
+ if(report==='runs')return {seg:'tickets',ticketMode:'quarter',fareView:'runs'};
+ return {seg:report}
+}
 function searchLines(){
  if(s.page==='saved')return title('הקווים ששמרתי',knowledgeUser?'נשמרים באזור האישי, לפי יעד.':'נשמרים בדפדפן הזה, לפי יעד.')+
  (fav.length?lines(fav,'מספר קו או יעד',{empty:'אין קווים תואמים בתאריך הזה.'}):`<div class="list">${menu('line','חיפוש קו לשמירה','כדי לשמור קו, בחרו יעד ולחצו על שמירה.','line')}</div>`);
- return '<div class="linePage"><div class="pair">'+title('בדיקה לפי קו')+(fav.length?'<button class="lineSaved" data-go="saved">'+I('bookmark')+'שמורים</button>':'')+'</div>'+lines(routeIds,'מספר קו, עיר או יעד',{favorites:true,cluster:true})+lineTable(routeIds)+'</div>'
+ return '<div class="linePage"><div class="pair">'+title('בדיקה לפי קו',s.report?'בחרו יעד כדי לפתוח את הדוח ״'+(s.report==='contract'?'נסיעות קבלן':s.report==='runs'?'תיקופים לפי יציאה':routeTopics[s.report])+'״.':'')+(fav.length?'<button class="lineSaved" data-go="saved">'+I('bookmark')+'שמורים</button>':'')+'</div>'+lines(routeIds,'מספר קו, עיר או יעד',{favorites:true,cluster:true})+lineTable(routeIds)+'</div>'
 }
 function stopItems(){
  const all=[];for(const [id,ids] of byStop){
@@ -430,6 +454,10 @@ function browseGroups(){
  }else if(op)items=D.agencies.map(a=>[a[0],a[3],a[4][1],a[5][0]]);
  else items=localArrivals(other?D.region:D.city);
  items=items.map(([key,n,on,avg])=>({key,n,on,avg,r:ratio(on,n),text:tidy(key)})).sort((a,b)=>b.n-a.n);
+ if(!op&&!other){
+  const mine=new Set(window.KBMyCities?.('bus')||[]);
+  if(mine.size)items.sort((a,b)=>Number(mine.has(b.key))-Number(mine.has(a.key)))
+ }
  const target=op?(other?'cluster':'operator'):(other?'region':'town');
  const hint=op?'שיעור ההגעות בזמן בתחנות של כל קווי המפעיל.':'הדיוק מחושב בתחנות שבתוך '+(other?'האזור':'היישוב')+', כולל קווים שעוברים בו.';
  return scopeHeading()+'<p class="small">'+hint+'</p>'+finder(items,op?(other?'שם אשכול':'שם מפעיל'):(other?'שם אזור':'שם יישוב'),x=>row(target,x.key,E(x.key),N(x.n)+' הגעות'+(x.avg==null?'':' · '+lagDuration(x.avg))+(!op&&x.n<50?' · מדגם קטן':''),pct(x.on,x.n),'בזמן'),{sort:true})+(op?operatorTools(other):'')
@@ -491,16 +519,17 @@ function currentView(){
 }
 
 // Keep account preferences isolated from guest storage and from other logins.
-let accountClient=null,knowledgeUser=null,accountWrites=Promise.resolve();
+let accountClient=null,knowledgeUser=null,accountWrites=Promise.resolve(),pendingKnowledge=0,profileState="";
 function mountKnowledge(){
  const acct=window.KBAccount;
  if(accountClient||!acct||!['ready','on','user','meta','setMeta'].every(k=>typeof acct[k]==='function'))return;
  accountClient=acct;
  function sync(){
   const id=acct.user()?.id||null;
-  if(knowledgeUser===id)return;
-  knowledgeUser=id;
   const meta=id?acct.meta()||{}:{};
+  const next=JSON.stringify([meta.kavKnowledgeLines,meta.kavKnowledgeSettings]);
+  if(knowledgeUser===id&&(!id||pendingKnowledge||next===profileState))return;
+  profileState=next;knowledgeUser=id;
   const ids=id?meta.kavKnowledgeLines:store.get('lines',[]);
   fav=Array.isArray(ids)?ids.filter(k=>typeof k==='string'&&/^\d+$/.test(k)):[];
   const saved=id?meta.kavKnowledgeSettings:store.get('settings',{});
@@ -517,10 +546,12 @@ function saveKnowledge(key,value){
  if(!userId){store.set(key,value);return}
  const field=key==='lines'?'kavKnowledgeLines':'kavKnowledgeSettings';
  const saved=key==='lines'?[...value]:{...value};
+ ++pendingKnowledge;
  accountWrites=accountWrites.then(async()=>{
   if(userId!==knowledgeUser||userId!==accountClient.user()?.id)return;
-  await accountClient.setMeta({[field]:saved})
- }).catch(()=>{if(userId===knowledgeUser)say('השינוי חל כאן, אך השמירה בחשבון נכשלה.')})
+  await accountClient.setMeta({[field]:saved});
+  if(userId===knowledgeUser){const m=accountClient.meta();profileState=JSON.stringify([m.kavKnowledgeLines,m.kavKnowledgeSettings])}
+ }).catch(()=>{if(userId===knowledgeUser)say('השינוי חל כאן, אך השמירה בחשבון נכשלה.')}).finally(()=>{--pendingKnowledge})
 }
 ;
 
@@ -3088,6 +3119,7 @@ document.addEventListener('click',e=>{
   const next={...s,cmp:a.cmp,y:scrollY};history.replaceState(next,'',hash(next));return render(next)
  }
  if(a.go){
+  if(a.go==='route'&&s.page==='line'&&s.report)return flow('route',a.id,linkedTopic(s.report));
   if(a.go==='route'&&(s.page==='changes'||s.seg==='changes')){
     return flow('route',a.id,{seg:'changes',cmp:s.cmp||undefined,fromCompany:s.page==='changes'&&s.id?'changes':''});
   }

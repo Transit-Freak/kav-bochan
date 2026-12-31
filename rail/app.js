@@ -341,8 +341,8 @@ function sortRows(rows, s) {
   return rows.sort((x, y) => { const a = x[s.k], b = y[s.k]; if (a == null && b == null) return 0; if (a == null) return 1; if (b == null) return -1; return (a < b ? -1 : a > b ? 1 : 0) * s.dir; });
 }
 function th(label, k, s) { return `<th data-k="${k}" class="${s.k === k ? 'on' : ''}">${label}${s.k === k ? (s.dir < 0 ? ' ▼' : ' ▲') : ''}</th>`; }
-// ההגדרות מהאזור האישי (my-place.js · KBToolPrefs) — רק במדד של רכבת ישראל, לא ברכבת הקלה
-const TP = !T.light && window.KBToolPrefs ? KBToolPrefs('rail') : {};
+// ההגדרות מהאזור האישי (my-place.js · KBToolPrefs) — לכל מדד העדפות משלו
+const TP = window.KBToolPrefs ? KBToolPrefs(T.light ? 'light-rail' : 'rail') : {};
 // הקווים שלי ברכבת: "בית שמש - תל אביב" (בשני הכיוונים) או תחנה אחת — כל קו שמתחיל או מסתיים בה
 const rnorm = s => String(s || '').replace(/ת["׳״']+א(?![א-ת])/g, 'תל אביב').replace(/["׳״']/g, '').replace(/[-–]/g, ' ').replace(/קריית/g, 'קרית').replace(/\s+/g, ' ').trim();
 const MYL = (Array.isArray(TP.lines) ? TP.lines : []).map(x => { const p = String(x).split(/\s+[-–—]\s+|\s*(?:←|->|>|→)\s*/); return p.length > 1 ? p : String(x).split(/[-–—]/); }).map(p => p.map(rnorm).filter(Boolean)).filter(p => p.length);
@@ -942,7 +942,7 @@ Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch((
   else if (!h && TP.tab && TABS.some(([k]) => k === TP.tab)) tab = TP.tab;
   if (/^\d{4}-\d{2}-\d{2}$/.test(h) && DAYS.some(d => d.d === h)) { period = 'day'; dayD = h; }
   else if (['7', '30', '90', 'all'].includes(u.get('p'))) period = u.get('p');
-  else if (!h && TP.period === 'day') { period = 'day'; dayD = HIST[HIST.length - 1].d; }
+  else if (!h && (TP.period === 'day' || (T.light && tab === 'rides'))) { period = 'day'; dayD = HIST[HIST.length - 1].d; }
   else if (!h && ['7', '30', '90', 'all'].includes(TP.period)) period = TP.period !== 'all' && HIST.length <= Number(TP.period) ? 'all' : TP.period;
   else if (HIST.length <= 30) period = 'all';   // כל עוד אין יותר מחודש, 'כל התקופה' היא ברירת המחדל (הכפתור 30 ימים מוסתר)
   dayD = dayD || HIST[HIST.length - 1].d;
@@ -951,7 +951,9 @@ Promise.all([load(T.data + 'index.json'), load(T.data + 'stations.json').catch((
     let saved = '';
     try { saved = localStorage.getItem('kb-lightrail-city') || ''; } catch (e) { /* אחסון חסום */ }
     const fromUrl = CITIES.find(c => c[2] === u.get('c'));
-    city = fromUrl ? fromUrl[0] : CITIES.some(c => c[0] === saved) ? saved : '';
+    const preferred = CITIES.find(c => c[2] === TP.city);
+    city = fromUrl ? fromUrl[0] : u.has('c') || TP.city === 'both' ? '' :
+      preferred ? preferred[0] : CITIES.some(c => c[0] === saved) ? saved : '';
     wantP = period; fitPeriod();
   }
   render();
