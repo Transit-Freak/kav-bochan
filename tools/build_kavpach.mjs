@@ -52,6 +52,9 @@ vm.createContext(hctx);
 vm.runInContext(rd('home/home.js'), hctx);
 let VER = null;
 try { VER = JSON.parse(rd('versions.json')); } catch (e) { console.warn('versions.json לא נקרא — דף הבית בלי גרסאות'); }
+// A tool relaunch can change the card before the next static homepage build.
+const busCard = hctx.window.KBH.ALL.find(t => t.k === 'bus');
+if (busCard && VER?.bus?.card) Object.assign(busCard, { n: VER.bus.name, d: VER.bus.card.he });
 const homeHtml = hctx.window.KBH.html(VER);
 
 // 4. חותמת

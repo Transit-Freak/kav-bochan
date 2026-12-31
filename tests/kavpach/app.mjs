@@ -57,6 +57,9 @@ function buildIndex() {
   vm.runInContext(fs.readFileSync(path.join(REPO, 'home/home.js'), 'utf8'), h);
   let ver = null;
   try { ver = JSON.parse(fs.readFileSync(path.join(REPO, 'versions.json'), 'utf8')); } catch (e) { /* בלי גרסאות */ }
+  // A tool relaunch can change the card before the next static homepage build.
+  const busCard = h.window.KBH.ALL.find(t => t.k === 'bus');
+  if (busCard && ver?.bus?.card) Object.assign(busCard, { n: ver.bus.name, d: ver.bus.card.he });
   const home = h.window.KBH.html(ver);
   return fs.readFileSync(path.join(REPO, 'index.html'), 'utf8').replace(/<!-- kbh:start -->[\s\S]*?<!-- kbh:end -->/, () => '<!-- kbh:start -->\n' + home + '\n<!-- kbh:end -->');
 }
@@ -196,7 +199,14 @@ async function home() {
   const pg = await newPage();
   await open(pg, '');
   await pg.waitForFunction(() => window.__kavpachReady && document.querySelector('#root .kbh-host .kbh'), null, { timeout: 30000 }).catch(() => bad(where, 'האפליקציה לא עלתה (אין .kbh-host בתוך #root)'));
+  const busVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'versions.json'), 'utf8')).bus;
+  if (!busVersion.card?.he || !busVersion.name) bad(where, 'חסרים שם או תיאור לכרטיס כל ידע');
+  await pg.waitForFunction(() => {
+    const img = document.querySelector('.kbh .card[data-k="bus"] .ico img');
+    return img && new URL(img.src).pathname === '/bus/icon-180.png' && img.naturalWidth > 0;
+  }, null, {timeout: 8000}).catch(() => bad(where, 'הסמל של כל ידע לא נטען'));
   const got = await pg.evaluate(() => ({
+    busHref: new URL(document.querySelector('.kbh .card[data-k="bus"]').href).pathname,
     h1: (document.querySelector('.kbh .h1') || {}).textContent || '',
     cards: [...document.querySelectorAll('.kbh a.card[data-k]')].map((a) => ({ k: a.getAttribute('data-k'), n: (a.querySelector('h2') || {}).textContent || '', d: (a.querySelector('p') || {}).textContent || '', vis: a.getBoundingClientRect().height > 20, ico: !!a.querySelector('.ico svg, .ico img') })),
     parks: !!document.querySelector('.kbh .p-card[data-k="parks"]'),
@@ -208,7 +218,9 @@ async function home() {
   tools.forEach((t, i) => {
     const c = got.cards[i];
     if (!c || c.k !== t.k) { bad(where, 'כרטיס ' + (i + 1) + ': ' + (c ? c.k : 'חסר') + ' במקום ' + t.k); return; }
-    if (c.n !== t.n) bad(where, 'כרטיס ' + t.k + ': השם "' + c.n + '" במקום "' + t.n + '"');
+    const expectedName = t.k === 'bus' ? busVersion.name : t.n;
+    if (c.n !== expectedName) bad(where, 'כרטיס ' + t.k + ': השם "' + c.n + '" במקום "' + expectedName + '"');
+    if (t.k === 'bus' && (c.d !== busVersion.card.he || got.busHref !== '/bus/')) bad(where, 'תיאור או קישור שגוי בכרטיס כל ידע');
     if (!c.d.trim()) bad(where, 'כרטיס ' + t.k + ': בלי תיאור');
     if (!c.vis) bad(where, 'כרטיס ' + t.k + ' לא נראה');
     if (!c.ico) bad(where, 'כרטיס ' + t.k + ': בלי סמל');
