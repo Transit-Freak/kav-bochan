@@ -49,7 +49,15 @@
   window.KBToolPrefs = function (tool) {
     var m = meta(), l = null, pin = false;
     try { l = JSON.parse(localStorage.getItem("kb.tp") || "null"); pin = !!localStorage.getItem("kb.tp.pin"); } catch (e) { }
-    var all = (pin && l) || (m && m.tp) || l || {}, o = all && all[tool];
+    // A pending write belongs to the account that made it, even on shared devices.
+    try {
+      var owner = localStorage.getItem("kb.tp.owner"), session = JSON.parse(localStorage.getItem("kb.auth") || "null");
+      var u = session && (session.user || (session.currentSession && session.currentSession.user));
+      if (owner && (!u || u.id !== owner)) { l = null; pin = false; }
+      else if (!owner && u) pin = false;
+    } catch (e) { l = null; pin = false; }
+    var all = (pin && l) || (m && m.tp) || (!m && l) || {}, o = all && all[tool];
+    if (owner && l && l[tool] && (+l[tool].at || 0) > (o && +o.at || 0)) o = l[tool];
     return o && typeof o === "object" && !Array.isArray(o) ? o : {};
   };
   /* לכלי ששומר גם הגדרות משלו בדפדפן: מחזיר את ההגדרות רק אם הן השתנו באזור האישי מאז הפעם הקודמת שהכלי

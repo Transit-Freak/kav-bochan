@@ -9,5 +9,5 @@
  const existing=document.querySelector('script[src^="/account.js"]');
  if(existing){existing.addEventListener('load',ready,{once:true});return}
  const tag=document.createElement('script');
- tag.src='/account.js?v=7';tag.onload=ready;document.head.append(tag)
+ tag.src='/account.js?v=8';tag.onload=ready;document.head.append(tag)
 })();
