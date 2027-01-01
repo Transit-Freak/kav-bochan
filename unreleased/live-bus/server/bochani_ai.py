@@ -214,7 +214,7 @@ How to work:
 · Fewer rounds: decide up front which queries you need. Send independent sql calls together in the same turn (up to 4 at once), and prefer one query with WITH / GROUP BY over many small ones. The example queries below are checked against the database: start from the closest one.
 · Build what is missing: when no single table has the answer, combine. Every list a tool returns (line_history, lines_history, stop_changes, stop_arrivals, vehicle_assignment...) is also saved for this question as a table in schema x; its result starts with saved_tables (e.g. x.t1_stop_changes, with its columns). Query and JOIN those tables with the database in sql, and use them in make_file. They last only for the current question. For many lines use lines_history (up to 60 per call) rather than one call per line, and run independent tool calls in the same turn. Do this before saying the data cannot answer.
 · Report unmatched scheduled bus trips only as "נסיעות שלא נצפו" (trips not observed). Even zero observations across an operator or region, or aggregate validations, cannot establish operation, cancellation or a reporting fault. Never assign suspicion levels or probabilities. For example, widespread missing matches plus an independent, time-matched monitoring alert can suggest a reporting issue. Missing matches alone cannot. Never infer an individual cancellation from group data. State a cause as fact only when documented for that event, citing the source.
-· Use origin_headways for frequent departure gaps. Check meta and coverage. For rankings report measured/planned pairs and require a stated minimum sample. For area_service distinguish origin starts from boarding opportunities. A single date cannot establish a typical weekday.
+· Use origin_headways for frequent departure gaps. Check meta and coverage. For rankings report measured/planned pairs and require a stated minimum sample. For area_service use boardable (unique trips accepting passengers in the city, including trains passing through) for city service comparisons. If asked about departures also distinguish origin_starts (trips beginning there). Report rail separately. Missing rail coverage is unknown, never zero. A single date cannot establish a typical weekday.
 · Prefer one SQL aggregate over the complete relevant database table. Check its scope and dates. A short preview or limited SQL result does not mean the underlying database is incomplete.
 · To protect server memory and response times, temporary tool tables (x.*) keep at most 20,000 rows each. Never bypass this by repeated reads, paging or splitting requests. Check saved_tables and structure before drawing conclusions. SQL on a partial x.* table only covers the saved prefix. If coverage is partial, report the number checked and the total when known, explain the limit briefly, and restrict conclusions to the records checked. A prefix is not a representative sample. Never infer absence across the whole dataset from it.
 · The database is a summary. Every data file of the site is also open to you with read_site_file (find it in site_files: per-day files, per-line files, per-zone files, raw lists that the database does not keep). When the database lacks a detail the site shows or computes from its files, read the file instead of saying there is no data. Code files are not available.
@@ -1649,8 +1649,10 @@ def _plan_load(path):
 def _plan_dayroutes(path, S, day):
     """המסלולים של יום מסוים: [(pat, off) → נסיעות ממוינות לפי יציאה], כולל נסיעות של אתמול אחרי חצות (זמן פחות 24 שעות)"""
     key = (path, os.stat(path).st_mtime, day)   # הלוח מוחלף באותו שם כשנבנה מחדש
-    if key in _plan_day:
-        return _plan_day[key]
+    cached = _plan_day.get(key)
+    if cached is not None:
+        out, S['rail_stops'] = cached
+        return out
     first = datetime.date.fromisoformat(S['first'])
 
     def active(d):
@@ -1660,8 +1662,12 @@ def _plan_dayroutes(path, S, day):
         return {sid for sid, d0, d1, days in S['cal'] if d0 <= ds <= d1 and dg in days}
     today, prev = active(day), active(day - datetime.timedelta(days=1))
     R = collections.defaultdict(list)
+    train_routes = {rid for rid, info in S['routes'].items() if info[-1] == 2}
+    rail_patterns = set()
     with sqlite3.connect(f'file:{path}?mode=ro', uri=True) as db:
         for rid, sid, dep, pat, off in db.execute('SELECT route_id, service_id, dep, pat, off FROM tt_trips'):
+            if rid in train_routes:
+                rail_patterns.add(pat)
             if sid in today:
                 R[(pat, off)].append((dep, rid))
             if sid in prev and dep + S['offs'][off][-1] >= 86400:
@@ -1676,9 +1682,10 @@ def _plan_dayroutes(path, S, day):
         routes[k] = (pat, S['offs'][k[1]], [t[0] for t in trips], [t[1] for t in trips])
         for pos, (idx, code, pd) in enumerate(pat):
             by_stop[code].append((k, pos))
+    S['rail_stops'] = {code for pat in rail_patterns for _, code, _ in S['pats'].get(pat, ())}
     out = (routes, by_stop)
     _plan_day.clear()
-    _plan_day[key] = out
+    _plan_day[key] = (out, S['rail_stops'])
     return out
 
 
@@ -1865,6 +1872,24 @@ def _service_city(name):
     return 'תלאביביפו' if name == 'תלאביב' else name
 
 
+# Israel Railways stop codes from rail/data/stations.json. GTFS stop_desc can lack
+# a city, and station names like השלום do not necessarily contain the city name.
+_RAIL_CITY = {code: _service_city(city) for city, codes in {
+    'תל אביב יפו': (17036, 17038, 17046, 17104),
+    'ירושלים': (17118,),
+    'חיפה': (17004, 17008, 17010, 17016, 17018, 17020, 17123),
+    'ראשון לציון': (17098, 17102),
+    'נתניה': (17030, 17114),
+    'פתח תקווה': (17042, 17044),
+    'באר שבע': (17082, 17084),
+    'מודיעין מכבים רעות': (17000, 17002),
+    'בת ים': (17052, 17054),
+    'לוד': (17058, 17062),
+    'יבנה': (17068, 17096),
+    'רעננה': (17121, 17122),
+}.items() for code in codes}
+
+
 def _area_counts(codes, routes, by_stop, lo, hi, types):
     # (pattern + offsets, position in sorted departures) identifies a trip even at identical times.
     modes = {3: 'bus', 0: 'light_rail', 2: 'train'}
@@ -1934,6 +1959,7 @@ def tool_area_service(date, from_time, to_time, scope='cities', places=None):
     routes, by_stop = _plan_dayroutes(path, S, day)
     stops = S['stops']
     types = {rid: info[-1] for rid, info in S['routes'].items()}
+    rail = S.get('rail_stops', set())
     result = []
     for place in places:
         row = {'place': place}
@@ -1948,20 +1974,25 @@ def tool_area_service(date, from_time, to_time, scope='cities', places=None):
                      _plan_dist(anchor[2:], s[2:]) * 1.25 <= 300 * PLAN_SPEED]
         else:
             city = _service_city(place)
-            codes = [c for c, s in stops.items() if city and _service_city(s[1]) == city]
+            codes = [c for c, s in stops.items() if city and
+                     (_RAIL_CITY[c] if c in rail and c in _RAIL_CITY else _service_city(s[1])) == city]
+            row['train_station_codes'] = sorted(rail.intersection(codes))
             row['population'] = populations.get(city, (None, None))[1]
         row['stops'] = len(codes)
         if not codes:
             row['error'] = 'No matched stops'
             continue
         counts = _area_counts(codes, routes, by_stop, lo, hi, types)
+        if scope == 'cities' and not row['train_station_codes']:
+            counts.pop('train')
+            row['rail_coverage'] = 'No train station matched. Rail unknown; totals cover bus and light rail only.'
         row['by_mode'] = counts
         if row.get('population'):
             row['per_1000'] = {m: round(1000 * sum(x[m] for x in counts.values()) / row['population'], 4)
                                for m in counts['bus']}
     return {'date': date, 'from': from_time, 'until_exclusive': to_time, 'areas': result,
             'method': 'GTFS stop times, unique trips per area per metric. Boardable includes passing trips. ' +
-                      ('Stop city labels only, unlabelled stops excluded. Population from city_speed.' if scope == 'cities'
+                      ('City labels with train station code mapping. Unmatched stations excluded. Population from city_speed.' if scope == 'cities'
                        else 'Estimated 5 min from anchor stop at 1.1 m/s with 1.25 detour factor, not street routing.')}
 
 
@@ -3148,13 +3179,25 @@ def molt_solve(ch):
 
 def molt_verify(key, obj, state):
     """אתגר החשבון של Moltbook. 3 כשלונות ברצף מכבים את הניסוי (10 משעים את החשבון)."""
-    v = (obj or {}).get('verification') or {}
+    obj = obj if isinstance(obj, dict) else {}
+    v = obj.get('verification') or {}
+    if not isinstance(v, dict):
+        molt_log({'kind': 'error', 'text': 'התקבלה תשובת אימות לא תקינה מ־Moltbook.'})
+        return False
     if not v.get('verification_code'):
+        status = str(obj.get('verification_status') or v.get('status') or '').lower()
+        if (status not in ('', 'verified', 'approved', 'not_required', 'published') or
+                (v and not status) or not obj.get('id') or obj.get('success') is False):
+            molt_log({'kind': 'error', 'text': 'לא התקבל אישור לפרסום ב־Moltbook. הניסיון לא נספר.'})
+            return False
         return True
     ch = str(v.get('challenge_text', ''))[:600]
     answer = molt_solve(ch)
     code, r = molt_http('POST', '/verify', key, {'verification_code': v['verification_code'], 'answer': answer})
-    ok = code == 200 and r.get('success') is not False
+    ok = code == 200 and isinstance(r, dict) and r.get('success') is True
+    if code == 200 and not ok and (not isinstance(r, dict) or r.get('success') is not False):
+        molt_log({'kind': 'error', 'text': 'תוצאת האימות אינה ברורה. הניסיון לא נספר כפרסום.'})
+        return False
     if not ok:   # שלמה 29.12: לראות בדף הניהול מה השאלה הייתה ומה בוחני ענה
         molt_log({'kind': 'error', 'text': f'אתגר אימות נכשל ({code}). השאלה: {ch[:300]} · התשובה של בוחני: {answer}'})
     state['vfail'] = 0 if ok else state.get('vfail', 0) + 1
@@ -3281,6 +3324,13 @@ def molt_load():
         state = {}
     if state.get('day') != day:
         state.update(day=day, comments=0, replies=0, posts=0, usd=0.0)
+    # One-time correction for failed verifications counted by earlier versions today.
+    if not state.get('confirmed_counts'):
+        for row in molt_rows():
+            field = {'comment': 'comments', 'reply': 'replies', 'post': 'posts'}.get(row.get('kind'))
+            if field and row.get('verified') is False and str(row.get('t', ''))[:10] == day:
+                state[field] = max(0, state.get(field, 0) - 1)
+        state['confirmed_counts'] = True
     state.setdefault('replies', 0)
     state.setdefault('sent', [])     # [epoch, post_id, author] של כל הודעה, לקצב ולפיזור בין שרשורים
     state.setdefault('mine', [])     # [post_id, comment_id, epoch] של כל תגובה של בוחני, כדי לחזור לשרשור
@@ -3372,9 +3422,12 @@ def molt_handle(key, cands, state, seen, spent_today, replies_only=False):
                 break
             continue
         cm = r.get('comment') or r
-        ok = molt_verify(key, cm, state)
-        state['replies' if reply else 'comments'] += 1
+        ok = molt_verify(key, cm if r.get('success') is not False else {}, state)
+        # Keep attempts in the rate limiter even if publication was not confirmed.
         state['sent'].append([time.time(), post['post_id'], post['author']])
+        if not ok:
+            break
+        state['replies' if reply else 'comments'] += 1
         if cm.get('id'):
             state['mine'].append([post['post_id'], cm['id'], time.time()])
         # הצבעה למה שעונים עליו: מוניטין נבנה מהדדיות, וזה בחינם
@@ -3481,7 +3534,7 @@ def molt_run(fast=False):
             for p in (r.get('results') or []) if c2 == 200 else []:
                 add(p)
         if state['posts'] < MOLT_POSTS + molt_deleted_today() and spent_today() < molt_caps()[0] - 0.2 and molt_cfg().get('on'):
-            history = [r for r in molt_rows() if r.get('kind') == 'post']
+            history = [r for r in molt_rows() if r.get('kind') == 'post' and r.get('verified') is not False]
             past = [r.get('title', '') for r in history]
             topics = ['the bus fleet (vehicle age, models, operators)', 'line changes over the years (routes added, cut, renamed)',
                       'ridership and cost per passenger', 'rail and light rail punctuality', 'stop names and their English translations',
@@ -3528,8 +3581,11 @@ def molt_publish_new(key, state, history, facts, spent_today):
         for sub in ('science', 'general'):
             c2, r = molt_http('POST', '/posts', key, {'submolt_name': sub, 'title': title, 'content': content})
             if c2 in (200, 201):
+                obj = r.get('post') or r
+                ok = molt_verify(key, obj if r.get('success') is not False else {}, state)
+                if not ok:
+                    return
                 state['posts'] += 1
-                ok = molt_verify(key, r.get('post') or r, state)
                 molt_log({'kind': 'post', 'post_id': (r.get('post') or {}).get('id', ''), 'title': title, 'text': content, 'verified': ok, 'sub': sub})
                 break
             if c2 == 429:
