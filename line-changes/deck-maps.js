@@ -27,12 +27,18 @@
     return out.filter(function (r) { return r.length > 1; });
   }
 
+  /* שם תחנה מרכזית על המפה — בלי "רציפים" / "הורדה" (שלמה 01.01.2027: "ת. מרכזית רחובות/רציפים" → "ת. מרכזית רחובות") */
+  function mapNm(s) {
+    if (EN() || !/^(ת\.\s?מרכזית|תחנה מרכזית)/.test(s || '')) return N(s);
+    return String(s).replace(/\s*\/?\s*(רציפים|הורדה)(\s*\/?\s*(בינעירוני|עירוני))?.*$/, '').trim() || s;
+  }
   /* ---- מפה של כל המסלול ---- */
   function zoomDraw(map, m, stops, fset, all, slideEl, inEl, opts, waits) {
-    stops.forEach(function (s) { if (!fset[s.code]) L.circleMarker(s.ll, { radius: 4, color: '#55625c', weight: 2.2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(map); });
+    var numd = function (s) { return fset[s.code] && (!m.nums || m.nums[s.code] != null); };   // תחנה בכיוון השני (zoomMap): עיגול רגיל, בלי מספר
+    stops.forEach(function (s) { if (!numd(s)) L.circleMarker(s.ll, { radius: 4, color: '#55625c', weight: 2.2, fillColor: '#fff', fillOpacity: 1, interactive: false }).addTo(map); });
     var msz = map.getSize(), boxes = [], pts = [];
     stops.forEach(function (s) {
-      if (!fset[s.code]) return;
+      if (!numd(s)) return;
       var c = map.latLngToContainerPoint(s.ll);
       pts.push({ x: c.x, y: c.y, x0: c.x, y0: c.y, s: s });
     });
@@ -69,7 +75,7 @@
     });
     // שמות התחנות — איפה שיש מקום
     pts.forEach(function (p) {
-      var nm = N(p.s.name), w = String(nm).length * 7 + 20, h = 24, g = 15, c = p;
+      var nm = mapNm(p.s.name), w = String(nm).length * 7 + 20, h = 24, g = 15, c = p;
       var pick = [
         { dir: 'top', off: [0, -g], b: [c.x - w / 2, c.y - g - h, c.x + w / 2, c.y - g] },
         { dir: 'bottom', off: [0, g], b: [c.x - w / 2, c.y + g, c.x + w / 2, c.y + g + h] },
@@ -136,6 +142,17 @@
     for (var li = 0; li < labels.length; li++) for (var lj = labels.length - 1; lj > li; lj--) {
       if (map.latLngToContainerPoint(labels[li].s.ll).distanceTo(map.latLngToContainerPoint(labels[lj].s.ll)) < 28) { labels[li].t += ' · ' + labels[lj].t; Object.keys(labels[lj].ds || {}).forEach(function (k) { (labels[li].ds = labels[li].ds || {})[k] = 1; }); labels.splice(lj, 1); }
     }
+    // תחנות מרכזיות ומסופים בדרך (שלמה 01.01.2027: ת. מרכזית גדרה, מסוף קסטינה) — תווית בלי סימן, רק כשהיא לא מסתירה את המסלול
+    if (dd[0]) {
+      var HUB = /^(ת\.\s?מרכזית|תחנה מרכזית|מסוף |ת\. רכבת|תחנת רכבת)/, S0 = ended ? dd[0].old.stops : dd[0].new.stops, hubSeen = {};
+      labels.forEach(function (x) { hubSeen[mapNm(x.s.name)] = 1; });
+      S0.slice(1, -1).forEach(function (st) {
+        var nm = mapNm(st.name).replace(/\s+(לדרום|לצפון|למזרח|למערב)$/, '');
+        if (!HUB.test(st.name) || hubSeen[nm] || labels.filter(function (x) { return x.k === 'hub'; }).length >= 4) return;
+        if (labels.some(function (x) { return map.latLngToContainerPoint(x.s.ll).distanceTo(map.latLngToContainerPoint(st.ll)) < 40; })) return;
+        hubSeen[nm] = 1; labels.push({ s: st, t: '', k: 'hub', nm: nm });
+      });
+    }
     Object.keys(altAt).forEach(function (c) {
       var s = stops.filter(function (x) { return x.code === c; })[0], ls = altAt[c];
       var X = EN() && window.LCDeckEN;
@@ -145,20 +162,25 @@
       if (same) { same.t += ' · ' + t; same.k = 'alt'; } else if (s) labels.push({ s: s, t: t, k: 'alt' });
     });
     var msz = map.getSize(), boxes = [];
+    // נקודות המסלול על המפה — התווית הולכת לצד שבו היא מסתירה הכי מעט ממנו (שלמה 01.01.2027: ת. מרכזית אשקלון)
+    var rpts = [];
+    dd.forEach(function (d) { ((ended ? d.old : d.new).shape || []).forEach(function (ll) { rpts.push(map.latLngToContainerPoint(ll)); }); });
+    var onRoute = function (b) { var n = 0; rpts.forEach(function (q) { if (q.x > b[0] && q.x < b[2] && q.y > b[1] && q.y < b[3]) n++; }); return n; };
     labels.forEach(function (x) {
-      L.marker(x.s.ll, { icon: L.divIcon({ className: '', html: '<div class="lc-mk ' + (x.k === 'alt' ? 'alt' : 'end' + (x.ds && x.ds[1] ? (x.ds[0] ? ' ab' : ' b') : '')) + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
-      var nm = N(x.s.name), c = map.latLngToContainerPoint(x.s.ll), w = Math.max(String(nm).length, x.t.length) * 7 + 22, h = 38, g = 13;
+      if (x.k !== 'hub') L.marker(x.s.ll, { icon: L.divIcon({ className: '', html: '<div class="lc-mk ' + (x.k === 'alt' ? 'alt' : 'end' + (x.ds && x.ds[1] ? (x.ds[0] ? ' ab' : ' b') : '')) + '"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
+      var nm = x.nm || mapNm(x.s.name), c = map.latLngToContainerPoint(x.s.ll), w = Math.max(String(nm).length, x.t.length) * 7 + 22, h = x.k === 'hub' ? 24 : 38, g = 13;
       var cand = [
         { dir: 'top', off: [0, -g], b: [c.x - w / 2, c.y - g - h, c.x + w / 2, c.y - g] },
         { dir: 'bottom', off: [0, g], b: [c.x - w / 2, c.y + g, c.x + w / 2, c.y + g + h] },
         { dir: 'right', off: [g, 0], b: [c.x + g, c.y - h / 2, c.x + g + w, c.y + h / 2] },
         { dir: 'left', off: [-g, 0], b: [c.x - g - w, c.y - h / 2, c.x - g, c.y + h / 2] }
       ].filter(function (o) { return o.b[0] >= 2 && o.b[1] >= 2 && o.b[2] <= msz.x - 2 && o.b[3] <= msz.y - 2; });
-      var pick = cand.filter(function (o) { return !boxes.some(function (q) { return o.b[0] < q[2] && o.b[2] > q[0] && o.b[1] < q[3] && o.b[3] > q[1]; }); })[0];
-      if (!pick) return;
+      var pick = cand.filter(function (o) { return !boxes.some(function (q) { return o.b[0] < q[2] && o.b[2] > q[0] && o.b[1] < q[3] && o.b[3] > q[1]; }); })
+        .map(function (o, i) { return { o: o, n: onRoute(o.b), i: i }; }).sort(function (a, b) { return a.n - b.n || a.i - b.i; }).map(function (z) { return z.o; })[0];
+      if (!pick || (x.k === 'hub' && onRoute(pick.b))) return;
       boxes.push(pick.b);
       L.tooltip({ permanent: true, direction: pick.dir, offset: pick.off, className: 'lc-lbl' + (x.k === 'alt' ? ' alt' : ''), interactive: false }).setLatLng(x.s.ll)
-        .setContent(E(nm) + '<small' + (x.k === 'alt' ? '' : ' class="cd"') + '>' + E(x.t) + '</small>').addTo(map);
+        .setContent(E(nm) + (x.t ? '<small' + (x.k === 'alt' ? '' : ' class="cd"') + '>' + E(x.t) + '</small>' : '')).addTo(map);
     });
     return { map: map, ready: Promise.all(waits) };
   }

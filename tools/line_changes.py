@@ -165,6 +165,8 @@ def rec_names(f):
     out.update(m.get('name') for m in f.get('moved') or [] if m.get('name'))
     out.update(m.get('city') for m in f.get('moved') or [] if m.get('city'))
     out.update(w.get('name') for w in f.get('swaps') or [] if w.get('name'))
+    if f.get('hs'):   # היעד לפרסום — "עיר_תחנה": גם החלקים, כמו בלוח (board-en.js)
+        out.update(x for x in [f['hs']] + f['hs'].split('_') if x)
     for t in (f.get('took') or []) + (f.get('by') or []):   # קו חדש במסלול של קו אחר — הערים של הקטע המשותף
         out.update(x for x in (t.get('a'), t.get('b')) if x)
     for a in f.get('alts') or []:   # קו מבוטל: קווים אחרים באותן תחנות — המוצא והיעד שלהם והתחנה
@@ -1360,6 +1362,20 @@ def fare_kw(feed, pid, rid):
     return {'fp': fp, 'fm': ''.join(cells)}
 
 
+def hs_of(feed, rid):
+    """היעד לפרסום (trip_headsign, "עיר_תחנה") של מסלול — השכיח בנסיעות שלו. בלי — ''"""
+    cache = feed.__dict__.setdefault('_hs_rid', None)
+    if cache is None:
+        cache = defaultdict(lambda: defaultdict(int))
+        ths = getattr(feed, 'trip_hs', {}) or {}
+        for tid, (r, _sv, _shp) in feed.trips.items():
+            if tid in ths:
+                cache[r][ths[tid]] += 1
+        feed._hs_rid = cache
+    c = cache.get(rid) or {}
+    return max(c, key=lambda k: (c[k], k)) if c else ''
+
+
 def stops_of(feed, pid):
     return [feed.stops[s] for s in feed.pat_list[pid] if s in feed.stops]
 
@@ -1862,7 +1878,8 @@ def run():
             wg = week_tt(new_deps.get(dk, {}), max(S_d, t0))
             hx = hol_lists(new, new_deps.get(dk, {}), t0, max(S_d, t0), {w: n for ws, _o, n in wg for w in ws})
             found.append(kind_rec(dk, 'new', r, new.agency.get(r['ag'], ''), S_d, t0,
-                                  new=side_of(new, nm[0], shp_new, nm[1], rid=x['rid']), tt=tt_entries(wg), **({'hx': hx} if hx else {})))
+                                  new=side_of(new, nm[0], shp_new, nm[1], rid=x['rid']), tt=tt_entries(wg), **({'hx': hx} if hx else {}),
+                                  **({'hs': hs_of(new, x['rid'])} if hs_of(new, x['rid']) else {})))
     # קו מבוטל: קווים אחרים שעוצרים באותן תחנות (בשבוע השני — אחרי שהקו כבר לא נוסע)
     cand_index, mk_route = defaultdict(set), {}
     for k, vs in new_v.items():
@@ -1894,7 +1911,8 @@ def run():
         for dk, (om, vs) in sorted(ended_main[mk].items()):
             r = old.routes[vs[om]['rid']]
             found.append(kind_rec(dk, 'ended', r, old.agency.get(r['ag'], ''), L + DAY, t0,
-                                  old=side_of(old, om[0], shp_old, om[1]), last=L.isoformat(), soon=soon, alts=alts))
+                                  old=side_of(old, om[0], shp_old, om[1]), last=L.isoformat(), soon=soon, alts=alts,
+                                  **({'hs': hs_of(old, vs[om]['rid'])} if hs_of(old, vs[om]['rid']) else {})))
 
     # שינוי בלוח הזמנים: אותו מסלול, לוח זמנים אחר (לא בקווים שיש בהם שינוי מסלול, חדשים או מבוטלים)
     skip_dk = {dir_key(f['rd']) for f in found}
@@ -1978,7 +1996,8 @@ def run():
                               new=side_of(new, nmv[0], {}, '', full=False, rid=nvs[nmv]['rid']), tt=ent, same=same, keep=keep,
                               **({'hx': hx} if hx else {}), **({'v': av} if av else {}),
                               cities=sorted({st['city'] for st in stops_of(new, nmv[0]) if st['city']}),
-                              _codes=[st['code'] for st in stops_of(old, omv[0][0])] if omv else []))
+                              _codes=[st['code'] for st in stops_of(old, omv[0][0])] if omv else [],
+                              **({'hs': hs_of(new, nvs[nmv]['rid'])} if hs_of(new, nvs[nmv]['rid']) else {})))
         tt_n += 1
     stats['timetable'] = tt_n
     print('סטטיסטיקה:', dict(stats), '· סוננו:', dict(filtered), flush=True)

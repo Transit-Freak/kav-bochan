@@ -116,7 +116,7 @@
     var a = e.so, b = e.sn, w = dtE(e), parts = [];
     if (!a.n) return B(w) + 'The line will start running: ' + trips(b.n) + (b.n > 1 ? ', from ' + hm(b.f) + ' to ' + hm(b.l) : ', at ' + hm(b.f)) + '.';
     if (!b.n) return B(w) + 'The line will no longer run (until now: ' + trips(a.n) + ').';
-    if (b.n * 2 <= a.n && a.n - b.n >= 6) return B(w) + 'Only ' + trips(b.n) + ' instead of ' + a.n + (b.n > 1 ? ', from ' + hm(b.f) + ' to ' + hm(b.l) : ', at ' + hm(b.f)) + '.';
+    if (b.n * 2 <= a.n && a.n - b.n >= 6) return B(w) + 'Only ' + trips(b.n) + (b.n > 1 ? ', from ' + hm(b.f) + ' to ' + hm(b.l) : ', at ' + hm(b.f)) + '.';
     if (a.pk && b.pk && Math.abs(a.pk - b.pk) >= 3) parts.push(every(b.pk) + ' at peak times instead of ' + every(a.pk));
     if (a.op && b.op && Math.abs(a.op - b.op) >= 3) parts.push(every(b.op) + ' the rest of the day instead of ' + every(a.op));
     if (Math.abs(a.f - b.f) >= 10) parts.push('first trip at ' + hm(b.f) + ' instead of ' + hm(a.f));
