@@ -37,6 +37,7 @@
     inNew: 'On the next pages: a map of the route, all the stops, and when the line runs.',
     inEnded: 'On the next pages: a map of the route, and which other lines stop at the same stops.',
     inTt: 'The route and stops remain unchanged — only the times change. On the next pages: the old and the new timetable.',
+    inKinds: 'On the next pages: the route of each line that starts or stops, and what changes in the timetable.',
     inTtAll: 'The routes remain unchanged — only the times change. On the next pages: the timetable of each line.',
     inSmall: 'On the next pages: a close-up map of where the stop changes.',
     inExt: 'On the next pages: a map of the new section of the route.',

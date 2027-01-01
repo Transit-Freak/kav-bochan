@@ -213,6 +213,9 @@ var LCDeck = (function () {
     if (k === 'timetable' && pages[0].holi) return EN() ? 'The route and stops stay the same — only the times change ' + (pages[0].holi.n === 'תאריכים האלה' ? 'on these dates' : 'during ' + holN(pages[0])) + ' (' + holRng(pages[0]) + '). On the next pages: the regular timetable and the special one.'
       : 'המסלול והתחנות לא משתנים — רק השעות ב' + holN(pages[0]) + ' (' + holRng(pages[0]) + '). בעמודים הבאים: הלו״ז הרגיל והלו״ז המיוחד.';
     if (k === 'timetable') return tx('inTt', 'המסלול והתחנות לא משתנים — רק השעות. בעמודים הבאים: לוח הזמנים הישן והחדש.');
+    // קו חדש / מבוטל עם שינויי לו״ז (310 ו-301): אין מסלול "ישן וחדש"
+    if (pages.every(function (p) { return p.kind; }) && pages.some(function (p) { return p.kind !== 'timetable'; }))
+      return tx('inKinds', 'בעמודים הבאים: המסלול של כל קו שמתחיל או מפסיק, ומה משתנה בלוח הזמנים.');
     if (pages.every(function (p) { return p.kind === 'timetable'; })) return tx('inTtAll', 'המסלולים לא משתנים — רק השעות. בעמודים הבאים: לוח הזמנים של כל קו.');
     var t = pages.length === 1 ? (pages[0].tot || {}) : null;
     if (t && (t.add || 0) + (t.rem || 0) + (t.mv || 0) <= 3 && !t.geo) return tx('inSmall', 'בעמודים הבאים: מפה קרובה של המקום שבו התחנה משתנה.');
@@ -1090,10 +1093,10 @@ var LCDeck = (function () {
     var rows = [];
     pages.forEach(function (x) {
       if (isKind(x) && ENb()) {   // באנגלית
-        var ki0 = (kindItems(x)[0] || '').replace(/^<b>(Toward|From)[^<]*<\/b>, /, '').replace(/^<b>on /, '<b>On ');
+        var ki0 = (x.kind === 'timetable' ? firstDir(kindItems(x, 0, true)) : kindItems(x)[0] || '').replace(/^<b>(Toward|From)[^<]*<\/b>, /, '').replace(/^<b>on /, '<b>On ');
         rows.push({ w: { 'new': 'New line — ' + ki0, ended: 'Line discontinued. ' + ki0, timetable: (x.holi ? enBadge(x) + '. ' : 'New timetable. ') + ki0 }[x.kind] + relItems(x).map(function (t) { return ' ' + t; }).join(''), lines: [x.line] }); return;
       }
-      if (isKind(x)) { var kw = { 'new': 'קו חדש — ' + kindItems(x)[0], ended: 'הקו מפסיק לפעול. ' + kindItems(x)[0], timetable: (x.holi ? badgeTitle(x) + '. ' : 'לוח זמנים חדש. ') + (kindItems(x)[0] || '').replace(/^<b>(בנסיעה|בקו)[^<]*<\/b>, /, '') }[x.kind] + relItems(x).map(function (t) { return ' ' + t; }).join('');
+      if (isKind(x)) { var kw = { 'new': 'קו חדש — ' + kindItems(x)[0], ended: 'הקו מפסיק לפעול. ' + kindItems(x)[0], timetable: (x.holi ? badgeTitle(x) + '. ' : 'לוח זמנים חדש. ') + firstDir(kindItems(x, 0, true)).replace(/^<b>(בנסיעה|בקו)[^<]*<\/b>, /, '') }[x.kind] + relItems(x).map(function (t) { return ' ' + t; }).join('');
         rows.push({ w: kw, lines: [x.line] }); return; }
       var w = (whatChanges(x)[0] || '').replace(/^<b>[^<]*:<\/b> /, '').replace(/^<b>(בנסיעה|בקו)[^<]*<\/b>, /, '');
       if (ENb()) w = w.replace(XB.b_dirRe, '');
@@ -1379,6 +1382,8 @@ var LCDeck = (function () {
     var runs = [];
     ix.forEach(function (i) { var r = runs[runs.length - 1]; if (r && r[r.length - 1] === i - 1) r.push(i); else runs.push([i]); });
     var parts = runs.map(function (r) { return r.length === 1 ? DOW_LET[r[0]] : DOW_LET[r[0]] + '–' + DOW_LET[r[r.length - 1]]; });
+    // "א׳–ה׳ ו-ש׳" נקרא כמו "ו׳ ש׳" (שלמה 01.01.2027) — שבת במילה
+    if (parts.length > 1 && parts[parts.length - 1] === DOW_LET[6]) return parts.slice(0, -1).join(', ') + ' ושבת';
     return parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ' ו-' + parts[parts.length - 1];
   }
   /* סוג הימים, ועם התאריך כשהימים האלה משתנים מאוחר יותר מהשאר (e.e מהבונה, שלמה 19.12): "בימי חול מ-27.12" */
@@ -1387,6 +1392,7 @@ var LCDeck = (function () {
     if (ENc()) return ENc().c_dtIn(ts);
     var ix = dix(ts);
     if (ix.join() === '0,1,2,3,4') return 'בימי חול';
+    if (ix.join() === '0,1,2,3,4,6') return 'בימי חול ובשבת';
     if (ix.length === 1) return ix[0] < 5 ? 'ביום ' + DOW_FULL[ix[0]] : ix[0] === 5 ? 'בשישי' : 'בשבת ובמוצאי שבת';
     return 'בימים ' + daysShort(ts);
   }
@@ -1394,6 +1400,7 @@ var LCDeck = (function () {
     if (ENc()) return ENc().c_dayName(ts);
     var ix = dix(ts);
     if (ix.join() === '0,1,2,3,4') return 'ימי חול (א׳–ה׳)';
+    if (ix.join() === '0,1,2,3,4,6') return 'ימי חול ושבת';
     if (ix.length === 1) return ix[0] < 5 ? 'יום ' + DOW_FULL[ix[0]] : ix[0] === 5 ? 'שישי' : 'שבת ומוצאי שבת';
     return 'ימים ' + daysShort(ts);
   }
@@ -1434,6 +1441,8 @@ var LCDeck = (function () {
     var a = e.so, b = e.sn, w = dtE(e), parts = [];
     if (!a.n) return '<b>' + E(w) + '</b> הקו יתחיל לנסוע: ' + trips(b.n) + (b.n > 1 ? ', מ-' + hm(b.f) + ' עד ' + hm(b.l) : ', ב-' + hm(b.f)) + '.';
     if (!b.n) return '<b>' + E(w) + '</b> הקו כבר לא ייסע (עד היום: ' + trips(a.n) + ').';
+    // נשארות רק מעט נסיעות (301 בשישי מ-8.1: 4 במקום 17, שלמה 01.01.2027) — כמה, ומתי; התדירות בין כמה נסיעות מטעה
+    if (cutBig(a, b)) return '<b>' + E(w) + ':</b> רק ' + trips(b.n) + ' במקום ' + a.n + (b.n > 1 ? ', מ-' + hm(b.f) + ' עד ' + hm(b.l) : ', ב-' + hm(b.f)) + '.';
     if (a.pk && b.pk && Math.abs(a.pk - b.pk) >= 3) parts.push(every(b.pk) + ' בשעות השיא במקום ' + every(a.pk).replace(/^כל /, ''));
     if (a.op && b.op && Math.abs(a.op - b.op) >= 3) parts.push(every(b.op) + ' בשאר היום במקום ' + every(a.op).replace(/^כל /, ''));
     if (Math.abs(a.f - b.f) >= 10) parts.push('הנסיעה הראשונה ב-' + hm(b.f) + ' במקום ' + hm(a.f));
@@ -1442,6 +1451,7 @@ var LCDeck = (function () {
     if (!parts.length) parts.push(b.n > a.n ? 'יותר נסיעות' : b.n < a.n ? 'פחות נסיעות' : 'אותו מספר נסיעות, אבל חלק מהשעות משתנות');
     return '<b>' + E(w) + ':</b> ' + parts.join('; ') + '.';
   }
+  function cutBig(a, b) { return b.n * 2 <= a.n && a.n - b.n >= 6; }
   function noRun(p, d) {   // סוגי ימים שהקו החדש לא נוסע בהם
     var has = {}; (d.tt || []).forEach(function (e) { e.t.forEach(function (t) { has[t] = 1; }); });
     var no = DOWS.filter(function (t) { return !has[t]; });
@@ -1525,7 +1535,13 @@ var LCDeck = (function () {
     return it;
   }
   /* "מה משתנה?" לשער, לשלט ולסטטוס */
-  function kindItems(p, max) {
+  /* השער של מצגת עם כמה קווים: המשפטים של הכיוון הראשון (עד שניים) — כך שגם "בשישי: רק 4 נסיעות" נכנס */
+  function firstDir(it) {
+    var out = [];
+    for (var i = 0; i < it.length && out.length < 2; i++) { if (i && /^<b>(בנסיעה|Toward|From)/.test(it[i])) break; out.push(it[i]); }
+    return out.join(' ');
+  }
+  function kindItems(p, max, noRel) {
     var ds = p.kind === 'timetable' ? ttDirs(p) : kDirs(p), two = ds.length > 1, out = [], X = ENc();
     var pre = function (d) { return two ? '<b>' + E(toward(d)) + '</b>, ' : ''; };
     if (X && p.kind === 'new') {
@@ -1555,7 +1571,7 @@ var LCDeck = (function () {
     } else {
       ds.forEach(function (d) { ttItems(p, d).forEach(function (t, i) { out.push((i ? '' : pre(d)) + (X && two && !i ? t.replace(/^<b>On /, '<b>on ') : t)); }); });
     }
-    var rl = relItems(p);
+    var rl = noRel ? [] : relItems(p);
     if (rl.length) Array.prototype.splice.apply(out, [1, 0].concat(rl));
     // לו״ז מיוחד לחג: קודם — באילו תאריכים, ושאחר כך חוזרים ללו״ז הרגיל
     if (p.holi) out.unshift(X ? (p.holi.n === 'תאריכים האלה' ? 'On these dates' : 'During ' + E(holN(p))) + ', <b>' + E(holRng(p)) + '</b>, the line runs on a special timetable. Afterwards it returns to the regular timetable.'
@@ -2735,7 +2751,8 @@ var LCDeck = (function () {
         if (!n) return;
         if (ENc()) { t = ENc().c_plainPart(e, x, smallLine(e)); if (out.indexOf(t) < 0) out.push(t); return; }
         var late = function (m) { return m >= 1380; };
-        if (n <= 3) t = smallLine(e).replace(/<\/?b>/g, '').replace(/\.$/, '');
+        if (!(e.n || []).length && (e.o || []).length) t = 'אין נסיעות ' + w;   // הקו כבר לא נוסע בימים האלה (301 מ-9.1)
+        else if (n <= 3) t = smallLine(e).replace(/<\/?b>/g, '').replace(/\.$/, '');
         else if (x.ad.length && !x.rm.length && !x.sh.length && x.ad.every(late)) t = w + ' נוספו נסיעות לילה עד ' + hm(Math.max.apply(null, x.ad));
         else if (x.rm.length && !x.ad.length && !x.sh.length && x.rm.every(late)) t = w + ' בוטלו נסיעות הלילה אחרי ' + hm(Math.min.apply(null, x.rm) - 1);
         else t = (x.ad.length > x.rm.length ? 'יותר נסיעות ' : x.rm.length > x.ad.length ? 'פחות נסיעות ' : 'שעות אחרות ') + w;
@@ -2746,8 +2763,12 @@ var LCDeck = (function () {
     return out.slice(0, 3).join(' · ') + (out.length > 3 ? ' ועוד' : '') + '.';
   }
   function sumLine(p) {
-    if (p.kind === 'timetable') return E(ttPlain(p));
-    var it = isKind(p) ? kindItems(p) : whatChanges(p);
+    var rl = isKind(p) ? relItems(p).map(function (t) { return ' ' + t; }).join('') : '';
+    if (p.kind === 'timetable') return E(ttPlain(p)) + rl;
+    return sumLine0(p) + rl;
+  }
+  function sumLine0(p) {
+    var it = isKind(p) ? kindItems(p, 0, true) : whatChanges(p);
     if (p.kind === 'new') return [it[0], it[2]].filter(Boolean).join(' ');
     if (p.kind === 'ended') return it[0] || '';
     return (it[0] || totLine(p.tot || {}, p.dirs)) + '';

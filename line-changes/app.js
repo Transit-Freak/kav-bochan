@@ -1085,11 +1085,27 @@
         if (kindOf(c) === 'timetable' && !have[c.id] && (!p.op || !c.op || c.op === p.op)) { have[c.id] = 1; out.push(c); }
       });
     });
+    // קו חדש שנוסע במסלול של קו אחר (took / by מהבונה — 310 ו-301, שלמה 01.01.2027): כפתור להוסיף גם את הקו האחר
+    var near = function (a, b) { return Math.abs(Date.parse(a) - Date.parse(b)) <= 7 * 864e5; };
+    picks.forEach(function (p) {
+      (p.dirs || []).forEach(function (d) {
+        (d.took || []).concat(d.by || []).forEach(function (t) {
+          (upByMakat[t.makat] || []).forEach(function (c) {
+            var k = kindOf(c);
+            if ((k === 'new' || k === 'ended' || k === 'timetable') && !have[c.id] && near(c.eff, t.eff)) { have[c.id] = 1; out.push({ c: c, rel: k }); }
+          });
+        });
+      });
+    });
     return out;
   }
   function drawTtAdd() {
-    $('ttadd').innerHTML = ttSibs().map(function (c) {
-      return '<button type="button" class="ghost" data-ttadd="' + E(c.id) + '">+ להוסיף את שינוי הלו״ז של קו ' + E(c.line) + ' · מ-' + E(LC.dmy(c.eff)) + '</button>';
+    $('ttadd').innerHTML = ttSibs().map(function (x) {
+      if (x.rel) {
+        var c = x.c, w = x.rel === 'new' ? 'קו חדש' : x.rel === 'ended' ? 'מפסיק לפעול' : 'לו״ז חדש';
+        return '<button type="button" class="ghost" data-ttadd="' + E(c.id) + '">+ להוסיף את קו ' + E(c.line) + ' · ' + w + ' מ-' + E(LC.dmy(c.eff)) + ', באותו מסלול</button>';
+      }
+      return '<button type="button" class="ghost" data-ttadd="' + E(x.id) + '">+ להוסיף את שינוי הלו״ז של קו ' + E(x.line) + ' · מ-' + E(LC.dmy(x.eff)) + '</button>';
     }).join('');
   }
   $('ttadd').addEventListener('click', function (ev) {

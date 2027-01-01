@@ -88,12 +88,14 @@
   function dtIn(ts) {   // "on weekdays" · "on Thursday" · "on Friday" · "on Saturday and Saturday night" · "on Sun–Wed"
     var ix = dix(ts);
     if (ix.join() === '0,1,2,3,4') return 'on weekdays';
+    if (ix.join() === '0,1,2,3,4,6') return 'on weekdays and Saturday';
     if (ix.length === 1) return ix[0] === 6 ? 'on Saturday and Saturday night' : 'on ' + FULL[ix[0]];
     return 'on ' + ds(ix);
   }
   function dayName(ts) {
     var ix = dix(ts);
     if (ix.join() === '0,1,2,3,4') return 'Weekdays (Sun–Thu)';
+    if (ix.join() === '0,1,2,3,4,6') return 'Weekdays and Saturday';
     if (ix.length === 1) return ix[0] === 6 ? 'Saturday and Saturday night' : FULL[ix[0]];
     return ds(ix);
   }
@@ -114,6 +116,7 @@
     var a = e.so, b = e.sn, w = dtE(e), parts = [];
     if (!a.n) return B(w) + 'The line will start running: ' + trips(b.n) + (b.n > 1 ? ', from ' + hm(b.f) + ' to ' + hm(b.l) : ', at ' + hm(b.f)) + '.';
     if (!b.n) return B(w) + 'The line will no longer run (until now: ' + trips(a.n) + ').';
+    if (b.n * 2 <= a.n && a.n - b.n >= 6) return B(w) + 'Only ' + trips(b.n) + ' instead of ' + a.n + (b.n > 1 ? ', from ' + hm(b.f) + ' to ' + hm(b.l) : ', at ' + hm(b.f)) + '.';
     if (a.pk && b.pk && Math.abs(a.pk - b.pk) >= 3) parts.push(every(b.pk) + ' at peak times instead of ' + every(a.pk));
     if (a.op && b.op && Math.abs(a.op - b.op) >= 3) parts.push(every(b.op) + ' the rest of the day instead of ' + every(a.op));
     if (Math.abs(a.f - b.f) >= 10) parts.push('first trip at ' + hm(b.f) + ' instead of ' + hm(a.f));
@@ -151,6 +154,7 @@
   /* "רק מה שהשתנה" — שורה אחת לשינוי בלו"ז (כמו ttPlain); x — ttDiff, small — smallLine(e) כבר באנגלית */
   function plainPart(e, x, small) {
     var n = x.ad.length + x.rm.length + x.sh.length, w = dtE(e), late = function (m) { return m >= 1380; };
+    if (!(e.n || []).length && (e.o || []).length) return 'No trips ' + w;
     if (n <= 3) return small.replace(/<\/?b>/g, '').replace(/\.$/, '');
     if (x.ad.length && !x.rm.length && !x.sh.length && x.ad.every(late)) return cap(w) + ': night trips added until ' + hm(Math.max.apply(null, x.ad));
     if (x.rm.length && !x.ad.length && !x.sh.length && x.rm.every(late)) return cap(w) + ': night trips after ' + hm(Math.min.apply(null, x.rm) - 1) + ' cancelled';
