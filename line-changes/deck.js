@@ -1848,7 +1848,7 @@ var LCDeck = (function () {
     return '<div class="kdirs">' + kDirs(p).slice(0, 3).map(function (d, i) {
       var S = kSide(d, p).stops; if (!S.length) return '';
       var its = nTT ? ttItems(p, d).slice(0, nTT) : [];
-      return '<div class="kdir"><p><i class="dot end' + (i ? ' b' : '') + '"></i><span><b>' + E(kDirLbl(d)) + ':</b> ' + (d.hs ? (ENc() ? 'destination: ' + E(toT(d, S)) + ' · ' + S.length + ' stops' : 'יעד: ' + E(toT(d, S)) + ' · ' + S.length + ' תחנות')
+      return '<div class="kdir"><p><i class="dot end' + (i ? ' b' : '') + '"></i><span><b>' + E(kDirLbl(d)) + ':</b> ' + (d.hs ? (ENc() ? 'destination: ' + E(toT(d, S)) : 'יעד: ' + E(toT(d, S)))
         : ENc() ? 'from ' + E(fromT(p, d, S)) + ' to ' + E(toT(d, S)) + ', ' + S.length + ' stops' : 'מ' + E(fromT(p, d, S)) + ' עד ' + E(toT(d, S)) + ', ' + S.length + ' תחנות') + '</span></p>' +
         (its.length ? '<ul class="tt-list sm">' + its.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') + '</div>';
     }).join('') + '</div>';
@@ -2044,8 +2044,25 @@ var LCDeck = (function () {
      'yes' / 'no'; בלי בחירה — בקו חדש כן, בקו מבוטל לא ---- */
   function zoomOn(p) { return D.ED.zm === 'yes' ? true : D.ED.zm === 'no' ? false : p.kind === 'new'; }
   var ZM_GAP = 1500, ZM_MAX = 4;
+  /* הכיוון השני — מפה קרובה משלו רק באזור שבו הוא עוצר בתחנות אחרות (שלמה 01.01.2027 — 310 ברחובות): לפחות 2 תחנות,
+     ו-40% מהתחנות שם, ששמן (בלי "לצפון" / "לדרום" / "רציפים" / "הורדה") לא בכיוון הראשון. אחרי המפה של הכיוון הראשון באותו מקום */
+  function stBase(n) { return String(n || '').replace(/\s*(לצפון|לדרום|למזרח|למערב)\b/g, '').replace(/\s*\/?\s*(רציפים|הורדה)(\s*\/?\s*(בינעירוני|עירוני))?/g, '').replace(/\s+/g, ' ').trim(); }
   function zoomGroups(p) {
-    var d = kDirs(p)[0]; if (!d) return [];
+    var ds = kDirs(p), g0 = zoomGroupsDir(p, ds[0]);
+    if (ds.length < 2 || !g0.length) return g0;
+    var S0 = kSide(ds[0], p).stops, S1 = kSide(ds[1], p).stops;
+    var n0 = {}; S0.forEach(function (o) { n0[stBase(o.name)] = 1; });
+    var g1 = zoomGroupsDir(p, ds[1]).filter(function (g) {
+      var miss = g.ix.filter(function (k) { return !n0[stBase(S1[k].name)]; }).length;
+      return miss >= 2 && miss >= g.ix.length * 0.4;
+    });
+    var out = [];
+    g0.forEach(function (g) { out.push(g); g1.filter(function (h) { return h.name === g.name; }).forEach(function (h) { h.di = 1; out.push(h); }); });
+    g1.forEach(function (h) { if (!h.di) { h.di = 1; out.push(h); } });
+    return out;
+  }
+  function zoomGroupsDir(p, d) {
+    if (!d) return [];
     var S = kSide(d, p).stops; if (S.length < 6) return [];
     var lats = S.map(function (x) { return x.ll[0]; }), lons = S.map(function (x) { return x.ll[1]; });
     var diag = dist([Math.min.apply(null, lats), Math.min.apply(null, lons)], [Math.max.apply(null, lats), Math.max.apply(null, lons)]);
@@ -2066,6 +2083,13 @@ var LCDeck = (function () {
     };
     // רק אזורים עם 3 תחנות לפחות, שבמפה הכללית צפופים (פחות מ-28 פיקסלים בין תחנות), ולא כמעט כל המסלול
     gs = gs.filter(function (g) { return g.ix.length >= 3 && spacing(g) / mpp < 28 && ext(g) < diag * 0.5; });
+    // עוד תחנות של אותו יישוב מיד אחרי האזור או לפניו, עד 2.5 ק״מ (שלמה 01.01.2027 — צומת בילו במפה של רחובות)
+    gs.forEach(function (g) {
+      var city = S[g.ix[0]].city; if (!city) return;
+      var last = g.ix[g.ix.length - 1], first = g.ix[0];
+      while (last + 1 < S.length && S[last + 1].city === city && dist(S[last].ll, S[last + 1].ll) < 2500 && !gs.some(function (o) { return o !== g && o.ix.indexOf(last + 1) >= 0; })) g.ix.push(++last);
+      while (first > 0 && S[first - 1].city === city && dist(S[first].ll, S[first - 1].ll) < 2500 && !gs.some(function (o) { return o !== g && o.ix.indexOf(first - 1) >= 0; })) g.ix.unshift(--first);
+    });
     while (gs.length > ZM_MAX) {   // יותר מדי — מאחדים את שני האזורים הסמוכים הקרובים ביותר
       var bi = 0, bd = Infinity;
       for (var i = 1; i < gs.length; i++) { var dd = dist(S[gs[i - 1].ix[gs[i - 1].ix.length - 1]].ll, S[gs[i].ix[0]].ll); if (dd < bd) { bd = dd; bi = i; } }
@@ -2086,11 +2110,7 @@ var LCDeck = (function () {
   }
   function zoomMap(p, g) {
     var nums = {}, S = kSide(g.d, p).stops; g.ix.forEach(function (k) { nums[S[k].code] = k + 1; });
-    // גם הכיוון השני באותו יישוב (שלמה 01.01.2027 — 310 ברחובות: בחזרה הוא נוסע ברחובות אחרים), כדי שכל המסלול שם יודגש
-    var cs = {}, focus = g.codes.slice(), ds = kDirs(p);
-    g.ix.forEach(function (k) { if (S[k].city) cs[S[k].city] = 1; });
-    ds.forEach(function (d) { if (d !== g.d) kSide(d, p).stops.forEach(function (st) { if (st.city && cs[st.city] && focus.indexOf(st.code) < 0) focus.push(st.code); }); });
-    return { route: true, kind: p.kind, dirs: ds.length > 1 ? ds : [g.d], alts: p.kind === 'ended' ? altsOf(p) : [], focus: focus, nums: nums };
+    return { route: true, kind: p.kind, dirs: [g.d], alts: p.kind === 'ended' ? altsOf(p) : [], focus: g.codes, nums: nums };
   }
   function zoomList(p, g, max) {
     var S = kSide(g.d, p).stops, ix = g.ix.slice(0, max || 16), two = ix.length > 8;
@@ -2103,7 +2123,7 @@ var LCDeck = (function () {
     if (!zoomOn(p)) return [];
     var gs = zoomGroups(p);
     return gs.map(function (g, i) {
-      return { id: p.id + '-kz' + i, label: pre + 'מפה קרובה · ' + g.name, map: zoomMap(p, g),
+      return { id: p.id + '-kz' + i, label: pre + 'מפה קרובה · ' + g.name + (g.di ? ' · ' + trip(g.d) : ''), map: zoomMap(p, g),
         html: '<div class="s-map k-' + p.kind + '"' + LDIR() + '><div class="smap"></div><div class="inset"></div><div class="side">' +
           '<div class="row"><span class="badge sm num">' + E(p.line) + '</span><span style="font-size:18px;color:var(--s-sub);font-weight:700">' + E(OPN(p.op)) + '</span></div>' +
           '<h2 class="hd">' + E((ENc() ? (p.kind === 'new' ? 'The new line ' : 'The discontinued line ') : p.kind === 'new' ? 'הקו החדש ' : 'הקו שמבוטל ') + g.name) + '</h2>' +

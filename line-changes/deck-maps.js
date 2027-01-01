@@ -149,7 +149,7 @@
       S0.slice(1, -1).forEach(function (st) {
         var nm = mapNm(st.name).replace(/\s+(לדרום|לצפון|למזרח|למערב)$/, '');
         if (!HUB.test(st.name) || hubSeen[nm] || labels.filter(function (x) { return x.k === 'hub'; }).length >= 4) return;
-        if (labels.some(function (x) { return map.latLngToContainerPoint(x.s.ll).distanceTo(map.latLngToContainerPoint(st.ll)) < 40; })) return;
+        if (labels.some(function (x) { return map.latLngToContainerPoint(x.s.ll).distanceTo(map.latLngToContainerPoint(st.ll)) < 14; })) return;
         hubSeen[nm] = 1; labels.push({ s: st, t: '', k: 'hub', nm: nm });
       });
     }
@@ -174,7 +174,10 @@
         { dir: 'bottom', off: [0, g], b: [c.x - w / 2, c.y + g, c.x + w / 2, c.y + g + h] },
         { dir: 'right', off: [g, 0], b: [c.x + g, c.y - h / 2, c.x + g + w, c.y + h / 2] },
         { dir: 'left', off: [-g, 0], b: [c.x - g - w, c.y - h / 2, c.x - g, c.y + h / 2] }
-      ].filter(function (o) { return o.b[0] >= 2 && o.b[1] >= 2 && o.b[2] <= msz.x - 2 && o.b[3] <= msz.y - 2; });
+      ].concat(x.k === 'hub' ? [   // תחנה מרכזית בדרך: גם קצת רחוק יותר, כדי לא להסתיר את המסלול
+        { dir: 'right', off: [g * 3, 0], b: [c.x + g * 3, c.y - h / 2, c.x + g * 3 + w, c.y + h / 2] },
+        { dir: 'left', off: [-g * 3, 0], b: [c.x - g * 3 - w, c.y - h / 2, c.x - g * 3, c.y + h / 2] }
+      ] : []).filter(function (o) { return o.b[0] >= 2 && o.b[1] >= 2 && o.b[2] <= msz.x - 2 && o.b[3] <= msz.y - 2; });
       var pick = cand.filter(function (o) { return !boxes.some(function (q) { return o.b[0] < q[2] && o.b[2] > q[0] && o.b[1] < q[3] && o.b[3] > q[1]; }); })
         .map(function (o, i) { return { o: o, n: onRoute(o.b), i: i }; }).sort(function (a, b) { return a.n - b.n || a.i - b.i; }).map(function (z) { return z.o; })[0];
       if (!pick || (x.k === 'hub' && onRoute(pick.b))) return;
