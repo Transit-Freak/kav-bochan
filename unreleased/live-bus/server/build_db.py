@@ -172,6 +172,14 @@ CREATE TABLE dep_hourly (route_id TEXT, hour INTEGER, scheduled INTEGER, seen IN
 -- כל ידע, דוח יציאות: departures from the first stop by scheduled hour (0-23), per route_id (join routes for operator / line / city),
 --   summed over the last 30 days. early = left more than 2 min before schedule, on_time = up to 2 min early to 5 min late, late = more than
 --   5 min late (same as the site's "יציאה מוקדמת" / "דוח יציאות" tabs). seen = trip was observed at all; measured = departure measured.
+CREATE TABLE operator_departure_hour (service_date TEXT, service_hour INTEGER, operator TEXT, scheduled INTEGER, seen INTEGER, unseen INTEGER);
+-- Scheduled origin hour. seen = trip matched anywhere, NOT raw SIRI in that hour. No match does not prove outage or cancellation.
+-- Exclude NULL operators for operator analysis. Share among unseen = 1.0*sum(case when seen=0 then unseen else 0 end)/nullif(sum(unseen),0).
+-- For network silence group all rows by service_date,service_hour having sum(seen)=0. Report tiny samples separately.
+CREATE TABLE origin_headways (route_id TEXT, service_hour INTEGER, planned_pairs INTEGER, measured_pairs INTEGER, reversed_pairs INTEGER,
+  planned_median_sec REAL, observed_median_sec REAL, long_gaps INTEGER);
+-- Adjacent scheduled origin departures 1–15 min apart by second scheduled hour, pooled over meta dates. Paired medians and long_gaps
+-- (>2x own planned gap) use measured non-reversed pairs only. Show sample size and coverage, never extrapolate to intermediate stops.
 CREATE TABLE street_speed (city TEXT, street TEXT, segments INTEGER, samples INTEGER, lat REAL, lon REAL, weekday_kmh REAL, friday_kmh REAL,
   slowest_hour INTEGER, slowest_kmh REAL, weekday_hours TEXT, friday_hours TEXT);
 -- איפה האוטובוס נתקע, by street: bus speed on each named street of each town (same period as city_speed). weekday_kmh / friday_kmh =
@@ -447,7 +455,7 @@ def ends(long):
 TABLES = {'fleet': ['vehicles', 'operators'], 'suspect': ['suspect_data'], 'line_fleet': ['line_fleet', 'line_fleet_models'], 'city_veh': ['city_vehicles'],
           'reliability': ['routes', 'route_reliability', 'operator_reliability', 'city_reliability', 'daily_reliability'],
           'history': ['lines_catalog', 'line_changes', 'line_change_stops'], 'rishui': ['line_rishui'], 'ridership': ['ridership'], 'rail': ['rail_daily', 'rail_line_daily'], 'alerts': ['alerts', 'alert_periods'],
-          'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'street_speed': ['street_speed'], 'dep_hourly': ['dep_hourly'], 'stops': ['stops', 'line_stops'],
+          'reliability_more': ['hourly_reliability', 'region_reliability'], 'rel_daily': ['operator_daily', 'city_daily', 'route_daily'], 'speed': ['city_speed'], 'street_speed': ['street_speed'], 'dep_hourly': ['dep_hourly', 'operator_departure_hour', 'origin_headways'], 'stops': ['stops', 'line_stops'],
           'kavpach': ['kavpach_lines', 'schedule'], 'kavpach_scores': ['kavpach_scores'], 'fares': ['fare_bands'], 'rail_more': ['rail_station_daily', 'rail_hourly'], 'rail_trace': ['rail_segment_gain', 'rail_cut'], 'lightrail': ['lightrail_daily', 'lightrail_line_daily', 'lightrail_station_daily', 'lightrail_segment_gain', 'lightrail_cut', 'lightrail_dark'],
           'line_veh': ['line_vehicles', 'line_departures', 'vehicle_lines'], 'fleet_day': ['fleet_daily', 'fleet_daily_city', 'fleet_daily_plates'],
           'route_more': ['route_extra', 'route_hourly', 'group_extra', 'route_regularity', 'operator_rt_quality'], 'validations': ['validations_operator', 'validations_line'], 'changes': ['upcoming_changes'], 'stop_hist': ['stop_events'],
@@ -510,6 +518,53 @@ def build(path):
         return _build(path, f'{path}.{os.getpid()}.tmp')
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN); lock.close()
+
+
+def collect_departures(data, operators, acc, gaps):
+    """One pass per service day. Keep only compact paired intervals until the medians are computed."""
+    from array import array
+    counts = {}
+    for rid, flat in data.items():
+        rid = str(rid)
+        op = operators.get(rid) or None
+        prev_m = prev_v = None
+        for i in range(0, len(flat) - 1, 2):
+            m, v = flat[i], flat[i + 1]
+            hour = int(m) // 60
+            row = counts.setdefault((hour, op), [0, 0])
+            row[0] += 1
+            row[1] += v is not None
+            if prev_m is not None and 1 <= m - prev_m <= 15:
+                key = (rid, hour)
+                if key not in gaps:
+                    gaps[key] = [0, 0, 0, array('i'), array('f')]
+                g = gaps[key]
+                g[0] += 1
+                if isinstance(v, (int, float)) and isinstance(prev_v, (int, float)):
+                    planned = int((m - prev_m) * 60)
+                    observed = planned + v - prev_v
+                    if observed < 0:
+                        g[1] += 1
+                    else:
+                        g[2] += observed > 2 * planned
+                        g[3].append(planned)
+                        g[4].append(observed)
+            prev_m, prev_v = m, v
+            a = acc.setdefault((rid, hour % 24), [0] * 6)
+            a[0] += 1
+            if v is not None:
+                a[1] += 1
+                if v != 's':
+                    a[2] += 1
+                    a[3 if v < -120 else 5 if v > 300 else 4] += 1
+    return counts
+
+
+def headway_rows(gaps):
+    from statistics import median
+    for (rid, hour), (total, reversed_n, long_n, plan, obs) in gaps.items():
+        yield (rid, hour, total, len(obs), reversed_n, median(plan) if plan else None,
+               median(obs) if obs else None, long_n)
 
 
 def _build(path, tmp):
@@ -916,7 +971,8 @@ def _build(path, tmp):
     def dep_hourly():
         idx = get('bus/data/periods/index.json')
         days = (idx.get('periods') or {}).get('30') or []
-        acc, got = {}, []
+        acc, got, gaps = {}, [], {}
+        operators = dict(db.execute('SELECT route_id, operator FROM routes'))
         for d in days:
             try:
                 req = urllib.request.Request(f'{SITE}bus/data/days/{d}.dep.json.gz', headers={'User-Agent': 'bochani-db/1.0'})
@@ -925,22 +981,17 @@ def _build(path, tmp):
             except Exception:  # noqa: BLE001 — הדוח נשמר רק מ-24.11.2026
                 continue
             got.append(d)
-            for rid, flat in D.items():
-                for i in range(0, len(flat) - 1, 2):
-                    m, v = flat[i], flat[i + 1]
-                    a = acc.setdefault((str(rid), int(m) // 60 % 24), [0, 0, 0, 0, 0, 0])
-                    a[0] += 1
-                    if v is None:
-                        continue
-                    a[1] += 1
-                    if v == 's':
-                        continue
-                    a[2] += 1
-                    a[3 if v < -120 else 5 if v > 300 else 4] += 1
+            counts = collect_departures(D, operators, acc, gaps)
+            db.executemany('INSERT INTO operator_departure_hour VALUES (?,?,?,?,?,?)',
+                           ((d, h, op, n, seen, n - seen) for (h, op), (n, seen) in counts.items()))
         if len(got) < max(1, len(days) - 5):
             raise RuntimeError(f'dep_hourly: only {len(got)} of {len(days)} departure files')   # נשארים עם הטבלה של אתמול
         db.executemany('INSERT INTO dep_hourly VALUES (?,?,?,?,?,?,?,?)', [(k[0], k[1], *v) for k, v in acc.items()])
-        meta('dep_hourly', 'כל ידע (דוח יציאות)', got[0], got[-1], idx.get('updated'), f'{len(got)} of {len(days)} days')
+        db.executemany('INSERT INTO origin_headways VALUES (?,?,?,?,?,?,?,?)', headway_rows(gaps))
+        missing = sorted(set(days) - set(got))
+        note = f'{len(got)} of {len(days)} days' + (', missing ' + ', '.join(missing) if missing else '')
+        for table in TABLES['dep_hourly']:
+            meta(table, 'כל ידע (דוח יציאות)', min(got), max(got), idx.get('updated'), note)
 
     def street_speed():
         C = get('bus-speed/data/cities.json')
