@@ -152,8 +152,8 @@ CREATE TABLE validations_line (month TEXT, makat TEXT, direction TEXT, line TEXT
 -- time = sum(h^2)/(2*sum(h)) over the gaps h between buses, by the timetable and by the actual arrivals; excess_wait_min = actual - scheduled.
 -- operator_rt_quality (from 30.12.2026): every minute, each bus's report time vs the Ministry's response time. stale_share = reports 5+ min
 -- old (the device on the bus sent no new position; counted every minute it repeats); future_share = device clock more than 1 min ahead.
--- validations_* (monthly, Rav-Kav validations from data.gov.il vs trips our index did not see): unseen_ran = unseen trips the day's validations
--- account for (probably ran, the device did not transmit); unseen_none = unseen trips without validations (probably did not run). An estimate.
+-- validations_*: monthly Rav-Kav comparisons (data.gov.il). unseen_ran and unseen_none are estimates.
+-- Do not use them to infer whether trips ran or why observations are missing.
 -- route_extra: average/median/90th percentile arrival delay (minutes, negative = early); seen trips split by how far they were tracked
 -- (reached_end = to the last stop, part_way, start_only, static_only = broadcast but did not move: a trip that vanished mid-route);
 -- bunching (התקבצות): bunch_pairs = consecutive trip pairs checked, bunched = arrived together, double_gaps = followed by a double gap;
@@ -174,8 +174,7 @@ CREATE TABLE dep_hourly (route_id TEXT, hour INTEGER, scheduled INTEGER, seen IN
 --   5 min late (same as the site's "יציאה מוקדמת" / "דוח יציאות" tabs). seen = trip was observed at all; measured = departure measured.
 CREATE TABLE operator_departure_hour (service_date TEXT, service_hour INTEGER, operator TEXT, scheduled INTEGER, seen INTEGER, unseen INTEGER);
 -- Scheduled origin hour. seen = trip matched anywhere, NOT raw SIRI in that hour. No match does not prove outage or cancellation.
--- Exclude NULL operators for operator analysis. Share among unseen = 1.0*sum(case when seen=0 then unseen else 0 end)/nullif(sum(unseen),0).
--- For network silence group all rows by service_date,service_hour having sum(seen)=0. Report tiny samples separately.
+-- Exclude NULL operators for operator counts. Report only planned, observed and unobserved counts or rates.
 CREATE TABLE origin_headways (route_id TEXT, service_hour INTEGER, planned_pairs INTEGER, measured_pairs INTEGER, reversed_pairs INTEGER,
   planned_median_sec REAL, observed_median_sec REAL, long_gaps INTEGER);
 -- Adjacent scheduled origin departures 1–15 min apart by second scheduled hour, pooled over meta dates. Paired medians and long_gaps
