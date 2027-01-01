@@ -1322,3 +1322,38 @@ def test_od_by_stops_when_long_name_is_stale():
     assert L.od_by_stops(long, other) == ['אופקים', 'עומר']
     # התחנה בשם הקו היא התחנה הראשונה — שם הקו קובע (גם אם העיר בתיאור התחנה כתובה אחרת)
     assert L.od_by_stops('מסוף-תל אביב יפו<->מסוף-רמת גן-1', [stop('5', 32, 34.7, 'תל אביב-יפו', 'מסוף'), stop('6', 32.1, 34.8, 'רמת גן', 'מסוף')]) == ['תל אביב יפו', 'רמת גן']
+
+
+def _st(code, city):
+    return [code, 'תחנה ' + str(code), 31.0, 34.0, city]
+
+
+def _rec(kind, makat, line, eff, stops=(), **kw):
+    r = dict(kind=kind, makat=makat, line=line, ag='3', eff=eff, dir='1', old=dict(stops=[]), new=dict(stops=[]))
+    r.update(kw)
+    if kind == 'new':
+        r['new'] = dict(stops=list(stops))
+    return r
+
+
+def test_new_line_on_route_of_line_that_loses_trips():
+    """קו חדש (310) שרוב התחנות שלו הן תחנות של קו אחר של אותו מפעיל (301) שמאבד את הנסיעות באותו יום"""
+    st = [_st(i, 'רחובות' if i < 5 else 'אשקלון') for i in range(10)]
+    nw = _rec('new', '10310', '310', '2027-01-08', st)
+    tt = _rec('timetable', '11301', '301', '2027-01-08', tt=[dict(t=['d1'], o=[300, 360, 420], n=[])],
+              _codes=[100, 101] + [s[0] for s in st])
+    n = L.link_routes([nw, tt])
+    assert n == 1
+    assert nw['took'] == [dict(line='301', makat='11301', a='רחובות', b='אשקלון', s=10, n=10, eff='2027-01-08')]
+    assert tt['by'][0]['line'] == '310' and tt['by'][0]['a'] == 'רחובות' and '_codes' not in tt
+
+
+def test_new_line_not_linked_when_other_line_keeps_trips():
+    """הקו האחר לא מאבד נסיעות, מפעיל אחר, או מעט תחנות משותפות — בלי קשר"""
+    st = [_st(i, 'רחובות') for i in range(10)]
+    keeps = _rec('timetable', '11301', '301', '2027-01-08', tt=[dict(t=['d1'], o=[300, 360], n=[300, 360, 420])], _codes=[s[0] for s in st])
+    other_op = _rec('ended', '11302', '302', '2027-01-08', ag='5', old=dict(stops=st))
+    few = _rec('ended', '11303', '303', '2027-01-08', old=dict(stops=st[:3]))
+    nw = _rec('new', '10310', '310', '2027-01-08', st)
+    assert L.link_routes([nw, keeps, other_op, few]) == 0
+    assert 'took' not in nw and '_codes' not in keeps

@@ -1091,9 +1091,9 @@ var LCDeck = (function () {
     pages.forEach(function (x) {
       if (isKind(x) && ENb()) {   // באנגלית
         var ki0 = (kindItems(x)[0] || '').replace(/^<b>(Toward|From)[^<]*<\/b>, /, '').replace(/^<b>on /, '<b>On ');
-        rows.push({ w: { 'new': 'New line — ' + ki0, ended: 'Line discontinued. ' + ki0, timetable: (x.holi ? enBadge(x) + '. ' : 'New timetable. ') + ki0 }[x.kind], lines: [x.line] }); return;
+        rows.push({ w: { 'new': 'New line — ' + ki0, ended: 'Line discontinued. ' + ki0, timetable: (x.holi ? enBadge(x) + '. ' : 'New timetable. ') + ki0 }[x.kind] + relItems(x).map(function (t) { return ' ' + t; }).join(''), lines: [x.line] }); return;
       }
-      if (isKind(x)) { var kw = { 'new': 'קו חדש — ' + kindItems(x)[0], ended: 'הקו מפסיק לפעול. ' + kindItems(x)[0], timetable: (x.holi ? badgeTitle(x) + '. ' : 'לוח זמנים חדש. ') + (kindItems(x)[0] || '').replace(/^<b>(בנסיעה|בקו)[^<]*<\/b>, /, '') }[x.kind];
+      if (isKind(x)) { var kw = { 'new': 'קו חדש — ' + kindItems(x)[0], ended: 'הקו מפסיק לפעול. ' + kindItems(x)[0], timetable: (x.holi ? badgeTitle(x) + '. ' : 'לוח זמנים חדש. ') + (kindItems(x)[0] || '').replace(/^<b>(בנסיעה|בקו)[^<]*<\/b>, /, '') }[x.kind] + relItems(x).map(function (t) { return ' ' + t; }).join('');
         rows.push({ w: kw, lines: [x.line] }); return; }
       var w = (whatChanges(x)[0] || '').replace(/^<b>[^<]*:<\/b> /, '').replace(/^<b>(בנסיעה|בקו)[^<]*<\/b>, /, '');
       if (ENb()) w = w.replace(XB.b_dirRe, '');
@@ -1555,10 +1555,30 @@ var LCDeck = (function () {
     } else {
       ds.forEach(function (d) { ttItems(p, d).forEach(function (t, i) { out.push((i ? '' : pre(d)) + (X && two && !i ? t.replace(/^<b>On /, '<b>on ') : t)); }); });
     }
+    var rl = relItems(p);
+    if (rl.length) Array.prototype.splice.apply(out, [1, 0].concat(rl));
     // לו״ז מיוחד לחג: קודם — באילו תאריכים, ושאחר כך חוזרים ללו״ז הרגיל
     if (p.holi) out.unshift(X ? (p.holi.n === 'תאריכים האלה' ? 'On these dates' : 'During ' + E(holN(p))) + ', <b>' + E(holRng(p)) + '</b>, the line runs on a special timetable. Afterwards it returns to the regular timetable.'
       : 'ב' + E(holN(p)) + ', <b>' + E(holRng(p)) + '</b>, הקו נוסע לפי לו״ז מיוחד. אחר כך הוא חוזר ללו״ז הרגיל.');
     return max ? out.slice(0, max) : out;
+  }
+  /* קו חדש במסלול של קו אחר (הבונה — link_routes, שלמה 01.01.2027): "הקו נוסע במסלול של קו 301 בין רחובות לאשקלון",
+     ובקו האחר — "בין רחובות לאשקלון ייסע מ-8.1 קו חדש, 310, באותו מסלול". פעם אחת לכל קו, גם כשזה בשני הכיוונים */
+  function relItems(p) {
+    var X = ENc(), seen = {}, out = [];
+    var inC = function (t) { return t.a && t.b ? (t.a === t.b ? ' ב<b>' + E(t.a) + '</b>' : ' בין <b>' + E(t.a) + '</b> ל<b>' + E(t.b) + '</b>') : ''; };
+    p.dirs.forEach(function (d) {
+      (d.took || []).forEach(function (t) {
+        if (seen['t' + t.makat]) return; seen['t' + t.makat] = 1;
+        out.push(X ? X.c_kTook(t) : 'הקו נוסע במסלול של קו <b>' + E(t.line) + '</b>' + inC(t) + '.');
+      });
+      (d.by || []).forEach(function (t) {
+        if (seen['b' + t.makat]) return; seen['b' + t.makat] = 1;
+        var on = !!p.gen && t.eff <= p.gen;
+        out.push(X ? X.c_kBy(t, on) : (inC(t) ? inC(t).slice(1) + ' ' : '') + (on ? 'נוסע מ' : 'ייסע מ') + E(LC.wd(t.eff) + ' ' + LC.dmy(t.eff)) + ' קו חדש, <b>' + E(t.line) + '</b>, באותו מסלול.');
+      });
+    });
+    return out;
   }
   /* קווים במקום קו שמבוטל: רק מה שהבונה מצא (תחנות משותפות), בלי כפילויות של אותו מספר קו */
   function altsOf(p) {

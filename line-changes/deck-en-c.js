@@ -165,6 +165,16 @@
   function kNew(started, iso) { return (started ? 'The line started running on ' : 'The line will start running on ') + D().E(dWhen(iso)) + '.'; }
   function kRuns(a, b, back, n) { return 'The line runs from <b>' + D().E(N(a)) + '</b> to <b>' + D().E(N(b)) + '</b>' + (back ? ' and back' : '') + ', stopping at ' + n + ' stops.'; }
   function kEnded(last, started, from) { return 'Last trip of the line: ' + D().E(dWhen(last)) + '. ' + (started ? 'The line has not run since.' : 'From ' + D().E(dWhen(from)) + ' the line will no longer run.'); }
+  /* קו חדש במסלול של קו אחר (link_routes בבונה): בקו החדש — took, בקו האחר — by */
+  function kTook(t) {
+    var E = D().E;
+    return 'The line runs on the route of line <b>' + E(t.line) + '</b>' + (t.a && t.b ? (t.a === t.b ? ' in <b>' + E(N(t.a)) + '</b>' : ' between <b>' + E(N(t.a)) + '</b> and <b>' + E(N(t.b)) + '</b>') : '') + '.';
+  }
+  function kBy(t, started) {
+    var E = D().E;
+    return (started ? 'Since ' : 'From ') + E(dWhen(t.eff)) + ', a new line, <b>' + E(t.line) + '</b>, ' + (started ? 'has run' : 'runs') + ' on the same route' +
+      (t.a && t.b ? (t.a === t.b ? ' in <b>' + E(N(t.a)) + '</b>' : ' between <b>' + E(N(t.a)) + '</b> and <b>' + E(N(t.b)) + '</b>') : '') + '.';
+  }
   function kAlts(al) {
     var E = D().E;
     return al.length ? 'Instead: ' + (al.length === 1 ? 'line <b>' + E(al[0].line) + '</b> stops' : 'lines <b>' + E(and(al.slice(0, 4).map(function (a) { return a.line; }), 4)) + '</b> stop') + ' at many of the line’s stops.'
@@ -223,7 +233,7 @@
     c_T: T, c_reset: reset, c_N: N, c_op: op, c_hol: hol, c_and: and, c_wd: wd, c_ds: ds, c_cap: cap, c_daysShort: daysShort, c_dtIn: dtIn, c_dayName: dayName,
     c_trips: trips, c_every: every, c_newTtLine: newTtLine, c_ttLine: ttLine, c_noRun: noRun, c_smallLine: smallLine, c_sameLine: sameLine,
     c_diffSummary: diffSummary, c_plainPart: plainPart, c_plainJoin: plainJoin, c_linesTxt: linesTxt, c_od: od, c_dWhen: dWhen,
-    c_kNew: kNew, c_kRuns: kRuns, c_kEnded: kEnded, c_kAlts: kAlts, c_durTxt: durTxt, c_bandTxt: bandTxt, c_BANDS: BANDS, c_dayLbl: dayLbl,
+    c_kNew: kNew, c_kRuns: kRuns, c_kEnded: kEnded, c_kAlts: kAlts, c_kTook: kTook, c_kBy: kBy, c_durTxt: durTxt, c_bandTxt: bandTxt, c_BANDS: BANDS, c_dayLbl: dayLbl,
     c_cuNote: cuNote, c_altTxt: altTxt, c_altWhen: altWhen, c_chips: chips, c_miss: X.c_miss || {}
   });
 })(typeof window !== 'undefined' ? window : this);
