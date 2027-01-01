@@ -334,7 +334,8 @@
  },
  "line-changes": {
   "name": "מצגת לשינוי בקו", "name_en": "Line change slides",
-  "versions": [{"v": "3.12", "d": "2026-12-30", "items": ["קו עם כמה שינויי מסלול קרובים: אפשר להכין מצגת אחת לכולם"], "en": ["A line with several upcoming route changes: one presentation for all of them"]}, 
+  "versions": [
+      {"v": "3.13", "d": "2027-01-01", "items": ["קו חדש שנוסע במסלול של קו אחר: המצגת אומרת את זה בשני הקווים, ואפשר להוסיף את הקו השני בלחיצה", "ניסוח ברור יותר כשנשארות בקו רק כמה נסיעות או כשהוא לא נוסע בימים מסוימים", "מפות ברורות יותר: תחנות מרכזיות בדרך, ומפה קרובה נפרדת לכיוון החזור כשהוא נוסע ברחובות אחרים"], "en": ["A new line that runs on another line’s route: the presentation says so for both lines, and the other line can be added in one click", "Clearer wording when only a few trips remain on a line or it stops running on some days", "Clearer maps: central stations along the way, and a separate close-up for the return direction when it uses other streets"]},{"v": "3.12", "d": "2026-12-30", "items": ["קו עם כמה שינויי מסלול קרובים: אפשר להכין מצגת אחת לכולם"], "en": ["A line with several upcoming route changes: one presentation for all of them"]}, 
       {"v": "3.11", "d": "2026-12-28", "items": ["נפתחת באנגלית כשבחרתם אנגלית באתר"], "en": ["Opens in English when you chose English on the site"]},
       {
         "v": "3.10",

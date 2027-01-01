@@ -165,9 +165,61 @@ def rec_names(f):
     out.update(m.get('name') for m in f.get('moved') or [] if m.get('name'))
     out.update(m.get('city') for m in f.get('moved') or [] if m.get('city'))
     out.update(w.get('name') for w in f.get('swaps') or [] if w.get('name'))
+    if f.get('hs'):   # היעד לפרסום — "עיר_תחנה": גם החלקים, כמו בלוח (board-en.js)
+        out.update(x for x in [f['hs']] + f['hs'].split('_') if x)
+    for t in (f.get('took') or []) + (f.get('by') or []):   # קו חדש במסלול של קו אחר — הערים של הקטע המשותף
+        out.update(x for x in (t.get('a'), t.get('b')) if x)
     for a in f.get('alts') or []:   # קו מבוטל: קווים אחרים באותן תחנות — המוצא והיעד שלהם והתחנה
         out.update(x for x in list(a.get('od') or []) + [a.get('s')] if x)
     return out
+
+
+TOOK_SHARE = 0.6    # קו חדש שרוב התחנות שלו הן תחנות של קו אחר של אותו מפעיל
+TOOK_DAYS = 7       # שמתחיל בערך באותו יום שבו הקו האחר מבוטל או מאבד נסיעות
+TOOK_DROP = 0.7     # "מאבד נסיעות": בלוח החדש לכל היותר 70% מהנסיעות של הלוח הקודם
+
+
+def link_routes(found):
+    """קו חדש שנוסע במסלול של קו אחר (שלמה 01.01.2027 — 310 ו-301): כשמתחיל קו חדש, ובאותו זמן קו אחר של אותו מפעיל
+    מבוטל או מאבד את רוב הנסיעות, ורוב התחנות של הקו החדש הן תחנות שלו — בקו החדש took, ובקו האחר by:
+    {line, makat, a, b (העיר הראשונה והאחרונה בקטע המשותף, לפי הסדר בקו החדש), s (תחנות משותפות), n (תחנות בקו החדש), eff}"""
+    def codes(x):
+        return x.pop('_codes', None) or [st[0] for st in (x.get('old') or {}).get('stops', [])]
+    others = []
+    for x in found:
+        if x.get('kind') not in ('timetable', 'ended'):
+            continue
+        cs = codes(x)
+        if x['kind'] == 'timetable':
+            o = sum(len(e.get('o') or []) for e in x.get('tt') or [])
+            n = sum(len(e.get('n') or []) for e in x.get('tt') or [])
+            if not o or n > TOOK_DROP * o:
+                continue
+        if cs:
+            others.append((x, set(cs)))
+    n_links = 0
+    for nw in found:
+        if nw.get('kind') != 'new' or not (nw.get('new') or {}).get('stops'):
+            continue
+        st = nw['new']['stops']
+        e0 = datetime.date.fromisoformat(nw['eff'])
+        best = {}
+        for x, cs in others:
+            if x['ag'] != nw['ag'] or x['makat'] == nw['makat'] or abs((datetime.date.fromisoformat(x['eff']) - e0).days) > TOOK_DAYS:
+                continue
+            sh = [s_ for s_ in st if s_[0] in cs]
+            if len(sh) < 5 or len(sh) < TOOK_SHARE * len(st):
+                continue
+            if x['makat'] not in best or len(sh) > len(best[x['makat']][1]):
+                best[x['makat']] = (x, sh)
+        for x, sh in best.values():
+            a, b = (sh[0][4] if len(sh[0]) > 4 else ''), (sh[-1][4] if len(sh[-1]) > 4 else '')
+            nw.setdefault('took', []).append(dict(line=x['line'], makat=x['makat'], a=a, b=b, s=len(sh), n=len(st), eff=x['eff']))
+            x.setdefault('by', []).append(dict(line=nw['line'], makat=nw['makat'], a=a, b=b, s=len(sh), eff=nw['eff']))
+            n_links += 1
+    for x in found:
+        x.pop('_codes', None)
+    return n_links
 
 
 def add_en(found, *feeds):
@@ -1310,6 +1362,20 @@ def fare_kw(feed, pid, rid):
     return {'fp': fp, 'fm': ''.join(cells)}
 
 
+def hs_of(feed, rid):
+    """היעד לפרסום (trip_headsign, "עיר_תחנה") של מסלול — השכיח בנסיעות שלו. בלי — ''"""
+    cache = feed.__dict__.setdefault('_hs_rid', None)
+    if cache is None:
+        cache = defaultdict(lambda: defaultdict(int))
+        ths = getattr(feed, 'trip_hs', {}) or {}
+        for tid, (r, _sv, _shp) in feed.trips.items():
+            if tid in ths:
+                cache[r][ths[tid]] += 1
+        feed._hs_rid = cache
+    c = cache.get(rid) or {}
+    return max(c, key=lambda k: (c[k], k)) if c else ''
+
+
 def stops_of(feed, pid):
     return [feed.stops[s] for s in feed.pat_list[pid] if s in feed.stops]
 
@@ -1812,7 +1878,8 @@ def run():
             wg = week_tt(new_deps.get(dk, {}), max(S_d, t0))
             hx = hol_lists(new, new_deps.get(dk, {}), t0, max(S_d, t0), {w: n for ws, _o, n in wg for w in ws})
             found.append(kind_rec(dk, 'new', r, new.agency.get(r['ag'], ''), S_d, t0,
-                                  new=side_of(new, nm[0], shp_new, nm[1], rid=x['rid']), tt=tt_entries(wg), **({'hx': hx} if hx else {})))
+                                  new=side_of(new, nm[0], shp_new, nm[1], rid=x['rid']), tt=tt_entries(wg), **({'hx': hx} if hx else {}),
+                                  **({'hs': hs_of(new, x['rid'])} if hs_of(new, x['rid']) else {})))
     # קו מבוטל: קווים אחרים שעוצרים באותן תחנות (בשבוע השני — אחרי שהקו כבר לא נוסע)
     cand_index, mk_route = defaultdict(set), {}
     for k, vs in new_v.items():
@@ -1844,7 +1911,8 @@ def run():
         for dk, (om, vs) in sorted(ended_main[mk].items()):
             r = old.routes[vs[om]['rid']]
             found.append(kind_rec(dk, 'ended', r, old.agency.get(r['ag'], ''), L + DAY, t0,
-                                  old=side_of(old, om[0], shp_old, om[1]), last=L.isoformat(), soon=soon, alts=alts))
+                                  old=side_of(old, om[0], shp_old, om[1]), last=L.isoformat(), soon=soon, alts=alts,
+                                  **({'hs': hs_of(old, vs[om]['rid'])} if hs_of(old, vs[om]['rid']) else {})))
 
     # שינוי בלוח הזמנים: אותו מסלול, לוח זמנים אחר (לא בקווים שיש בהם שינוי מסלול, חדשים או מבוטלים)
     skip_dk = {dir_key(f['rd']) for f in found}
@@ -1927,11 +1995,14 @@ def run():
                               old=side_of(old, omv[0][0], {}, '', full=False) if omv else None,
                               new=side_of(new, nmv[0], {}, '', full=False, rid=nvs[nmv]['rid']), tt=ent, same=same, keep=keep,
                               **({'hx': hx} if hx else {}), **({'v': av} if av else {}),
-                              cities=sorted({st['city'] for st in stops_of(new, nmv[0]) if st['city']})))
+                              cities=sorted({st['city'] for st in stops_of(new, nmv[0]) if st['city']}),
+                              _codes=[st['code'] for st in stops_of(old, omv[0][0])] if omv else [],
+                              **({'hs': hs_of(new, nvs[nmv]['rid'])} if hs_of(new, nvs[nmv]['rid']) else {})))
         tt_n += 1
     stats['timetable'] = tt_n
     print('סטטיסטיקה:', dict(stats), '· סוננו:', dict(filtered), flush=True)
     current_tts(new, t0)
+    stats['took'] = link_routes(found)
     add_en(found, new, old)   # השמות באנגלית לכל דף (data/l/<id>.json — en)
     ended_lines = {k: old_v[k] for mk, (ks, L, s) in ended_mks.items() for k in ks}
     return found, dict(stats), dict(filtered), new.day, old.day, lines_index(new, new_v, (old, ended_lines))
