@@ -1,6 +1,6 @@
 {
  "causes": {
-  "other": 11,
+  "other": 9,
   "event": 2,
   "works": 143,
   "relocate": 1,
@@ -10,25 +10,25 @@
  },
  "route": {
   "ok": 105,
-  "no-text": 29,
+  "no-text": 27,
   "no-match": 20
  },
  "kinds": {
-  "route": 149,
+  "route": 147,
   "info": 12,
   "stops": 3
  },
  "merged": 5,
  "groups": 37,
- "gen": "2027-01-01T20:50+00:00",
- "n": 164,
+ "gen": "2027-01-02T01:57+00:00",
+ "n": 162,
  "tpl": {
   "junction": {
    "ok": 87,
    "no-match": 7
   },
   "stops": {
-   "no-text": 23
+   "no-text": 21
   },
   "turns": {
    "ok": 18,
